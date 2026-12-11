@@ -22,7 +22,7 @@ test("the shell is the phone's: a top bar and a tab bar, no sidebar or status ba
 
 test("every tab bar target and the money button take at least a 44 pt press", async ({ page }) => {
   await openPhone(page);
-  for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell", "toolbar-wallet-picker"]) {
+  for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
   }

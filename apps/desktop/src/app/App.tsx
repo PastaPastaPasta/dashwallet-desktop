@@ -269,6 +269,7 @@ function WalletChrome({
     content = (
       <MorePage
         wallet={wallet}
+        chip={chip}
         joined={joined}
         explore={explore}
         walletConnect={walletConnect}

@@ -16,6 +16,9 @@ import { useT } from "../../i18n";
 import { NotYetRow, pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
+import { usePushedPane } from "../../components/PushedPane";
+import { networkName } from "../../network/choice";
 
 /** The sentence with its `{url}` as selectable text and a copy button, wherever a translation puts it. */
 export function FailedLink({ url }: { url: string }) {
@@ -91,7 +94,7 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
-function SupportSheet({ onClose }: { onClose: () => void }) {
+export function SupportSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const launch = useLaunch();
@@ -127,12 +130,32 @@ function SupportSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
+function Licenses({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const pane = usePushedPane<HTMLElement>(true, t("settings.about.license.open"), onBack);
+  return (
+    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")}>
+      <p className="licenses-intro">{t("settings.about.license.intro")}</p>
+      <div className="licenses-text" data-testid="settings-about-license-text">
+        {t("settings.about.license.text")
+          .split("\n\n")
+          .map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
+      </div>
+      <p className="licenses-intro">{t("settings.about.license.thirdParty")}</p>
+    </section>
+  );
+}
+
 export function AboutTab() {
   const t = useT();
   const launch = useLaunch();
   const node = useNodeInfo();
   const backups = useBackupDirectory();
   const [support, setSupport] = useState(false);
+  const [licenses, setLicenses] = useState(false);
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
@@ -140,15 +163,23 @@ export function AboutTab() {
           <DetailRow label={t("settings.about.version")} testId="settings-about-version">
             <bdi dir="ltr">{launch.buildVersion}</bdi>
           </DetailRow>
-          <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
-            <bdi dir="ltr">{launch.engineVersion}</bdi>
-          </DetailRow>
-          <DetailRow label={t("settings.about.network")} testId="settings-about-network">
-            {launch.network.dirName}
-          </DetailRow>
-          <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
-            {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
-          </DetailRow>
+          {/* A phone names the network as people do, and leaves the engine's details to the report. */}
+          <RegularOnly>
+            <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
+              <bdi dir="ltr">{launch.engineVersion}</bdi>
+            </DetailRow>
+            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
+              {launch.network.dirName}
+            </DetailRow>
+            <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
+              {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
+            </DetailRow>
+          </RegularOnly>
+          <CompactOnly>
+            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
+              {launch.network.kind === "devnet" ? launch.network.dirName : networkName(launch.network.kind)}
+            </DetailRow>
+          </CompactOnly>
           {device.info.capabilities.fileManager && (
             <>
               <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
@@ -161,22 +192,32 @@ export function AboutTab() {
           )}
         </dl>
       </SettingsCard>
-      <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
-        <p className="field-hint">{t("settings.about.license.intro")}</p>
-        <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
-          {t("settings.about.license.text")}
-        </pre>
-        <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
-      </SettingsCard>
+      <RegularOnly>
+        <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
+          <p className="field-hint">{t("settings.about.license.intro")}</p>
+          <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
+            {t("settings.about.license.text")}
+          </pre>
+          <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
+        </SettingsCard>
+      </RegularOnly>
       {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
-        <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        <RegularOnly>
+          <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        </RegularOnly>
         <div className="card-actions">
           <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
           </DashButton>
+          <CompactOnly>
+            <DashButton variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
+              {t("settings.about.license.open")}
+            </DashButton>
+          </CompactOnly>
         </div>
       </SettingsCard>
+      {licenses && <Licenses onBack={() => setLicenses(false)} />}
       <ProjectLinksCard />
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>

@@ -27,6 +27,7 @@ import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
+import { ChoiceOnPhone, RegularOnly, type Choice } from "../../components/adaptive";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -76,6 +77,13 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
     <>
       <SettingsCard title={t("settings.general.display")} testId="settings-display">
         <Problem text={problem} testId="settings-not-saved" />
+        <ChoiceOnPhone
+          title={t("settings.general.appearance")}
+          choices={THEMES.map((theme) => ({ value: theme.theme, label: t(`settings.general.${theme.label}`), testId: `settings-theme-${theme.id}` }))}
+          current={prefs.theme}
+          onPick={(theme) => void save({ theme })}
+          testId="settings-theme-row"
+        >
         <div className="settings-row">
           <span className="settings-row-title" id={`${id}-theme`}>
             {t("settings.general.appearance")}
@@ -95,9 +103,19 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             ))}
           </div>
         </div>
+        </ChoiceOnPhone>
         {launch.theme !== null && (
-          <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
+          <RegularOnly>
+            <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
+          </RegularOnly>
         )}
+        <ChoiceOnPhone
+          title={t("settings.general.unit")}
+          choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
+          current={prefs.unit}
+          onPick={(unit) => void save({ unit })}
+          testId="settings-unit-row"
+        >
         <div className="settings-row">
           <span className="settings-row-title" id={`${id}-unit`}>
             {t("settings.general.unit")}
@@ -117,8 +135,16 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             ))}
           </div>
         </div>
+        </ChoiceOnPhone>
         {places.length > 1 && (
-          <>
+          <ChoiceOnPhone
+            title={t("settings.general.decimals")}
+            choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
+            current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
+            onPick={(decimalDigits) => void save({ decimalDigits })}
+            note={t("settings.general.decimalsHint")}
+            testId="settings-decimals-row"
+          >
             <div className="settings-row">
               <span className="settings-row-title" id={`${id}-decimals`}>
                 {t("settings.general.decimals")}
@@ -139,7 +165,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
               </div>
             </div>
             <Hint id={`${id}-decimals-hint`}>{t("settings.general.decimalsHint")}</Hint>
-          </>
+          </ChoiceOnPhone>
         )}
         <label className="checkbox-row">
           <input
@@ -222,12 +248,17 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
       <DustCard />
       <PrivacyCard />
       <NetworkCard />
-      <SettingsDashPayCard />
+      {/* A phone has the profile at the top of More. */}
+      <RegularOnly>
+        <SettingsDashPayCard />
+      </RegularOnly>
+      <RegularOnly>
       <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
         <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
         {device.info.capabilities.launchAtLogin && <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />}
         <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
       </SettingsCard>
+      </RegularOnly>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
         <DashButton variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
@@ -299,7 +330,11 @@ function WalletCard() {
   );
 }
 
-/** Dust attack protection (QT-075): the engine's, saved with its own button. */
+/** A phone's dust thresholds: round steps, and the one saved when it is none of them. */
+const DUST_STEPS = [DEFAULT_DUST, 10_000, 100_000, 1_000_000];
+const dustChoices = (saved: number) => (DUST_STEPS.includes(saved) ? DUST_STEPS : [...DUST_STEPS, saved].sort((a, b) => a - b));
+
+/** Dust attack protection (QT-075): the engine's, saved with its own button (a phone picks a step). */
 function DustCard() {
   const t = useT();
   const backend = useBackend();
@@ -343,6 +378,14 @@ function DustCard() {
         />
         {t("settings.general.dustOn")}
       </label>
+      <ChoiceOnPhone
+        title={t("settings.general.dustThreshold")}
+        choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString() }), testId: `settings-dust-${n}` }))}
+        current={current ?? DEFAULT_DUST}
+        onPick={(n) => void apply(n)}
+        disabled={!on || turning !== null}
+        testId="settings-dust-row"
+      >
       <form
         className="settings-inline-form"
         onSubmit={(e) => {
@@ -372,6 +415,7 @@ function DustCard() {
           {t("common.save")}
         </DashButton>
       </form>
+      </ChoiceOnPhone>
       <Problem text={problem} testId="settings-dust-problem" />
     </SettingsCard>
   );
@@ -386,6 +430,8 @@ function NetworkCard() {
   const picker = useNetworkPicker();
   return (
     <SettingsCard title={t("settings.general.network")} testId="settings-network">
+      {/* A phone has the picker alone: it names the network it runs. */}
+      <RegularOnly>
       <dl className="detail-list settings-details">
         <DetailRow label={t("settings.general.network")} testId="settings-network-name">
           {network.kind === "devnet" ? network.dirName : networkName(network.kind)}
@@ -396,6 +442,7 @@ function NetworkCard() {
           </DetailRow>
         )}
       </dl>
+      </RegularOnly>
       <NetworkPicker state={picker} testId="settings-network-choice" />
     </SettingsCard>
   );
@@ -413,8 +460,21 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
   // of its own, so it shows and choosing System default clears it.
   const shipped = choice === null ? undefined : byTag(choice);
   const value = choice === null ? "" : (shipped?.tag ?? choice);
+  const choices: Choice<string>[] = [
+    { value: "", label: t("settings.general.languageSystem", { language: system.name }), testId: "settings-language-system" },
+    ...(choice !== null && !shipped ? [{ value: choice, label: t("settings.general.languageUnavailable", { tag: choice }) }] : []),
+    ...LANGUAGES.map((l) => ({ value: l.tag, label: l.name, testId: `settings-language-${l.tag}`, lang: l.tag, dir: l.dir })),
+  ];
   return (
-    <>
+    <ChoiceOnPhone
+      title={t("settings.general.language")}
+      choices={choices}
+      current={value}
+      onPick={(language) => void save({ language: language || null })}
+      value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
+      note={t("settings.general.languageHint")}
+      testId="settings-language-row"
+    >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-language`}>
           {t("settings.general.language")}
@@ -437,7 +497,7 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
         </select>
       </div>
       <Hint id={`${id}-language-hint`}>{t("settings.general.languageHint")}</Hint>
-    </>
+    </ChoiceOnPhone>
   );
 }
 
@@ -459,6 +519,14 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
   };
   return (
     <>
+      <ChoiceOnPhone
+        title={t("settings.general.showMasternodes")}
+        choices={MASTERNODES_ITEM.map((c) => ({ value: c.item, label: t(`settings.general.${c.label}`), testId: `settings-show-masternodes-${c.item}` }))}
+        current={choice}
+        onPick={(item) => void change(item)}
+        note={t("settings.general.showMasternodesHint")}
+        testId="settings-show-masternodes-row"
+      >
       <div className="settings-row">
         <span className="settings-row-title" id={`${id}-masternodes`}>
           {t("settings.general.showMasternodes")}
@@ -479,6 +547,7 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
         </div>
       </div>
       <Hint id={`${id}-masternodes-hint`}>{t("settings.general.showMasternodesHint")}</Hint>
+      </ChoiceOnPhone>
       {ask && (
         <QuestionSheet
           title={t("settings.general.governanceAskTitle")}

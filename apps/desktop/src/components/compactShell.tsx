@@ -12,6 +12,9 @@ import { useBackend } from "../api/queries";
 import { navigate, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
 import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
+import { walletAvatarLetter } from "../format/walletName";
+import { Avatar } from "../screens/contacts/Avatar";
+import { resetMore } from "../screens/More";
 import { EyeIcon } from "./basics";
 import { badgeText, BellIcon, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
@@ -30,6 +33,30 @@ function ChevronBack() {
     <svg viewBox="0 0 20 20" aria-hidden="true" className="compact-back-icon">
       <path d="M12.5 4 6.5 10l6 6" />
     </svg>
+  );
+}
+
+/** The top bar's leading slot for one wallet: the DashPay profile once there is a username (or
+ * one on its way), else nothing. Two wallets or more get the switcher instead. */
+function ProfileButton({ wallet, chip, walletDashPay }: { wallet: WalletSummary | undefined; chip: ChipState; walletDashPay?: ReadonlyMap<string, WalletDashPayInfo> }) {
+  const t = useT();
+  if (!wallet || chip === null) return null;
+  const info = walletDashPay?.get(wallet.walletId);
+  const name = chip.kind === "identity" ? (info?.mainName ?? chip.username) : chip.label;
+  const identity = chip.kind === "identity" ? (info?.identity ?? chip.identity) : null;
+  return (
+    <button
+      type="button"
+      className="compact-icon-button compact-profile"
+      data-testid="compact-profile"
+      aria-label={name ? t("shell.toolbar.myProfileNamed", { name: `@${name}` }) : t("shell.toolbar.myProfile")}
+      onClick={() => {
+        device.haptic("selection");
+        navigate(chip.kind === "registering" ? "joinDashPay" : "profile");
+      }}
+    >
+      <Avatar letters={walletAvatarLetter(name ?? wallet.name)} size="row" identity={identity} own walletId={wallet.walletId} />
+    </button>
   );
 }
 
@@ -71,7 +98,11 @@ export function CompactTopBar({
       ) : (
         <>
           <span className="compact-topbar-start">
-            <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
+            {wallets.length > 1 ? (
+              <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
+            ) : (
+              <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+            )}
           </span>
           <span className="compact-topbar-end">
             {top === "home" && (
@@ -160,6 +191,8 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
         aria-current={current ? "page" : undefined}
         onClick={() => {
           device.haptic("selection");
+          // More's tab always lands on the hub itself, not a list left open on it.
+          if (key === "more") resetMore();
           if (current && stack.length === 1) scrollPageToTop();
           else openKey(key);
         }}

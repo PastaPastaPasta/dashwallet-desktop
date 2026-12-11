@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
@@ -54,9 +55,12 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
               {t("settings.wallets.addWatchOnly")}
             </DashButton>
           )}
-          <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-            {t("settings.wallets.showPhrase")}
-          </DashButton>
+          {/* A phone has each wallet's own Recovery phrase row below. */}
+          <RegularOnly>
+            <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+              {t("settings.wallets.showPhrase")}
+            </DashButton>
+          </RegularOnly>
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.wallets.list")} testId="settings-wallets">
@@ -128,14 +132,25 @@ function WalletItem({
         <span id={`${id}-name`} className="settings-wallet-name">
           <WalletName name={displayName} />
         </span>
-        <span className="field-hint" data-testid={`${testId}-state`}>
-          {row.loaded ? t("settings.wallets.open") : t("settings.wallets.closed")}
-        </span>
+        {/* A phone has no open and closed wallets to tell apart, only one that is not open yet. */}
+        {row.loaded ? (
+          <RegularOnly>
+            <span className="field-hint" data-testid={`${testId}-state`}>
+              {t("settings.wallets.open")}
+            </span>
+          </RegularOnly>
+        ) : (
+          <span className="field-hint" data-testid={`${testId}-state`}>
+            {t("settings.wallets.closed")}
+          </span>
+        )}
         {row.watchOnly && <Chip tone="info">{t("settings.wallets.watchOnly")}</Chip>}
       </div>
-      <span className="mono field-hint">{row.walletId}</span>
+      <RegularOnly>
+        <span className="mono field-hint">{row.walletId}</span>
+      </RegularOnly>
       {!model.fallback && (
-        <>
+        <RegularOnly>
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -152,22 +167,24 @@ function WalletItem({
               {WalletsText.oneOpensAtStart}
             </span>
           )}
-        </>
+        </RegularOnly>
       )}
       {/* The group names the wallet the buttons act on ("Remove…" of which wallet). */}
       <div className="settings-wallet-actions" role="group" aria-labelledby={`${id}-name`}>
         {!model.fallback &&
           (row.loaded ? (
-            <DashButton
-              variant="tintedGray"
-              size="small"
-              data-testid={`${testId}-close`}
-              disabled={busy || !closable}
-              title={closable ? undefined : WalletsText.openAnotherFirst}
-              onClick={() => void model.close(row.walletId).then(() => onChanged())}
-            >
-              {t("settings.wallets.closeWallet")}
-            </DashButton>
+            <RegularOnly>
+              <DashButton
+                variant="tintedGray"
+                size="small"
+                data-testid={`${testId}-close`}
+                disabled={busy || !closable}
+                title={closable ? undefined : WalletsText.openAnotherFirst}
+                onClick={() => void model.close(row.walletId).then(() => onChanged())}
+              >
+                {t("settings.wallets.closeWallet")}
+              </DashButton>
+            </RegularOnly>
           ) : (
             <DashButton variant="tintedBlue" size="small" data-testid={`${testId}-open`} disabled={busy} onClick={() => void model.open(row.walletId).then(() => onChanged())}>
               {t("settings.wallets.openWallet")}
@@ -194,7 +211,16 @@ function WalletItem({
           {t("settings.wallets.remove")}
         </DashButton>
       </div>
-      {hint && <span className="field-hint">{hint}</span>}
+      {hint && (
+        <RegularOnly>
+          <span className="field-hint">{hint}</span>
+        </RegularOnly>
+      )}
+      {row.loaded && !removable && (
+        <CompactOnly>
+          <span className="field-hint">{WalletsText.openAnotherToRemove}</span>
+        </CompactOnly>
+      )}
     </li>
   );
 }

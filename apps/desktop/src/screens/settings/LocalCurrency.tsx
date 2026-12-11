@@ -8,6 +8,7 @@ import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { keys, useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
+import { FoldOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
@@ -72,7 +73,21 @@ export function LocalCurrencyCard() {
         {t("settings.currency.switchLabel")}
       </label>
       <Hint id={`${id}-disclosure`}>{t("rates.disclosure")}</Hint>
-      {on && <CurrencyPicker rows={currencies.data ?? []} chosen={view.settings.currency} busy={busy} onPick={(code) => void save({ currency: code })} />}
+      {on && (
+        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} testId="settings-currency-fold">
+          {(close) => (
+            <CurrencyPicker
+              rows={currencies.data ?? []}
+              chosen={view.settings.currency}
+              busy={busy}
+              onPick={(code) => {
+                close();
+                void save({ currency: code });
+              }}
+            />
+          )}
+        </FoldOnPhone>
+      )}
       {on && (
         <div className="settings-row settings-currency-status">
           <span className="field-hint" data-testid="settings-currency-status">

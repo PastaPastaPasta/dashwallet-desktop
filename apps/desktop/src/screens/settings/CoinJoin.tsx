@@ -6,6 +6,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
+import { ChoiceOnPhone, StepperOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
@@ -25,6 +26,22 @@ const fields = (): { field: FormField; label: string; hint?: string }[] => [
 ];
 
 const NONE: Partial<CoinJoinSettings> = {};
+
+/** A phone's values for the fields a stepper would take too long to reach: round steps inside the
+ * engine's range, and the one in the form when it is none of them. */
+const PRESETS: Partial<Record<FormField, number[]>> = {
+  targetAmountDash: [10, 100, 1_000, 10_000, 100_000],
+  denomsGoal: [25, 50, 100, 250, 500],
+  denomsHardCap: [100, 300, 500, 1_000, 5_000],
+};
+
+function presets(field: FormField, shown: number, [min, max]: [number, number]): number[] {
+  const steps = (PRESETS[field] ?? []).filter((n) => n >= min && n <= max);
+  return Number.isSafeInteger(shown) && !steps.includes(shown) ? [...steps, shown].sort((a, b) => a - b) : steps;
+}
+
+const range = (field: FormField, l: CoinJoinLimits): [number, number] =>
+  field === "rounds" ? [l.minRounds, l.maxRounds] : field === "maxSessions" ? [l.minSessions, l.maxSessions] : field === "targetAmountDash" ? [l.minAmountDash, l.maxAmountDash] : [l.minDenoms, l.maxDenoms];
 
 export function CoinJoinTab({ network }: { network: NetworkInfo }) {
   const settings = useCoinJoinSettings();
@@ -188,8 +205,15 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
           {FIELDS.map(({ field, label, hint }) => {
             // Parallel sessions is off without multi-session, and shows the saved value.
             const off = field === "maxSessions" && !shown.multiSession;
-            return (
-              <div className="form-field" key={field}>
+            const text = off ? saved.maxSessions : form[field];
+            const typed = (value: string) => {
+              setEdits((d) => ({ ...d, [field]: value }));
+              setWrong(null);
+              setProblem(null);
+              setDone(null);
+            };
+            const input = (
+              <div className="form-field">
                 <label htmlFor={`${id}-${field}`}>{label}</label>
                 <input
                   id={`${id}-${field}`}
@@ -200,15 +224,29 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
                   disabled={off}
                   aria-invalid={wrong === field ? true : undefined}
                   aria-describedby={hint ? `${id}-${field}-hint` : undefined}
-                  onChange={(e) => {
-                    setEdits((d) => ({ ...d, [field]: e.target.value }));
-                    setWrong(null);
-                    setProblem(null);
-                    setDone(null);
-                  }}
+                  onChange={(e) => typed(e.target.value)}
                 />
                 {hint && <Hint id={`${id}-${field}-hint`}>{hint}</Hint>}
               </div>
+            );
+            // A phone steps the small numbers and picks the large ones from a list.
+            const [min, max] = range(field, limits);
+            return field in PRESETS ? (
+              <ChoiceOnPhone
+                key={field}
+                title={label}
+                choices={presets(field, Number(text), [min, max]).map((n) => ({ value: n, label: n.toLocaleString(), testId: `settings-coinjoin-${field}-${n}` }))}
+                current={Number(text)}
+                onPick={(n) => typed(String(n))}
+                note={hint ?? (field === "denomsGoal" ? CoinJoinText.inputsPerDenominationTip : undefined)}
+                testId={`settings-coinjoin-${field}-row`}
+              >
+                {input}
+              </ChoiceOnPhone>
+            ) : (
+              <StepperOnPhone key={field} title={label} note={hint} value={Number(text)} min={min} max={max} onChange={(n) => typed(String(n))} disabled={off} testId={`settings-coinjoin-${field}-row`}>
+                {input}
+              </StepperOnPhone>
             );
           })}
           <Problem text={problem} testId="settings-coinjoin-problem" />
