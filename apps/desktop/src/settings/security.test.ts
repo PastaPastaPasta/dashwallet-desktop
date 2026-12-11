@@ -13,7 +13,7 @@ import { WRONG_PASSPHRASE } from "../onboarding/model";
 import { PassphraseText } from "../onboarding/passphrase";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { noteFunded } from "../app/backupReminder";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { legacyNote } from "../history/notes";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel } from "./security";
 
 let fixture: FixtureHandle;
@@ -442,7 +442,7 @@ describe("wipe", () => {
       removeItem: (k: string) => void store.delete(k),
     });
     const wid = fixture.world.wallets[0].summary.walletId;
-    writeTxNote(wid, "tx-1", "Sensitive note");
+    localStorage.setItem(`dashpay.tx-note.${wid}.tx-1`, "Sensitive note");
     noteFunded(wid, 1000);
     localStorage.setItem(`dashpay.coinjoin.explainer.seen:${wid}`, "1");
     localStorage.setItem("dashpay.last-wallet:testnet", wid);
@@ -450,7 +450,7 @@ describe("wipe", () => {
     const model = await wipeReady();
     await model.wipe(PASS);
     expect(model.step).toBe("done");
-    expect(readTxNote(wid, "tx-1")).toBe("");
+    expect(legacyNote(wid, "tx-1")).toBeNull();
     expect(store.has("dashwallet.backup-reminders")).toBe(false);
     expect(store.has(`dashpay.coinjoin.explainer.seen:${wid}`)).toBe(false);
     expect(store.has("dashpay.last-wallet:testnet")).toBe(false);

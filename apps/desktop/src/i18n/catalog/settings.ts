@@ -338,9 +338,11 @@ export const settings = {
     more: "More",
     "more@mobile": "Support",
     support: {
-      open: "Contact support",
-      title: "Contact support",
-      intro: "Your report includes app diagnostics. Add any relevant log export before sending.",
+      open: "Report a problem",
+      title: "Report a problem",
+      intro: "The report says which version you run, on which network, and how sync is going. It never includes addresses, transaction IDs, names, keys or balances.",
+      /** Phones hand the report to the share sheet; a computer copies it. */
+      share: "Share report",
       type: "Report type",
       issue: "Issue",
       feature: "Feature request",
@@ -353,6 +355,8 @@ export const settings = {
     links: {
       title: "Help and source",
       issues: "Report a problem",
+      /** About's and More's link to the same public issues page, beside Report a problem, which composes the report. */
+      issueTracker: "Open the issue tracker",
       issuesHint: "Reports are public. Never include your recovery phrase, passphrase or private keys, and never send them to anyone who asks.",
         "issuesHint@mobile": "Reports are public: never include your recovery phrase or keys.",
       sourceCode: "Source code",

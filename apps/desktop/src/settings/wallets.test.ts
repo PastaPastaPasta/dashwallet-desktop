@@ -7,7 +7,7 @@ import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as B, type ScenarioName } from "../fixture/scenarios";
 import { noteFunded } from "../app/backupReminder";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { legacyNote } from "../history/notes";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { RemoveWalletModel, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -345,8 +345,8 @@ describe("remove wallet", () => {
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
     });
-    writeTxNote(B, "tx-b", "Remove me");
-    writeTxNote(A, "tx-a", "Keep me");
+    localStorage.setItem(`dashpay.tx-note.${B}.tx-b`, "Remove me");
+    localStorage.setItem(`dashpay.tx-note.${A}.tx-a`, "Keep me");
     noteFunded(B, 1000);
     noteFunded(A, 2000);
     localStorage.setItem(`dashpay.coinjoin.explainer.seen:${B}`, "1");
@@ -356,8 +356,8 @@ describe("remove wallet", () => {
     await model.load();
     await model.remove(PASS);
     expect(model.step).toBe("done");
-    expect(readTxNote(B, "tx-b")).toBe("");
-    expect(readTxNote(A, "tx-a")).toBe("Keep me");
+    expect(legacyNote(B, "tx-b")).toBeNull();
+    expect(legacyNote(A, "tx-a")).toBe("Keep me");
     expect(JSON.parse(store.get("dashwallet.backup-reminders") ?? "{}")).toEqual({ [A]: { fundedAt: 2000 } });
     expect(store.has(`dashpay.coinjoin.explainer.seen:${B}`)).toBe(false);
     expect(store.has("dashpay.last-wallet:testnet")).toBe(false);

@@ -2,7 +2,9 @@
 //! and payment requests, the address book and labels, load/unload, message
 //! signing and verification.
 
-use dw_engine::{AddressChain, BookEntryInfo, BookPurpose, WalletLoadState};
+use dw_engine::{
+    AddressChain, BookEntryInfo, BookPurpose, NoteImport, TaxCategory, TxNoteRow, WalletLoadState,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -267,6 +269,73 @@ impl From<BookEntryInfo> for AddressBookEntry {
         }
     }
 }
+
+/// How a transaction counts for taxes, as the user chose it: money that is
+/// income, an expense, or a transfer in or out between the user's own
+/// wallets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TaxCategoryName {
+    Income,
+    Expense,
+    TransferIn,
+    TransferOut,
+}
+
+mirror_enum!(TaxCategory => TaxCategoryName { Income, Expense, TransferIn, TransferOut });
+mirror_enum!(TaxCategoryName => TaxCategory { Income, Expense, TransferIn, TransferOut });
+
+/// A transaction's private note and the tax category the user chose, kept
+/// in the wallet's metadata store and its backups; never sent anywhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TxNote {
+    pub txid: String,
+    pub note: Option<String>,
+    /// `null`: the transaction's default category applies.
+    pub category: Option<TaxCategoryName>,
+    /// UNIX seconds of the last change.
+    pub updated_at: u64,
+}
+
+impl From<TxNoteRow> for TxNote {
+    fn from(r: TxNoteRow) -> Self {
+        let TxNoteRow {
+            txid,
+            note,
+            category,
+            updated_at,
+        } = r;
+        TxNote {
+            txid,
+            note,
+            category: category.map(Into::into),
+            updated_at,
+        }
+    }
+}
+
+/// A note kept outside the wallet (the web view's storage) to move in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TxNoteImport {
+    pub txid: String,
+    pub note: String,
+}
+
+/// What `importTxNotes` did with one note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TxNoteImportOutcome {
+    /// Stored: the transaction had no note.
+    Imported,
+    /// The transaction already has this note.
+    Same,
+    /// The transaction has another note, which is kept.
+    Kept,
+}
+
+mirror_enum!(NoteImport => TxNoteImportOutcome { Imported, Same, Kept });
 
 /// Load state of one registered wallet (QT-101). An unloaded wallet keeps
 /// its data but is absent from `listWallets`, and every wallet-scoped call
@@ -721,6 +790,53 @@ commands! {
     fn tx_label(state, wallet_id: String, txid: String) -> Option<String> {
         let id = parse_wallet_id(&wallet_id)?;
         Ok(state.session().await?.tx_label(id, txid).await?)
+    }
+
+    /// Every private note and tax category of the wallet.
+    #[facade("NetworkSession::tx_notes")]
+    fn tx_notes(state, wallet_id: String) -> Vec<TxNote> {
+        let id = parse_wallet_id(&wallet_id)?;
+        let rows = state.session().await?.tx_notes(id).await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Sets, or clears (`null` or blank), a transaction's private note; at
+    /// most 10,000 characters.
+    #[facade("NetworkSession::set_tx_note")]
+    fn set_tx_note(state, wallet_id: String, txid: String, note: Option<String>) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.set_tx_note(id, txid, note).await?)
+    }
+
+    /// Sets a transaction's tax category; `null` goes back to its default.
+    #[facade("NetworkSession::set_tx_tax_category")]
+    fn set_tx_tax_category(
+        state,
+        wallet_id: String,
+        txid: String,
+        category: Option<TaxCategoryName>,
+    ) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state
+            .session()
+            .await?
+            .set_tx_tax_category(id, txid, category.map(Into::into))
+            .await?)
+    }
+
+    /// Moves notes kept outside the wallet into it, all or none: a note goes
+    /// in only where the transaction has none, so a stored note is never
+    /// replaced. What happened to each, in order.
+    #[facade("NetworkSession::import_tx_notes")]
+    fn import_tx_notes(
+        state,
+        wallet_id: String,
+        notes: Vec<TxNoteImport>,
+    ) -> Vec<TxNoteImportOutcome> {
+        let id = parse_wallet_id(&wallet_id)?;
+        let notes = notes.into_iter().map(|n| (n.txid, n.note)).collect();
+        let got = state.session().await?.import_tx_notes(id, notes).await?;
+        Ok(got.into_iter().map(Into::into).collect())
     }
 
     /// The message stored with a sent transaction (QT-054).
