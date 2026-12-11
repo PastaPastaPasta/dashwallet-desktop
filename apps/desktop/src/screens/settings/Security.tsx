@@ -85,7 +85,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     }
   };
   const title = biometricLabel(t);
-  const hint = !available ? SecurityText.quickUnlockWhy : !encrypted ? t("settings.security.biometric.needsEncryption") : t("settings.security.biometric.hint");
+  const hint = !available ? t("settings.security.biometric.unavailable") : !encrypted ? t("settings.security.biometric.needsEncryption") : t("settings.security.biometric.hint");
   return (
     <>
       <label className="checkbox-row" data-testid="settings-biometric-row">

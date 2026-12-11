@@ -390,8 +390,12 @@ mod ffi {
     pub(super) fn keep() {
         #[cfg(target_os = "android")]
         {
-            std::hint::black_box(Java_org_dash_wallet_device_SecureStoreNative_take as usize);
-            std::hint::black_box(Java_org_dash_wallet_device_SecureStoreNative_deliver as usize);
+            std::hint::black_box(
+                Java_org_dash_wallet_device_SecureStoreNative_take as *const () as usize,
+            );
+            std::hint::black_box(
+                Java_org_dash_wallet_device_SecureStoreNative_deliver as *const () as usize,
+            );
         }
         #[cfg(target_os = "ios")]
         {
@@ -418,7 +422,7 @@ mod ffi {
     #[cfg(target_os = "android")]
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_org_dash_wallet_device_SecureStoreNative_take<'l>(
-        mut env: JNIEnv<'l>,
+        env: JNIEnv<'l>,
         _class: JClass<'l>,
         request: jlong,
     ) -> jbyteArray {

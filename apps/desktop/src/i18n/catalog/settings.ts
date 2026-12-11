@@ -419,6 +419,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     biometric: {
       hint: "Open the wallet without typing your passphrase. It still asks for your passphrase at least once a week and before showing your recovery phrase. Your passphrase always works too.",
       needsEncryption: "Encrypt the wallet with a passphrase first.",
+      unavailable: "Set up a fingerprint or face unlock in the device's settings to use it.",
+      "unavailable@android": "Set up fingerprint or face unlock in the phone's Settings to use it.",
+      "unavailable@ios": "Set up Face ID or Touch ID in Settings to use it.",
       confirm: "Enter your passphrase, then confirm with your fingerprint or face. Your passphrase is not stored on this phone.",
       turnOn: "Turn on",
       failed: "Biometric unlock didn't change. Try again.",

@@ -338,6 +338,12 @@ The biometric-unlock items are listed first:
   `lockedOut`. dw-app then turns biometric unlock off.
 - Biometry lockout returns `lockedOut`, and the passcode is never offered for
   that item.
+- The iOS lane saw the lock screen report a timeout after "Use passphrase"
+  at the Face ID prompt. Swift maps `.userCancel` to `cancelled`, so the
+  rejection did not reach Rust before its 120 s timeout. Find out why
+  (the `evaluatePolicy` completion, or the `SecItemCopyMatching` that
+  follows it). The lock screen now shows nothing for a cancel, or for an
+  unanswered biometric prompt, so the user sees no false message meanwhile.
 - `keyState` cannot see that a `.biometryCurrentSet` item was invalidated, so
   the Security switch reads "on" until the next read fails and turns it off.
 - `availability` puts `reason as Any` with `nil` into the result. Check it

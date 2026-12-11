@@ -37,7 +37,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
-  const device = useDeviceProtected();
+  const device = useDeviceProtected(active);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
