@@ -114,4 +114,3 @@ fn native<R: Runtime>(
 ) -> std::result::Result<DwDevice<R>, Box<dyn std::error::Error>> {
     Ok(DwDevice { _app: app.clone() })
 }
-

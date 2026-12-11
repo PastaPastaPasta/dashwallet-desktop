@@ -20,7 +20,7 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useDeviceUnlockQuery } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
@@ -130,7 +130,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
-  const deviceUnlock = useDeviceUnlock();
+  const deviceQuery = useDeviceUnlockQuery();
+  const deviceUnlock = deviceQuery.data ?? null;
+  // On a phone, no form until the engine says which one: a typed attempt on a device-protected
+  // wallet would only be refused.
+  const deviceUnknown = device.info.mobile && deviceQuery.isPending;
   const deviceLock = deviceUnlock?.protected === true;
   const keyLost = deviceLock && deviceUnlock?.keyLost === true;
   const offered = useRef(false);
@@ -148,12 +152,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (covered) return;
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, covered, disabled, keyboardWaits]);
+  }, [blocked, covered, disabled, keyboardWaits, deviceUnknown]);
   useEffect(() => {
     if (!deviceLock || keyLost || covered || blocked || offered.current || document.visibilityState !== "visible") return;
     offered.current = true;
-    void model.unlock(DEVICE_CREDENTIAL, false);
-  }, [deviceLock, keyLost, covered, blocked, model]);
+    void model.unlock(DEVICE_CREDENTIAL, false).then((unlocked) => {
+      if (!unlocked) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    });
+  }, [deviceLock, keyLost, covered, blocked, model, queryClient]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -165,7 +171,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(typed);
   };
 
-  const unlockWith = async (secret: string) => device.haptic((await model.unlock(secret, mixingOnly)) ? "success" : "error");
+  const unlockWith = async (secret: string) => {
+    const unlocked = await model.unlock(secret, mixingOnly);
+    device.haptic(unlocked ? "success" : "error");
+    // A refused device key may have changed what the wallet asks for (a lost key, a passphrase).
+    if (!unlocked && secret === DEVICE_CREDENTIAL) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+  };
 
   const unlockWithBiometrics = async () => {
     if (model.working || blocked) return;
@@ -189,7 +200,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             {t("lock.mixingContinues")}
           </p>
         )}
-        {deviceLock ? (
+        {deviceUnknown ? null : deviceLock ? (
           <div className="lock-form" data-testid="lock-form" data-device-lock>
             <label className="check-row lock-check">
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || keyLost} onChange={(e) => setMixingOnly(e.target.checked)} />

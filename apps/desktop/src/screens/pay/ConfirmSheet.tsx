@@ -15,6 +15,8 @@ import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { useDeviceProtected } from "../../app/useDeviceUnlock";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -212,6 +214,8 @@ export function ConfirmSheet({
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
+  // A device-protected wallet asks through the phone's own prompt, which Send opens.
+  const deviceLock = useDeviceProtected();
   // The policy loads after the sheet opened: once it asks for nothing, Cancel takes the focus,
   // so Return does not send (U-03 D4). The passphrase field focuses itself when it appears.
   const cancel = useRef<HTMLButtonElement>(null);
@@ -242,7 +246,7 @@ export function ConfirmSheet({
   const inFlight = useRef(false);
   const send = async () => {
     if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
-    if (prompt === "passphrase" && passphrase === "") {
+    if (prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
@@ -266,7 +270,8 @@ export function ConfirmSheet({
     setCreatingUnsigned(false);
     setBusy(true);
     setError(null);
-    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
+    const credential: CredentialSpec =
+      prompt === "passphrase" ? { kind: "passphrase", passphrase: deviceLock ? DEVICE_CREDENTIAL : passphrase } : { kind: "unencrypted" };
     setPassphrase("");
     const refused = (e: unknown) => {
       setBusy(false);
@@ -596,7 +601,12 @@ export function ConfirmSheet({
         {!policyKnown ? (
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
-          prompt === "passphrase" && (
+          prompt === "passphrase" &&
+          (deviceLock ? (
+            <p className="form-hint" data-testid="pay-confirm-device">
+              {t("lock.device.confirmHint")}
+            </p>
+          ) : (
             <div className="form-field">
               <label htmlFor={fieldId}>{t("pay.confirm.passphrase")}</label>
               <input
@@ -614,7 +624,7 @@ export function ConfirmSheet({
                 onChange={(e) => setPassphrase(e.target.value)}
               />
             </div>
-          )
+          ))
         )}
         <p id={`${fieldId}-error`} className="form-problem" role="alert" data-testid="pay-confirm-error">
           {error}

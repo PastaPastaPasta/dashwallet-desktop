@@ -119,7 +119,9 @@ slot B (IOS-011), the one the macOS Touch ID path enrols: a random 256-bit
 wrap key that seals the data key. The passphrase is never stored anywhere.
 
 - **Turning it on.** The renderer checks the passphrase and gets a
-  `changeCredential` grant. `enroll_biometric_unlock(grant, prompt)` then:
+  `changeCredential` grant. `enroll_biometric_unlock(grant, prompt)` first
+  checks that the phone has a strong biometric enrolled (else
+  `app.device_unlock_unavailable`, with slot B untouched), then:
   - has the vault enrol slot B (`Vault::enroll_quick_unlock`);
   - stores the wrap key in the secure store under a `dw-biounlock-` label,
     behind one system prompt;
@@ -137,10 +139,16 @@ wrap key that seals the data key. The passphrase is never stored anywhere.
   The phone's PIN never stands in for the passphrase, and a new finger or face
   ends biometric unlock. The prompt's button is "Use passphrase".
 - **Unlocking.** `unlock_with_biometrics(mixing_only, prompt)` reads the key
-  behind the prompt and calls `Vault::unlock_quick`.
+  behind the prompt and calls `Vault::unlock_quick`. A full unlock opens the
+  payment signing window, as a typed unlock does, so payments up to the
+  sealed spending limit need no second prompt for 5 minutes, unless "Ask for
+  my passphrase for every payment" is on. The window is bounded by the same
+  limit and the 7-day passphrase age as slot B grants.
 - **A refused key turns it off.** If the key was invalidated (a new
   enrollment), or no longer opens slot B, dw-app removes slot B and the stored
-  key and answers `vault.quick_unlock_unavailable`. The lock screen then asks
+  key and answers `vault.quick_unlock_unavailable`. It does so under the change
+  lock and only while the index still names the refused slot, so a
+  re-enrollment that finished meanwhile stays on. The lock screen then asks
   for the passphrase, and the switch reads off.
 - **Turning it off.** `remove_biometric_unlock` removes slot B and the key, with
   no prompt. Replacing or deleting the vault (create, recover, wipe) forgets
@@ -174,13 +182,29 @@ shared `open_slot_b`, so there is one implementation.
 ### Index file
 
 ```json
-{"version":1,"slot":"dw-unlock-…","vaultId":"…","previous":"dw-unlock-…"}
+{"version":1,"slot":"dw-unlock-…","vaultId":"…","previous":{"slot":"dw-unlock-…","vaultId":"…"},"replaces":"…"}
 ```
 
 - `vaultId: null` means *pending*: the store holds the secret, and creating
   the vault has not finished.
 - When dw-app resolves the slot, it looks for the recorded vault id, then the
-  previous id, then the pending entry.
+  previous id, then the pending entry. A pending entry never resolves for the
+  vault it `replaces` (a recovery that has not written its new vault yet), so
+  a recovery from a passphrase wallet that stops midway leaves that wallet a
+  passphrase wallet.
+- A pending slot is deleted only when the vault write certainly did not
+  happen. A write that failed with a storage or I/O error may have renamed the
+  new vault into place before failing (the directory sync), so its slot stays
+  pending and the vault opens with it at the next launch. An orphan secret
+  costs nothing; a deleted one would brick the vault.
+- A slot whose secret the vault refuses is stale: the store authenticates what
+  it returns (AES-GCM), so the secret is the one stored, and the vault's
+  passphrase changed since (an "Add a passphrase" that stopped before it
+  removed the slot). dw-app removes the slot, under the change lock and only
+  if the index still names it, and answers `app.device_unlock_not_protected`:
+  the wallet asks for its passphrase from then on.
+- A label the index no longer names (a corrupt index, a create killed during
+  its prompt) stays in the store as an orphan that opens nothing.
 - A corrupt index, or one naming a label that is not ours, is reported as
   `key lost`. It is never ignored, so the wallet does not silently become a
   passphrase wallet.
@@ -192,7 +216,7 @@ shared `open_slot_b`, so there is one implementation.
 | Command | What it does |
 | --- | --- |
 | `device_unlock_status` | Whether the phone offers device unlock (and why not), whether biometrics are enrolled, whether the open vault is device-protected, and whether its key is lost |
-| `create_vault_with_device(prompt)` | Writes the pending index, stores a new secret (prompting), creates the encrypted vault with it, then commits the index. On failure it rolls back the index and deletes the stored secret |
+| `create_vault_with_device(prompt)` | Writes the pending index, stores a new secret (prompting), creates the encrypted vault with it, then commits the index. On a refused prompt it rolls back the index and deletes the stored secret; on a vault write that may have landed it keeps the slot pending (see Index file) |
 | `unlock_with_device(mixing_only, prompt)` | Prompts, then unlocks |
 | `add_passphrase(new, prompt)` | Prompts, changes the vault's passphrase from the device secret to `new`, then forgets the device slot |
 | `recover_with_device(wallet, mnemonic, bip39, prompt)` | Forgot-passphrase recovery onto a new device-protected vault |
@@ -200,6 +224,14 @@ shared `open_slot_b`, so there is one implementation.
 | `unlock_with_biometrics(mixing_only, prompt)` | Prompts for a strong biometric, then `Vault::unlock_quick` |
 | `remove_biometric_unlock()` | Removes slot B and its stored key, with no prompt |
 | `authorize` / `authorize_set` / `authorize_platform_send` / `destroy_vault` | Accept `CredentialSpec::Device` |
+
+A typed passphrase is refused on a device-protected vault before the vault
+sees it (`unlock`, `unlock_mixing_only`, `unlock_for`, `change_passphrase`, and
+a passphrase credential to `authorize*` and `destroy_vault`):
+`app.device_unlock_required`, with no failed attempt counted. Nobody knows that
+vault's passphrase, so a typed guess could only run up the throttle that the
+device unlock shares, locking the owner out for days. An index that can't be
+read lets the passphrase through to the usual check.
 
 `create_vault`, `recover_with_mnemonic` and `destroy_vault` forget any device
 slot after they succeed. `backup_wallet` refuses a device-protected wallet with
@@ -271,6 +303,10 @@ Two limits are disclosed:
 - **Compromised OS.** We trust the OS prompt and the secure hardware. A
   compromised OS that fakes the prompt UI still cannot use the key without
   Keystore authorization, but it can capture the PIN.
+- **Prompt text.** The renderer writes the system prompt's title, as it
+  already sees a typed passphrase. A compromised renderer could label a Wipe
+  or a payment's prompt "Unlock". Choosing the text in Rust from the grant's
+  purpose would close that; it is not done yet.
 
 ## Android notes
 
@@ -302,6 +338,13 @@ The biometric-unlock items are listed first:
   `lockedOut`. dw-app then turns biometric unlock off.
 - Biometry lockout returns `lockedOut`, and the passcode is never offered for
   that item.
+- `keyState` cannot see that a `.biometryCurrentSet` item was invalidated, so
+  the Security switch reads "on" until the next read fails and turns it off.
+- `availability` puts `reason as Any` with `nil` into the result. Check it
+  serializes as `null`; if it fails, the store reports no hardware (closed).
+- Zeroing `value` and `secret` likely zeroes a copy-on-write copy. The
+  dictionary and the `CFData` that `SecItemCopyMatching` returns are never
+  wiped.
 
 
 `rust/crates/tauri-plugin-dw-device/ios/Sources/SecureStore.swift` is written

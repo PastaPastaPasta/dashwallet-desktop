@@ -239,6 +239,10 @@ codes! {
         /// The wallet is not protected by the device lock: it has a
         /// passphrase, or no vault exists.
         DeviceUnlockNotProtected = "app.device_unlock_not_protected",
+        /// The wallet unlocks with the device lock: a typed passphrase is
+        /// refused without counting an attempt (its passphrase is a secret
+        /// nobody types).
+        DeviceUnlockRequired = "app.device_unlock_required",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",

@@ -12,6 +12,7 @@ import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
 import { t } from "../../i18n";
 import { en } from "../../i18n/en";
+import { failureText as unlockFailureText } from "../../onboarding/model";
 import { requestErrorText } from "./paymentRequest";
 
 /** The coins a payment may use (coin control, U-03 D7). */
@@ -453,6 +454,8 @@ export type AuthRefusal =
 
 export function authRefusal(e: AppError): AuthRefusal {
   if (e.code === "vault.credential_required") return { kind: "needsPassphrase" };
+  // The phone's prompt was closed, locked out or failed: say so and ask again.
+  if (e.code.startsWith("app.device_unlock_")) return { kind: "wrongPassphrase", text: unlockFailureText(e), waitSecs: 0 };
   if (e.code === "vault.wrong_passphrase" || e.code === "vault.throttled") {
     const wait = retryAfterSecs(e);
     const attempts = e.data?.kind === "wrongPassphrase" ? e.data.failedAttempts : null;

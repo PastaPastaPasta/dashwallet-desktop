@@ -210,6 +210,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   fun cancel(invoke: Invoke) {
     main.post {
       active?.cancelAuthentication()
+      // The next prompt may open at once; the closed one's callback clears only itself.
+      active = null
       invoke.resolve(JSObject())
     }
   }
@@ -245,9 +247,10 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           }
         }
         .build()
+      var self: BiometricPrompt? = null
       val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-          active = null
+          if (active === self) active = null
           val authorized = result.cryptoObject?.cipher
           worker.execute {
             try {
@@ -261,7 +264,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         override fun onAuthenticationError(code: Int, message: CharSequence) {
-          active = null
+          if (active === self) active = null
           Log.i(TAG, "prompt closed: $code $message")
           worker.execute {
             onError()
@@ -277,6 +280,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         }
       }
       val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
+      self = prompt
       active = prompt
       prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }

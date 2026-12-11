@@ -8,6 +8,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { useDeviceProtected } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 
@@ -15,6 +17,8 @@ export interface Credential {
   /** The policy and the vault's wait are read: the confirming button may act. */
   ready: boolean;
   prompt: "passphrase" | "none";
+  /** The wallet is device-protected: the phone's own prompt asks, not a field. */
+  device: boolean;
   passphrase: string;
   setPassphrase: (p: string) => void;
   error: string | null;
@@ -33,6 +37,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
+  const device = useDeviceProtected();
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -77,11 +82,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
 
   const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
-    if (prompt === "passphrase" && passphrase === "") {
+    if (prompt === "passphrase" && !device && passphrase === "") {
       setError(ask);
       return null;
     }
-    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
+    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase: device ? DEVICE_CREDENTIAL : passphrase } : { kind: "unencrypted" };
     setPassphrase("");
     setError(null);
     try {
@@ -105,6 +110,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   return {
     ready: active && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
+    device,
     passphrase,
     setPassphrase,
     error,
@@ -124,7 +130,12 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   }, [busy, c.error]);
   return (
     <div className={className ? `mg-credential ${className}` : "mg-credential"}>
-      {c.prompt === "passphrase" && (
+      {c.prompt === "passphrase" && c.device && (
+        <p className="form-hint" data-testid={`${testId}-device`}>
+          {t("lock.device.confirmHint")}
+        </p>
+      )}
+      {c.prompt === "passphrase" && !c.device && (
         <div className="form-field">
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>
           <input

@@ -3,6 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
+import { device as deviceInfo } from "../app/device";
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -581,6 +582,8 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   // stays the stronger choice, and is the only one without a secure screen lock.
   const device = useDeviceUnlock();
   const phone = device !== null && device.reason !== "notSupported";
+  // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
+  const keyringOffered = !deviceInfo.info.mobile && !phone;
   return (
     <>
       {phone && (
@@ -597,7 +600,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
             </>
           ) : (
             <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
-              {t("onboarding.device.noLock")}
+              {device.reason === "noSecureLockScreen" ? t("onboarding.device.noLock") : t("onboarding.device.unsupported")}
             </p>
           )}
         </>
@@ -613,7 +616,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
       >
         <p className="onboarding-note">{PassphraseText.warning}</p>
       </NewPassphraseForm>
-      {!phone && (
+      {keyringOffered && (
       <details className="onboarding-advanced">
         <summary>{t("onboarding.advanced")}</summary>
         <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>

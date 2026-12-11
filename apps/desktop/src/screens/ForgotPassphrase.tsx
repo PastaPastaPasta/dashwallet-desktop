@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
+import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
 import { Bip39Field, CaptureUnavailableNotice, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
@@ -81,6 +82,8 @@ function ForgotStep({
   onClose: () => void;
 }) {
   const t = useT();
+  // A phone with a screen lock may protect the restored wallet with it (docs/design/MOBILE-UNLOCK.md).
+  const phoneLock = useDeviceUnlock()?.available === true;
   switch (model.step) {
     case "loading":
     case "working":
@@ -155,6 +158,14 @@ function ForgotStep({
     case "newPassphrase":
       return (
         <>
+          {phoneLock && (
+            <>
+              <DashButton variant="filledBlue" size="large" fill data-testid="forgot-device-lock" onClick={() => void model.useDeviceLock()}>
+                {t("onboarding.device.use")}
+              </DashButton>
+              <p className="sheet-text">{t("onboarding.device.orPassphrase")}</p>
+            </>
+          )}
           <NewPassphraseForm
             testId="forgot-new"
             error={model.error}

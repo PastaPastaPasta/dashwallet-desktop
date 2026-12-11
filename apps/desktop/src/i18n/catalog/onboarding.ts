@@ -98,6 +98,7 @@ export const onboarding = {
     orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
     recoveryNote: "If this phone's screen lock is removed or the app is deleted, only your recovery phrase restores the wallet.",
     noLock: "This phone has no screen lock. Set a PIN, pattern or password in the phone's settings to protect the wallet with it, or choose a passphrase below.",
+    unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase below.",
   },
   passphrase: {
     title: "Choose a passphrase",
@@ -253,6 +254,7 @@ export const onboarding = {
       device_unlock_timeout: "The phone's prompt closed before it was answered. Try again.",
       device_unlock_failed: "The phone's secure storage did not respond. Try again.",
       device_unlock_not_protected: "This wallet is not protected by the phone's lock. Enter its passphrase.",
+      device_unlock_required: "This wallet unlocks with the phone's lock, not a typed passphrase.",
       device_protected_backup: "This wallet is protected by this phone's lock, so a backup file of it could be opened only on this phone. Your recovery phrase is its backup. Add a passphrase in Security to make backup files.",
     },
     compat: {
