@@ -268,7 +268,7 @@ test("Pay username suggestions and FoundUser send-request line keep the username
     },
     [USERNAME, SELF_USERNAME],
   );
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("sidebar-pay").click();
   const input = page.getByTestId("pay-address");
   await input.fill("rc");
   const popover = page.getByTestId("pay-recipient-popover");
