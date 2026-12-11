@@ -753,10 +753,15 @@
   background: var(--dw-role-accent-tint);
 }
 
-/* A short screen (an SE, 360 × 640) keeps Review above the keypad with no scrolling. */
+/* A short screen (an SE, 360 × 640) keeps Review above the keypad with no scrolling, and as much of
+   the form as fits over it. */
 @media (max-height: 700px) {
   [data-layout="compact"] .amount-key {
     height: 46px;
+  }
+
+  [data-layout="compact"] .pay-amount-main {
+    padding-top: 0;
   }
 }
 
@@ -1700,7 +1705,7 @@
   margin-block: var(--dw-space-l);
 }
 
-[data-layout="compact"] [data-testid="request-facts"] :is([data-testid="request-uri"], [data-testid="request-amount-value"]) {
+[data-layout="compact"] [data-testid="request-facts"] :is([data-testid="request-uri"], [data-testid="request-amount-value"], [data-testid="request-address"]) {
   display: none;
 }
 

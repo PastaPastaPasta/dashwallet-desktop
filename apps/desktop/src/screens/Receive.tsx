@@ -523,6 +523,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
+        <AddressCopy address={request.address} testId="request-copy-address" addressTestId="request-address-text" />
         <div className="request-share receive-primary">
           <ShareButton
             testId="request-share"
