@@ -101,6 +101,71 @@ export function useBackHandler(active: boolean, onBack: () => void, { page = fal
   }, [active, page]);
 }
 
+// ------------------------------------------------------------------ sub-pages
+
+// A page within a tab's page (a contact's profile over the contact list): it takes back like an
+// overlay, and the top bar shows back and its title as for a pushed page. The last one opened is
+// the one on top.
+type SubPage = { title: string };
+let subPages: SubPage[] = [];
+const subWatchers = new Set<() => void>();
+const subChanged = () => {
+  for (const w of subWatchers) w();
+};
+
+/** Opens a sub-page on top of those open; returns its entry. */
+export function openSubPage(title: string): SubPage {
+  const e = { title };
+  subPages = [...subPages, e];
+  subChanged();
+  return e;
+}
+
+export function closeSubPage(e: SubPage) {
+  subPages = subPages.filter((x) => x !== e);
+  subChanged();
+}
+
+/** Renames an open sub-page where it stands in the stack. */
+export function renameSubPage(e: SubPage, title: string) {
+  if (e.title === title) return;
+  e.title = title;
+  subChanged();
+}
+
+/** The title of the sub-page on top, or `null` when none is open. */
+export const subPageTitle = (): string | null => subPages.at(-1)?.title ?? null;
+
+/** While `open`, the page shows a sub-page titled `title`, which back (`onBack`) closes. */
+export function useSubPage(open: boolean, title: string, onBack: () => void) {
+  useBackHandler(open, onBack, { page: true });
+  const entry = useRef<SubPage | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const e = openSubPage(title);
+    entry.current = e;
+    return () => {
+      entry.current = null;
+      closeSubPage(e);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (entry.current) renameSubPage(entry.current, title);
+  }, [title]);
+}
+
+/** `subPageTitle`, rendering again as it changes. */
+export function useSubPageTitle(): string | null {
+  return useSyncExternalStore(
+    (w) => {
+      subWatchers.add(w);
+      return () => void subWatchers.delete(w);
+    },
+    subPageTitle,
+    () => null,
+  );
+}
+
 // A screen that covers the pages (the lock screen, onboarding) keeps back away from the pages under
 // it: only its own sheets, or its own steps, take back; with none, back leaves the app.
 let suspended = 0;

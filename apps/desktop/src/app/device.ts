@@ -32,6 +32,10 @@ export interface DeviceCapabilities {
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
+  /** A desktop's screen to read a QR code from (the OS region picker); a phone has none. */
+  screenCapture: boolean;
+  /** Clipboard text can be read on request (Paste beside a field). */
+  pasteText: boolean;
   /** A file manager the app can show a folder in, and folders the user browses (a computer). */
   fileManager: boolean;
   /** The app can start with the user's session (a computer's login items). */
@@ -74,6 +78,8 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** The clipboard's text (a native clipboard plugin). */
+  pasteText?(): Promise<string>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
   /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
@@ -103,7 +109,7 @@ function osFromAgent(agent: string, touchPoints: number): DeviceOs {
 }
 
 /** The facts the web view itself can tell, before (or without) a native bridge. */
-export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints">>): DeviceInfo {
+export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints" | "clipboard">>): DeviceInfo {
   const params = new URLSearchParams(search);
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
@@ -120,6 +126,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       nativeScan: false,
       biometrics,
       systemBack: mobile,
+      screenCapture: !mobile,
+      pasteText: typeof nav?.clipboard?.readText === "function",
       fileManager: !mobile,
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
@@ -130,9 +138,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   };
 }
 
-/** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
-export function fromNative(info: NativeInfo): DeviceInfo {
-  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...info.capabilities } };
+/** dw-app's `device_info`, in the renderer's shape. What the shell does not report (the web view's
+ * own clipboard, `pasteText`; the biometric facts, lane N1b's) comes from `web`, the web view's facts. */
+export function fromNative(info: NativeInfo, web: DeviceCapabilities): DeviceInfo {
+  return { os: info.os, mobile: info.mobile, capabilities: { ...web, biometrics: false, ...info.capabilities } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -176,7 +185,7 @@ export function installDeviceBridge(next: DeviceBridge) {
 export async function installNativeDevice(inApp: boolean): Promise<void> {
   if (!inApp) return;
   try {
-    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo())));
+    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), bridge.info.capabilities)));
   } catch (e) {
     console.warn("device_info failed; using the web view's facts", e);
   }
@@ -210,6 +219,16 @@ export const device = {
       return true;
     } catch {
       return false;
+    }
+  },
+  /** The clipboard's text, `null` when there is none or it may not be read. */
+  async pasteText(): Promise<string | null> {
+    if (!bridge.info.capabilities.pasteText) return null;
+    try {
+      const text = bridge.pasteText ? await bridge.pasteText() : await nav!.clipboard!.readText();
+      return text.trim() || null;
+    } catch {
+      return null;
     }
   },
   /** The status bar's icon colour for the page under it; remembered in `<html data-status-bar>`. */

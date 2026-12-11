@@ -15,8 +15,8 @@ import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
-  // A phone keeps the backup inside the app and hands a copy to the share sheet (dw-app `backup_wallet`).
-  backedUp: (path: string) => (device.info.capabilities.fileManager ? `The backup was written to ${path}.` : "The backup was saved in the app, and a copy went to where you chose to keep it."),
+  // A phone keeps the backup inside the app and offers a copy to the share sheet (dw-app `backup_wallet`).
+  backedUp: (path: string) => (device.info.capabilities.fileManager ? `The backup was written to ${path}.` : "The backup was saved in the app and offered to the share sheet, to keep a copy elsewhere."),
   backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */
@@ -44,7 +44,7 @@ export const FilesText = {
   exported: (keys: number, path: string) =>
     device.info.capabilities.fileManager
       ? `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`
-      : `${keys} keys were exported to where you chose. Keep that file safe: it holds your private keys.`,
+      : `${keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.`,
   exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
   /** D30: a lower count deletes files at once. */
   keepTitle: "Delete automatic backups?",

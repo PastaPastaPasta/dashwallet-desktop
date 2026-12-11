@@ -10,6 +10,8 @@ import "./styles/compact.css";
 import "./styles/compact-core.css";
 import "./styles/compact-datalist.css";
 import "./styles/compact-more.css";
+import "./styles/compact-dashpay.css";
+import "./styles/compact-money.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";

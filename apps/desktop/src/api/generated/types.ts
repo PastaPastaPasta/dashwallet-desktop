@@ -1268,6 +1268,10 @@ fileManager: boolean,
  */
 launchAtLogin: boolean,
 /**
+ * A screen region to read a QR code from (a computer's).
+ */
+screenCapture: boolean,
+/**
  * The app updates itself (otherwise an app store does).
  */
 selfUpdate: boolean, };

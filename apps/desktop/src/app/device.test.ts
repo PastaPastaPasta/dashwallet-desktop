@@ -33,6 +33,12 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
     expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
   });
+
+  it("offers the screen-capture QR source on a desktop only", () => {
+    expect(webDeviceInfo(MAC, "").capabilities.screenCapture).toBe(true);
+    expect(webDeviceInfo(IPHONE, "").capabilities.screenCapture).toBe(false);
+    expect(webDeviceInfo(MAC, "?device=android").capabilities.screenCapture).toBe(false);
+  });
 });
 
 describe("fromNative", () => {
@@ -51,8 +57,9 @@ describe("fromNative", () => {
         fileManager: false,
         launchAtLogin: false,
         selfUpdate: false,
+        screenCapture: false,
       },
-    });
-    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false } });
+    }, webDeviceInfo(ANDROID, "", { clipboard: { readText: async () => "" } as unknown as Clipboard }).capabilities);
+    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false, pasteText: true, screenCapture: false } });
   });
 });

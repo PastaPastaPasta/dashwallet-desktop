@@ -12,6 +12,7 @@ import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
@@ -131,13 +132,13 @@ export function ClaimScreen({
           {problem}
         </p>
       )}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
         ))}
-      </div>
+      </ActionBar>
     </section>
   );
 }
@@ -204,7 +205,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
         </p>
       )}
       <ErrorLine wiz={wiz} inputs={inputs} />
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -218,7 +219,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {CLAIM_COPY.confirm.claim}
         </DashButton>
-      </div>
+      </ActionBar>
       <GrantSheet grants={wiz.grants} />
     </section>
   );

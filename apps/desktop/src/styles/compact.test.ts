@@ -40,6 +40,13 @@ describe("the compact stylesheets", () => {
   it("include every area's compact-<area>.css", () => {
     expect(FILES).toContain("compact.css");
     expect(FILES).toContain("compact-core.css");
+    expect(FILES).toContain("compact-dashpay.css");
+    expect(FILES).toContain("compact-money.css");
+  });
+
+  it("are each imported after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    for (const f of FILES) expect(main.indexOf(`./styles/${f}`), f).toBeGreaterThanOrEqual(main.indexOf("./styles/compact.css"));
   });
 
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {

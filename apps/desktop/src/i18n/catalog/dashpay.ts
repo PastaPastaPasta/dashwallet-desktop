@@ -1120,4 +1120,9 @@ export const dashpay = {
       clipboardFailed: "DashPay Desktop couldn't read the clipboard. Paste the link into the field instead.",
     },
   },
+  /** Phone-only labels for controls a phone adds around DashPay's screens. */
+  mobile: {
+    /** Shows the private-funding checks folded under the Join page's readiness summary. */
+    readinessDetails: "What was checked",
+  },
 } as const satisfies Tree;

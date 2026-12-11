@@ -364,6 +364,54 @@ impl Shell {
     }
 }
 
+/// The first link a phone app was handed, by which path ([`launch_duplicate`]).
+pub struct FirstLink(Mutex<Option<(String, LinkSource, std::time::Instant)>>);
+
+impl FirstLink {
+    pub const fn new() -> Self {
+        FirstLink(Mutex::new(None))
+    }
+}
+
+impl Default for FirstLink {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The link that launches an Android app can reach it twice, through the
+/// deep-link plugin's event (`opened`) and its `get_current` (`launch`), in
+/// either order: the second copy, by the other path within a few seconds,
+/// is a duplicate. A repeat by the same path is a new click.
+pub fn launch_duplicate(first: &FirstLink, url: &str, source: LinkSource) -> bool {
+    launch_duplicate_at(first, url, source, std::time::Instant::now())
+}
+
+fn launch_duplicate_at(
+    first: &FirstLink,
+    url: &str,
+    source: LinkSource,
+    now: std::time::Instant,
+) -> bool {
+    const WINDOW: std::time::Duration = std::time::Duration::from_secs(10);
+    let mut first = first.0.lock().unwrap_or_else(|e| e.into_inner());
+    match &*first {
+        None => {
+            *first = Some((url.to_owned(), source, now));
+            false
+        }
+        Some((seen, by, at)) => {
+            let duplicate =
+                seen == url && *by != source && now.saturating_duration_since(*at) < WINDOW;
+            if duplicate {
+                // Settled: later clicks of the same link are new ones.
+                *first = Some((String::new(), source, *at));
+            }
+            duplicate
+        }
+    }
+}
+
 /// The shell's state from Tauri's managed state.
 pub fn shell<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<Shell>> {
     app.try_state::<Arc<Shell>>().map(|s| Arc::clone(&s))
@@ -590,6 +638,59 @@ mod tests {
         for route in routes {
             assert_eq!(text.lines().filter(|l| *l == route).count(), 200, "{route}");
         }
+    }
+
+    #[test]
+    fn a_launch_link_counts_once_whichever_path_comes_first() {
+        let start = std::time::Instant::now();
+        let secs = std::time::Duration::from_secs;
+        for (one, two) in [
+            (LinkSource::Opened, LinkSource::Launch),
+            (LinkSource::Launch, LinkSource::Opened),
+        ] {
+            let first = FirstLink::new();
+            assert!(!launch_duplicate_at(&first, "dash:y1", one, start));
+            assert!(launch_duplicate_at(&first, "dash:y1", two, start + secs(1)));
+            // Settled: the same link again, either way, is a new click.
+            assert!(!launch_duplicate_at(
+                &first,
+                "dash:y1",
+                one,
+                start + secs(2)
+            ));
+            assert!(!launch_duplicate_at(
+                &first,
+                "dash:y1",
+                two,
+                start + secs(3)
+            ));
+        }
+        let first = FirstLink::new();
+        assert!(!launch_duplicate_at(
+            &first,
+            "dash:y1",
+            LinkSource::Opened,
+            start
+        ));
+        // Twice by the same path, or too late, or another link: no duplicate.
+        assert!(!launch_duplicate_at(
+            &first,
+            "dash:y1",
+            LinkSource::Opened,
+            start + secs(1)
+        ));
+        assert!(!launch_duplicate_at(
+            &first,
+            "dash:y2",
+            LinkSource::Launch,
+            start + secs(1)
+        ));
+        assert!(!launch_duplicate_at(
+            &first,
+            "dash:y1",
+            LinkSource::Launch,
+            start + secs(11)
+        ));
     }
 
     #[test]
