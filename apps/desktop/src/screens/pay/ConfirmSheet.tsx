@@ -659,7 +659,7 @@ export function ConfirmSheet({
             </DashButton>
           )}
           {actions.send && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-countdown={countdown > 0 && !busy ? countdown : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
                 : contact?.acceptsToo

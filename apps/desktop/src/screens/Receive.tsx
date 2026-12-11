@@ -12,7 +12,7 @@ import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQ
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { device } from "../app/device";
-import { FoldOnPhone, PhoneOnly } from "../components/adaptive";
+import { FoldOnPhone, CompactOnly } from "../components/adaptive";
 import { AmountInput } from "../components/AmountInput";
 import { AmountText, DashButton } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
@@ -124,9 +124,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" />
           </div>
           {typeof user === "string" && (
-            <PhoneOnly>
+            <CompactOnly>
               <p className="receive-username verbatim" data-testid="receive-username">{`@${user}`}</p>
-            </PhoneOnly>
+            </CompactOnly>
           )}
         </>
       )}
@@ -378,14 +378,14 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
-      <PhoneOnly>
+      <CompactOnly>
         <div className="request-share">
           <CopyDashButton variant="tintedBlue" data-testid="request-copy-link" text={request.uri}>
             {t("receive.sheet.copyLink")}
           </CopyDashButton>
           <ShareButton testId="request-share" title={title} text={request.uri} />
         </div>
-      </PhoneOnly>
+      </CompactOnly>
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
           <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />

@@ -1,0 +1,475 @@
+/* Polish across the phone screens: rules that make one screen match the others (the shared row,
+   button and sheet patterns), and the screens the earlier passes left as a window shrunk to fit.
+   Every rule is scoped to the compact layout, imported after every other compact-*.css. */
+
+/* ------------------------------------------------------------------ transaction details */
+
+/* The value at the price of the day leads the line under the amount, on its own line; the status
+   pill and the date follow, with no separator dot between them. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-fiat-then {
+  order: -2;
+  flex-basis: 100%;
+  text-align: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-status > *::before {
+  content: none;
+}
+
+/* Abandon and Resend are rare: a grouped card of their own at the foot of the sheet, after the
+   details, each a row in the settings' pattern (the destructive one in red text, no outline). */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions {
+  order: 1;
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) {
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) > .dash-button {
+  justify-content: flex-start;
+  min-height: 50px;
+  padding-inline: var(--dw-layout-card-padding);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) > .dash-button + .dash-button {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* ------------------------------------------------------------------ send */
+
+/* A picked address that does not fit reads as its start and its end around an ellipsis while the
+   field is not being edited; the field keeps the whole text (and takes the tap) underneath. */
+[data-layout="compact"] .pay-recipient-control.is-picked {
+  position: relative;
+}
+
+[data-layout="compact"] .pay-recipient-control.is-picked:has(> .pay-recipient-short) > input {
+  color: transparent;
+}
+
+[data-layout="compact"] .pay-recipient-short {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(var(--compact-tap) + var(--dw-space-xs));
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--dw-space-m);
+  overflow: hidden;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* What the amount can be: the spendable line on one line, what is still pending on its own. */
+[data-layout="compact"] .pay-amount-main :is(.pay-available, .pay-available-pending) {
+  display: block;
+}
+
+[data-layout="compact"] .pay-amount-main .pay-available-dot {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the review sheet */
+
+/* A phone's confirmation: the amount and its value large, then one grouped card of facts in the
+   key-value pattern of a transaction's details, the recipient first and in full, the total last
+   and strongest. Every note, the passphrase and Send's countdown stay as the window has them. */
+[data-layout="compact"] .sheet[data-testid="pay-confirm"] {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .confirm .card-l1 {
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .confirm-summary {
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .confirm-summary > .confirm-fiat {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .confirm-summary > .confirm-question {
+  margin-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .confirm .detail-list {
+  padding: 0 var(--dw-space-m);
+  border-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .confirm .detail-row {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--dw-space-m);
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"] .confirm .detail-label {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .confirm .detail-value {
+  min-width: 0;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: end;
+}
+
+[data-layout="compact"] .confirm .detail-value > .confirm-fiat {
+  font-size: var(--dw-type-footnote-size);
+}
+
+/* Who is paid reads first and whole: the label over the full address, which wraps at any point. */
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) > .detail-value {
+  text-align: start;
+}
+
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"]) .address-full {
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  word-break: break-all;
+}
+
+[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value) {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] .confirm-fiat {
+  font-weight: var(--dw-type-body-weight);
+}
+
+/* Send waits out its countdown: the button fills as it does, and its text still counts. */
+[data-layout="compact"] .confirm [data-testid="pay-confirm-send"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+[data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--dw-role-accent-tint-strong);
+  transform-origin: left center;
+  animation: polish-countdown 3s linear both;
+}
+
+[data-layout="compact"][dir="rtl"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
+  transform-origin: right center;
+}
+
+@keyframes polish-countdown {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
+    animation: none;
+    transform: none;
+    background: transparent;
+  }
+}
+
+/* While the keypad is up the amount block tightens, so From stays in view over the keypad on a
+   360 × 740 screen: the label and the gaps give way, the amount stays large. */
+[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) {
+  padding-block: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) .amount-entry input {
+  min-height: 52px;
+  line-height: 52px;
+}
+
+[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
+  min-height: 0;
+}
+
+[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) {
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-feedback {
+  height: auto;
+}
+
+[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-feedback .is-resting {
+  display: none;
+}
+
+[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ Transfer */
+
+/* From and To are one grouped card of two rows in Send's From pattern (the end's name at the
+   start, the balance and its amount at the end, a chevron), the swap button on the line between
+   them. Cancel is the sheet's close and back, as on the review. */
+[data-layout="compact"] .transfer-ends {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-inline: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet[data-testid="transfer-sheet"] {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .transfer-end {
+  position: relative;
+  align-items: flex-end;
+  gap: 0;
+  min-height: 64px;
+  justify-content: center;
+  padding: var(--dw-space-s) calc(16px + var(--dw-space-s)) var(--dw-space-s) 6.5em;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: end;
+}
+
+[data-layout="compact"] .transfer-end + .transfer-swap + .transfer-end {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .transfer-end::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-block-start: 2px solid var(--dw-role-text-tertiary);
+  border-inline-end: 2px solid var(--dw-role-text-tertiary);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+[data-layout="compact"][dir="rtl"] .transfer-end::after {
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+[data-layout="compact"] .transfer-end[aria-expanded="true"]::after {
+  transform: translateY(-75%) rotate(135deg);
+}
+
+[data-layout="compact"] .transfer-end-label {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  max-width: 6em;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+  transform: translateY(-50%);
+}
+
+[data-layout="compact"] .transfer-end[aria-expanded="true"] > .transfer-end-label {
+  color: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .transfer-end > .transfer-end-balance {
+  align-self: flex-end;
+  min-block-size: 0;
+}
+
+[data-layout="compact"] .transfer-end-pool {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .transfer-end > .field-hint {
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .transfer-swap {
+  position: absolute;
+  inset-inline-start: calc(6.5em - 36px - var(--dw-space-s));
+  top: 50%;
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-card);
+  color: var(--dw-role-accent);
+  transform: translateY(-50%);
+}
+
+/* The swap's press reaches 44 pt around its 36 pt circle. */
+[data-layout="compact"] .transfer-swap::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+[data-layout="compact"] .transfer-picker-item {
+  min-height: var(--compact-tap);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"] .sheet-actions > .dash-button-tintedGray[data-testid="transfer-cancel"] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ welcome */
+
+/* One brand element: the app's mark over its name. The wordmark and network capsule in the header
+   give way while the network picker is on the screen, which says the network itself. */
+[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-testid="onboarding-network"]) .onboarding-brand {
+  display: none;
+}
+
+/* The mark, the name and the line sit in the upper middle; the choices at the foot, under the thumb. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .onboarding-actions {
+  margin-top: auto;
+  padding-top: var(--dw-space-xl);
+}
+
+/* Once a network is open the choice is quiet: under the two buttons, one centred line (the name
+   of the control and the two segments) and its explanation, both small. A first run, whose
+   buttons wait for the choice, keeps it above them. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) {
+  order: 1;
+  margin-top: var(--dw-space-m);
+  text-align: center;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .onboarding-advanced {
+  order: 2;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) > .settings-row {
+  justify-content: center;
+  gap: var(--dw-space-s);
+  min-height: var(--compact-tap);
+  padding: 0;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-row-title {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .segment {
+  min-height: 40px;
+  padding-inline: var(--dw-space-m);
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-hint {
+  max-width: 34ch;
+  margin-inline: auto;
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+}
+
+/* ------------------------------------------------------------------ onboarding steps */
+
+/* Back is the app's chevron, as on every pushed page, its name kept for a screen reader. */
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"] {
+  position: relative;
+  width: var(--compact-tap);
+  min-width: var(--compact-tap);
+  height: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+}
+
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  border-block-end: 2.2px solid var(--dw-role-text-link);
+  border-inline-start: 2.2px solid var(--dw-role-text-link);
+  transform: translate(-30%, -50%) rotate(45deg);
+}
+
+[data-layout="compact"][dir="rtl"] .onboarding-header [data-testid="onboarding-back"]::before {
+  transform: translate(-70%, -50%) rotate(-45deg);
+}
+
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+  background: var(--dw-role-accent-tint);
+}
+
+/* A passphrase form followed by Advanced: the form's own parts join the step's column, so its
+   submit pins to the foot of the screen under the thumb with Advanced above it. */
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) {
+  display: contents;
+}
+
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) > .dash-button[type="submit"] {
+  order: 1;
+  margin-top: auto;
+}
+
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) + .onboarding-advanced {
+  margin-bottom: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ shared controls */
+
+/* A segmented control's chosen segment stands above its track in dark too (the card colour sits
+   below the track's tint there, so the chosen one read as the unchosen). */
+[data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+  }
+}

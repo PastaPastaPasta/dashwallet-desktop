@@ -12,7 +12,7 @@ import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/gener
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { CompactOnly } from "../../components/CompactOnly";
+import { CompactOnly } from "../../components/adaptive";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";

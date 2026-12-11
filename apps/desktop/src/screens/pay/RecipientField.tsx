@@ -5,7 +5,8 @@ import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { PhoneOnly } from "../../components/adaptive";
+import { CompactOnly } from "../../components/adaptive";
+import { middleTruncate } from "../../components/detail";
 import { CameraIcon, QrSources } from "../../components/qrSources";
 import { ScanScreen } from "../../components/ScanScreen";
 import { device } from "../../app/device";
@@ -78,6 +79,7 @@ export function RecipientField({
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
   const phone = useCompact();
   const [scanning, setScanning] = useState(false);
+  const [focused, setFocused] = useState(false);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
@@ -319,6 +321,7 @@ export function RecipientField({
                 onText(e.target.value);
               }}
               onFocus={() => {
+                setFocused(true);
                 if ((search || fallbackMatched) && popup === null) setPopup("search");
                 else if (phone && text.trim() === "" && popup === null) setPopup("contacts");
               }}
@@ -330,10 +333,18 @@ export function RecipientField({
                 void scanner.imageFile(file);
               }}
               onKeyDown={onKey}
+              onBlur={() => setFocused(false)}
             />
           )}
+          {(address || external) && !focused && (
+            <CompactOnly>
+              <bdi className="pay-recipient-short" dir="ltr" aria-hidden="true">
+                {middleTruncate(text.trim(), 10)}
+              </bdi>
+            </CompactOnly>
+          )}
           {!selectedUser && !address && !external && (
-            <PhoneOnly>
+            <CompactOnly>
               <span className="pay-recipient-tools">
                 {device.info.capabilities.pasteText && (
                   <button type="button" className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteIn()}>
@@ -344,7 +355,7 @@ export function RecipientField({
                   <CameraIcon />
                 </button>
               </span>
-            </PhoneOnly>
+            </CompactOnly>
           )}
           {(address || external || selectedUser) && (
             <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
@@ -359,7 +370,7 @@ export function RecipientField({
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
             {browsing && (
-              <PhoneOnly>
+              <CompactOnly>
                 <div className="pay-recipient-shortcuts">
                   <button type="button" className="pay-shortcut" data-testid="pay-shortcut-address-book" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); onAddressBook(); }}>
                     <ShortcutIcon kind="book" />
@@ -372,7 +383,7 @@ export function RecipientField({
                     </button>
                   )}
                 </div>
-              </PhoneOnly>
+              </CompactOnly>
             )}
             {hasOptions && <div
               id={`${id}-options`}
