@@ -5,7 +5,7 @@ import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from ".
 import { lockGeneration } from "../../api/lockGate";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpendable } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
-import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
+import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -1892,7 +1892,7 @@ function SentUnrecordedView({ txid, known, inFlight = false, onBack }: { txid: s
       )}
       <div className="dex-actions">
         <DashButton variant="tintedGray" data-testid="dex-sell-sent-back" disabled={inFlight} onClick={onBack}>{t("dex.sent.back")}</DashButton>
-        <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity", { detail: txid })}>
+        <DashButton variant="tintedBlue" size="small" onClick={() => openActivity({ detail: txid })}>
           {t("dex.sent.showTransaction")}
         </DashButton>
       </div>

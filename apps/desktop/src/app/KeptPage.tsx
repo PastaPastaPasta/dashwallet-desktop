@@ -1,6 +1,6 @@
 import { Activity, memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { SheetLayer } from "../components/sheet";
+import { dropSelectionIn, SheetLayer } from "../components/sheet";
 
 /** A box a page renders into, out of the document while another page shows. It remembers where
  * its scrollers were, since a box taken out of the document loses its scroll offsets. */
@@ -50,6 +50,9 @@ function Attach({ page, sheets, slot, layer, onDrop }: Placement) {
       // A sheet open as the page goes (a link, a menu, a lock) holds a flow tied to the page being
       // shown, such as a payment being sent: that page is not kept, and starts over when opened.
       const modal = page.el.querySelector(MODAL) !== null || sheets.el.querySelector(MODAL) !== null;
+      // A caret left in nodes taken out of the document aborts WebKitGTK's web process (sheet.tsx).
+      dropSelectionIn(page.el, document.getSelection());
+      dropSelectionIn(sheets.el, document.getSelection());
       page.el.remove();
       sheets.el.remove();
       if (modal) drop.current();

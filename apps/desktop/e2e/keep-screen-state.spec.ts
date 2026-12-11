@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { Route } from "../src/api/generated/types";
 import { fixtureUrl, selectWallet, trackPageErrors } from "./helpers";
 import { PAYEE } from "./wallet";
 
@@ -57,4 +58,45 @@ test("another wallet starts Send over", async ({ page }) => {
   await selectWallet(page, { index: 1 });
   await selectWallet(page, { index: 0 });
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+const shell = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+
+async function reviewPayment(page: Page) {
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.25");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+}
+
+test("Send left by a menu while its confirmation is open starts over", async ({ page }) => {
+  await open(page);
+  await reviewPayment(page);
+  await shell(page, "home");
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await shell(page, "pay");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+});
+
+test("Send left after its confirmation closed keeps the form", async ({ page }) => {
+  await open(page);
+  await reviewPayment(page);
+  await page.getByTestId("pay-confirm").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await shell(page, "home");
+  await shell(page, "pay");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
+});
+
+test("Home's See all opens the whole history, without the search left on Activity", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sidebar-activity").click();
+  const search = page.getByTestId("tx-search").locator("input");
+  await search.fill("zzz-no-such-payment");
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("history-header").getByRole("button").click();
+  await expect(search).toHaveValue("");
 });

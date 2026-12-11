@@ -75,7 +75,8 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const broadcasts = useRef(new Set<Promise<unknown>>());
   /** Bumped by `close`: a write queued under an older generation is cancelled. */
   const generation = useRef(0);
-  /** The hook's page is gone (between the unmount cleanup and a remount, as StrictMode does). */
+  /** The hook's page is gone or hidden (between the cleanup and a remount or a show, as StrictMode
+   * and a kept page do). */
   const disposed = useRef(false);
   /** Payments started from this draft that have not settled (`own`). */
   const owners = useRef(0);

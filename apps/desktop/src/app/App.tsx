@@ -147,6 +147,7 @@ function WalletChrome({
   const { network } = launch;
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
+  const activityLinks = useUi((s) => s.activityLinks);
   const explore = useUi((s) =>
     s.prefs.giftCardsNetworks.includes(network.dirName)
     || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
@@ -200,7 +201,8 @@ function WalletChrome({
       );
     }
     // Wallet pages start over for another wallet: no address, filter or form state of the last one
-    // survives a switch (U-03 D24). Pay keys its form inside (Routes.tsx).
+    // survives a switch (U-03 D24). Pay keys its form inside (Routes.tsx). An entry that opens a fresh
+    // Activity starts the whole page over, its scroll position too.
     if (r === "home") return <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
     if (r === "pay") return <PayPage walletId={wallet.walletId} network={network} />;
     if (r === "receive") return <ReceivePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
@@ -217,12 +219,15 @@ function WalletChrome({
     // sends a link or a menu that opened it home. The page stays while Auto has no answer yet.
     if (r === "masternodes" && (masternodesItem.shown || !masternodesItem.settled)) return <MasternodesPage key={wallet.walletId} wallet={wallet} network={network} />;
     if (r === "masternodes") return r === route ? <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} /> : null;
-    return <Transactions key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
+    return <Transactions key={`${wallet.walletId}:${activityLinks}`} walletId={wallet.walletId} network={network} onOpen={open} />;
   };
   // Every page opened stays mounted, hidden, so leaving one and coming back finds it as it was.
-  const [kept, setKept] = useState<Route[]>([]);
-  const pages = kept.includes(route) ? kept : [...kept, route];
-  if (pages !== kept) setKept(pages);
+  // Another wallet's pages are not kept (U-03 D24).
+  const keptFor = wallet?.walletId ?? null;
+  const [kept, setKept] = useState<{ wallet: string | null; routes: Route[] }>({ wallet: keptFor, routes: [] });
+  const sameWallet = kept.wallet === keptFor ? kept.routes : kept.routes.filter((r) => !walletRoute(r));
+  const pages = sameWallet.includes(route) ? sameWallet : [...sameWallet, route];
+  if (pages !== kept.routes || kept.wallet !== keptFor) setKept({ wallet: keptFor, routes: pages });
 
 
   // The bell's popover once the main identity is known; before that the bell opens its page.
@@ -306,7 +311,7 @@ function WalletChrome({
       <div className="sheet-layer" ref={layerSet} inert={layerInert} />
       {/* Pages render into their own boxes, which only the shown one has in the document. */}
       {pages.map((r) => (
-        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => setKept((k) => k.filter((p) => p !== r))}>
+        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }))}>
           <ErrorBoundary
             scope={`screen:${r}`}
             resetKeys={[r === route, wallet?.walletId ?? null]}

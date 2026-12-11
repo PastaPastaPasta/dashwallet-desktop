@@ -80,6 +80,8 @@ export interface UiState {
   dexOrderId: string | null;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
+  /** Counts the entries that opened a fresh Activity (openActivity). */
+  activityLinks: number;
   contactPrefill: ContactPrefill | null;
   /** Coin Selection's "Pay with these coins" (U-05 D19): the `txid:vout` keys Pay ▸ To an
    * address starts with, under Advanced on "Selected coins". */
@@ -187,6 +189,7 @@ let state: UiState = {
   dexPrefill: null,
   dexOrderId: null,
   payLinks: 0,
+  activityLinks: 0,
   contactPrefill: null,
   payCoins: null,
   payContact: null,
@@ -267,9 +270,10 @@ export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
   navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
 }
 
-/** Opens Activity on the whole history: an entry that points at a transaction drops a route filter. */
-export function openActivity(patch: Pick<Partial<UiState>, "detail"> = {}) {
-  navigate("activity", { activityFilter: null, ...patch });
+/** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
+ * the user left on it; `detail` opens a transaction over it. */
+export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityFilter"> = {}) {
+  navigate("activity", { activityFilter: null, activityLinks: ui.get().activityLinks + 1, ...patch });
 }
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
