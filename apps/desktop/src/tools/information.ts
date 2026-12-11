@@ -17,6 +17,10 @@ export interface InfoRow {
   ltr?: true;
   /** A file system path: shown only where the device shows paths (`capabilities.fileManager`). */
   path?: true;
+  /** Nothing to show here, only why (a full node's figure, no local address): a phone leaves it out. */
+  missing?: true;
+  /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test"). */
+  phoneValue?: string;
 }
 
 export interface InfoSection {
@@ -77,7 +81,8 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
   const fullNode = (value: number | null, show: (v: number) => string): string | [string, string] =>
     value === null ? [NONE, t("tools.information.requiresFullNode")] : show(value);
   const row = (title: string, value: string | [string, string]): InfoRow =>
-    typeof value === "string" ? { title, value } : { title, value: value[0], note: value[1] };
+    typeof value === "string" ? { title, value } : { title, value: value[0], note: value[1], missing: true };
+  const kind = info.network.kind;
   const lock = info.bestChainlock;
   return [
     {
@@ -95,7 +100,10 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       id: "network",
       title: t("tools.information.sections.network"),
       rows: [
-        row(t("tools.information.rows.networkName"), networkName(info.network)),
+        {
+          ...row(t("tools.information.rows.networkName"), networkName(info.network)),
+          ...(kind === "mainnet" || kind === "testnet" ? { phoneValue: t(`network.${kind}`) } : {}),
+        },
         row(
           t("tools.information.rows.connections"),
           t("tools.information.connectionsValue", {
@@ -104,7 +112,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
             outCount: String(info.connectionsOut),
           }),
         ),
-        row(t("tools.information.rows.localAddresses"), info.localAddresses.length ? info.localAddresses.join(", ") : NONE),
+        info.localAddresses.length ? row(t("tools.information.rows.localAddresses"), info.localAddresses.join(", ")) : { ...row(t("tools.information.rows.localAddresses"), NONE), missing: true },
       ],
     },
     {

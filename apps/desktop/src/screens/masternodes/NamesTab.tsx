@@ -9,6 +9,7 @@ import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { CopyIconButton } from "../../components/copy";
+import { DetailPane } from "../../components/DetailPane";
 import { nodeName, type NodeNames } from "../../governance/model";
 import {
   contestChip,
@@ -145,17 +146,19 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                   </section>
                 </div>
                 {current && (
-                  <NamePane
-                    contest={current}
-                    names={data}
-                    nodeNames={nodeNames}
-                    watchOnly={wallet.watchOnly}
-                    now={now}
-                    onVote={() => {
-                      setSelected(current.label);
-                      setVoteOn({ contest: current, names: data });
-                    }}
-                  />
+                  <DetailPane chosen={selected === current.label} title={<span className="verbatim">{current.label}</span>} testId="name-detail-sheet" onClose={() => setSelected(null)}>
+                    <NamePane
+                      contest={current}
+                      names={data}
+                      nodeNames={nodeNames}
+                      watchOnly={wallet.watchOnly}
+                      now={now}
+                      onVote={() => {
+                        setSelected(current.label);
+                        setVoteOn({ contest: current, names: data });
+                      }}
+                    />
+                  </DetailPane>
                 )}
               </div>
             )}

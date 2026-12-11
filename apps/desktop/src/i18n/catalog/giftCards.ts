@@ -42,6 +42,7 @@ export const giftCards = {
   card: "Gift card",
   value: "Card value ({currency})",
   chooseValue: "Select an amount",
+  "chooseValue@mobile": "Choose the card's value to go on.",
   range: "From {min} to {max}",
   amountProblem: {
     invalid: "Enter the amount as a number.",
@@ -51,6 +52,14 @@ export const giftCards = {
     whole: "Enter a whole amount, without cents.",
   },
   quote: "Get payment quote",
+  "quote@mobile": "Continue to payment",
+  /** Phone: under the amounts, what happens after Continue to payment. */
+  how: {
+    title: "How it works",
+    pay: "You pay with Dash from this wallet.",
+    code: "The card's code shows up in My gift cards once it's ready.",
+    use: "Use it in the store or online, like any gift card.",
+  },
   gettingQuote: "Getting quote…",
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",

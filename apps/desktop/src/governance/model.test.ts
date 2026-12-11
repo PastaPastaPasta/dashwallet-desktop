@@ -147,6 +147,17 @@ describe("the clock card", () => {
     const first: GovernanceInfo = { ...INFO, clock: { ...INFO.clock, lastSuperblock: 0 } };
     expect(clockView(first, NOW, L).labels[0]).toBe("cycle start");
   });
+
+  it("puts the last payout before the next one when the payout's estimate is already past", () => {
+    // Two months after the estimate: a tip that lags the clock.
+    const late = NOW + 60 * 24 * 3600;
+    const [last, , next] = clockView(INFO, late, L).labels;
+    expect(next).toBe("Oct 10");
+    expect(last).toBe("Sep 11 · last payout");
+    // Seconds before an estimate with thousands of blocks still to come: the same.
+    const nearly = INFO.clock.superblockEta - 10;
+    expect(clockView(INFO, nearly, L).labels[0]).toBe("Sep 11 · last payout");
+  });
 });
 
 describe("the budget card", () => {

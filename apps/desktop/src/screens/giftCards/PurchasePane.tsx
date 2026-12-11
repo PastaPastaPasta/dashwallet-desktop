@@ -5,6 +5,7 @@ import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccoun
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
+import { CompactOnly } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
@@ -750,6 +751,18 @@ export function PurchasePane({
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
           {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
+
+          {/* A phone's page has the room: what happens after the button, in three lines. */}
+          <CompactOnly>
+            <section className="gift-how" aria-label={t("giftCards.how.title")} data-testid="gift-how">
+              <h3 className="gift-how-title">{t("giftCards.how.title")}</h3>
+              <ol className="gift-how-steps">
+                <li>{t("giftCards.how.pay")}</li>
+                <li>{t("giftCards.how.code")}</li>
+                <li>{t("giftCards.how.use")}</li>
+              </ol>
+            </section>
+          </CompactOnly>
 
           <ActionBar className="action-bar-inline">
           <DashButton
