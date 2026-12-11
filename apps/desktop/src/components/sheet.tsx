@@ -14,6 +14,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { sheetOpened } from "./sheetOrder";
@@ -161,6 +162,10 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  // System back (Android back, iOS edge swipe) closes the sheet, or does nothing while it is held open.
+  useBackHandler(true, () => {
+    if (closable) onClose();
+  });
   useEffect(() => {
     if (!layer) return;
     hold(1);

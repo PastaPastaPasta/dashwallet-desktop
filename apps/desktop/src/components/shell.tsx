@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { useBackHandler } from "../app/navigation";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
@@ -98,7 +99,7 @@ export function sidebarItems(joined: boolean, explore: boolean, masternodesShown
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
-const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
+export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
 export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
   const t = useT();
@@ -185,7 +186,7 @@ function SidebarTooltip({ children }: { children: string }) {
   return <span className="sidebar-tooltip" role="tooltip" aria-hidden="true">{children}</span>;
 }
 
-function LockIcon() {
+export function LockIcon() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
       <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
@@ -194,7 +195,7 @@ function LockIcon() {
   );
 }
 
-function BellIcon() {
+export function BellIcon() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
       <path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13L5 14Z" />
@@ -294,7 +295,7 @@ function WalletMenuItem({
   );
 }
 
-function WalletSwitcher({
+export function WalletSwitcher({
   wallets,
   current,
   chip,
@@ -322,6 +323,9 @@ function WalletSwitcher({
     setFocusTarget(target);
     setOpen(true);
   }, []);
+
+  // System back (compact layout) folds the menu first.
+  useBackHandler(open, () => close({ refocus: false }));
 
   const currentId = current?.walletId ?? null;
   const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;

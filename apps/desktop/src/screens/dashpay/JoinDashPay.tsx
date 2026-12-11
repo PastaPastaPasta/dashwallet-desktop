@@ -12,6 +12,7 @@ import type { NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../ap
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
@@ -306,7 +307,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                 {model.shortfall}
               </p>
             )}
-            <div className="join-actions">
+            <ActionBar className="join-actions">
               <DashButton
                 variant="filledBlue"
                 data-testid="join-create"
@@ -330,7 +331,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               <DashButton variant="tintedBlue" data-testid="join-invitation" onClick={() => setSheet("invitation")}>
                 {CLAIM_COPY.paste.open}
               </DashButton>
-            </div>
+            </ActionBar>
           </>
         )}
         {model.kind === "watchOnly" && (

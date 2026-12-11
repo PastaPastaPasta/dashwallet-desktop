@@ -3,6 +3,7 @@
 // (`LockModel`), For mixing only and Forgot passphrase. The unlock sheet (D12) asks for the full
 // unlock from mixing only with the same model and copy.
 
+import { useBackSuspended } from "../app/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
@@ -116,6 +117,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
   const mixingContinues = useLockStatus().data?.mixingContinues === true;
   const model = useLockModel(useBackend());
+  // System back leaves the app from the lock screen; the pages it hides never take it.
+  useBackSuspended(true);
   const [passphrase, setPassphrase] = useState("");
   const [mixingOnly, setMixingOnly] = useState(false);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
@@ -161,6 +164,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             aria-label={t("lock.passphrase")}
             placeholder={t("lock.passphrase")}
             autoComplete="current-password"
+            enterKeyHint="go"
             autoFocus
             value={passphrase}
             disabled={blocked}

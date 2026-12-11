@@ -3,6 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
+import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/types";
@@ -62,6 +63,15 @@ export function Onboarding({
   // captures (D15, D27).
   const protection = useSecretScreen();
   const ready = protection === "on" || protection === "unavailable";
+  // System back (compact layout) steps back through the flow, or closes Add Wallet at Welcome;
+  // the pages under the flow never take it.
+  useBackSuspended(true);
+  const stepsBack = ready && BACK_STEPS.has(step);
+  useBackHandler(!inert && (stepsBack || (step === "welcome" && onCancel !== null)), () => {
+    if (model.busy) return;
+    if (BACK_STEPS.has(model.step)) model.back();
+    else onCancel?.();
+  });
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);

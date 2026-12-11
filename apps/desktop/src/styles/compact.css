@@ -1,0 +1,1155 @@
+/* The compact (phone) layout. Every rule here starts with `[data-layout="compact"]`, which
+   app/layout.ts sets on <html> below the compact width token: none of it can reach a regular
+   window, so the desktop layout is exactly app.css's (checked by compact.test.ts). Values come
+   from tokens, as in app.css. Safe areas come from env(), the keyboard from the visual viewport
+   (`interactive-widget=resizes-content` in index.html). */
+
+[data-layout="compact"] {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* Pages, cards and sheets take the phone's margins; every rule that reads these follows. */
+  --dw-layout-page-padding-h: var(--dw-layout-compact-page-padding-h);
+  --dw-layout-page-padding-top: var(--dw-space-s);
+  --dw-layout-section-gap: var(--dw-space-xl);
+  --dw-layout-card-padding: var(--dw-space-l);
+  --shell-content-left: 0px;
+  --compact-gutter-start: max(var(--dw-layout-page-padding-h), var(--safe-left));
+  --compact-gutter-end: max(var(--dw-layout-page-padding-h), var(--safe-right));
+  --compact-tap: var(--dw-layout-touch-target-min);
+  --compact-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* The app ends at the keyboard's top edge while it is open (app/layout.ts). */
+[data-layout="compact"] .app {
+  height: calc(100% - var(--keyboard-inset, 0px));
+}
+
+/* With the keyboard up the tab bar steps aside: the field and its action get the room. */
+[data-layout="compact"][style*="--keyboard-inset"] .tab-bar {
+  display: none;
+}
+
+[data-layout="compact"] body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on
+   focus (index.html also caps the zoom, as a native app has none). A field styled larger keeps its size. */
+:where([data-layout="compact"]) :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  font-size: max(var(--dw-type-callout-size), 1em);
+}
+
+/* No hover on touch: a pressed state instead, quick and subtle. */
+[data-layout="compact"] :is(button, [role="button"], a):active:not(:disabled) {
+  transition: none;
+}
+
+[data-layout="compact"] :is(.page, .home-scroll, .sheet-body) {
+  scrollbar-gutter: auto;
+  overscroll-behavior-y: contain;
+}
+
+/* ------------------------------------------------------------------ shell */
+
+[data-layout="compact"] .app-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+[data-layout="compact"] .app-body > main {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] .compact-topbar {
+  position: relative;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: minmax(var(--compact-tap), auto) minmax(0, 1fr) minmax(var(--compact-tap), auto);
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  box-sizing: content-box;
+  height: var(--dw-layout-compact-top-bar-height);
+  padding: var(--safe-top) max(var(--dw-space-s), var(--safe-right)) 0 max(var(--dw-space-s), var(--safe-left));
+  background: var(--dw-role-canvas);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .compact-topbar:not([data-pushed]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline-start: max(var(--dw-space-m), var(--safe-left));
+}
+
+/* Home's bar is the top of its blue band: one surface from the status bar down to the balance. */
+[data-layout="compact"] .compact-topbar[data-hero] {
+  background: var(--dw-role-hero);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .compact-topbar-start {
+  display: flex;
+  min-width: 0;
+}
+
+[data-layout="compact"] .compact-topbar-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .compact-topbar-title {
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+[data-layout="compact"] .compact-icon-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+
+[data-layout="compact"] .compact-icon-button:active {
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+}
+
+[data-layout="compact"] .compact-icon-button .toolbar-icon {
+  width: 22px; /* the phone's 22 pt bar glyph */
+  height: 22px;
+}
+
+[data-layout="compact"] .compact-icon-button .toolbar-badge {
+  top: var(--dw-space-xs);
+  inset-inline-end: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .compact-back {
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .compact-back-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The wallet switcher as the bar's leading title: avatar, name, chevron; its menu a sheet-like card. */
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger {
+  min-height: var(--compact-tap);
+  max-width: 100%;
+  padding-inline: var(--dw-space-xxs) var(--dw-space-s);
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 14%, transparent);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .compact-topbar .toolbar-wallet-switcher {
+  min-width: 0;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  inset-inline: max(var(--dw-space-s), var(--safe-left)) max(var(--dw-space-s), var(--safe-right));
+  top: calc(var(--safe-top) + var(--dw-layout-compact-top-bar-height));
+  width: auto;
+  max-height: calc(100dvh - var(--safe-top) - var(--dw-layout-compact-top-bar-height) - var(--compact-chrome-bottom) - var(--dw-space-xl));
+  overflow-y: auto;
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .wallet-menu-item {
+  min-height: var(--compact-tap);
+}
+
+/* The tab bar: four destinations and the money button raised in the middle, above the home indicator. */
+[data-layout="compact"] .tab-bar {
+  grid-area: 2 / 1;
+  position: relative;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  box-sizing: content-box;
+  height: var(--dw-layout-tab-bar-height);
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  border-top: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .tab-bar-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xxxs);
+  min-width: 0;
+  padding: var(--dw-space-xxs) 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .tab-bar-item[aria-current="page"] {
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .tab-bar-item:active .tab-bar-icon {
+  transform: scale(var(--dw-motion-nav-press-scale));
+}
+
+[data-layout="compact"] .tab-bar-icon-wrap {
+  position: relative;
+  display: grid;
+}
+
+[data-layout="compact"] .tab-bar-icon {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dw-motion-hover);
+}
+
+[data-layout="compact"] .tab-bar-icon .is-filled {
+  fill: currentColor;
+}
+
+[data-layout="compact"] .tab-bar-icon .is-bold {
+  stroke-width: 2.3;
+}
+
+[data-layout="compact"] .tab-bar-badge {
+  position: absolute;
+  top: calc(-1 * var(--dw-space-xxs));
+  inset-inline-start: 60%;
+}
+
+[data-layout="compact"] .tab-bar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dw-type-caption2-size);
+  font-weight: var(--dw-type-caption1-medium-weight);
+  line-height: var(--dw-type-caption2-line);
+}
+
+[data-layout="compact"] .tab-bar-centre {
+  display: grid;
+  place-items: center;
+}
+
+[data-layout="compact"] .tab-bar-money {
+  display: grid;
+  place-items: center;
+  width: 56px; /* the raised centre button: the tab bar's height */
+  height: 56px;
+  margin-top: calc(-1 * var(--dw-space-l));
+  padding: 0;
+  border: 4px solid var(--dw-role-card);
+  border-radius: 50%;
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  box-shadow: var(--dw-shadow-floating);
+  transition: transform var(--dw-motion-hover);
+}
+
+[data-layout="compact"] .tab-bar-money:active {
+  transform: scale(var(--dw-motion-press-scale));
+}
+
+[data-layout="compact"] .tab-bar-money svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------ the money actions */
+
+[data-layout="compact"] .money-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-layout="compact"] .money-action {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: 64px; /* icon 44 + 10 above and below */
+  padding: var(--dw-space-sm) var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+}
+
+[data-layout="compact"] .money-action:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .money-action-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  border-radius: 50%;
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .money-action-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .money-action-icon.is-send {
+  background: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .money-action-icon.is-receive {
+  background: var(--dw-role-success);
+}
+
+[data-layout="compact"] .money-action-icon.is-scan {
+  background: var(--dw-role-text-primary);
+  color: var(--dw-role-card);
+}
+
+[data-layout="compact"] .money-action-icon.is-swap {
+  background: var(--dw-role-warning);
+}
+
+[data-layout="compact"] .money-action-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .money-action-title {
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+[data-layout="compact"] .money-action-hint {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+/* ------------------------------------------------------------------ pages */
+
+[data-layout="compact"] .page-column {
+  padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+/* A page stacked on a tab has no tab bar under it: its end clears the home indicator. */
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > main .page-column {
+  padding-bottom: calc(var(--dw-layout-section-gap) + var(--safe-bottom));
+}
+
+/* A tab's root shows its title large; a page stacked on it names itself in the top bar instead,
+   so its own heading stays for assistive tech and focus only. */
+[data-layout="compact"] .top-intro {
+  padding-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .top-intro-title {
+  font-size: var(--dw-type-title1-size);
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
+}
+
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro:not(:has(.top-intro-actions)) {
+  padding: 0;
+}
+
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro:has(.top-intro-actions) {
+  padding-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .top-intro-actions {
+  justify-content: flex-start;
+}
+
+/* More lists Settings' and Tools' tabs one by one, and the top bar names the open one. */
+[data-layout="compact"] :is(.page-settings, .page-tools) .page-column > .tabs {
+  display: none;
+}
+
+/* Tabs scroll sideways inside their own strip instead of wrapping into rows. */
+[data-layout="compact"] .tabs {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] .tab {
+  flex: none;
+  min-height: 36px;
+}
+
+/* ------------------------------------------------------------------ sheets: bottom sheets */
+
+[data-layout="compact"] .sheet-scrim {
+  place-items: end stretch;
+  padding: calc(var(--safe-top) + var(--dw-space-xxl)) 0 0;
+  animation: compact-fade var(--dw-motion-overlay) ease-out;
+}
+
+[data-layout="compact"] .sheet {
+  width: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: var(--dw-layout-compact-sheet-radius) var(--dw-layout-compact-sheet-radius) 0 0;
+  box-shadow: var(--dw-shadow-menu-card);
+  animation: compact-sheet-in 240ms var(--compact-ease);
+}
+
+[data-layout="compact"] .sheet-header {
+  position: relative;
+  height: 56px; /* 44 close target + the grabber above it */
+  padding: var(--dw-space-s) var(--dw-space-xs) 0;
+}
+
+[data-layout="compact"] .sheet-header::before {
+  content: "";
+  position: absolute;
+  top: var(--dw-space-xs);
+  left: 50%;
+  width: 36px; /* the OS grabber */
+  height: 5px;
+  border-radius: var(--dw-radius-grabber);
+  background: var(--dw-role-separator);
+  transform: translateX(-50%);
+}
+
+[data-layout="compact"] .sheet-title {
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+[data-layout="compact"] .sheet-body {
+  padding: 0 var(--compact-gutter-start) calc(var(--dw-space-l) + var(--safe-bottom)) var(--compact-gutter-end);
+}
+
+/* A sheet's actions stack full width, the confirming one on top, and stay above the home indicator. */
+[data-layout="compact"] .sheet-actions {
+  flex-direction: column-reverse;
+  flex-wrap: nowrap;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .sheet-actions .dash-button {
+  flex: none;
+  width: 100%;
+  min-height: 50px;
+}
+
+[data-layout="compact"] .sheet-actions-fit .dash-button {
+  white-space: normal;
+}
+
+@keyframes compact-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes compact-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] :is(.sheet, .sheet-scrim) {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ controls */
+
+[data-layout="compact"] .dash-button-large {
+  min-height: 50px;
+}
+
+[data-layout="compact"] .dash-button-medium {
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .dash-button-small {
+  min-height: 36px;
+}
+
+/* A small button keeps its size but takes a 44 pt press. */
+[data-layout="compact"] .dash-button-small {
+  position: relative;
+}
+
+[data-layout="compact"] .dash-button-small::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+/* ------------------------------------------------------------------ Home */
+
+/* One scroller: the band, the notices under it, then the cards and history. */
+[data-layout="compact"] .page-overview {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+[data-layout="compact"] .page-overview .home-scroll {
+  display: contents;
+}
+
+[data-layout="compact"] .page-overview .hero-band {
+  order: 1;
+  flex: none;
+}
+
+/* Under the band, room for the card's lower half, then the notices or the page's cards. */
+[data-layout="compact"] .page-overview {
+  --compact-under-card: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-space-xl));
+}
+
+[data-layout="compact"] .page-overview .home-notices {
+  order: 2;
+  flex: none;
+  max-block-size: none;
+  overflow: visible;
+  padding: 0 var(--compact-gutter-end) 0 var(--compact-gutter-start);
+  border: 0;
+  background: none;
+}
+
+[data-layout="compact"] .page-overview .home-notices:not(:empty) {
+  padding-top: var(--compact-under-card);
+}
+
+[data-layout="compact"] .page-overview .page-column {
+  order: 3;
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  padding-top: var(--compact-under-card);
+}
+
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
+  padding-top: var(--dw-layout-section-gap);
+}
+
+[data-layout="compact"] .hero-band,
+[data-layout="compact"] .hero-band:has(.hero-fiat) {
+  height: auto;
+  padding: 0 var(--compact-gutter-end) calc(var(--dw-layout-shortcut-icon-size) + var(--dw-space-l)) var(--compact-gutter-start);
+}
+
+[data-layout="compact"] .hero-amount {
+  font-size: 40px; /* the phone's balance: between title1 and largeTitle at 360 wide */
+  line-height: 48px;
+}
+
+[data-layout="compact"] .hero-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  flex-direction: row;
+  margin-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-divider {
+  display: none;
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-cell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  row-gap: var(--dw-space-xxxs);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-amounts {
+  align-items: flex-start;
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-title {
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-subtitle {
+  min-block-size: 0;
+}
+
+[data-layout="compact"] .hero-breakdown .breakdown-subtitle:empty {
+  display: none;
+}
+
+/* The action card straddles the band's lower edge, as on the phone wallets. */
+[data-layout="compact"] .shortcut-card {
+  position: absolute;
+  width: calc(100% - var(--compact-gutter-start) - var(--compact-gutter-end));
+  margin: 0;
+  transform: translate(-50%, 50%);
+}
+
+[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) {
+  background: var(--dw-role-accent-tint);
+}
+
+/* ------------------------------------------------------------------ More */
+
+[data-layout="compact"] .more-search {
+  position: relative;
+  margin-bottom: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .more-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: var(--dw-space-m);
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+[data-layout="compact"] .more-search-field {
+  width: 100%;
+  height: var(--compact-tap);
+  padding: 0 var(--dw-space-m) 0 calc(var(--dw-space-m) + 18px + var(--dw-space-s));
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+}
+
+[data-layout="compact"] .more-search-field::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .more-section + .more-section {
+  margin-top: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .more-section-title {
+  margin: 0 0 var(--dw-space-xs) var(--dw-space-l);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .more-group {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  list-style: none;
+}
+
+[data-layout="compact"] .more-group > li + li .more-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .more-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--dw-space-s) var(--dw-space-m) var(--dw-space-s) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+}
+
+[data-layout="compact"] .more-row:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .more-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px; /* the settings-row glyph tile */
+  height: 30px;
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .more-row-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .more-row-icon.is-blue {
+  background: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .more-row-icon.is-green {
+  background: var(--dw-role-success);
+}
+
+[data-layout="compact"] .more-row-icon.is-orange {
+  background: var(--dw-role-warning);
+}
+
+[data-layout="compact"] .more-row-icon.is-deep {
+  background: var(--dw-role-hero);
+}
+
+[data-layout="compact"] .more-row-icon.is-gray {
+  background: var(--dw-role-switch-off);
+}
+
+[data-layout="compact"] .more-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .more-row-title {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .more-row-hint {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .more-row-value {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dw-type-subhead-size);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .more-row-badge {
+  position: static;
+  flex: none;
+}
+
+[data-layout="compact"] .more-row-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .more-empty {
+  padding: var(--dw-space-xxl) var(--dw-space-l);
+  color: var(--dw-role-text-secondary);
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ onboarding and the lock screen */
+
+/* Onboarding fills the phone: no floating card, the brand at the top, the step's actions near the thumb. */
+[data-layout="compact"] .onboarding {
+  display: block;
+  padding: 0;
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .onboarding-panel {
+  width: 100%;
+  min-height: 100%;
+  padding: calc(var(--safe-top) + var(--dw-space-s)) var(--compact-gutter-end) calc(var(--dw-space-xl) + var(--safe-bottom)) var(--compact-gutter-start);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .onboarding-header {
+  grid-template-columns: 88px minmax(0, 1fr) 88px;
+  min-height: var(--compact-tap);
+  margin-bottom: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .onboarding-body {
+  flex: 1 1 auto;
+  gap: var(--dw-space-l);
+}
+
+[data-layout="compact"] .onboarding-title {
+  font-size: var(--dw-type-title1-size);
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
+}
+
+/* Welcome: the choices sit at the foot of the screen, under the text. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] .onboarding-actions {
+  margin-top: auto;
+}
+
+[data-layout="compact"] .onboarding-actions .dash-button {
+  min-height: 50px;
+}
+
+[data-layout="compact"] .lock-screen {
+  padding: var(--safe-top) var(--compact-gutter-end) var(--safe-bottom) var(--compact-gutter-start);
+  overflow-y: auto;
+}
+
+[data-layout="compact"] .lock-column {
+  width: 100%;
+  max-width: 400px; /* the field's width on a large phone */
+}
+
+/* Toasts sit above the tab bar and the home indicator. */
+[data-layout="compact"] .toast-stack {
+  bottom: calc(var(--dw-layout-tab-bar-height) + var(--safe-bottom) + var(--dw-space-l));
+  padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+[data-layout="compact"]:has(.action-bar) .toast-stack {
+  bottom: calc(var(--compact-chrome-bottom) + 88px); /* above the pinned action bar */
+}
+
+[data-layout="compact"]:not(:has(.tab-bar)) .toast-stack {
+  bottom: calc(var(--safe-bottom) + 88px); /* above a pinned primary action */
+}
+
+/* ------------------------------------------------------------------ shared pieces */
+
+[data-layout="compact"] .compact-topbar .wallet-menu {
+  min-width: 0;
+  max-width: none;
+}
+
+/* Detail lists stack each label over its value: a phone has no room for a label column. */
+[data-layout="compact"] .detail-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .detail-amount {
+  text-align: start;
+}
+
+/* Activity: the phone shows the list; the table is the desktop's Core view. Search on its own line,
+   the date and amount filters side by side under it, the type chips scrolling sideways. */
+[data-layout="compact"] [data-testid="tx-mode"] {
+  display: none;
+}
+
+[data-layout="compact"] .tx-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--dw-space-s);
+  width: 100%;
+}
+
+[data-layout="compact"] .tx-filter-row .search-field {
+  grid-column: 1 / -1;
+  height: 40px;
+}
+
+[data-layout="compact"] .tx-filter-row .filter-select {
+  min-width: 0;
+}
+
+[data-layout="compact"] .filter-chips {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+[data-layout="compact"] .filter-chip {
+  flex: none;
+  height: 34px;
+}
+
+/* My Profile: the avatar and name, then their actions in a row under them. */
+[data-layout="compact"] .profile-header {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+[data-layout="compact"] .profile-edit {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: none;
+  text-align: start;
+}
+
+/* Welcome: the greeting centres in the room above the choices. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] > :first-child {
+  margin-top: auto;
+}
+
+/* Marketplace: the search takes the line, its view switch goes under it. */
+[data-layout="compact"] .marketplace-toolbar {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"] .marketplace-toolbar .search-field {
+  flex: 1 1 100%;
+}
+
+/* A data table no card holds scrolls sideways in its own strip, never the page. */
+[data-layout="compact"] .data-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[data-layout="compact"] .segment {
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the action bar (components/ActionBar.tsx) */
+
+/* What sits under the page: the tab bar, else only the home indicator; with the keyboard up, the keyboard. */
+[data-layout="compact"] {
+  --compact-chrome-bottom: var(--safe-bottom);
+}
+
+[data-layout="compact"]:has(.tab-bar) {
+  --compact-chrome-bottom: calc(var(--dw-layout-tab-bar-height) + 1px + var(--safe-bottom));
+}
+
+[data-layout="compact"][style*="--keyboard-inset"] {
+  --compact-chrome-bottom: 0px;
+}
+
+[data-layout="compact"] .action-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  inset-inline: 0;
+  bottom: calc(var(--compact-chrome-bottom) + var(--keyboard-inset, 0px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: var(--dw-space-m) var(--compact-gutter-end) var(--dw-space-m) var(--compact-gutter-start);
+  border-top: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .action-bar > .dash-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+}
+
+[data-layout="compact"] .action-bar > :not(.dash-button) {
+  flex: 1 0 100%;
+  order: 1;
+}
+
+/* The page keeps its last lines clear of the pinned bar. */
+[data-layout="compact"] .app-body > main:has(.action-bar) > .page-column {
+  padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap)); /* one row of 50 pt buttons */
+}
+
+/* ------------------------------------------------------------------ page transitions */
+
+/* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
+[data-layout="compact"][data-nav="push"] .app-body > main:not(:has(.action-bar)) {
+  animation: compact-push 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="pop"] .app-body > main:not(:has(.action-bar)) {
+  animation: compact-pop 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="tab"] .app-body > main:not(:has(.action-bar)) {
+  animation: compact-fade 140ms ease-out;
+}
+
+@keyframes compact-push {
+  from {
+    opacity: 0.6;
+    transform: translateX(24%);
+  }
+}
+
+@keyframes compact-pop {
+  from {
+    opacity: 0.6;
+    transform: translateX(-16%);
+  }
+}
+
+[data-layout="compact"][dir="rtl"][data-nav] .app-body > main {
+  animation-name: compact-fade;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"][data-nav] .app-body > main {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Home's cards */
+
+/* A DashPay status card: its action under the text, beside the icon's column. */
+[data-layout="compact"] .dashpay-card {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+[data-layout="compact"] .dashpay-card-actions {
+  grid-column: 2;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-self: start;
+}
+
+/* ------------------------------------------------------------------ Send */
+
+/* Send fills the screen: no card around the form; its footer (fee, total, Review) is a full-width
+   bar pinned to the bottom, above the home indicator. */
+[data-layout="compact"] .pay-form.pay-panel {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .app-body > main.page-pay > .page-column {
+  padding-bottom: 0;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer {
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding: var(--dw-space-m) var(--compact-gutter-end) calc(var(--dw-space-m) + var(--safe-bottom)) var(--compact-gutter-start);
+  border-radius: 0;
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer .pay-footer-text {
+  text-align: start;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer > .dash-button {
+  min-height: 50px;
+  padding-inline: var(--dw-space-xxl);
+}
+
+/* The scan sources: no hairline when they wrap under the named ones. */
+[data-layout="compact"] .qr-sources.is-compact {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+[data-layout="compact"] .qr-sources.is-compact .dash-button {
+  min-width: 40px;
+}
+
+/* A short form still ends at the screen's foot: the column fills the page and the footer takes the rest. */
+[data-layout="compact"] .page-pay > .page-column {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+[data-layout="compact"] .page-pay > .page-column > :has(> .pay-panel) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+[data-layout="compact"] .page-pay .pay-form.pay-panel {
+  flex: 1 0 auto;
+  width: 100%;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer {
+  margin-top: auto;
+}

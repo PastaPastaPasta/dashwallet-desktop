@@ -12,6 +12,11 @@ import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
+import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
+import { MorePage } from "../screens/More";
+import { barSync } from "../format/syncItems";
+import { useCompact } from "./layout";
+import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
@@ -179,7 +184,7 @@ function WalletChrome({
         <div className="page-column">{walletsError}</div>
       </main>
     ));
-  let content;
+  let content: ReactNode;
   if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "swap" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace" || route === "walletConnect") {
     if (walletsBlocked) content = walletsBlocked;
     else if (!wallet)
@@ -246,30 +251,58 @@ function WalletChrome({
       : undefined;
   const joined = !sidebarJoins(dashpay.status);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  // Below the compact width a top bar and a tab bar stand in for the toolbar, sidebar and status bar
+  // (components/compactShell.tsx); the pages are the same.
+  const compact = useCompact();
+  const more = useUi((s) => s.more) && compact;
+  const stackDepth = usePageStack().length;
+  const [money, setMoney] = useState(false);
+  useEffect(() => {
+    if (!compact) setMoney(false);
+  }, [compact]);
+  const chip = chipState(dashpay.status, dashpay.main, registration);
+  if (more)
+    content = (
+      <MorePage
+        wallet={wallet}
+        joined={joined}
+        explore={explore}
+        walletConnect={walletConnect}
+        masternodes={masternodesItem}
+        canLock={canLock}
+        onLock={onLock}
+        mixingOnly={lock.data?.state === "unlockedMixingOnly"}
+        syncText={barSync(sync.data, syncItems).text}
+      />
+    );
   return (
     <>
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
       <div className="app-chrome" inert={inert}>
         <SheetLayer.Provider value={layer}>
-          <Toolbar
-            wallets={wallets.data ?? []}
-            wallet={wallet}
-            chip={chipState(dashpay.status, dashpay.main, registration)}
-            walletDashPay={walletDashPay}
-            unread={unread}
-            canLock={canLock}
-            onLock={onLock}
-            bellPanel={bellPanel}
-            bellOwner={bellOwner}
-          />
+          {compact ? (
+            <CompactTopBar wallets={wallets.data ?? []} wallet={wallet} chip={chip} walletDashPay={walletDashPay} unread={unread} />
+          ) : (
+            <Toolbar
+              wallets={wallets.data ?? []}
+              wallet={wallet}
+              chip={chip}
+              walletDashPay={walletDashPay}
+              unread={unread}
+              canLock={canLock}
+              onLock={onLock}
+              bellPanel={bellPanel}
+              bellOwner={bellOwner}
+            />
+          )}
           <div className="app-body">
-            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
+            {!compact && <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
             <ErrorBoundary
-              scope={`screen:${route}`}
-              resetKeys={[route, wallet?.walletId ?? null]}
+              scope={more ? "screen:more" : `screen:${route}`}
+              resetKeys={[route, wallet?.walletId ?? null, more]}
               fallback={({ error, componentStack, reset }) => (
                 <ScreenErrorFallback
-                  scope={`screen:${route}`}
+                  scope={more ? "screen:more" : `screen:${route}`}
                   error={error}
                   componentStack={componentStack}
                   onReload={() => {
@@ -289,6 +322,9 @@ function WalletChrome({
             >
               {content}
             </ErrorBoundary>
+            {compact ? (
+              stackDepth === 1 && <TabBar joined={joined} requests={dashpay.requests} moreBadge={masternodesItem.shown ? masternodesItem.badge : 0} onMoney={() => setMoney(true)} />
+            ) : (
             <StatusBar
               sync={sync.data}
               items={syncItems}
@@ -305,7 +341,9 @@ function WalletChrome({
                 ) : null
               }
             />
+            )}
           </div>
+          {money && compact && <MoneySheet swap onClose={() => setMoney(false)} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}

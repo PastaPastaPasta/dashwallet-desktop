@@ -1,0 +1,77 @@
+// The window's layout class, decided in this one place: `compact` below the compact width token
+// (a phone, or a narrow desktop window), `regular` otherwise. It is mirrored into
+// `<html data-layout>`, and every compact style keys off that attribute (styles/compact.css), so a
+// regular window never matches one. React reads it through `useCompact`.
+
+import { useSyncExternalStore } from "react";
+import { layout as tokens } from "../styles/tokens.generated";
+
+export type LayoutClass = "compact" | "regular";
+
+/** Below this width the window lays out as a phone. */
+export const COMPACT_MAX_WIDTH = tokens.compactMaxWidth;
+export const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH - 0.02}px)`;
+
+const media = typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia(COMPACT_QUERY);
+const listeners = new Set<() => void>();
+
+export const layoutClass = (): LayoutClass => (media?.matches ? "compact" : "regular");
+
+function mirror() {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (layoutClass() === "compact") root.dataset.layout = "compact";
+  else delete root.dataset.layout;
+}
+
+media?.addEventListener("change", () => {
+  mirror();
+  for (const l of listeners) l();
+});
+
+/** Sets `<html data-layout>` before the first render, so no frame draws the other layout. */
+export function installLayoutClass() {
+  mirror();
+}
+
+export function subscribeLayout(l: () => void): () => void {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+}
+
+export function useCompact(): boolean {
+  return useSyncExternalStore(subscribeLayout, () => layoutClass() === "compact", () => false);
+}
+
+/** The on-screen keyboard's height as `--keyboard-inset` on <html> (0 when closed), from the visual
+ * viewport: the compact shell shrinks by it, so a pinned action and the focused field stay above the
+ * keyboard on iOS too, whose web view lays out under it. A field that gains focus scrolls into view
+ * once the keyboard has opened. */
+export function installKeyboardInset(win: Window = window) {
+  const viewport = win.visualViewport;
+  if (!viewport) return;
+  const root = win.document.documentElement;
+  let inset = 0;
+  const update = () => {
+    // Under 80 px is a browser bar or rounding, not a keyboard.
+    const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
+    // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
+    const value = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
+    if (value === inset) return;
+    inset = value;
+    if (value) root.style.setProperty("--keyboard-inset", `${value}px`);
+    else root.style.removeProperty("--keyboard-inset");
+    if (value) revealFocus(win.document);
+  };
+  viewport.addEventListener("resize", update);
+  viewport.addEventListener("scroll", update);
+  win.document.addEventListener("focusin", () => {
+    if (inset) win.requestAnimationFrame(() => revealFocus(win.document));
+  });
+}
+
+function revealFocus(doc: Document) {
+  if (layoutClass() !== "compact") return;
+  const el = doc.activeElement;
+  if (el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]")) el.scrollIntoView({ block: "center", behavior: "auto" });
+}

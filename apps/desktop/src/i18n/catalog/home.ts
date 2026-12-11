@@ -117,6 +117,7 @@ export const home = {
     receive: "Receive",
     send: "Send",
     backup: "Back up",
+    scan: "Scan",
   },
   backupReminder: {
     title: "Back up your wallet",

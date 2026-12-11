@@ -67,6 +67,8 @@ export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } |
 
 export interface UiState {
   route: Route;
+  /** The compact layout's More hub covers the route (app/navigation.ts); every navigation closes it. */
+  more: boolean;
   /** Cleared by every navigation that doesn't set it. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
@@ -76,6 +78,8 @@ export interface UiState {
   dexPrefill: DexPrefill | null;
   /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
   dexOrderId: string | null;
+  /** Pay opens with its camera scanner (the compact layout's Scan action); Pay clears it once open. */
+  payScan: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   contactPrefill: ContactPrefill | null;
@@ -178,11 +182,13 @@ function savedSidebarCollapsed(): boolean {
 
 let state: UiState = {
   route: "home",
+  more: false,
   activityFilter: null,
   payPrefill: null,
   payRequest: null,
   dexPrefill: null,
   dexOrderId: null,
+  payScan: false,
   payLinks: 0,
   contactPrefill: null,
   payCoins: null,
@@ -231,7 +237,7 @@ export const ui = {
 
 /** A view holding unsaved work (DP4-03 D11): asked before `navigate` leaves for `route`; `true`
  * when it holds the navigation, which it runs with `go` once the user agrees. */
-export type LeaveGuard = (route: Route, go: () => void) => boolean;
+export type LeaveGuard = (route: Route | "more", go: () => void) => boolean;
 let leaveGuard: LeaveGuard | null = null;
 
 /** Installs `guard` until the returned function removes it. */
@@ -250,14 +256,21 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
   // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
   // unless the caller names a contact or fills the form (openPayForm).
   const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, more: false, payScan: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
+}
+
+/** Opens the compact layout's More hub over the route, as `navigate` does: a view holding unsaved
+ * work is asked first. */
+export function openMore() {
+  const go = () => ui.set({ more: true, detail: null });
+  if (!leaveGuard?.("more", go)) go();
 }
 
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
-export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payScan"> = {}) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payScan: false, payLinks: ui.get().payLinks + 1, ...patch });
 }
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
