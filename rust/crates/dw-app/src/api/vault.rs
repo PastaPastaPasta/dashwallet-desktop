@@ -1619,12 +1619,14 @@ commands! {
             .await;
         match status {
             Ok(status) => {
-                // The secret still opens the vault: an "Add a passphrase" that kept its mark
-                // did not change it.
-                if let Err(e) = state
-                    .device
-                    .mark_superseding(session.data_dir(), SlotKind::Device, &slot, false)
-                    .await
+                // The secret still opens the vault as this session read it from disk: an "Add a
+                // passphrase" that kept its mark did not change it. After a write that may have
+                // landed, only the next session can tell.
+                if state.device.settled(&session).is_ok()
+                    && let Err(e) = state
+                        .device
+                        .mark_superseding(session.data_dir(), SlotKind::Device, &slot, false)
+                        .await
                 {
                     tracing::warn!(error = %e, "the device-unlock slot stays marked");
                 }
@@ -1647,6 +1649,7 @@ commands! {
         let new = Zeroizing::new(new_passphrase.into_bytes());
         let session = state.session().await?;
         let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
         let dir = session.data_dir().to_owned();
         let was_marked = state.device.mark_superseding(&dir, SlotKind::Device, &slot, true).await?;
@@ -1655,6 +1658,7 @@ commands! {
             Err(e) => {
                 let e = AppError::from(e);
                 if may_have_written(&e) {
+                    state.device.hold_unsettled(&session);
                     return Err(e);
                 }
                 if !was_marked

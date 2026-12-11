@@ -6442,6 +6442,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.device_unlock_failed",
   "app.device_unlock_not_protected",
   "app.device_unlock_required",
+  "app.device_unlock_restart",
   "app.device_protected_backup",
   "invalid_config",
   "invalid_argument",

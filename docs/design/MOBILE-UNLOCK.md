@@ -209,7 +209,11 @@ shared `open_slot_b`, so there is one implementation.
   change is refused without a write. Only the index's own slot can be marked
   (a recovery's previous slot is refused), and a device unlock, which holds
   the change lock from its read to its unlock, clears a mark the vault has
-  just disproved. A refused secret whose slot is marked
+  just disproved, but not in a session whose "Add a passphrase" failed in a
+  way that may have written the file: that session still holds the old
+  passphrase in memory, so the mark waits for the next one, and "Add a
+  passphrase" and the device create and recovery are refused
+  (`app.device_unlock_restart`) until then. A refused secret whose slot is marked
   is stale (an "Add a passphrase" that stopped before it removed the slot):
   dw-app removes the slot, under the change lock and only if the index still
   names it, and answers `app.device_unlock_not_protected`, so the wallet
@@ -223,7 +227,11 @@ shared `open_slot_b`, so there is one implementation.
   offered, and the read reports what went wrong.
 - A corrupt index, or one naming a label that is not ours, is reported as
   `key lost`. A recovery onto the device lock over such an index puts its
-  bytes back if the recovery doesn't happen. It is never ignored, so the wallet does not silently become a
+  bytes back if the recovery doesn't happen. Disclosed limit: if the app is
+  killed during that recovery's prompt or vault write, the pending entry
+  replaces the unreadable bytes and the old vault reads as a passphrase
+  wallet whose passphrase nobody knows; its device key was already lost, and
+  the recovery phrase still restores it. It is never ignored, so the wallet does not silently become a
   passphrase wallet.
 - The file is written owner-only (`dw_fs::create_new_owner_only`), synced,
   and renamed into place; the directory is synced after the rename.

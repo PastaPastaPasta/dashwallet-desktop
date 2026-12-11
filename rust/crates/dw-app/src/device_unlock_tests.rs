@@ -438,6 +438,15 @@ fn add_passphrase_marks_its_slot_before_the_vault_changes() {
         "storage",
     );
     assert_eq!(index(&demo).unwrap()["superseding"], true);
+    // This session still holds the old passphrase: its unlock proves nothing about the file.
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+    assert_eq!(index(&demo).unwrap()["superseding"], true);
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "other", "prompt": prompt() }),
+        "app.device_unlock_restart",
+    );
 
     demo.ok("close_network", json!({}));
     demo.open();
