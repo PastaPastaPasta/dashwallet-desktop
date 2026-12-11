@@ -20,7 +20,7 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useDeviceUnlock, useDeviceUnlockPending } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
@@ -131,14 +131,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
   const deviceUnlock = useDeviceUnlock();
+  const unlockPending = useDeviceUnlockPending();
   const deviceLock = deviceUnlock?.protected === true;
   const keyLost = deviceLock && deviceUnlock?.keyLost === true;
   const offered = useRef(false);
   // A passphrase wallet with biometric unlock on (Settings ▸ Security): Face ID or the fingerprint
   // releases the vault's own biometric key, under the same lockout and rules as a typed passphrase.
   const biometric = !deviceLock && deviceUnlock?.biometricUnlock === true && (device.info.capabilities.biometrics || deviceUnlock.biometrics);
-  // A phone with a biometric unlock keeps its keyboard down until the field is tapped.
-  const keyboardWaits = biometric && device.info.mobile;
+  // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
+  // does a phone that has not yet heard whether it has one.
+  const keyboardWaits = device.info.mobile && (biometric || unlockPending);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;

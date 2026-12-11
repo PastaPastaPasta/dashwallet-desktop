@@ -279,8 +279,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoiceVerifiable: !order.paid && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
-          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid" }
-          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null }] : [],
+          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null }
+          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" } }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
@@ -438,6 +438,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
+        barcode: order.paid ? { format: "qr", content: "FIXTURE-CTX-CODE" } : null,
       };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),

@@ -84,6 +84,11 @@ pub fn run() {
         super::notices::follow_discreet(&shell);
     }
     links(&handle);
+    // What an earlier run handed the share sheet (an export) goes now that
+    // no receiving app can still be reading it.
+    if let Ok(cache) = handle.path().app_cache_dir() {
+        let _ = std::fs::remove_dir_all(cache.join("share"));
+    }
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -132,7 +137,7 @@ fn links(app: &AppHandle<Wry>) {
         let (shortcuts, links): (Vec<_>, Vec<_>) = urls
             .into_iter()
             .map(String::from)
-            .filter(|u| !seen_at_launch(u))
+            .filter(|u| !super::launch_duplicate(&LAUNCH_LINK, u, source))
             // Scan is iOS's own link: Pay ▸ To an address, ready for a QR code.
             .map(|u| match u.trim_end_matches('/') {
                 "dashwallet://shortcut/scan" => "dashwallet://scanqr".to_owned(),
@@ -161,25 +166,8 @@ fn links(app: &AppHandle<Wry>) {
     }
 }
 
-/// The link that launched the app reaches it twice on Android (the plugin's
-/// event as the web view loads, and `get_current`): the second one, within
-/// a few seconds of the first, is dropped. Later links, the same text
-/// included, are new clicks.
-fn seen_at_launch(url: &str) -> bool {
-    static FIRST: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
-    let mut first = FIRST.lock().unwrap_or_else(|e| e.into_inner());
-    match &*first {
-        Some((seen, at)) if seen == url && at.elapsed() < Duration::from_secs(10) => {
-            *first = None;
-            true
-        }
-        Some(_) => false,
-        None => {
-            *first = Some((url.to_owned(), Instant::now()));
-            false
-        }
-    }
-}
+/// The launch link's first delivery ([`super::launch_duplicate`]).
+static LAUNCH_LINK: super::FirstLink = super::FirstLink::new();
 
 /// The launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
 /// `UIApplicationShortcutItems`): Receive, Send and Scan.
@@ -235,11 +223,11 @@ fn suspended(app: &AppHandle<Wry>) {
         }
         // Back in front without a `Resumed` (iOS after Control Center): not a background.
         let device = app.clone();
-        let active = tauri::async_runtime::spawn_blocking(move || device.dw_device().foreground())
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or(false);
+        let active = tauri::async_runtime::spawn_blocking(move || {
+            device.dw_device().foreground().unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
         if active {
             let _ = BACKGROUND_SINCE.compare_exchange(since, 0, Ordering::SeqCst, Ordering::SeqCst);
             return;
@@ -356,6 +344,9 @@ impl NativeDevice for Phone {
         DeviceInfo {
             os: DeviceOs::current(),
             mobile: true,
+            text_scale: (self.native.text_scale > 0.0
+                && (self.native.text_scale - 1.0).abs() > 0.01)
+                .then_some(self.native.text_scale),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
@@ -373,7 +364,6 @@ impl NativeDevice for Phone {
                 paste_text: cfg!(target_os = "ios").then_some(true),
                 ..DeviceCapabilities::default()
             },
-            text_scale: self.native.text_scale,
         }
     }
 
@@ -475,6 +465,11 @@ impl NativeDevice for Phone {
             PermissionState::Denied => NotificationPermission::Denied,
             _ => NotificationPermission::Prompt,
         })
+    }
+
+    fn foreground(&self) -> bool {
+        // An answer the plugin cannot give counts as not in front.
+        self.app.dw_device().foreground().unwrap_or(false)
     }
 
     fn notify(&self, title: &str, body: &str) -> DeviceResult<()> {

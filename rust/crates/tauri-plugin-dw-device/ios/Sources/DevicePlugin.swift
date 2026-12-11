@@ -247,8 +247,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   /// What this device has.
   @objc public func info(_ invoke: Invoke) {
     let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
-    // Dynamic Type: how much larger (or smaller) body text is than the default size.
-    let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100
+    // Dynamic Type against the default body size (17 pt).
+    let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17) / 17
     invoke.resolve([
       "haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera,
       "textScale": textScale,

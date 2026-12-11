@@ -66,6 +66,8 @@ pub struct DeviceCapabilities {
     pub file_manager: bool,
     /// The app can start with the user's session.
     pub launch_at_login: bool,
+    /// A screen region to read a QR code from (a computer's).
+    pub screen_capture: bool,
     /// The app updates itself (otherwise an app store does).
     pub self_update: bool,
     /// The web view reads clipboard text on request (Paste beside a field):
@@ -84,11 +86,10 @@ pub struct DeviceInfo {
     /// A phone or tablet build.
     pub mobile: bool,
     pub capabilities: DeviceCapabilities,
-    /// The OS text size as a factor of the default (iOS Dynamic Type), read
-    /// when the app starts; absent where the shell does not know it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The OS text size against its default, where it is not 1 (a phone's
+    /// accessibility setting, which its web view does not apply itself).
     #[ts(optional)]
-    pub text_scale: Option<f64>,
+    pub text_scale: Option<f32>,
 }
 
 impl DeviceInfo {
@@ -98,14 +99,15 @@ impl DeviceInfo {
         DeviceInfo {
             os,
             mobile: cfg!(mobile),
+            text_scale: None,
             capabilities: DeviceCapabilities {
                 screen_protection: matches!(os, DeviceOs::Macos | DeviceOs::Windows),
                 file_manager: cfg!(desktop),
-                launch_at_login: matches!(os, DeviceOs::Linux | DeviceOs::Windows),
+                launch_at_login: cfg!(desktop),
+                screen_capture: cfg!(desktop),
                 self_update: cfg!(desktop),
                 ..DeviceCapabilities::default()
             },
-            text_scale: None,
         }
     }
 }
@@ -209,6 +211,11 @@ pub trait NativeDevice: Send + Sync {
     fn notifications(&self, _ask: bool) -> DeviceResult<NotificationPermission> {
         unsupported()
     }
+    /// The app is in front and active (shell::notices, the background
+    /// Auto-Lock); the desktop's window always counts as in front.
+    fn foreground(&self) -> bool {
+        true
+    }
     /// Shows a notification now.
     fn notify(&self, _title: &str, _body: &str) -> DeviceResult<()> {
         unsupported()
@@ -234,7 +241,9 @@ mod tests {
         assert_eq!(info.os, DeviceOs::current());
         assert!(!info.mobile);
         let caps = info.capabilities;
-        assert!(caps.file_manager && caps.self_update);
+        assert!(
+            caps.file_manager && caps.self_update && caps.launch_at_login && caps.screen_capture
+        );
         assert!(!caps.haptics && !caps.share && !caps.native_scan && !caps.system_back);
         assert_eq!(
             caps.screen_protection,
@@ -251,14 +260,13 @@ mod tests {
         let json = serde_json::to_value(DeviceInfo {
             os: DeviceOs::Android,
             mobile: true,
+            text_scale: Some(1.3),
             capabilities: DeviceCapabilities {
                 native_scan: true,
                 ..Default::default()
             },
-            text_scale: Some(1.5),
         })
         .unwrap();
-        assert_eq!(json["textScale"], 1.5);
         assert_eq!(json["os"], "android");
         assert_eq!(json["capabilities"]["nativeScan"], true);
         assert_eq!(json["capabilities"]["fileManager"], false);

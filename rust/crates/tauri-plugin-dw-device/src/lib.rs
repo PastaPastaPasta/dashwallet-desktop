@@ -53,13 +53,15 @@ struct PingReply {
 
 /// What the device has, as the native side sees it.
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeInfo {
     /// A vibrator (Android) or a phone's Taptic Engine (iOS).
     pub haptics: bool,
     pub camera: bool,
-    /// The OS text size as a factor of the default (iOS Dynamic Type).
-    #[serde(default, rename = "textScale")]
-    pub text_scale: Option<f64>,
+    /// The OS text size against its default (Android's font scale, iOS's
+    /// Dynamic Type); 0 when the native side did not say.
+    #[serde(default)]
+    pub text_scale: f32,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).
