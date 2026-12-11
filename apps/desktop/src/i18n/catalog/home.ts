@@ -207,7 +207,7 @@ export const home = {
     seeAllShort: "See all",
     bip39Restored: "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   },
-  /** The Unfinished transfers sheet: a lock's transaction ID, copied. */
+  /** The pending transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },
   /** The banner when the network has upgraded past this version (a security notice). */
   advisory: {
