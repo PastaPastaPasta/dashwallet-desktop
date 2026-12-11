@@ -733,11 +733,11 @@
 }
 
 /* While the keyboard is up the brand steps aside, so the field and Unlock keep the room. */
-[data-layout="compact"][style*="--keyboard-inset"] .lock-column > :is(.lock-logo, .network-capsule) {
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .lock-column > :is(.lock-logo, .network-capsule) {
   display: none;
 }
 
-[data-layout="compact"][style*="--keyboard-inset"] .lock-column {
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .lock-column {
   padding-top: calc(var(--safe-top) + var(--dw-space-l));
 }
 
@@ -1100,10 +1100,10 @@
   font-size: var(--dw-type-body-size);
 }
 
-[data-layout="compact"][style*="--keyboard-inset"] .phrase-suggestions {
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions {
   position: fixed;
   inset-inline: 0;
-  bottom: var(--keyboard-inset);
+  bottom: var(--keyboard-inset, 0px);
   z-index: var(--z-popover);
   padding: var(--dw-space-xxs) var(--compact-gutter-end) var(--dw-space-xxs) var(--compact-gutter-start);
   border-top: 1px solid var(--dw-role-separator);

@@ -4,18 +4,13 @@
 //! go to the unified log, as tao sends them to logcat on Android. iOS
 //! otherwise drops them unless a debugger is attached.
 //!
-//! [`install`], the main web view's settings that Tauri's config lacks:
-//! - A swipe in from the left edge runs `history.back()`, which the
-//!   renderer's one guard entry turns into its own back (`installSystemBack`
-//!   in `app/navigation.ts`). WebKit's own back swipe stays off: it skips
-//!   entries a script pushed outside a tap, which the guard entry often is.
-//!   The swipe is a plain pan on the web view's parent that watches without
-//!   taking touches from the page; a UIScreenEdgePanGestureRecognizer there
-//!   never started.
-//! - The web view ends at the keyboard's top edge, as on Android
-//!   (`interactive-widget=resizes-content` in index.html). Left under the
-//!   keyboard, WebKit scrolls the whole document to show the field: the top
-//!   bar leaves the screen and a pinned action goes under the keyboard.
+//! [`install`], the main web view's settings that Tauri's config lacks (the
+//! back swipe and, on iOS 17+, the keyboard are tauri-plugin-dw-device's
+//! `DevicePlugin.swift`):
+//! - Before iOS 17 the web view ends at the keyboard's top edge, as on
+//!   Android (`interactive-widget=resizes-content` in index.html). Left under
+//!   the keyboard, WebKit scrolls the whole document to show the field: the
+//!   top bar leaves the screen and a pinned action goes under the keyboard.
 //! - Behind the page is the launch screen's colour (`LaunchBackground` in
 //!   `gen/apple/Assets.xcassets`, the renderer's canvas in light and dark),
 //!   not the white or black wry picks, so nothing flashes before it paints.
@@ -24,14 +19,13 @@ use std::ffi::{CString, c_void};
 use std::io::{BufRead as _, BufReader};
 use std::os::fd::AsRawFd as _;
 use std::ptr;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use objc2::encode::{Encode, Encoding};
-use objc2::rc::{Allocated, Retained};
+use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{AnyThread as _, class, define_class, msg_send, sel};
-use tauri::{AppHandle, Manager, WebviewWindow, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 /// Sends every line written to stdout or stderr to the unified log
 /// (`syslog`, which, unlike `NSLog`, never writes back to stderr), from a
@@ -78,8 +72,6 @@ fn log_bytes(line: Vec<u8>) {
     unsafe { libc::syslog(libc::LOG_NOTICE, c"%s".as_ptr(), line.as_ptr()) };
 }
 
-/// The window the back swipe goes back in.
-static MAIN: OnceLock<WebviewWindow<Wry>> = OnceLock::new();
 /// The main WKWebView, for the keyboard observer; used on the main thread only.
 static WEB_VIEW: AtomicPtr<AnyObject> = AtomicPtr::new(ptr::null_mut());
 
@@ -88,7 +80,6 @@ pub fn install(app: &AppHandle<Wry>) {
         eprintln!("dashpay: web view settings: no main window");
         return;
     };
-    let _ = MAIN.set(window.clone());
     if let Err(e) = window.with_webview(|webview| unsafe { configure(webview.inner()) }) {
         eprintln!("dashpay: web view settings: {e}");
     }
@@ -96,6 +87,7 @@ pub fn install(app: &AppHandle<Wry>) {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[allow(dead_code)] // Objective-C fills it; only `y` is read here.
 struct CGPoint {
     x: f64,
     y: f64,
@@ -126,16 +118,9 @@ unsafe impl Encode for CGRect {
     const ENCODING: Encoding = Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
 }
 
-/// A back swipe starts this close to the left edge (points), then goes this
-/// far right or this fast (points a second), mostly sideways.
-const BACK_EDGE: f64 = 24.0;
-const BACK_DISTANCE: f64 = 60.0;
-const BACK_VELOCITY: f64 = 400.0;
 /// How far above the bottom edge (points) a keyboard may end and still be
 /// docked.
 const DOCKED_GAP: f64 = 60.0;
-/// `UIGestureRecognizerStateEnded`.
-const ENDED: isize = 3;
 
 /// An NSString, autoreleased.
 unsafe fn ns_string(s: &std::ffi::CStr) -> *mut AnyObject {
@@ -149,34 +134,6 @@ define_class!(
     struct Shell;
 
     impl Shell {
-        /// The back swipe's delegate: it runs beside the page's own pans and scrolls.
-        #[unsafe(method(gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:))]
-        fn simultaneous(&self, _ours: &AnyObject, _other: &AnyObject) -> bool {
-            true
-        }
-
-        #[unsafe(method(swiped:))]
-        fn swiped(&self, recognizer: &AnyObject) {
-            // SAFETY: a UIPanGestureRecognizer, on the main thread.
-            let (state, at, moved, speed) = unsafe {
-                let state: isize = msg_send![recognizer, state];
-                let view: *mut AnyObject = msg_send![recognizer, view];
-                let at: CGPoint = msg_send![recognizer, locationInView: view];
-                let moved: CGPoint = msg_send![recognizer, translationInView: view];
-                let speed: CGPoint = msg_send![recognizer, velocityInView: view];
-                (state, at, moved, speed)
-            };
-            if state == ENDED
-                && at.x - moved.x <= BACK_EDGE
-                && moved.x > 2.0 * moved.y.abs()
-                && (moved.x >= BACK_DISTANCE || speed.x >= BACK_VELOCITY)
-                && let Some(window) = MAIN.get()
-                && let Err(e) = window.eval("history.back()")
-            {
-                eprintln!("dashpay: back swipe: {e}");
-            }
-        }
-
         /// UIKeyboardWillChangeFrameNotification: the web view's bottom edge
         /// follows a docked keyboard's top edge (the parent's bottom when it
         /// hides, floats or is split on an iPad).
@@ -188,6 +145,11 @@ define_class!(
                 let Some(webview) = WEB_VIEW.load(Ordering::Relaxed).as_ref() else {
                     return;
                 };
+                // iOS 17+: the keyboard layout guide places it (tauri-plugin-dw-device).
+                let autoresized: bool = msg_send![webview, translatesAutoresizingMaskIntoConstraints];
+                if !autoresized {
+                    return;
+                }
                 let host: *mut AnyObject = msg_send![webview, superview];
                 let Some(host) = host.as_ref() else { return };
                 let info: *mut AnyObject = msg_send![note, userInfo];
@@ -236,16 +198,6 @@ unsafe fn configure(webview: *mut c_void) {
         let parent: *mut AnyObject = msg_send![view, superview];
         let host = parent.as_ref().unwrap_or(view);
         let shell: Retained<Shell> = msg_send![Shell::alloc(), init];
-
-        let recognizer: Allocated<AnyObject> = msg_send![class!(UIPanGestureRecognizer), alloc];
-        let recognizer: Retained<AnyObject> =
-            msg_send![recognizer, initWithTarget: &*shell, action: sel!(swiped:)];
-        // It only watches: the page gets every touch, as it would without it.
-        let () = msg_send![&*recognizer, setCancelsTouchesInView: false];
-        let () = msg_send![&*recognizer, setDelaysTouchesEnded: false];
-        let () = msg_send![&*recognizer, setDelegate: &*shell];
-        let () = msg_send![host, addGestureRecognizer: &*recognizer];
-
         // Kept for as long as the app runs, like the observer that reads it.
         let _: *mut AnyObject = msg_send![view, retain];
         WEB_VIEW.store(webview, Ordering::Relaxed);
@@ -257,8 +209,8 @@ unsafe fn configure(webview: *mut c_void) {
             name: ns_string(c"UIKeyboardWillChangeFrameNotification"),
             object: ptr::null_mut::<AnyObject>()
         ];
-        // Neither a recognizer nor the notification center keeps its target:
-        // this one lives as long as the app.
+        // The notification center does not keep its observer: this one lives
+        // as long as the app.
         std::mem::forget(shell);
 
         let color: *mut AnyObject =
