@@ -10,6 +10,8 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
@@ -418,6 +420,17 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     if (!tmp.renameTo(fileOf(label))) {
       tmp.delete()
       throw Refused("failed", "the entry was not written")
+    }
+    syncDir()
+  }
+
+  /** The rename survives a power loss before the caller relies on the entry. */
+  private fun syncDir() {
+    val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+    try {
+      Os.fsync(fd)
+    } finally {
+      Os.close(fd)
     }
   }
 

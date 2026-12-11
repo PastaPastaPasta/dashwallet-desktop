@@ -90,7 +90,7 @@ test("Settings is a grouped list: a checkbox is a switch, and it still saves", a
   await noSideways(page);
 });
 
-test("Security turns Face ID unlock off, and on again once the passphrase is checked; says it is coming where the phone can't", async ({ page }) => {
+test("Security turns Face ID unlock off, and on again once the passphrase is checked; says how to set it up where the phone can't", async ({ page }) => {
   await openPhone(page, "funded", "light", "&biometrics=1");
   await fromMore(page, "settings-security");
   const toggle = page.getByTestId("settings-biometric-unlock");
@@ -119,7 +119,7 @@ test("Security turns Face ID unlock off, and on again once the passphrase is che
   await openPhone(page);
   await fromMore(page, "settings-security");
   await expect(page.getByTestId("settings-biometric-unlock")).toBeDisabled();
-  await expect(page.getByTestId("page-settings")).toContainText("coming soon");
+  await expect(page.getByTestId("page-settings")).toContainText(/in (the phone's )?Settings to use it/);
 });
 
 test("Backups shows no folder or path on a phone", async ({ page }) => {

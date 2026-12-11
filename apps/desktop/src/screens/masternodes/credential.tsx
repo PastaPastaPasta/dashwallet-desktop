@@ -9,7 +9,7 @@ import { isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { useDeviceProtected } from "../../app/useDeviceUnlock";
+import { useDeviceProtection } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 
@@ -19,6 +19,8 @@ export interface Credential {
   prompt: "passphrase" | "none";
   /** The wallet is device-protected: the phone's own prompt asks, not a field. */
   device: boolean;
+  /** A phone has yet to hear whether it is: neither shows. */
+  deviceUnknown: boolean;
   passphrase: string;
   setPassphrase: (p: string) => void;
   error: string | null;
@@ -37,7 +39,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
-  const device = useDeviceProtected(active);
+  const { isProtected: device, pending: deviceUnknown } = useDeviceProtection(active);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -108,9 +110,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   };
 
   return {
-    ready: active && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
+    ready: active && !deviceUnknown && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
     device,
+    deviceUnknown,
     passphrase,
     setPassphrase,
     error,
@@ -135,7 +138,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
           {t("lock.device.confirmHint")}
         </p>
       )}
-      {c.prompt === "passphrase" && !c.device && (
+      {c.prompt === "passphrase" && !c.device && !c.deviceUnknown && (
         <div className="form-field">
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>
           <input

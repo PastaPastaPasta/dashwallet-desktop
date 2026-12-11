@@ -90,6 +90,9 @@ commands! {
         let line = Zeroizing::new(line);
         let wallet = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
         let session = state.session().await?;
+        if line.to_ascii_lowercase().contains("walletpassphrase") {
+            crate::api::vault::refuse_typed(&state, &session).await?;
+        }
         let mut ctx = dw_console::ConsoleContext {
             session: Arc::clone(&session),
             wallet,

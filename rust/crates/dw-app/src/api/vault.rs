@@ -643,15 +643,15 @@ fn not_protected() -> AppError {
 /// A typed passphrase is not offered to a device-protected vault: nobody
 /// knows its passphrase, so a typed one would only count failed attempts
 /// against the device unlock's own throttle. An index that can't be read
-/// lets it through, to be checked as usual.
-async fn refuse_typed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
-    if matches!(device_slot(state, session).await, Ok(Some(_))) {
-        return Err(AppError::app(
+/// refuses it too, as [`device_protected`] does.
+pub(crate) async fn refuse_typed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    match device_slot(state, session).await? {
+        Some(_) => Err(AppError::app(
             AppCode::DeviceUnlockRequired,
             "this wallet unlocks with the device lock",
-        ));
+        )),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// The system prompt, then the device-protected vault's passphrase and the
@@ -714,19 +714,22 @@ async fn device_unlock_status_of(
 }
 
 /// The vault refused the secret read from `slot`. The store authenticates
-/// what it returns, so this is the secret it was given: the vault's
-/// passphrase changed since (an "Add a passphrase" that stopped before its
-/// slot went). The stale slot goes and the wallet asks for its passphrase.
-/// The caller holds `state.device.changes()`.
+/// what it returns, so either the vault's passphrase changed since (an "Add
+/// a passphrase" that stopped before its slot went, which marked the slot
+/// first) or the vault file is damaged. A marked slot goes and the wallet
+/// asks for its passphrase; an unmarked one stays, as the only key to a
+/// copy of the vault, and the wallet reads as lost. The caller holds
+/// `state.device.changes()`.
 async fn stale_device_slot(state: &AppState, session: &NetworkSession, slot: &Slot, e: AppError) -> AppError {
     if e.code_str() != VaultCode::WrongPassphrase.as_str() {
         return e;
     }
-    match state.device.forget_slot(session.data_dir(), SlotKind::Device, slot).await {
-        Ok(_) => AppError::app(
+    match state.device.forget_superseded(session.data_dir(), SlotKind::Device, slot).await {
+        Ok(true) => AppError::app(
             AppCode::DeviceUnlockNotProtected,
             "the device secret no longer opens this wallet: it asks for its passphrase",
         ),
+        Ok(false) => AppError::app(AppCode::DeviceUnlockKeyLost, "the device secret does not open this wallet"),
         Err(f) => {
             tracing::warn!(error = %f, "a stale device-unlock slot was not removed");
             AppError::app(AppCode::DeviceUnlockKeyLost, "the device secret does not open this wallet")
@@ -1553,6 +1556,7 @@ commands! {
     fn create_vault_with_device(state, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
@@ -1575,6 +1579,7 @@ commands! {
             }
             (Err(e), None) if may_have_written(&e) => {
                 tracing::warn!(error = %e, "the vault write failed; its device slot stays pending");
+                state.device.hold_unsettled(&session);
                 return Err(e);
             }
             (result, None) => {
@@ -1630,9 +1635,23 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
+        let dir = session.data_dir().to_owned();
+        let was_marked = state.device.mark_superseding(&dir, SlotKind::Device, &slot, true).await?;
         let status = match session.change_passphrase(old, new).await {
             Ok(status) => status,
-            Err(e) => return Err(stale_device_slot(&state, &session, &slot, e.into()).await),
+            Err(e) => {
+                let e = AppError::from(e);
+                if may_have_written(&e) {
+                    return Err(e);
+                }
+                if !was_marked
+                    && let Err(u) = state.device.mark_superseding(&dir, SlotKind::Device, &slot, false).await
+                {
+                    tracing::warn!(error = %u, "the device-unlock slot stays marked");
+                    return Err(e);
+                }
+                return Err(stale_device_slot(&state, &session, &slot, e).await);
+            }
         };
         forget_device(&state, &session, &[SlotKind::Device]).await;
         Ok(status.into())
@@ -1656,6 +1675,7 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
         let dir = session.data_dir().to_owned();
         let previous = device_slot(&state, &session).await.ok().flatten();
         let before = session.vault().vault_id();
@@ -1677,6 +1697,7 @@ commands! {
             }
             (Err(e), _) if may_have_written(&e) => {
                 tracing::warn!(error = %e, "the recovery's vault write failed; its device slot stays pending");
+                state.device.hold_unsettled(&session);
                 return Err(e);
             }
             (result, _) => {

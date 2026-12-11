@@ -9,8 +9,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tauri::Manager;
 
-use crate::device_unlock::DeviceUnavailableReason;
 use crate::device_unlock::fake::{FakeStore, Outcome};
+use crate::device_unlock::{DeviceStoreError, DeviceUnavailableReason};
 use crate::ipc_tests::Demo;
 use crate::state::AppState;
 
@@ -186,13 +186,12 @@ fn a_lost_or_damaged_key_is_reported_and_unlocks_nothing() {
             _ => store.then(Outcome::Return(vec![7; 32])),
         }
         let e = unlock_device(&demo).expect_err(damage);
-        let code = if damage == "wrong" {
-            "app.device_unlock_not_protected"
-        } else {
-            "app.device_unlock_key_lost"
-        };
-        assert_eq!(e["code"], code, "{damage}: {e}");
+        assert_eq!(e["code"], "app.device_unlock_key_lost", "{damage}: {e}");
         assert_eq!(lock_state(&demo)["state"], "locked", "{damage}");
+        if damage == "wrong" {
+            assert!(index(&demo).is_some(), "{damage}");
+            assert!(!store.entries.lock().unwrap().is_empty(), "{damage}");
+        }
         if damage != "corrupt" && damage != "wrong" {
             let status = demo.ok("device_unlock_status", json!({}));
             assert_eq!(status["protected"], true, "{damage}: {status}");
@@ -370,8 +369,10 @@ fn a_device_slot_left_behind_by_add_passphrase_gives_way_to_the_passphrase() {
         json!({ "newPassphrase": "stronger", "prompt": prompt() }),
     );
     demo.ok("lock", json!({}));
-    // The process stopped before the device secret went.
-    std::fs::write(&path, kept_index).unwrap();
+    // The process stopped before the device secret went: the index still names it, marked.
+    let mut marked: Value = serde_json::from_slice(&kept_index).unwrap();
+    marked["superseding"] = json!(true);
+    std::fs::write(&path, serde_json::to_vec(&marked).unwrap()).unwrap();
     *store.entries.lock().unwrap() = kept_entries;
     assert_eq!(
         demo.ok("device_unlock_status", json!({}))["protected"],
@@ -393,6 +394,72 @@ fn a_device_slot_left_behind_by_add_passphrase_gives_way_to_the_passphrase() {
 }
 
 #[test]
+fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let path = data_dir(&demo).join("device-unlock.json");
+    let kept_index = std::fs::read(&path).unwrap();
+    let kept_entries = store.entries.lock().unwrap().clone();
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+    );
+    demo.ok("lock", json!({}));
+    // As a damaged vault file: the secret no longer opens it, and nothing said it would stop.
+    std::fs::write(&path, &kept_index).unwrap();
+    *store.entries.lock().unwrap() = kept_entries.clone();
+
+    let e = unlock_device(&demo).expect_err("refused");
+    assert_eq!(e["code"], "app.device_unlock_key_lost", "{e}");
+    let e = demo
+        .call(
+            "add_passphrase",
+            json!({ "newPassphrase": "other", "prompt": prompt() }),
+        )
+        .expect_err("refused");
+    assert_eq!(e["code"], "app.device_unlock_key_lost", "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), kept_index);
+    assert_eq!(*store.entries.lock().unwrap(), kept_entries);
+}
+
+#[test]
+fn a_key_state_that_cannot_be_read_still_offers_the_prompt() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["protected"], true, "{status}");
+    assert_eq!(status["keyLost"], false, "{status}");
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::KeyLost("gone".into()));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["keyLost"], true, "{status}");
+    *store.state_error.lock().unwrap() = None;
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
+
+#[test]
+fn the_console_takes_no_typed_passphrase_for_a_device_protected_wallet() {
+    let store = FakeStore::new();
+    let (demo, wallet, _) = protected(&store);
+    for line in [
+        "walletpassphrase guess 60",
+        "WalletPassphrase(\"guess\", 60)",
+    ] {
+        for _ in 0..4 {
+            demo.err(
+                "console_execute",
+                json!({ "walletId": wallet, "line": line, "grantId": null }),
+                "app.device_unlock_required",
+            );
+        }
+    }
+    let status = lock_state(&demo);
+    assert_eq!(status["failedAttempts"], 0, "{status}");
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
+
+#[test]
 fn a_vault_write_that_failed_after_its_rename_keeps_its_device_secret() {
     let store = FakeStore::new();
     let demo = phone(&store);
@@ -406,6 +473,15 @@ fn a_vault_write_that_failed_after_its_rename_keeps_its_device_secret() {
         "storage",
     );
     assert!(index(&demo).is_some());
+    assert_eq!(store.entries.lock().unwrap().len(), 1);
+    let kept = index(&demo);
+    // A second try would replace the slot the vault on disk may use.
+    demo.err(
+        "create_vault_with_device",
+        json!({ "prompt": prompt() }),
+        "app.device_unlock_failed",
+    );
+    assert_eq!(index(&demo), kept);
     assert_eq!(store.entries.lock().unwrap().len(), 1);
 
     demo.ok("close_network", json!({}));

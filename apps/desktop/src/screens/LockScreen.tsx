@@ -174,7 +174,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 
   const unlockWith = async (secret: string) => {
     const unlocked = await model.unlock(secret, mixingOnly);
-    device.haptic(unlocked ? "success" : "error");
+    // A prompt the user closed says nothing, and buzzes nothing either.
+    if (unlocked || model.message !== null) device.haptic(unlocked ? "success" : "error");
     // A refused device key may have changed what the wallet asks for (a lost key, a passphrase).
     if (!unlocked && secret === DEVICE_CREDENTIAL) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
   };

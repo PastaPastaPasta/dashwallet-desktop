@@ -96,6 +96,7 @@ export class FakeWorld implements Api {
   unlockCalls: { passphrase: string; mixingOnly: boolean }[] = [];
   unlockErrors: AppError[] = [];
   recoveries: { walletId: string; mnemonic: string; bip39Passphrase: string; newPassphrase: string }[] = [];
+  recoverErrors: AppError[] = [];
   authorizations: { kind: string; walletId: string | null; credential: string }[] = [];
   revoked: string[] = [];
   revealErrors: AppError[] = [];
@@ -201,6 +202,8 @@ export class FakeWorld implements Api {
 
   recoverWithMnemonic = async (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) => {
     this.recoveries.push({ walletId, mnemonic, bip39Passphrase, newPassphrase });
+    const scripted = this.recoverErrors.shift();
+    if (scripted) throw scripted;
     if (this.phrases.get(walletId) !== mnemonic) throw appError("vault.recovery_mismatch");
     const walletsWithoutSecrets = this.status.walletsWithSecrets.filter((w) => w !== walletId);
     this.status = status({ walletsWithSecrets: [walletId] });

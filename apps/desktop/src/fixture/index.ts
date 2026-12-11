@@ -284,7 +284,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
-  if (!carried && opts.deviceLock) world.deviceLock = true;
+  if (!carried && opts.deviceLock) world.deviceLock = world.phoneLock = true;
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
   if (!carried && opts.openRetry) world.openRetry = true;

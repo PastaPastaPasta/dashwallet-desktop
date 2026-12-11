@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { useBackend, useLockStatus } from "../api/queries";
+import { device } from "./device";
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
@@ -21,6 +22,13 @@ export function useDeviceUnlockQuery(enabled = true) {
  * and before the engine answers. */
 export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
   return useDeviceUnlockQuery(enabled).data ?? null;
+}
+
+/** Whether the open wallet is device-protected, and whether a phone has yet to hear it: until then
+ * a passphrase field could be the wrong thing to show. */
+export function useDeviceProtection(enabled = true): { isProtected: boolean; pending: boolean } {
+  const query = useDeviceUnlockQuery(enabled);
+  return { isProtected: query.data?.protected === true, pending: enabled && device.info.mobile && query.isPending };
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

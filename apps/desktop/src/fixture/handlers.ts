@@ -619,13 +619,13 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "events", identity } });
 }
 
-/** What the fixture's phone offers: no device-protected wallets, and the biometric unlock where
- * slot B is enrolled. */
+/** What the fixture's phone offers: device protection with `deviceLock=1` (its vault starts
+ * protected), and the biometric unlock where slot B is enrolled. */
 function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const protectedByDevice = world.deviceLock === true && world.lock.encrypted;
   return {
-    available: world.deviceLock === true,
-    reason: world.deviceLock ? null : "notSupported",
+    available: world.phoneLock === true,
+    reason: world.phoneLock ? null : "notSupported",
     biometrics: false,
     protected: protectedByDevice,
     keyLost: false,

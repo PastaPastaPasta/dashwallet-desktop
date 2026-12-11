@@ -329,6 +329,10 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
     expect(authRefusal(err("vault.throttled", { kind: "retryAfter", secs: 90 }))).toEqual({ kind: "wrongPassphrase", text: "Too many attempts.", waitSecs: 90 });
     expect(authRefusal(err("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts: 1, retryAfterSecs: null }))).toMatchObject({ waitSecs: 0 });
     expect(authRefusal(err("vault.no_vault")).kind).toBe("other");
+    for (const code of ["app.device_unlock_cancelled", "app.device_unlock_locked_out", "app.device_unlock_required"] as const) {
+      expect(authRefusal(err(code))).toMatchObject({ kind: "wrongPassphrase", waitSecs: 0 });
+      expect((authRefusal(err(code)) as { text: string }).text).not.toBe("");
+    }
   });
 });
 

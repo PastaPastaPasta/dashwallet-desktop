@@ -17,7 +17,7 @@ import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { useDeviceProtected } from "../../app/useDeviceUnlock";
+import { useDeviceProtection } from "../../app/useDeviceUnlock";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -209,7 +209,10 @@ export function ConfirmSheet({
     enabled: Boolean(contact?.acceptsToo && contact.identity),
     retry: false,
   });
+  // A device-protected wallet asks through the phone's own prompt, which Send opens.
+  const { isProtected: deviceLock, pending: deviceUnknown } = useDeviceProtection();
   const policyKnown =
+    !deviceUnknown &&
     !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
   // Accept and pay also spends the quoted platform value. Until that quote is known, ask.
   const coveredAmount = !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
@@ -217,8 +220,6 @@ export function ConfirmSheet({
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
-  // A device-protected wallet asks through the phone's own prompt, which Send opens.
-  const deviceLock = useDeviceProtected();
   // The policy loads after the sheet opened: once it asks for nothing, Cancel takes the focus,
   // so Return does not send (U-03 D4). The passphrase field focuses itself when it appears.
   const cancel = useRef<HTMLButtonElement>(null);

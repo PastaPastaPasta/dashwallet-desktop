@@ -58,6 +58,8 @@ export interface World {
   /** The vault's passphrase is a device secret behind the phone's lock (`deviceLock=1`,
    * docs/design/MOBILE-UNLOCK.md): only the device prompt opens it. */
   deviceLock?: boolean;
+  /** The phone has a screen lock, so it offers device protection (`deviceLock=1`). */
+  phoneLock?: boolean;
   dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
