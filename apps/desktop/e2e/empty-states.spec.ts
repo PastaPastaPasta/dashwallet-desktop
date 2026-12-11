@@ -222,7 +222,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "empty", theme);
     await page.getByTestId("sidebar-receive").click();
     const empty = page.getByTestId("requests-empty");
-    await expect(empty).toHaveText("Requests you create show up here.");
+    await expect(empty).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
     await expect(empty.locator("[data-art]")).toHaveCount(0);
     await checked(page, errors);
   });
@@ -405,11 +405,10 @@ for (const theme of THEMES) {
     await verifyPhrase(page, CREATED_12);
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
     await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
-    await expect(page.getByTestId("onboarding-rates")).toBeVisible();
     await expect(page.getByTestId("onboarding-list-error")).toContainText("could not be read");
     const retry = page.getByTestId("onboarding-list-retry");
     await expect(retry).toBeEnabled();
-    // The price disclosure's Open path must not leave the button disabled when the read fails again.
+    // Open must not leave the button disabled when the read fails again.
     await retry.click();
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
     await expect(retry).toBeEnabled();

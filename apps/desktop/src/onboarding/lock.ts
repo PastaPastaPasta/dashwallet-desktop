@@ -6,8 +6,7 @@
 // Show Recovery Phrase) goes through `LockModel.attempt`, as every one counts a failure (D12).
 
 import type { Backend } from "../api/backend";
-import { hasCode, retryAfterSecs } from "../api/backend";
-import { isBiometricCredential } from "../app/deviceUnlock";
+import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText, Model, tryAgainIn } from "./model";
@@ -56,6 +55,8 @@ export class LockModel extends Model {
   /** Eight failures: only Forgot passphrase is offered. */
   disabled = false;
   message: string | null = null;
+  /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
+  code: string | null = null;
   working = false;
   /** The vault holds secrets of at least one wallet, so Forgot passphrase can recover it. */
   canRecover = false;
@@ -137,6 +138,7 @@ export class LockModel extends Model {
     if (wait !== null) return this.#say(tryAgainIn(wait));
     if (!passphrase) return this.#say(t("lock.passphraseRequired"));
     this.working = true;
+    this.code = null;
     this.#seq++;
     this.changed();
     try {
@@ -150,15 +152,13 @@ export class LockModel extends Model {
       }
       return true;
     } catch (e) {
+      this.code = isAppError(e) ? e.code : null;
       if (hasCode(e, "vault.wrong_passphrase")) {
         const failures = e.data?.kind === "wrongPassphrase" ? e.data.failedAttempts : this.failedAttempts + 1;
         this.#failed(failures, retryAfterSecs(e));
       } else if (hasCode(e, "vault.throttled")) {
         this.#wait(retryAfterSecs(e));
         this.message = tryAgainIn(retryAfterSecs(e));
-      } else if (hasCode(e, "app.device_unlock_cancelled") || (isBiometricCredential(passphrase) && hasCode(e, "app.device_unlock_timeout"))) {
-        // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
-        this.message = null;
       } else {
         this.message = failureText(e);
       }

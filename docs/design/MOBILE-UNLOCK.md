@@ -26,6 +26,26 @@ If the phone has no secure screen lock, onboarding offers only a passphrase
 and says why. There is no "no passphrase" choice on a phone: the desktop's
 OS-keyring option (Slot O) has no backend there.
 
+## The phone's screens (wave 4)
+
+- **Lock screen.** A device-protected wallet, or a passphrase wallet with biometric unlock on, asks
+  for the phone's prompt by itself once each time the lock screen appears, and only while the app
+  is on screen; after a cancel or a failure it waits for the Unlock button and says the wallet is
+  still locked. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
+  lock). A passphrase wallet shows the field with Unlock right under it. Quick Receive (a receive
+  address, read while locked) and Scan to pay (app/lockScan.ts: the scanned payment request waits,
+  alone, for the unlock, which lands on Pay filled in) sit in the thumb zone. "For mixing only" is not on a
+  phone's lock screen.
+- **Confirmations.** On a device-protected wallet the Send review, the vote and masternode sheets
+  and every `PassphrasePrompt` show no field: their confirm button raises the phone's prompt. A
+  cancelled prompt leaves the sheet open, counts no attempt and charges nothing.
+- **Onboarding.** Protect with the phone's lock is one tap; a passphrase is the second choice, and
+  the only one without a secure screen lock.
+- **The fixture** (`apps/desktop/src/fixture/phone.ts`) pretends to be such a phone with
+  `?device=ios|android`: a device-protected wallet by default, the prompt drawn over the page, and
+  `unlock=`, `phoneLock=` and `prompt=` for the other wallets and the error paths (README, Fixture
+  backend).
+
 ## Design
 
 1. A device-protected wallet is an ordinary encrypted vault (Argon2id,
@@ -293,7 +313,7 @@ slot after they succeed. `backup_wallet` refuses a device-protected wallet with
 | Biometric lockout (5 wrong tries) | The prompt offers the screen lock | That is `BiometricPrompt` with `DEVICE_CREDENTIAL`. Permanent lockout also falls back to the screen lock |
 | Prompt cancelled | The wallet stays locked, and no attempt is counted | Cancelling is not a failed credential |
 | No secure lock screen at onboarding | Onboarding offers only a passphrase and says why | The phone's prompt would protect nothing |
-| Auto-lock | The same rules as the desktop (Settings ▸ Security ▸ Auto lock): the renderer's idle timer (`app/vaultLockGuard.ts`) measures wall-clock time, so time in the background counts, and an overdue timer locks as soon as the app runs again. Going to the background does not lock by itself, as on the desktop | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
+| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. The renderer's idle timer (`app/vaultLockGuard.ts`) measures wall-clock time, so time in the background counts, and an overdue timer locks as soon as the app runs again; the native shell (`shell/mobile.rs`) locks at the deadline while the app is in the background. Immediately is stored as 1 s: the shell locks one second into the background and the renderer when the page is hidden, never after an idle second in front | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
 
 ### Recovery phrase
 
@@ -421,8 +441,9 @@ The biometric-unlock items are listed first:
   at the Face ID prompt. Swift maps `.userCancel` to `cancelled`, so the
   rejection did not reach Rust before its 120 s timeout. Find out why
   (the `evaluatePolicy` completion, or the `SecItemCopyMatching` that
-  follows it). The lock screen now shows nothing for a cancel, or for an
-  unanswered biometric prompt, so the user sees no false message meanwhile.
+  follows it). The lock screen says "still locked" for a cancelled device
+  prompt and nothing for a cancelled biometric one, but a timeout is still
+  reported as one, so this bug shows a false timeout message until fixed.
 - `keyState` cannot see that a `.biometryCurrentSet` item was invalidated, so
   the Security switch reads "on" until the next read fails and turns it off.
 - `availability` puts `reason as Any` with `nil` into the result. Check it

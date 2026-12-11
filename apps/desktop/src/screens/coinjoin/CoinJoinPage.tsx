@@ -158,7 +158,7 @@ function MixAmountCard({ walletId, network, level, primary, keepPrimary, primary
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} pending={pendingCoreDuffs(balance)} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary ?? undefined} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} pending={pendingCoreDuffs(balance)} level={level} idleAction={primary ?? undefined} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
     </section>
   );
 }

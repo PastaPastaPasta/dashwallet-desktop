@@ -92,9 +92,9 @@ test("IOS-070 D1: Max withdraws everything but the fee to the receive address; t
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("1.8409981 tDASH is on its way to y");
   const details = page.getByTestId("withdraw-details");
   await expect(page.getByTestId("withdraw-outcome-text")).not.toContainText("Dash Platform");
-  await expect(page.getByTestId("withdraw-outcome-text")).not.toContainText("Your identity balance");
+  await expect(page.getByTestId("withdraw-outcome-text")).not.toContainText("Your DashPay balance");
   await details.getByText("Details", { exact: true }).click();
-  await expect(details).toContainText("Your identity balance is 0.00 tDASH.");
+  await expect(details).toContainText("Your DashPay balance is 0.00 tDASH.");
   await expect(details).toContainText("daily withdrawal limit");
   await page.getByTestId("withdraw-done").click();
   await expect(page.getByTestId("withdraw-sheet")).toHaveCount(0);
@@ -122,7 +122,7 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("0.4999981 tDASH is on its way to yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   // The balance less the amount and the fee.
   await page.getByTestId("withdraw-details").getByText("Details", { exact: true }).click();
-  await expect(page.getByTestId("withdraw-details")).toContainText("Your identity balance is 1.341 tDASH.");
+  await expect(page.getByTestId("withdraw-details")).toContainText("Your DashPay balance is 1.341 tDASH.");
 });
 
 test("IOS-070: the form checks the amount and the address before Continue", async ({ page }) => {
@@ -176,7 +176,7 @@ test("IOS-070 D7, D23: an unanswered withdrawal is not retried from the sheet an
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("profile-withdraw").click();
   await expect(page.getByTestId("withdraw-unconfirmed")).toHaveText(
-    "Your last withdrawal is not on Dash Platform yet and may still go through. If you withdraw again, at most one of the two goes through.",
+    "Your last withdrawal may still go through. If you withdraw again, at most one of the two goes through.",
   );
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -198,7 +198,7 @@ test("IOS-070 D24: a withdrawal after an unconfirmed one that went through is re
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
   await expect(page.getByTestId("withdraw-refusal")).toHaveText(
-    "Your last withdrawal went through after all, so this one does not. Withdraw again only if you want a second one.",
+    "Your last withdrawal went through after all, so this one didn't. Withdraw again only if you want a second one.",
   );
   await expect(page.getByTestId("withdraw-document")).toHaveText(`Withdrawal document: ${DOCUMENT}`);
   await fontsReady(page);
@@ -215,7 +215,7 @@ test("IOS-070: a withdrawal read back after an unanswered broadcast says the bal
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
   await page.getByTestId("withdraw-details").getByText("Details", { exact: true }).click();
-  await expect(page.getByTestId("withdraw-details")).toContainText("Your identity balance updates shortly.");
+  await expect(page.getByTestId("withdraw-details")).toContainText("Your DashPay balance updates shortly.");
 });
 
 test("IOS-070: no transfer key refuses with its reason", async ({ page }) => {
@@ -223,7 +223,7 @@ test("IOS-070: no transfer key refuses with its reason", async ({ page }) => {
   await toQuote(page);
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
-  await expect(page.getByTestId("withdraw-refusal")).toHaveText("This identity has no transfer key in this wallet, so it cannot withdraw.");
+  await expect(page.getByTestId("withdraw-refusal")).toHaveText("This wallet can't withdraw from this account.");
 });
 
 test("IOS-070 D11: recent withdrawals show their state; Withdraw needs a known balance", async ({ page }) => {

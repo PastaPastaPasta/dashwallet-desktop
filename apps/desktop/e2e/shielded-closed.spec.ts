@@ -10,7 +10,7 @@ import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./h
 
 const shots = process.env.DW_ROUTE_SHOTS;
 const world = (page: Page) => page.evaluate(() => window.__dwFixture!.world);
-const KEEP = "keep your wallet data as it is: support may need it.";
+const KEEP = "keep your wallet data as it is.";
 
 async function open(page: Page, scenario: string, theme: Theme) {
   const errors = trackPageErrors(page);
@@ -36,10 +36,10 @@ async function shoot(page: Page, name: string) {
 }
 
 const REASONS = [
-  { scenario: "shielded-closed-in-use", reason: "in_use", text: "Another program, possibly another copy of DashPay Desktop, is using your Shielded data", restart: true, report: false },
-  { scenario: "shielded-closed-failed", reason: "failed", text: "DashPay Desktop couldn't move your Shielded data to this version, so it didn't open Shielded. The rest", restart: true, report: true },
-  { scenario: "shielded-closed-damaged", reason: "damaged", text: "DashPay Desktop couldn't read your Shielded data from before the upgrade, so it didn't open Shielded and changed nothing in that data.", restart: false, report: true },
-  { scenario: "shielded-closed-no-copy", reason: "no_upgrade_copy", text: "DashPay Desktop has no backup of your Shielded data from before the upgrade", restart: false, report: true },
+  { scenario: "shielded-closed-in-use", reason: "in_use", text: "Shielded is in use by another copy of DashPay Desktop", restart: true, report: false },
+  { scenario: "shielded-closed-failed", reason: "failed", text: "Shielded couldn't be opened. Restart to try again", restart: true, report: true },
+  { scenario: "shielded-closed-damaged", reason: "damaged", text: "Shielded couldn't be opened. Choose Report a problem, and keep your wallet data as it is.", restart: false, report: true },
+  { scenario: "shielded-closed-no-copy", reason: "no_upgrade_copy", text: "Shielded couldn't be opened after the update", restart: false, report: true },
 ];
 
 for (const theme of THEMES) {

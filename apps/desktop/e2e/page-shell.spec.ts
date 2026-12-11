@@ -154,7 +154,7 @@ for (const collapsed of [false, true]) {
     await page.getByTestId("sidebar-masternodes").click();
     await page.getByTestId("mn-facts").waitFor();
     await page.getByTestId("mn-page-more").click();
-    await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+    await page.getByRole("menuitem", { name: "Masternode keys" }).click();
     await page.getByTestId("mn-keys").waitFor();
     const sheet = page.locator("[role=dialog]");
     await expect(sheet).toHaveClass(/\bsheet-large\b/);

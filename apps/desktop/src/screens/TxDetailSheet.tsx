@@ -12,6 +12,7 @@ import { navigate, ui, useUi } from "../app/ui";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
+import { CompactOnly } from "../components/adaptive";
 import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -26,6 +27,7 @@ import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHA
 import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
+import { heroDigits } from "../format/homeBalance";
 import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
@@ -642,6 +644,12 @@ function ContactFact({
   );
 }
 
+/** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
+function phoneDigits(text: string): { major: string; minor: string } {
+  const { major, minor } = heroDigits(text);
+  return { major, minor: minor.replace(/0+$/, "") };
+}
+
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
   const backend = useBackend();
@@ -659,6 +667,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const shown = shownAmount(amount, row?.txType ?? "other");
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
+  const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
@@ -675,6 +684,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
   const confirmations = confirmationDetail(d.status);
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
+  // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
+  const exact = display.full(shown.duffs, shown.signed);
+  const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
       <div className="tx-detail-summary" data-testid="tx-detail-summary">
@@ -690,7 +702,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <CompactOnly>
+          <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
+        </CompactOnly>
         <div className="tx-detail-status">
           {stamp && <FiatThen stamp={stamp} duffs={shown.duffs} sent={amount < 0} internal={!shown.signed} locale={backend.locale} />}
           {date && (

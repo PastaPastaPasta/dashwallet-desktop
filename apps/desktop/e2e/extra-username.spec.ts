@@ -49,7 +49,7 @@ test("extra username registration and primary-name chooser: availability, credit
 
   // Availability checks: own name, taken by someone else, locked, then available.
   await field.fill("alice");
-  await expect(page.getByTestId("registration-availability")).toHaveText("This identity already owns this username");
+  await expect(page.getByTestId("registration-availability")).toHaveText("You already own this username");
   await expect(next).toBeDisabled();
 
   await field.fill("bob");
@@ -68,7 +68,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await next.click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity balance: up to 0.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your DashPay balance: up to 0.02 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
@@ -210,7 +210,7 @@ test("contested extra username offers the instant name and quotes both from the 
     while (fixture.advanceRegistration(row.draft));
   });
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
-  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  await expect(page.getByTestId("registration-lines")).toContainText("friends can find you as “diana2”");
   expect(await assetLocks(page)).toBe(locksBefore);
   expect(await identityCount(page)).toBe(1);
   await page.getByTestId("registration-done").click();
@@ -227,7 +227,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("registration-next").click();
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The identity balance does not cover this username.");
+  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The DashPay balance does not cover this username.");
   await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);

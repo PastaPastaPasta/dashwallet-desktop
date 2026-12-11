@@ -9,6 +9,7 @@ import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { savePrefs } from "../../settings/prefs";
 import { useT } from "../../i18n";
 import { GiftCardsPanel } from "../giftCards/GiftCards";
@@ -53,15 +54,18 @@ export function GiftCardsTab({ wallet, network, search }: { wallet: WalletSummar
       <h2 id="explore-gift-title" className="explore-setup-title">
         {t("explore.giftCards.title")}
       </h2>
-      <p>{t("explore.giftCards.body")}</p>
-      <h3 className="explore-setup-subtitle">{t("explore.giftCards.providersTitle")}</h3>
-      <ul className="explore-setup-list" role="list">
-        {mainnet && <li>{t("explore.giftCards.piggy")}</li>}
-        <li>{t("explore.giftCards.ctx")}</li>
-        {mainnet && <li>{t("explore.giftCards.bitrefill")}</li>}
-      </ul>
+      <p>
+        {t("explore.giftCards.body")}{" "}
+        <InfoTip label={t("explore.giftCards.providersTitle")} title={t("explore.giftCards.providersTitle")} testId="explore-gift-providers">
+          <ul className="explore-setup-list sheet-text" role="list">
+            {mainnet && <li>{t("explore.giftCards.piggy")}</li>}
+            <li>{t("explore.giftCards.ctx")}</li>
+            {mainnet && <li>{t("explore.giftCards.bitrefill")}</li>}
+          </ul>
+          <p className="sheet-text">{t("explore.giftCards.notice")}</p>
+        </InfoTip>
+      </p>
       {!mainnet && <p className="explore-muted">{t("explore.giftCards.mainnetOnly")}</p>}
-      <p className="explore-muted">{t("explore.giftCards.notice")}</p>
       {failed && (
         <p className="form-problem" role="alert">
           {t("settings.notSaved")}

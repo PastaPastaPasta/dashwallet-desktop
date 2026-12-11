@@ -47,8 +47,8 @@ describe("Remove wallet on a funded wallet", () => {
       "Wallet 1 holds 3.19999774 tDASH. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
     );
     expect(html).toMatch(/data-testid="settings-remove-funded"><bdi>Wallet 1<\/bdi> holds /);
-    expect(html.indexOf("settings-remove-funded")).toBeLessThan(html.indexOf("Remove the wallet"));
-    expect(html).toContain("Remove the wallet <bdi>Wallet 1</bdi> from this computer?");
+    expect(html.indexOf("settings-remove-funded")).toBeLessThan(html.indexOf("Remove <bdi>"));
+    expect(html).toContain("Remove <bdi>Wallet 1</bdi> from this computer?");
   });
 
   it("counts what Home counts: pending Core and Platform too", () => {
@@ -84,6 +84,6 @@ describe("Remove wallet on a funded wallet", () => {
     expect(funded(render({ balances: EMPTY }))).toBeNull();
     expect(funded(render({}))).toBeNull();
     expect(funded(render({ row: { ...ROW, loaded: false }, balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 } }))).toBeNull();
-    expect(render({ balances: EMPTY })).toContain("Remove the wallet <bdi>Wallet 1</bdi> from this computer?");
+    expect(render({ balances: EMPTY })).toContain("Remove <bdi>Wallet 1</bdi> from this computer?");
   });
 });

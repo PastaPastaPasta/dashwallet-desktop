@@ -25,8 +25,9 @@ vi.mock("react", async (importOriginal) => {
 afterEach(() => ui.set({ theme: null, prefs: DEFAULT_PREFS }));
 
 const W = en.onboarding.welcome;
-const RESTORE_ONLY = "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.";
-const RESTORE_ONLY_ADD = "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.";
+// What the user needs to do, not why (the owner's copy rule, wave 4; MG's earlier sentences explained the restore).
+const RESTORE_ONLY = "Restore your wallet with its recovery phrase.";
+const RESTORE_ONLY_ADD = "For now, you can add a wallet only from its recovery phrase.";
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -43,7 +44,7 @@ const text = (html: string) => /data-testid="onboarding-welcome-text">([^<]*)<\/
 const OTHER_WAYS = ["onboarding-create", "onboarding-restore-file", "onboarding-24-words"];
 
 describe("the restore-only Welcome (Q107 C1)", () => {
-  it("carries MG's copy, word for word", () => {
+  it("says what to do, in one sentence each", () => {
     expect(W.restoreOnly).toBe(RESTORE_ONLY);
     expect(W.restoreOnlyAdd).toBe(RESTORE_ONLY_ADD);
     expect(W.restoreOnly).not.toContain("{folder}");

@@ -34,7 +34,7 @@ test("lists connected apps with unverified name, App ID, return host, scopes, li
   await expect(yappr.getByTestId("connected-app-approved")).not.toBeEmpty();
   await expect(yappr.getByTestId("connected-app-key")).toHaveCount(2);
   await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("Key 6");
-  await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("owner and admins can add contracts");
+  await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("the app or its admins add later");
   await expect(yappr.getByTestId("connected-app-key").nth(1)).toContainText("Key 7");
   await expect(yappr.getByTestId("connected-app-key").nth(1)).toContainText("DashPay profile");
 
@@ -107,7 +107,7 @@ test("Disconnect failure shows a plain error and keeps the row in the list", asy
   await authorize(page);
 
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "Dash Platform didn't confirm the change, so the keys may already be disabled. Try again: DashPay Desktop checks first, so you don't pay twice.",
+    "The change wasn't confirmed, so the keys may already be disabled. Try again: DashPay Desktop checks first, so you don't pay twice.",
   );
   await page.getByTestId("disconnect-cancel").click();
   await expect(page.getByTestId("disconnect-sheet")).toHaveCount(0);
@@ -122,7 +122,7 @@ test("Disconnect refuses unverified key ownership with a plain error", async ({ 
   });
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "DashPay Desktop couldn't confirm which keys on Dash Platform belong to this app, so it didn't disable any.",
+    "Couldn't tell which keys belong to this app, so nothing was changed.",
   );
   await expect(page.getByTestId("disconnect-confirm")).toBeDisabled();
   expect(errors).toEqual([]);
@@ -277,7 +277,7 @@ test("Disconnect warns when an earlier sign-in response was still in flight", as
   await expect(page.getByTestId("disconnect-sheet")).toHaveCount(0);
   const done = page.getByTestId("connected-apps-done");
   await expect(done).toHaveAttribute("role", "alert");
-  await expect(done).toContainText("Disconnected “Yappr”. Its session keys are disabled, but a sign-in response was still in flight, so a key may already have reached the app.");
+  await expect(done).toContainText("Disconnected “Yappr”. A key may already have reached the app.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

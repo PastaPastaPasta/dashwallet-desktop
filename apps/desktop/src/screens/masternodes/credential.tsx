@@ -9,15 +9,16 @@ import { isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { useDeviceProtection } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtectedUnknown } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
+import { DeviceConfirmNote } from "../../components/passphrase";
 
 export interface Credential {
   /** The policy and the vault's wait are read: the confirming button may act. */
   ready: boolean;
   prompt: "passphrase" | "none";
-  /** The wallet is device-protected: the phone's own prompt asks, not a field. */
+  /** The wallet is device-protected: the phone's prompt stands for the passphrase, no field. */
   device: boolean;
   /** A phone has yet to hear whether it is: neither shows. */
   deviceUnknown: boolean;
@@ -36,10 +37,11 @@ export interface Credential {
  * sheet that can sign nothing): no lock or policy read, and never ready. */
 export function useCredential(walletId: string, ask: string, windowAmount: number | bigint | null, active = true): Credential {
   const b = useBackend();
+  const device = useDeviceProtected(active);
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
-  const { isProtected: device, pending: deviceUnknown } = useDeviceProtection(active);
+  const deviceUnknown = useDeviceProtectedUnknown(active);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (refusal.kind === "needsPassphrase") {
         setAskAnyway(true);
-        setError(ask);
+        setError(device ? null : ask);
         return null;
       }
       if (refusal.kind === "wrongPassphrase") {
@@ -133,11 +135,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   }, [busy, c.error]);
   return (
     <div className={className ? `mg-credential ${className}` : "mg-credential"}>
-      {c.prompt === "passphrase" && c.device && (
-        <p className="form-hint" data-testid={`${testId}-device`}>
-          {t("lock.device.confirmHint")}
-        </p>
-      )}
+      {c.prompt === "passphrase" && c.device && <DeviceConfirmNote testId={`${testId}-device`} />}
       {c.prompt === "passphrase" && !c.device && !c.deviceUnknown && (
         <div className="form-field">
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>

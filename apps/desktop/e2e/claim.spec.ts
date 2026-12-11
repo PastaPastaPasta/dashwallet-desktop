@@ -72,7 +72,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await expect(page.getByTestId("claim-inviter-primary")).toHaveText("@bob");
   await expect(page.getByTestId("claim-inviter")).toContainText("Bob Builder");
   await expect(page.getByTestId("claim-inviter-check")).toHaveText(
-    "DashPay Desktop checked that @bob is a DashPay username. It cannot check who sent you this link.",
+    "@bob is a DashPay username. Only accept links from people you know.",
   );
   await expect(claim(page)).not.toContainText(/verified/i);
   await expect(claim(page)).toContainText("Paid by the invitation: nothing is paid from this wallet.");
@@ -81,7 +81,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await page.getByTestId("claim-accept").click();
   await page.getByTestId("registration-name-field").fill("carol");
   await expect(page.getByTestId("registration-instant-only")).toHaveText(
-    "This invitation cannot pay for a username the network votes on. Use a number 2–9, or 20 characters or more.",
+    "An invitation can't pay for a username the network votes on. Use a number 2–9, or 20 or more characters.",
   );
   await expect(page.getByTestId("registration-next")).toBeDisabled();
   await page.getByTestId("registration-name-field").fill(LABEL);
@@ -91,7 +91,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   // n3 (D6): the recipient, the full identity in the tooltip, and what the request carries.
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("claim-request")).toBeChecked();
-  await expect(page.getByTestId("claim-recipient-text")).toContainText("A contact request will go to @bob.");
+  await expect(page.getByTestId("claim-recipient-text")).toContainText("A contact request goes to @bob,");
   await expect(page.getByTestId("claim-recipient-text")).toContainText("extended public key");
   await expect(page.getByTestId("claim-recipient").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.bob);
   await axe(page);
@@ -105,7 +105,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   const row = await lastRow(page);
   expect(row.invitation).toMatchObject({ inviter: IDENTITY.bob, requestFailure: null });
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), row.draft);
-  await expect(progress).toContainText("(2/3) Creating identity");
+  await expect(progress).toContainText("(2/3) Creating your account");
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), row.draft);
   await expect(progress).toContainText("(3/3) Registering username");
   await complete(page, row.draft);
@@ -154,7 +154,7 @@ test("contested invitation offers an instant username by default and pays for bo
   expect(row).toMatchObject({ label: "diana", temporaryLabel: "diana2", invitation: { inviter: IDENTITY.bob } });
   await complete(page, row.draft);
   await expect(screen(page)).toHaveAttribute("data-kind", "voting");
-  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  await expect(page.getByTestId("registration-lines")).toContainText("friends can find you as “diana2”");
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
 });
 
@@ -221,7 +221,7 @@ test("F7 (D5): our own claim in flight reads in progress, not already used", asy
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expect(claim(page)).toHaveCount(0);
   await expect(screen(page)).toHaveAttribute("data-kind", "paused");
-  await expect(page.getByTestId("registration-progress-step")).toContainText("(2/3) Creating identity");
+  await expect(page.getByTestId("registration-progress-step")).toContainText("(2/3) Creating your account");
 });
 
 test("C1: a claim stopped by a relaunch resumes from Home with no duffs, to Done", async ({ page }) => {
@@ -238,7 +238,7 @@ test("C1: a claim stopped by a relaunch resumes from Home with no duffs, to Done
   await page.getByTestId("saved-links-later").click();
   const card = page.getByTestId("dashpay-card");
   await expect(card).toHaveAttribute("data-state", "creatingPaused");
-  await expect(card).toContainText("(2/3) Creating identity");
+  await expect(card).toContainText("(2/3) Creating your account");
   await card.getByTestId("dashpay-card-action").click();
   await expect(screen(page)).toHaveAttribute("data-kind", "paused");
   await page.getByTestId("registration-continue").click();

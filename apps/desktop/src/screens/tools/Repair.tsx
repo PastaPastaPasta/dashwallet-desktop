@@ -21,7 +21,7 @@ import { numberFormat } from "../../i18n/core";
 import { useModel } from "../../onboarding/model";
 import type { GrantModel } from "../../tools/grant";
 import { dateForHeight, heightForDate, isShield, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
-import { NotYet, Outcome, ToolCard, useReloadOnSync } from "./common";
+import { Outcome, ToolCard, useReloadOnSync } from "./common";
 
 /** The rescan's progress is read this often while one runs (D10). */
 const POLL_MS = 1000;
@@ -252,9 +252,6 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           </DashButton>
         </div>
       </ToolCard>
-      <NotYet title={t("tools.repair.assetLocksTitle")} testId="repair-asset-locks-not-yet">
-        {t("tools.repair.assetLocksSoon")}
-      </NotYet>
       {question && (
         <Sheet title={question.title} width="small" testId="repair-confirm" onClose={() => model.dismiss()}>
           <p className="sheet-text">{question.text}</p>

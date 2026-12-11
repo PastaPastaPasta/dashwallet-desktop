@@ -40,7 +40,7 @@ test("Settings > Connected Apps: pastes a fixture connect link and opens AppConn
   const sheet = page.getByTestId("connect-app-sheet");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("heading", { name: "Connect an app" })).toBeVisible();
-  await expect(sheet.getByTestId("connect-app-no-return")).toContainText("return link is dropped on purpose");
+  await expect(sheet.getByTestId("connect-app-no-return")).toContainText("switch back to the app yourself");
   await expect(sheet.getByTestId("connect-app-submit")).toBeDisabled();
 
   await fontsReady(page);
@@ -68,7 +68,7 @@ test("DashPay (My Profile): pastes a fixture connect link and opens AppConnectSh
 
   const sheet = page.getByTestId("connect-app-sheet");
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByTestId("connect-app-no-return")).toContainText("can't send you back to the app automatically");
+  await expect(sheet.getByTestId("connect-app-no-return")).toContainText("switch back to the app yourself");
 
   await mockClipboard(page, FIXTURE_CONNECT_LINK);
   await sheet.getByTestId("connect-app-paste").click();

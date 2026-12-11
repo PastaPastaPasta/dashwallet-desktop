@@ -164,8 +164,8 @@ test("keyboard only: register a username", async ({ page }) => {
   // The network moves one step: the same region says it.
   const draft = await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft);
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), draft);
-  await expect(screen.getByTestId("registration-progress-step")).toHaveText("(2/3) Creating identity");
-  await expectSaid(progress, "polite", /\(2\/3\) Creating identity/);
+  await expect(screen.getByTestId("registration-progress-step")).toHaveText("(2/3) Creating your account");
+  await expectSaid(progress, "polite", /\(2\/3\) Creating your account/);
 
   // The network finishes the run; the welcome keeps focus at its title, and its status says it.
   const announced = await liveRegion(page, '[data-testid="registration-announced"]', { empty: false });

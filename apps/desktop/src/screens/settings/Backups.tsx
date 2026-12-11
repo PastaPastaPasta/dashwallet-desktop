@@ -13,7 +13,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
-import { CaptureUnavailableNotice, ProtectionPending, ProtectionText } from "../../components/phrase";
+import { ProtectionPending, ProtectionText } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
@@ -454,7 +454,6 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
         <DoneLines done={model.done} onClose={onClose} />
       ) : (
         <>
-        {protection === "unavailable" && <CaptureUnavailableNotice />}
         <form
           className="secret-form"
           onSubmit={(e) => {

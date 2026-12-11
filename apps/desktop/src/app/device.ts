@@ -125,8 +125,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
-  // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
-  const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build's phone has Face ID or a fingerprint unless `?phoneLock=passcode|none` says
+  // it has only a passcode or no lock (fixture/phone.ts); `?biometrics=1` keeps them on.
+  const phoneLock = params.get("phoneLock");
+  const biometrics = mobile && forced !== null && (phoneLock === null || phoneLock === "biometric" || params.get("biometrics") === "1");
   // The fixture build can show OS notifications (`&notifications=1`, or `=granted` already allowed):
   // `fixtureNotifications` records them.
   const notifications = mobile && (params.get("notifications") === "1" || params.get("notifications") === "granted");

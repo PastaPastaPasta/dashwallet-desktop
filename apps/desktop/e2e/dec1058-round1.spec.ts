@@ -436,12 +436,12 @@ test("the PSBT's copy button answers like every other copy button", async ({ pag
   await page.getByTestId("psbt-paste").fill(Buffer.from("psbt\xffunsigned", "latin1").toString("base64"));
   await page.getByTestId("psbt-load-text").click();
   const button = page.getByTestId("psbt-copy");
-  await expect(button).toHaveText("Copy to Clipboard");
+  await expect(button).toHaveText("Copy");
   await button.click();
   await expect(button).toHaveText("✓ Copied");
   await expect(page.locator(".toast")).toHaveText("Copied");
   await expect(page.getByTestId("psbt-message")).toHaveText("PSBT copied to clipboard.");
-  await expect(button).toHaveText("Copy to Clipboard", { timeout: 8000 });
+  await expect(button).toHaveText("Copy", { timeout: 8000 });
 });
 
 async function authorizeUnlock(page: Page, back = "hero") {

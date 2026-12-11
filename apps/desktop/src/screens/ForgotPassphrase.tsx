@@ -8,7 +8,7 @@ import { useSecretScreen } from "../app/ui";
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
+import { Bip39Field, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
 import { ForgotPassphraseModel, ForgotText } from "../onboarding/forgot";
@@ -56,7 +56,6 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
     >
       {protection === "on" || protection === "unavailable" ? (
         <>
-          {protection === "unavailable" && <CaptureUnavailableNotice />}
           <ForgotStep model={model} phrase={phrase} setPhrase={setPhrase} bip39={bip39} setBip39={setBip39} onClose={onClose} />
         </>
       ) : (

@@ -196,7 +196,7 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
 }
 
 /** The phone's cost card for a quote paid from the Dash wallet: the username's price, the network
- * fee and the total, and how many contact requests the identity balance it starts with pays for
+ * fee and the total, and how many contact requests the DashPay balance it starts with pays for
  * (`null` without the cost table). `null` for a Platform or Shielded quote, whose lines say what
  * leaves those balances. */
 export interface PhoneOffer {

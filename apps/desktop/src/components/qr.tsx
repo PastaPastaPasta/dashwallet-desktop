@@ -1,8 +1,12 @@
 // A QR code drawn from dw-uri's module matrix (`qrMatrix`, level L): one SVG path, dark modules
 // on a light square with the 4-module quiet zone scanners need, in either appearance. No centre
-// badge: at level L it would break scanning (UX-SPEC §4.8).
+// badge: at level L it would break scanning (UX-SPEC §4.8). A phone draws `MarkedQrCode`
+// instead: the same text at level H, which leaves room for the Dash mark in its centre.
 
+import { useMemo } from "react";
+import qrcode from "qrcode-generator";
 import type { QrMatrix } from "../api/generated/types";
+import { DASH_MARK } from "./icons/dashMark";
 
 const QUIET = 4;
 
@@ -36,5 +40,67 @@ export function QrPlaceholder({ size, label, testId, showLabel = false }: { size
         <span className="sr-only">{label}</span>
       )}
     </div>
+  );
+}
+
+/** `text` at error correction level H (30% of the code may be lost), its UTF-8 bytes in byte mode,
+ * as payment links are read. */
+export function markedMatrix(text: string): QrMatrix {
+  const q = qrcode(0, "H");
+  q.addData(String.fromCharCode(...new TextEncoder().encode(text)), "Byte");
+  q.make();
+  const size = q.getModuleCount();
+  const modules: boolean[] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) modules.push(q.isDark(y, x));
+  return { size, modules };
+}
+
+/** The modules a centred mark covers: an odd square near a fifth of the side, about 4% of the
+ * code, well inside what level H restores. */
+export function markSpan(size: number): { from: number; to: number } {
+  const span = Math.max(5, Math.round(size * 0.2) | 1);
+  const from = (size - span) / 2;
+  return { from, to: from + span };
+}
+
+/** The matrix with the mark's square left light. */
+export function withMarkCleared(m: QrMatrix): QrMatrix {
+  const { from, to } = markSpan(m.size);
+  return {
+    size: m.size,
+    modules: m.modules.map((dark, i) => {
+      const x = i % m.size;
+      const y = Math.floor(i / m.size);
+      return dark && !(x >= from && x < to && y >= from && y < to);
+    }),
+  };
+}
+
+/** A payment code for another phone's camera: level H, the Dash mark in its centre, dark on white
+ * in either appearance. */
+export function MarkedQrCode({ text, label, testId }: { text: string; label: string; testId?: string }) {
+  const { matrix, path } = useMemo(() => {
+    const m = withMarkCleared(markedMatrix(text));
+    return { matrix: m, path: qrPath(m) };
+  }, [text]);
+  const side = matrix.size + 2 * QUIET;
+  const { from, to } = markSpan(matrix.size);
+  const c = QUIET + (from + to) / 2;
+  const r = (to - from) / 2 - 0.4;
+  const markWidth = 2 * r * 0.56;
+  const k = markWidth / DASH_MARK.width;
+  return (
+    <svg className="qr qr-marked" viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId}>
+      <rect className="qr-light" width={side} height={side} />
+      <path className="qr-dark" d={path} shapeRendering="crispEdges" />
+      <g className="qr-mark" aria-hidden="true">
+        <circle cx={c} cy={c} r={r} className="qr-mark-disc" />
+        <g transform={`translate(${c - markWidth / 2} ${c - (DASH_MARK.height * k) / 2}) scale(${k})`} className="qr-mark-d">
+          {DASH_MARK.paths.map((d) => (
+            <path key={d} d={d} />
+          ))}
+        </g>
+      </g>
+    </svg>
   );
 }

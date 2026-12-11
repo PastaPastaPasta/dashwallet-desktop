@@ -1077,7 +1077,7 @@ export function SellFlow({
             <div className="dex-field-block dex-amount-part">
               <div className="dex-field-head">
                 <label className="dex-field-label" htmlFor={amountId}>
-                  {asset ? t("dex.sell.youSendFor", { symbol: asset.symbol }) : t("dex.sell.youSend")}
+                  {t("dex.sell.youSend")}
                 </label>
                 <span className="dex-field-avail">
                   <span className="dex-balance-split">
@@ -1263,10 +1263,6 @@ export function SellFlow({
                     })}
                   </div>
                 )}
-
-              <div className="dex-banner dex-banner-info">
-                {quote.provider === "near" ? t("dex.route.nearDesc") : t("dex.route.mayaDesc")}
-              </div>
 
               {txProblem && <p className="form-problem" role="alert">{txProblem}</p>}
               {!quoteIsLive && (
@@ -2064,7 +2060,7 @@ function SellProgressCard({
     : isSwapping
       ? t("dex.sell.swappingSubtitle", { symbol: order.symbol, chain: asset.chainName })
       : isActive
-        ? t("dex.sell.pendingSubtitle", { provider: providerName, symbol: order.symbol })
+        ? t("dex.sell.pendingSubtitle", { symbol: order.symbol })
         : order.refundReason ?? t(`dex.order.status.${status}`);
 
   const stage1State = isAwaiting ? "is-active" : status === "expired" ? "is-stopped" : "is-done";

@@ -261,7 +261,7 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(page.getByTestId("hero")).toBeVisible();
   // Restored with a BIP39 passphrase and caught up with nothing found: a wrong passphrase is a likely cause.
   await expect(page.getByTestId("history-empty-bip39")).toHaveText(
-    "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
+    "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   );
 });
 
@@ -327,7 +327,7 @@ test("Add Wallet while unlocked for mixing only asks for the passphrase first (D
   await expect(page.getByTestId("onboarding-unlockVault")).toBeVisible();
   await page.getByTestId("onboarding-unlock-field").fill("wrong");
   await page.getByTestId("onboarding-unlock-submit").click();
-  await expect(page.getByTestId("onboarding-unlock-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("onboarding-unlock-error")).toContainText("Wrong passphrase");
   await page.getByTestId("onboarding-unlock-field").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("onboarding-unlock-submit").click();
   await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
@@ -369,14 +369,14 @@ test("lock screen: attempts left, then the wait (IOS-012)", async ({ page }) => 
     await field.fill("wrong");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("lock-error")).toHaveText(
-      `The passphrase entered for the wallet decryption was incorrect. ${left} attempts remaining`,
+      `Wrong passphrase. ${left} attempts remaining`,
     );
     await expect(field).toHaveValue("");
   }
   await field.fill("wrong");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-error")).toHaveText(
-    "The passphrase entered for the wallet decryption was incorrect. Wallet disabled, please try again in 1 minute",
+    "Wrong passphrase. Too many attempts. Try again in 1 minute.",
   );
   await expect(field).toBeDisabled();
   await expect(page.getByTestId("lock-submit")).toBeDisabled();
@@ -385,7 +385,7 @@ test("lock screen: attempts left, then the wait (IOS-012)", async ({ page }) => 
 
 test("lock screen: a wait and the count survive a restart, eight failures leave Forgot passphrase", async ({ page }) => {
   await open(page, "locked-throttled");
-  await expect(page.getByTestId("lock-error")).toHaveText("Wallet disabled, please try again in 1 minute");
+  await expect(page.getByTestId("lock-error")).toHaveText("Too many attempts. Try again in 1 minute.");
   await expect(page.getByTestId("lock-field")).toBeDisabled();
   await open(page, "locked-disabled");
   await expect(page.getByTestId("lock-error")).toHaveText(
@@ -463,7 +463,7 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
   await command(page, { kind: "lock" });
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("lock-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("lock-error")).toContainText("Wrong passphrase");
   await page.getByTestId("lock-field").fill("brand new");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
@@ -564,7 +564,7 @@ test("Show Recovery Phrase: the passphrase, then the words; closing drops them (
   await expect(page.getByTestId("recovery-passphrase-field")).toBeFocused();
   await page.getByTestId("recovery-passphrase-field").fill("wrong");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("recovery-passphrase-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("recovery-passphrase-error")).toContainText("Wrong passphrase");
   await expect(page.getByTestId("recovery-words")).toHaveCount(0);
   await page.getByTestId("recovery-passphrase-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");

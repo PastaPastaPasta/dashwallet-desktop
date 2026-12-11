@@ -64,7 +64,7 @@ test.describe("a contact's page", () => {
     await openContact(page, "Bob Builder");
     const id = page.getByTestId("contact-detail-identity");
     const text = (await id.locator(".copy-value > :first-child").boundingBox())!;
-    const button = (await id.getByRole("button", { name: "Copy identity" }).boundingBox())!;
+    const button = (await id.getByRole("button", { name: "Copy DashPay ID" }).boundingBox())!;
     expect(Math.abs(text.y + text.height / 2 - (button.y + button.height / 2))).toBeLessThan(3);
   });
 
@@ -73,7 +73,7 @@ test.describe("a contact's page", () => {
     await expect(page.getByTestId("contact-pay")).toHaveText("Pay");
     await expect(page.getByTestId("contact-detail-channel")).toBeHidden();
     const days = page.locator('[data-testid^="contact-activity-day-"]');
-    expect(await days.count()).toBeGreaterThan(1);
+    await expect(days.nth(1)).toBeVisible();
     const row = page.getByTestId("contact-activity-row").first();
     const sub = row.locator(".tx-row-subtitle");
     await expect(sub).toHaveText(/^\d{1,2}:\d\d\s?(AM|PM)$/);
@@ -135,7 +135,7 @@ test.describe("the join price", () => {
     await expect(page.getByTestId("registration-offer")).toContainText("Friends find you and pay you by this name.");
     await expect(page.getByTestId("registration-fee")).toHaveText("0.03 DASH");
     await expect(page.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
-    await expect(page.getByTestId("registration-offer-includes")).toHaveText(/^What's left becomes your identity balance: about [\d,]+ contact requests\.$/);
+    await expect(page.getByTestId("registration-offer-includes")).toHaveText(/^What's left becomes your DashPay balance: about [\d,]+ contact requests\.$/);
     await expect(page.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
     await expect(page.getByTestId("registration-total")).toContainText("0.0300226 DASH");
     await expect(page.getByTestId("registration-confirm-contested")).toHaveCount(0);
@@ -150,7 +150,7 @@ test.describe("the join price", () => {
     await toFee(page, "satoshi-fan");
     await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
-      "The network votes on this name for 2 weeks; if someone else gets it, the voting fee isn't returned but your identity keeps its balance.",
+      "The network votes on this name for 2 weeks. If someone else gets it, the voting fee isn't returned.",
     );
     await expect(page.getByTestId("registration-pay")).toBeDisabled();
     await page.getByTestId("registration-accept").check();

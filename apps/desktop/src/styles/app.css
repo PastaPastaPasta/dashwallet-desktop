@@ -6104,7 +6104,6 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.join-intro-pitch,
 .about-dashpay-intro {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -6986,29 +6985,6 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* ------------------------------------------------------------------ Prices (MP-01) */
-
-.rates-consent-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-  margin-bottom: var(--dw-layout-section-gap);
-  padding: var(--dw-layout-card-padding);
-  border-radius: var(--dw-radius-card);
-}
-
-.rates-consent-card .shielded-card-actions {
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-
-.onboarding-rates {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xxs);
-  width: 100%;
-}
 
 .currency-picker {
   display: flex;

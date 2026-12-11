@@ -84,9 +84,9 @@ export type UsedIcon = keyof typeof iconFiles;
 export const vectorMasks = { dashCurrency: dashGlyphVector, dashLogo: dashLogoVector };
 
 /** How the phone draws each id: a glyph alone in the text colour (`plain`), or on a circle (`disc`
- * filled in its tone, `tint` washed in it); `discFrom`: a disc at that size and up. The two masks
+ * filled in its tone, `tint` washed in it); `badgeFrom`: tinted at that size and up. The two masks
  * are drawn by `vectorMasks`. */
-export type VectorIconSpec = { glyph: VectorName; look: "plain" | "disc" | "tint"; tone?: VectorTone; discFrom?: number };
+export type VectorIconSpec = { glyph: VectorName; look: "plain" | "disc" | "tint"; tone?: VectorTone; badgeFrom?: number };
 
 export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">, VectorIconSpec> = {
   txReceived: { glyph: "receive", look: "tint", tone: "success" },
@@ -99,10 +99,12 @@ export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">
   txDetailReceived: { glyph: "receive", look: "tint", tone: "success" },
   txDetailSent: { glyph: "send", look: "tint", tone: "accent" },
   txDetailError: { glyph: "cross", look: "tint", tone: "danger" },
-  shortcutReceive: { glyph: "receive", look: "disc", tone: "accent" },
+  // Home's shortcuts: the two money moves solid in their colours (Receive green, Send blue), every
+  // other destination a tinted disc, so the bar reads at a glance.
+  shortcutReceive: { glyph: "receive", look: "disc", tone: "success" },
   shortcutSend: { glyph: "send", look: "disc", tone: "accent" },
-  shortcutScanQR: { glyph: "scan", look: "disc", tone: "accent" },
-  shortcutBackup: { glyph: "backup", look: "disc", tone: "accent" },
+  shortcutScanQR: { glyph: "scan", look: "tint", tone: "accent" },
+  shortcutBackup: { glyph: "backup", look: "tint", tone: "accent" },
   copy: { glyph: "copy", look: "plain" },
   messageWarning: { glyph: "warning", look: "tint", tone: "reward" },
   searchMagnifyingGlass: { glyph: "search", look: "plain" },
@@ -110,6 +112,6 @@ export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">
   coinjoinMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },
   coinjoinShuffle: { glyph: "shuffle", look: "tint", tone: "mixing" },
   coinjoinProtected: { glyph: "security", look: "tint", tone: "success" },
-  // Plain in a row or a button; Home's shortcut draws it at 46, a disc like its neighbours.
-  transfer: { glyph: "transfer", look: "plain", tone: "accent", discFrom: 40 },
+  // Plain in a row or a button; Home's shortcut draws it at 46, tinted like its neighbours.
+  transfer: { glyph: "transfer", look: "plain", tone: "accent", badgeFrom: 40 },
 };

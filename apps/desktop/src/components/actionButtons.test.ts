@@ -67,6 +67,7 @@ const ALLOWED_PLAIN_RED = new Set([
   "screens/TxDetailSheet.tsx\0tx-abandon-confirm",
   "screens/TxDetailSheet.tsx\0tx-abandon",
   "screens/Receive.tsx\0`request-remove-${r.id}`",
+  "screens/Receive.tsx\0`request-remove-${read.id}`",
   "screens/StoreRefusal.tsx\0`${testId}-button-${b.key}`",
   "screens/StoreRefusal.tsx\0restore-confirm-confirm",
 ]);

@@ -49,9 +49,9 @@ describe("the Settings status line", () => {
     const fallback = view({ kind: "fresh" });
     fallback.rate!.source = "bitPayDashCentral";
     expect(ratesStatusText(fallback, "en-US")).toContain("BitPay and DashCentral");
-    expect(ratesStatusText(view({ kind: "off", reason: "notMainnet" }), "en-US")).toContain("Mainnet");
+    expect(ratesStatusText(view({ kind: "off", reason: "notMainnet" }), "en-US")).toContain("Test networks");
     expect(ratesStatusText(view({ kind: "off", reason: "disabled" }), "en-US")).toBeNull();
-    expect(ratesStatusText(view({ kind: "unavailable", reason: "failed" }), "en-US")).toContain("could not be fetched");
+    expect(ratesStatusText(view({ kind: "unavailable", reason: "failed" }), "en-US")).toContain("Couldn't get prices");
   });
 });
 

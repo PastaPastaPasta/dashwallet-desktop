@@ -100,7 +100,7 @@ test.describe("a Shielded address in Pay to", () => {
     await payTo(page, "funded", DASH_ADDRESS);
     await page.getByTestId("pay-add-recipient").click();
     await page.getByTestId("pay-more-2-address").fill(SHIELDED_ADDRESS);
-    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("A shielded address can't be one of several recipients. Send to it on its own from your Shielded balance.");
+    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("A shielded address can't be one of several recipients. Send to it on its own.");
   });
 
   test("still says it cannot be paid when Shielded is not on", async ({ page }) => {
@@ -117,8 +117,8 @@ test.describe("a Shielded address in Pay to", () => {
 
   // MG: when the vault's lock or a watch-only wallet holds the account, the line names it.
   for (const [scenario, line] of [
-    ["shielded-locked", "Shielded starts syncing when you unlock the wallet. Unlock it, then try again once the sync finishes."],
-    ["shielded-mixing-only", "The wallet is unlocked for mixing only, so Shielded can't sync. Unlock it fully, then try again once the sync finishes."],
+    ["shielded-locked", "Unlock the wallet to sync Shielded, then try again."],
+    ["shielded-mixing-only", "Unlock the wallet fully to sync Shielded, then try again."],
     ["shielded-watch-only", "Shielded isn't available in a watch-only wallet."],
   ])
     test(`Review waits, and names the cause, in ${scenario}`, async ({ page }) => {
@@ -154,7 +154,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
-    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the other recipients to send from Shielded.");
+    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the others to send from Shielded.");
     await page.getByTestId("pay-more-2-remove").click();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });

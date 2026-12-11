@@ -47,7 +47,7 @@ it("renders the same three cells with pending on each reporting pool and when it
   }
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
-  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Unconfirmed funds are included in your balance</);
+  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Included in your balance while it confirms</);
   expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
   expect(cell("platform")).toContain('<span class="breakdown-subtitle"></span>');

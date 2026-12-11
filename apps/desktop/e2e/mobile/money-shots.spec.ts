@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone, settle } from "./phone";
+import { confirmSend, openPhone, settle } from "./phone";
 
 // The money flows' review shots (W4), with fiat on Testnet at Mainnet's price: DW_W4_SHOTS=<dir>
 // writes <dir>/{light,dark}/NN-name.png from iphone-webkit (390 × 844) and <dir>/360/NN-name.png
@@ -49,7 +49,7 @@ const SHOTS: Shot[] = [
     go: async (p, theme) => {
       if (BEFORE) test.skip();
       await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("hero-amount").tap();
+      await p.getByTestId("breakdown-core").tap();
     },
   },
   { name: "03-home-dash-only", go: async (p, theme) => { await openPhone(p, "fiat-testnet-dash-only", theme); await p.getByTestId("hero").waitFor(); } },
@@ -116,8 +116,7 @@ const SHOTS: Shot[] = [
       await openSend(p, theme);
       await filled(p);
       await p.getByTestId("pay-continue").tap();
-      await p.getByTestId("pay-confirm-passphrase").fill("demo");
-      await p.getByTestId("pay-confirm-send").tap();
+      await confirmSend(p);
       await p.getByTestId("pay-result-sent").waitFor();
     },
   },

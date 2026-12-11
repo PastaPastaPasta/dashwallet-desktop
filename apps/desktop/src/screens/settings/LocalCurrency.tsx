@@ -1,6 +1,6 @@
 // Settings ▸ General ▸ Local currency (MP-01, rates-engine §1–2): the one switch, the currency
 // picker (CTX's local currencies with their names and prices) and the price status with
-// "Update now". Turning the switch on here counts as seeing the disclosure, which is its hint.
+// "Update now". Prices are on by default (fiat/consent.tsx); where they come from is behind the switch's ⓘ.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -10,6 +10,7 @@ import { keys, useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { FoldOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { pricedNetwork, ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
 import { useT } from "../../i18n";
@@ -27,7 +28,6 @@ export function LocalCurrencyCard() {
   const currencies = useRateCurrencies(on);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const id = useId();
   if (!view) return null;
 
   const save = async (patch: Partial<RatesSettings>) => {
@@ -62,17 +62,21 @@ export function LocalCurrencyCard() {
         <input
           type="checkbox"
           data-testid="settings-currency-on"
+          aria-label={t("settings.currency.switchLabel")}
           checked={on}
           disabled={busy}
-          aria-describedby={`${id}-disclosure`}
-          // On: the disclosure beside it was seen, and a first currency comes from the system region.
+          // On: a first currency comes from the system region.
           onChange={(e) =>
             void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
           }
         />
-        {t("settings.currency.switchLabel")}
+        <span>
+          {t("settings.currency.switchLabel")}{" "}
+          <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
+            <p className="sheet-text">{t("rates.disclosure")}</p>
+          </InfoTip>
+        </span>
       </label>
-      <Hint id={`${id}-disclosure`}>{t("rates.disclosure")}</Hint>
       {on && (
         <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} testId="settings-currency-fold">
           {(close) => (

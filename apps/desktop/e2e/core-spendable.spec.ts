@@ -33,7 +33,7 @@ async function openSwap(page: Page, confirmed: number, pending: number) {
   await page.getByTestId("sidebar-swap").click();
   await setFunds(page, confirmed, pending);
   await page.getByTestId("dex-start-sell").click();
-  await page.getByLabel("Search by symbol, name, or network").fill("usdc");
+  await page.getByLabel("Search coins").fill("usdc");
   await page.getByTestId(/^dex-asset-ARB\.USDC-/).first().click();
 }
 
@@ -251,7 +251,7 @@ test("Swap Max caps the amount at a provider maximum", async ({ page }) => {
 
 test("Maya Max leaves the exact fee for a memo-bearing deposit", async ({ page }) => {
   await openSwap(page, reportBalance, 0);
-  await page.getByLabel("Search by symbol, name, or network").fill("cacao");
+  await page.getByLabel("Search coins").fill("cacao");
   await page.getByTestId("dex-asset-MAYA.CACAO").click();
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("Maya Protocol");
@@ -314,7 +314,7 @@ test("Transfer to Mixing Max explains when the balance is below the minimum", as
   await setFunds(page, 100_000, 0);
   await openTransfer(page, "coreToMixing");
   await page.getByTestId("mix-amount-max").click();
-  await expect(page.getByTestId("mix-amount-line")).toContainText("CoinJoin requires at least");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("You need at least");
   await expect(page.getByTestId("mix-amount-amount")).toHaveValue("");
 });
 
