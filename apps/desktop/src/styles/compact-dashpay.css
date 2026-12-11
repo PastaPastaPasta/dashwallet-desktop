@@ -1359,3 +1359,13 @@
   grid-row: 1 / span 2;
   align-self: center;
 }
+
+/* My QR in Add contact: the code centred under its hint. */
+[data-layout="compact"] .pushed-pane .add-contact-my-qr {
+  align-items: center;
+  text-align: center;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-qr-footer {
+  justify-items: center;
+}

@@ -191,5 +191,6 @@ test("Join DashPay's primary action stays pinned above the tab bar", async ({ pa
   const bar = (await page.getByTestId("tab-bar").boundingBox())!;
   const box = (await create.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
-  expect(box.y).toBeGreaterThan(bar.y - 100);
+  // Pinned in the bar: "Have an invitation?" is the one line under it.
+  expect(box.y).toBeGreaterThan(bar.y - 150);
 });

@@ -22,7 +22,7 @@ export async function fromMore(page: Page, row: string) {
 /** What is wider than the screen: the document or a page that scrolls sideways, and any element
  * past the screen's edge that no scroll strip of its own holds. */
 export async function horizontalOverflow(page: Page): Promise<string[]> {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
@@ -48,6 +48,6 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
 
 export async function settle(page: Page) {
   await fontsReady(page);
-  // Sheets slide up in 240 ms; let every animation end.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  // Sheets slide up in 240 ms; let every animation end (a spinner's never does).
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
 }

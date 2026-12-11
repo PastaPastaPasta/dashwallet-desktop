@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fontsReady, THEMES, type Theme } from "../helpers";
-import { fromMore, openPhone, tab } from "./phone";
+import { authorize, THEMES, type Theme } from "../helpers";
+import { fromMore, openPhone, settle, tab } from "./phone";
 
 // DashPay's phone screens, light and dark: the Join flow from its pitch to its progress screen,
 // Contacts and a contact, My Profile, Notifications, Identities and the username marketplace.
@@ -163,6 +163,44 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(600);
     },
   },
+  { name: "15-claim", scenario: "invitation-valid", go: async (p) => void (await p.waitForTimeout(1500)) },
+  {
+    name: "26-add-my-qr",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-tabs-myQr").tap();
+      await p.getByTestId("add-contact-qr").waitFor();
+    },
+  },
+  {
+    name: "32-edit-profile",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-edit").tap();
+      await p.locator(".sheet").first().waitFor();
+    },
+  },
+  {
+    name: "33-top-up",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-top-up").tap();
+      await p.locator(".sheet").first().waitFor();
+    },
+  },
+  {
+    name: "34-withdraw",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-withdraw").tap();
+      await p.locator(".sheet").first().waitFor();
+    },
+  },
   { name: "30-profile", scenario: "dashpay-registered", go: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("page-profile").waitFor()) },
   {
     name: "31-profile-scrolled",
@@ -191,10 +229,7 @@ for (const theme of THEMES as Theme[]) {
       test(shot.name, async ({ page }, info) => {
         await openPhone(page, shot.scenario ?? "funded", theme);
         await shot.go(page);
-        await fontsReady(page);
-        await page.evaluate(() =>
-          Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
-        );
+        await settle(page);
         if (OUT && info.project.name === (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) {
           const dir = join(OUT, theme);
           mkdirSync(dir, { recursive: true });
