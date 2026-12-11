@@ -69,7 +69,7 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
         std::thread::sleep(TICK);
         let mono_dt = Instant::now().saturating_duration_since(mono);
         if gap_is_sleep(wall, SystemTime::now(), mono_dt, TICK) {
-            end_window(&app);
+            end_signing_window(&app);
         } else {
             heartbeat(&app);
         }
@@ -104,7 +104,9 @@ fn heartbeat<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn end_window<R: Runtime>(app: &AppHandle<R>) {
+/// Ends the signing window now: the machine sleeps, or a phone app went
+/// to the background (`shell::mobile`).
+pub(crate) fn end_signing_window<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -118,7 +120,7 @@ fn end_window<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn apply_prepare_for_sleep<R: Runtime>(start: bool, app: &AppHandle<R>) {
     if start {
-        end_window(app);
+        end_signing_window(app);
     }
 }
 

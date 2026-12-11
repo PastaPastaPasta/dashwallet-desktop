@@ -5,10 +5,13 @@
    (`interactive-widget=resizes-content` in index.html). */
 
 [data-layout="compact"] {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  /* The one place safe areas are read. Android's web view may report env() as zero under its
+     edge-to-edge bars, so its shell sets --dw-native-safe-* on <html> (tauri-plugin-dw-device);
+     iOS and browsers use env(). */
+  --safe-top: var(--dw-native-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--dw-native-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--dw-native-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--dw-native-safe-right, env(safe-area-inset-right, 0px));
   /* Pages, cards and sheets take the phone's margins; every rule that reads these follows. */
   --dw-layout-page-padding-h: var(--dw-layout-compact-page-padding-h);
   --dw-layout-page-padding-top: var(--dw-space-s);

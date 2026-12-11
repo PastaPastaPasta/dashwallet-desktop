@@ -203,8 +203,8 @@ mobile OSes is under `cfg(mobile)`; only what differs between them uses
 | --- | --- | --- |
 | `lib.rs` `run` | `run_desktop`: instance lock and its dialog, single-instance, window state, updater, menu, tray, GTK, AppImage | `shell::mobile::run` (`tauri::mobile_entry_point`) |
 | `shell::{menu,native,quit,tray}` | yes | not built |
-| `shell::mobile` | not built | the dialog and opener plugins |
-| `shell::protect_secrets` | macOS, Windows: content protection; Linux: "unsupported" | "unsupported": Tauri's content protection does nothing on Android or iOS |
+| `shell::mobile` | not built | the plugins below, `Phone` (the native `device_*` calls), deep links, lifecycle |
+| `shell::protect_secrets` | macOS, Windows: content protection; Linux: "unsupported" | tauri-plugin-dw-device `setSecure`: Android `FLAG_SECURE`; iOS a cover in the app switcher and while the screen is captured |
 | `shell::open_detached` | the `open` crate | links through `tauri-plugin-opener`; paths refuse with "not on this device" |
 | Data root | `--datadir` or `<data dir>/org.dash.wallet.desktop`, made before Tauri starts | Tauri's `app_data_dir` (on Android the app's `dataDir`), made owner-only and canonicalized in setup; the engine takes its instance lock |
 | `updates::build_channels` | the feeds the build carries | none: the app stores update the app |
@@ -212,7 +212,7 @@ mobile OSes is under `cfg(mobile)`; only what differs between them uses
 | Cargo: `tauri-plugin-window-state`, `open` | Linux, macOS, Windows | — |
 | Cargo: `rfd` | macOS, Windows | — |
 | Cargo: `tauri-plugin-single-instance` | Linux, Windows | — |
-| Cargo: `tauri-plugin-opener` | — | Android, iOS |
+| Cargo: `tauri-plugin-opener`, `-haptics`, `-barcode-scanner`, `-deep-link`, `-notification`, `tauri-plugin-dw-device` | — | Android, iOS |
 
 Outside dw-app:
 
@@ -226,3 +226,124 @@ Outside dw-app:
 
 `crate-type = ["staticlib", "cdylib", "rlib"]`: a desktop `cargo build`
 of dw-app now also links those two libraries.
+
+## Native shell
+
+The renderer reaches the OS only through `apps/desktop/src/app/device.ts`. At boot
+(`main.tsx`) `installNativeDevice` calls dw-app's `device_info` and routes each
+`device.*` call to a `device_*` command (`rust/crates/dw-app/src/api/device.rs`,
+granted in `capabilities/device.json`). On the desktop `device_info` reports the
+desktop's own facts and every other `device_*` command is
+`app.device_unsupported`; outside the app (the fixture build, Playwright) the
+web view's facts stay, and `?device=ios|android` still fakes a phone.
+
+`shell::device::NativeDevice` is the Rust side: `Desktop` on the desktop,
+`shell::mobile::Phone` on a phone, backed by the official plugins and our own
+`rust/crates/tauri-plugin-dw-device` (Rust in `src/`, Kotlin in `android/`, Swift
+in `ios/`, the same methods on both).
+
+| `device.*` | Command | Android | iOS |
+| --- | --- | --- | --- |
+| `info` | `device_info` | `DevicePlugin.info` (vibrator, camera) | `DevicePlugin.info` |
+| `haptic(kind)` | `device_haptic` | `tauri-plugin-haptics` | `tauri-plugin-haptics` |
+| `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
+| `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
+| `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only) | ML Kit, full screen | AVFoundation |
+| `setStatusBarStyle(style)` | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | the window's interface style |
+| `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
+| `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
+| (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: blur cover when inactive or captured (iOS cannot block a screenshot) |
+
+Adding a call: a method on `NativeDevice` (default `unsupported`), its
+implementation in `Phone`, a command in `api::device` with its `allow-` grant,
+`DW_UPDATE_BINDINGS=1 cargo test -p dw-app --lib bindings`, and a no-op-safe
+wrapper in `device.ts`. A capability flag is a field of `DeviceCapabilities`
+(Rust) and of the renderer's `DeviceCapabilities`; a flag the shell does not
+send reads `false`.
+
+### System chrome
+
+- Edge to edge (`MainActivity.enableEdgeToEdge`), transparent bars. Android's
+  web view may report `env(safe-area-inset-*)` as 0 there, so
+  `DevicePlugin.load` sends the bars' and cutout's insets as
+  `--dw-native-safe-{top,right,bottom,left}` on `<html>`, again after every
+  page load. `styles/compact.css` reads them first, then `env()`: the one place
+  safe areas are defined. iOS reports `env()` itself.
+- The keyboard: `adjustResize`, and with edge to edge `DevicePlugin` pads the
+  content view by the IME inset, so the web view ends at the keyboard and the
+  renderer's `visualViewport` logic works as with a resize. The bottom safe
+  area is 0 while the keyboard is up.
+- Bar icons follow the page: `installStatusBarFollow` samples the background
+  under the status bar (light icons on the blue lock screen and dark themes).
+- Launch: the theme's window background and Android 12+ splash are the
+  renderer's canvas colour (light and night), and the web view is transparent
+  until it paints: no white flash.
+- Phones are portrait (`MainActivity`, smallest width < 600 dp); tablets turn.
+- System back: Tauri's `AppPlugin` handles back with an `OnBackPressedCallback`
+  that is enabled only while the web view can go back. `app/navigation.ts` keeps
+  one history entry while `goBack()` has something to do, so back closes a sheet,
+  pops a page or returns to Home. At Home with nothing open `MainActivity`'s
+  own callback sends the task to the background (`moveTaskToBack`) instead of
+  finishing the activity, which would end the process; the cost is the system's
+  predictive "back to home" animation. In-app back is predictive-back
+  compatible (`enableOnBackInvokedCallback`, `OnBackPressedCallback`).
+
+### Deep links and shortcuts
+
+`tauri-plugin-deep-link` registers `dash`, `pay`, `dashwallet`, `dashpay` and
+`dash-key` (`plugins.deep-link.mobile` in `tauri.android.conf.json` and
+`tauri.ios.conf.json`; the plugin writes the Android intent filter and iOS
+`CFBundleURLTypes`). `shell::mobile::links` feeds the launch link
+(`get_current`) and each later one (`on_open_url`) to `shell::deliver_links`,
+the desktop's intake.
+
+Launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
+`UIApplicationShortcutItems` in `Info.ios.plist`) open
+`dashwallet://shortcut/{receive,send,scan}`. Receive and Send become a
+`ShellCommand::Navigate` (kept until the renderer's first `take_links` on a cold
+start); Scan is `dashwallet://scanqr`.
+
+### Lifecycle
+
+- `WindowEvent::Suspended` (Android `onPause`, iOS `willResignActive`): the
+  signing window ends, and if Auto-Lock is set (`settings.json`
+  `autoLockSecs`) the shell locks the vault itself at the deadline (the web
+  view's timers may be paused) and, at the latest, on `Resumed` if the wall
+  clock says it passed (deep sleep stops the monotonic clock).
+- Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
+  persists as it goes (SQLite).
+- SPV reconnects its peers by itself after a resume.
+
+### Notifications
+
+A payment announced while the app is in the background
+(`screens/notifications/Received.tsx`, the same `onReceived` batch the toast
+uses; discreet mode hides the amount) becomes an OS notification. Permission is
+asked the first time a payment arrives while the app is open, not at launch.
+The desktop has no OS notification in 1.0 (`docs/qa/1.0-rc.md`, QT-031:
+in-app only), which is why `dw-desktop/src/notify.rs` is unused.
+
+### Background sync (not built)
+
+Notifications need the process alive. To sync after the OS kills it:
+
+- Android: a `WorkManager` periodic job (15 min minimum, network
+  constraint) that starts the engine headless (no web view) with the vault
+  locked, syncs SPV to the tip, posts notifications for new incoming
+  transactions from `tx_notices`, and stops. A foreground service is only
+  worth it while mixing (CoinJoin), with its ongoing notification.
+- iOS: `BGAppRefreshTask` (`BGTaskScheduler`, a few minutes, at the OS's
+  discretion) for the same headless sync; `BGProcessingTask` for longer
+  catch-ups on power. Push needs a server and is out of scope.
+- Both need a Rust entry that runs the engine without Tauri's window, and a
+  per-network lock so it never runs beside the app.
+
+### CI check
+
+```sh
+apps/desktop/scripts/android-check.sh            # check + clippy -D warnings, aarch64
+apps/desktop/scripts/android-check.sh check x86_64
+```
+
+It type-checks and lints dw-app and tauri-plugin-dw-device for an Android
+target with the NDK's clang for C dependencies, without Gradle or an APK.

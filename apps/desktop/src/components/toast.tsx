@@ -6,6 +6,7 @@
 // sheet is open (that sheet's own refusal) shows over it.
 
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { device } from "../app/device";
 import { useUi } from "../app/ui";
 import { DashButton } from "./button";
 import { lastSheetOpened, newestOpenSheet, watchSheets } from "./sheetOrder";
@@ -93,6 +94,7 @@ export function holdWalletToasts(hold: boolean) {
 export async function copyWithToast(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
+    device.copied();
     showToast(t("components.copy.copied"), motion.toastCopiedDuration);
     return true;
   } catch {
