@@ -29,7 +29,6 @@ export const SecurityText = withTable(
     "quickUnlockUnavailable",
     "quickUnlockWhy",
     "requireAuthentication",
-    "requireAuthenticationHint",
     "signingWindowHint",
     "spendLimit",
     "spendLimitHint",

@@ -1,94 +1,34 @@
-// The one-time price disclosure (MP-01, rates-engine §1): no request is made before it was seen. A
-// new wallet sees it on onboarding's last step; a 0.1 install that opens Mainnet sees it once as a
-// Home card. Either way the answer is saved with `disclosed`, so neither shows again. Testnet shows
-// Mainnet's price (display only), so a phone's onboarding asks there too; a desktop on Testnet and
-// the local test networks never ask.
+// Prices in local currency are on by default and nothing asks first (the owner's call, wave 4).
+// dw-engine makes no rates request until `disclosed` is saved (rates/types.rs `RatesSettings`,
+// rates/state.rs `RatesOff::NotDisclosed`), so the renderer saves the default once, the first time a
+// network that shows prices by default is open: Mainnet, and Testnet on a phone (Mainnet's price,
+// display only; a computer on Testnet shows none, as before). The switch, the currency and the
+// details of where prices come from stay in Settings ▸ General.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import type { NetworkInfo, RatesSettings } from "../api/generated/types";
+import { useEffect, useRef } from "react";
+import type { NetworkInfo } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { device } from "../app/device";
-import { DashButton } from "../components/basics";
-import { currencyName, firstCurrency } from "../format/fiat";
-import { useT } from "../i18n";
+import { firstCurrency } from "../format/fiat";
 import { pricedNetwork, useRates } from "./rates";
 
-/** A phone shows prices from the start and never asks (the owner's call): the switch stays in
- * Settings ▸ General. A computer asks once, on onboarding's last step or as a Home card. */
-export const pricesWithoutAsking = (): boolean => device.info.mobile;
+/** The networks whose prices show without the user turning them on. */
+const showsByDefault = (network: NetworkInfo) => network.kind === "mainnet" || (pricedNetwork(network.kind) && device.info.mobile);
 
-/** Onboarding asks on Mainnet, and on Testnet on a phone, where reviewers try the wallet. */
-const asksOn = (network: NetworkInfo) => network.kind === "mainnet" || (pricedNetwork(network.kind) && device.info.mobile);
-
-/** The disclosure is still owed: a network that asks, prices on, and never seen. */
-export function useRatesConsent(network: NetworkInfo) {
+/** Saves prices on (the default) where they were never set: called once, by the shell. */
+export function useRatesDefault(network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
-  const view = useRates().data;
-  const settings = view?.settings;
-  const needed = asksOn(network) && !!settings && settings.enabled && !settings.disclosed;
-  const currency = firstCurrency(settings?.currency, b.regionLocale);
-  /** Saves the answer; a failed save leaves prices off (nothing was disclosed), so it is not shown. */
-  const answer = async (on: boolean) => {
-    if (!settings) return;
-    const next: RatesSettings = { enabled: on, disclosed: true, currency: on ? currency : settings.currency };
-    await b.setRatesSettings(next).catch(() => undefined);
-    await client.invalidateQueries({ queryKey: keys.ratesAll });
-  };
-  return { needed, silent: pricesWithoutAsking(), currency, name: currencyName(currency, b.locale), answer };
-}
-
-export type RatesConsent = ReturnType<typeof useRatesConsent>;
-
-/** Onboarding's last step: the switch, on, with the disclosure under it; "Open wallet" saves it. */
-export function OnboardingRatesChoice({ consent, on, setOn }: { consent: RatesConsent; on: boolean; setOn: (on: boolean) => void }) {
-  const t = useT();
-  return (
-    <div className="onboarding-rates" data-testid="onboarding-rates">
-      <label className="checkbox-row">
-        <input type="checkbox" data-testid="onboarding-rates-on" checked={on} onChange={(e) => setOn(e.target.checked)} />
-        {t("rates.consent.onboardingOn", { name: consent.name, currency: consent.currency })}
-      </label>
-      <p className="field-hint">{t("rates.consent.onboardingHint", { disclosure: t("rates.disclosure") })}</p>
-    </div>
-  );
-}
-
-/** Home's one-time card for a 0.1 install on Mainnet. */
-export function RatesConsentCard({ network }: { network: NetworkInfo }) {
-  const t = useT();
-  const consent = useRatesConsent(network);
-  const [busy, setBusy] = useState(false);
-  // A phone turns prices on without the card.
+  const settings = useRates().data?.settings;
+  const due = showsByDefault(network) && !!settings && settings.enabled && !settings.disclosed;
   const saved = useRef(false);
-  const { needed, silent, answer: save } = consent;
   useEffect(() => {
-    if (!needed || !silent || saved.current) return;
+    if (!due || !settings || saved.current) return;
     saved.current = true;
-    void save(true);
-  }, [needed, silent, save]);
-  if (!needed || silent || network.kind !== "mainnet") return null;
-  const answer = (on: boolean) => {
-    setBusy(true);
-    void consent.answer(on).finally(() => setBusy(false));
-  };
-  return (
-    <section className="rates-consent-card card-l1" data-testid="rates-consent-card" aria-label={t("rates.consent.cardLabel")}>
-      <div className="platform-card-body">
-        <h2 className="platform-card-title">{t("rates.consent.cardTitle", { name: consent.name })}</h2>
-        <p className="platform-card-text">
-          {t("rates.consent.cardText", { currency: consent.currency, disclosure: t("rates.disclosure") })}
-        </p>
-      </div>
-      <div className="shielded-card-actions">
-        <DashButton variant="tintedGray" size="small" data-testid="rates-consent-off" disabled={busy} onClick={() => answer(false)}>
-          {t("rates.consent.turnOff")}
-        </DashButton>
-        <DashButton variant="filledBlue" size="small" data-testid="rates-consent-ok" disabled={busy} onClick={() => answer(true)}>
-          {t("rates.consent.ok")}
-        </DashButton>
-      </div>
-    </section>
-  );
+    void b
+      .setRatesSettings({ enabled: true, disclosed: true, currency: firstCurrency(settings.currency, b.regionLocale) })
+      .catch(() => undefined)
+      .then(() => client.invalidateQueries({ queryKey: keys.ratesAll }));
+  }, [due, settings, b, client]);
 }

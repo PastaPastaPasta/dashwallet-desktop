@@ -16,13 +16,12 @@ import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
-import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
+import { Bip39Field, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
-import { bip39PassphraseProblem, PassphraseText } from "../onboarding/passphrase";
+import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
@@ -37,9 +36,6 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "restoreOptions",
   "restoreFile",
 ]);
-/** The steps that show or take a recovery phrase: on a phone the only ones that carry the note that
- * screenshots are not blocked (a computer's window shows it throughout). */
-const PHRASE_STEPS: ReadonlySet<OnboardingStep> = new Set(["showPhrase", "verifyPhrase", "restorePhrase"]);
 
 export function Onboarding({
   network,
@@ -128,7 +124,6 @@ export function Onboarding({
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
             <>
-              {protection === "unavailable" && (!compact || PHRASE_STEPS.has(step)) && <CaptureUnavailableNotice />}
               <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
             </>
           ) : (
@@ -264,7 +259,7 @@ function Step({
         </>
       );
     case "done":
-      return <Done model={model} network={network} onDone={onDone} />;
+      return <Done model={model} onDone={onDone} />;
     case "failed":
       return (
         <>
@@ -280,26 +275,18 @@ function Step({
   }
 }
 
-/** The last step; on Mainnet it carries the price disclosure (MP-01), saved by "Open wallet".
- * A list read that fails after the wallet is saved stays here: it says so and tries the read again,
- * and Open wallet does not stay disabled. A phone has nothing to ask here (prices are on without
- * asking), so it goes straight to the wallet with a success toast, unless the step has more to say
- * (keys a file left out, a failed read). */
-function Done({ model, network, onDone }: { model: OnboardingModel; network: NetworkInfo; onDone: (walletId: string | null) => void | Promise<void> }) {
+/** The last step. A list read that fails after the wallet is saved stays here: it says so and tries
+ * the read again, and Open wallet does not stay disabled. A phone goes straight to the wallet with a
+ * success toast, unless the step has more to say (keys a file left out, a failed read). */
+function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: string | null) => void | Promise<void> }) {
   const t = useT();
-  const consent = useRatesConsent(network);
   const wallets = useWallets();
-  const [ratesOn, setRatesOn] = useState(true);
   const [opening, setOpening] = useState(false);
   const ready = walletReadyToOpen(model.walletId, wallets.data);
   const listFailed = !ready && wallets.isError;
   const open = () => {
     setOpening(true);
-    const finish = () => {
-      void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
-    };
-    if (!consent.needed) return finish();
-    void consent.answer(consent.silent || ratesOn).finally(finish);
+    void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
   const goesStraightOn = device.info.mobile && !model.restoredSkipped;
   const opened = useRef(false);
@@ -309,7 +296,6 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
     device.haptic("success");
     showToast(t("onboarding.ready.title"));
     open();
-    // `open` reads the latest consent when it runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goesStraightOn, ready]);
   return (
@@ -334,7 +320,6 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
           {model.restoredSkipped.scripts > 0 && t("onboarding.file.scriptsSkipped", { count: model.restoredSkipped.scripts })}
         </p>
       )}
-      {consent.needed && !consent.silent && <OnboardingRatesChoice consent={consent} on={ratesOn} setOn={setRatesOn} />}
       {listFailed && (
         <p className="form-problem" role="alert" data-testid="onboarding-list-error">
           {t("onboarding.ready.listFailed")}
@@ -679,7 +664,6 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         </span>
         <Title>{t("onboarding.device.title")}</Title>
         <p className="onboarding-text">{t("onboarding.device.textWith", { method: methodName })}</p>
-        <p className="onboarding-note">{t("onboarding.device.recoveryNote")}</p>
         {model.passphraseError && (
           <p className="form-problem" role="alert" data-testid="onboarding-device-error">
             {model.passphraseError}
@@ -712,7 +696,6 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onEdit={() => model.passphraseEdited()}
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
-        <p className="onboarding-note">{PassphraseText.warning}</p>
         {deviceOffered && (
           <DashButton variant="tintedBlue" data-testid="onboarding-use-device" onClick={() => setPassphrase(false)}>
             {t("onboarding.device.useWith", { method: methodName })}
@@ -740,9 +723,6 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
     <>
       <Title>{t("onboarding.showPhrase.title")}</Title>
       <p className="onboarding-text">{RecoveryText.writeDown}</p>
-      <p className="onboarding-warning" role="note">
-        {RecoveryText.warning}
-      </p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
       {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">

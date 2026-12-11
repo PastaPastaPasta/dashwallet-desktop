@@ -103,7 +103,7 @@ describe("Console (QT-145)", () => {
     expect(grants.pending).toEqual({ purpose: SPEND, walletId: WALLET_A });
     // A wrong passphrase keeps the line waiting; the lock model counts it.
     expect(await grants.submit("nope")).toBe(false);
-    expect(grants.lock.message).toMatch(/incorrect/);
+    expect(grants.lock.message).toMatch(/Wrong passphrase/);
     expect(await grants.submit("pw")).toBe(true);
     await running;
     expect(grants.pending).toBeNull();

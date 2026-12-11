@@ -212,7 +212,7 @@ test("welcome: the value in a line, the phone's name, Create and Restore at the 
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
   await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
   await page.getByTestId("onboarding-use-passphrase").tap();
-  await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("encrypts the wallet on this device");
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("You'll use it to unlock the wallet and to send Dash.");
   await expect(page.getByTestId("onboarding-choosePassphrase")).not.toContainText("computer");
 });
 

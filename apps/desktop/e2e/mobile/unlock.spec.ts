@@ -80,7 +80,6 @@ test("the lock screen does not ask while the app is in the background; Immediate
   await expect(autoLock).toHaveValue("60");
   await expect(autoLock.locator("option").first()).toHaveText("Immediately");
   await autoLock.selectOption("1");
-  await expect(page.getByTestId("page-settings")).toContainText("Locks as soon as you leave the app.");
   const before = await prompts(page);
   await setHidden(page, true);
   await expect(page.getByTestId("lock-screen")).toBeVisible();

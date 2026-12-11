@@ -1,3 +1,4 @@
+import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
@@ -266,6 +267,8 @@ function WalletChrome({
   }, [compact]);
   // A lock takes the page down: the camera does not come back on its own after the unlock.
   useEffect(() => () => ui.set({ scanner: false }), []);
+  // Prices in local currency are on by default (fiat/consent.tsx): saved once, nothing asks.
+  useRatesDefault(network);
   // Except for the lock screen's Scan to Pay, which unlocked to scan.
   useEffect(() => {
     if (compact && wallet && ui.get().scanAfterUnlock) ui.set({ scanAfterUnlock: false, scanner: true });

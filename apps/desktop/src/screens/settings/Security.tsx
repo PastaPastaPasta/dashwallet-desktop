@@ -11,7 +11,6 @@ import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
-import { LOCK_ON_LEAVE_SECS } from "../../settings/autoLock";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
@@ -19,7 +18,6 @@ import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
-import { PassphraseText } from "../../onboarding/passphrase";
 import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./General";
@@ -238,9 +236,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
             ))}
           </select>
         </div>
-        <Hint>
-          {!encrypted ? SecurityText.encryptFirst : mobile && prefs.autoLockSecs === LOCK_ON_LEAVE_SECS ? t("settings.security.autoLockLeaveHint") : t("settings.security.autoLockHint")}
-        </Hint>
+        {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
         <Problem text={problem} testId="settings-security-not-saved" />
       </SettingsCard>
       <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} />
@@ -317,15 +313,8 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
         />
         {requireLabel}
       </label>
-      <Hint>
-        {!encrypted
-          ? SecurityText.encryptFirst
-          : askEveryTime
-            ? deviceLock
-              ? t("settings.security.requireDeviceHint", { method })
-              : SecurityText.requireAuthenticationHint
-            : SecurityText.signingWindowHint}
-      </Hint>
+      {/* The switch says what it does; off, one line says what the window allows. */}
+      {!encrypted ? <Hint>{SecurityText.encryptFirst}</Hint> : !askEveryTime && <Hint>{SecurityText.signingWindowHint}</Hint>}
       {/* The limit applies only while payments do not all ask: a phone shows it only then (screen-level phone branch). */}
       {!(device.info.mobile && askEveryTime) && (
         <>
@@ -415,9 +404,6 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
   }, [model.step, onClose]);
   return (
     <Sheet title={t("settings.security.encryptTitle")} width="medium" testId="settings-encrypt-sheet" focusKey={model.step} closable={model.step !== "working"} onClose={() => onClose(false)}>
-      <p className="sheet-warning" role="note">
-        {PassphraseText.warning}
-      </p>
       {model.step === "working" ? (
         <p className="sheet-text" role="status">
           {t("settings.security.encrypting")}
@@ -468,7 +454,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
       {device && (
         <p className="sheet-text" role="note">
-          {t("settings.security.addPassphraseText", { method })} {PassphraseText.warning}
+          {t("settings.security.addPassphraseText", { method })}
         </p>
       )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">

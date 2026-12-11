@@ -85,6 +85,9 @@ export const settings = {
     /** A phone's row that opens the currency list. */
     row: "Currency",
     chosen: "{code}, {name}",
+    /** Under the switch: what is sent, in one line; the disclosure is behind Learn more. */
+    privacyLine: "No address, balance or transaction is sent.",
+    learnMore: "Learn more",
   },
   privacy: {
     title: "Privacy",
@@ -418,8 +421,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     encrypted: "Encrypted",
     notEncrypted: "Not encrypted",
     deviceProtected: "Protected by this phone's lock",
-    deviceHint: "A passphrase also protects it from someone who knows your screen lock.",
-    "deviceHint@ios": "A passphrase also protects it from someone who knows your passcode.",
+    deviceHint: "Add a passphrase if someone else knows your screen lock.",
+    "deviceHint@ios": "Add a passphrase if someone else knows your passcode.",
     addPassphrase: "Add a passphrase…",
     "addPassphrase@mobile": "Add a passphrase",
     addPassphraseTitle: "Add a passphrase",
@@ -437,14 +440,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     "showPhrase@mobile": "Show recovery phrase",
     forgot: "Forgot passphrase?",
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
-    encryptedLocked:
-      "Your wallet is now encrypted. Remember that encrypting your wallet cannot fully protect your funds from being stolen by malware infecting your computer. The wallet is locked: unlock it with the new passphrase.",
-    "encryptedLocked@mobile": "Your wallet is now encrypted. Remember that encrypting your wallet cannot fully protect your funds from being stolen by malware on your device. The wallet is locked: unlock it with the new passphrase.",
+    encryptedLocked: "Your wallet is encrypted and locked. Unlock it with the new passphrase.",
     /** `osKeyRetirementPending`: the passphrase is set, but deleting the data key from the OS
      * secret store (onboarding's "no passphrase" choice) has not finished. */
-    oldKeyNotRemoved:
-      "The wallet's old key is still in this computer's secret store: removing it did not work. Until it is removed, anyone who can use your account on this computer can open the wallet without your passphrase. The app tries again each time you unlock with your passphrase.",
-    "oldKeyNotRemoved@mobile": "The wallet's old key is still in this device's secret store: removing it did not work. Until it is removed, anyone who can use this device can open the wallet without your passphrase. The app tries again each time you unlock with your passphrase.",
+    oldKeyNotRemoved: "Unlock with your passphrase to finish protecting this wallet.",
     /** dash-qt `AskPassphraseDialog` after `changePassphrase`. */
     passphraseChanged: "Wallet passphrase was successfully changed.",
     sameAsOld: "The new passphrase is the same as the current one.",
@@ -460,17 +459,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
     /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
     biometric: {
-      hint: "Open the wallet without typing. Your passphrase is still asked once a week and before your recovery phrase is shown.",
+      hint: "Unlock without typing your passphrase.",
       needsEncryption: "Encrypt the wallet with a passphrase first.",
-      confirm: "Enter your passphrase, then confirm with your fingerprint or face. Your passphrase is not stored on this phone.",
+      confirm: "Enter your passphrase to turn this on.",
       turnOn: "Turn on",
       failed: "Biometric unlock didn't change. Try again.",
     },
     autoLock: "Lock automatically after",
-    autoLockHint: "Counts from the last key press, click or scroll in this window.",
-    "autoLockHint@mobile": "Counts from the last time you used the app, in front or in the background.",
-    /** "Immediately" (a phone's). */
-    autoLockLeaveHint: "Locks as soon as you leave the app.",
     never: "Never",
     /** A phone's Auto-Lock choice: as soon as the app leaves the screen. */
     immediately: "Immediately",
@@ -484,30 +479,25 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     autohideBalance: "Hide balances when the app starts",
     payments: "Payments",
     requireAuthentication: "Ask for my passphrase for every payment",
-    requireAuthenticationHint: "Every payment asks for the passphrase, even just after you unlock.",
     /** A device-protected wallet's: `method` is "Face ID", "fingerprint", "passcode". */
     requireDevice: "Confirm every payment with {method}",
-    requireDeviceHint: "Every payment asks for {method}, even just after you unlock.",
     turnOnDeviceText: "Turn on: every payment asks for {method}.",
-    signingWindowHint:
-      "For 5 minutes after you unlock, payments can add up to the spending limit without asking again. A total over the limit still asks. Locking, sleep and quitting end it.",
+    signingWindowHint: "Payments up to the spending limit don't ask again for 5 minutes after you unlock.",
     turnOnText: "Turn on: every payment asks for the passphrase.",
-    turnOffText: "Turn off: for 5 minutes after you unlock, payments can add up to the spending limit without asking again. A total over the limit still asks.",
+    turnOffText: "Turn off: payments up to the spending limit won't ask again for 5 minutes after you unlock.",
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
-    spendLimitHint:
-      "The total payments can add up to during those 5 minutes. Touch ID, when available, checks each payment against this limit on its own, not a running total.",
-    "spendLimitHint@mobile": "How much payments can add up to in the 5 minutes after you unlock.",
+    spendLimitHint: "How much payments can add up to in the 5 minutes after you unlock.",
+
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",
     /** The engine reports the sealed spending limit as unreadable (issue 173, item 10). MG's words. */
-    spendLimitUnreadable:
-      "DashPay Desktop couldn't read your saved spending limit, so it asks for your passphrase for every payment, and quick unlock is off. Set the limit again to turn quick unlock back on. Setting up quick unlock again won't fix this.",
+    spendLimitUnreadable: "Your spending limit couldn't be read, so every payment asks for your passphrase. Set it again.",
+
     spendLimitSetAgain: "Set limit again…",
-    spendLimitChange:
-      "Change the limit from {from} to {to}. Payments during the 5 minutes after you unlock can add up to {to}. A total over that still asks for the passphrase.",
+    spendLimitChange: "Change the limit from {from} to {to}?",
     encryptFirst: "Encrypt the wallet first.",
     encryptTitle: "Encrypt wallet",
     encrypting: "Encrypting…",

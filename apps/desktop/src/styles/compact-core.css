@@ -1161,18 +1161,12 @@
   color: var(--dw-c-button-plain-white-content);
 }
 
-/* The phrase's guidance is one calm voice on a phone: the keep-it-secret line is muted text under
-   the instruction, never a coloured box; so is why a phone without a screen lock gets a passphrase. */
-[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning,
+/* Why a phone without a screen lock gets a passphrase: one plain sentence, not a coloured box. */
 [data-layout="compact"] [data-testid="onboarding-device-no-lock"] {
   padding: 0;
   border: 0;
   background: none;
   color: var(--dw-role-text-secondary);
-}
-
-[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning {
-  text-align: center;
 }
 
 /* Wallet ready (shown on a phone only when it has more to say): a check on a green disc. */

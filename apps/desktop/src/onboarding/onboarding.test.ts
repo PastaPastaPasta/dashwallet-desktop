@@ -436,7 +436,7 @@ describe("onboarding view model: unlock before adding", () => {
     await model.unlockVault("wrong");
     expect(model.step).toBe("unlockVault");
     // The lock screen's policy and copy (D12): the count of attempts left.
-    expect(model.lock.message).toBe("The passphrase entered for the wallet decryption was incorrect. 7 attempts remaining");
+    expect(model.lock.message).toBe("Wrong passphrase. 7 attempts remaining");
     await model.unlockVault("right");
     expect(world.unlockCalls).toEqual([
       { passphrase: "wrong", mixingOnly: false },

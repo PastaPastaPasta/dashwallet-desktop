@@ -10,11 +10,8 @@ export const onboarding = {
     title: "Welcome to DashPay Desktop",
     addTitle: "Add a wallet",
     text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
-    restoreOnly:
-      "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
-    "restoreOnly@mobile": "Your earlier wallet data couldn't be read, so DashPay Desktop started again with empty wallet data. Enter a recovery phrase to set up a wallet again.",
-    restoreOnlyAdd:
-      "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
+    restoreOnly: "Restore your wallet with its recovery phrase.",
+    restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     "restore@mobile": "I already have a wallet",
@@ -82,9 +79,9 @@ export const onboarding = {
   },
   ready: {
     title: "Your wallet is ready",
-    restored: "DashPay Desktop now scans the blockchain for the wallet's transactions. This can take a while.",
+    restored: "Your transactions can take a while to appear.",
     /** A backup that held several wallets. */
-    restoredMany: "{count} wallets were restored. DashPay Desktop now scans the blockchain for their transactions. This can take a while.",
+    restoredMany: "{count} wallets were restored. Their transactions can take a while to appear.",
     created: "Keep your recovery phrase safe. It is the only way to restore this wallet.",
     /** Created with a BIP39 passphrase: the phrase alone restores a different, empty wallet. */
     createdWithBip39: "Keep your recovery phrase and your BIP39 passphrase safe. You need both to restore this wallet.",
@@ -99,25 +96,21 @@ export const onboarding = {
     text: "Unlock this wallet with your fingerprint, face or this phone's screen lock. Nobody can open it without them.",
     use: "Use this phone's lock",
     orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
-    recoveryNote: "If this phone's screen lock is removed or the app is deleted, only your recovery phrase restores the wallet.",
     noLock: "This phone has no screen lock, so protect the wallet with a passphrase.",
     /** The phone's own lock, named as the OS names it ("Face ID", "passcode"). */
-    textWith: "Unlock and confirm payments with {method}. Nobody else can open your wallet, and there is nothing to remember.",
+    textWith: "Unlock and confirm payments with {method}.",
     useWith: "Protect with {method}",
     usePassphrase: "Use a passphrase instead",
   },
   passphrase: {
     title: "Choose a passphrase",
-    text: "The passphrase encrypts the wallet on this computer. You need it to unlock the wallet and to send Dash.",
-    "text@mobile": "The passphrase encrypts the wallet on this device. You need it to unlock the wallet and to send Dash.",
-    noPassphrase:
-      "Without a passphrase, the wallet's key is kept in this computer's secret store, and anyone who can use your account on this computer can spend your Dash.",
-    "noPassphrase@mobile": "Without a passphrase, the wallet's key is kept in this device's secret store, and anyone who can use this device can spend your Dash.",
+    text: "You'll use it to unlock the wallet and to send Dash.",
+    noPassphrase: "Without a passphrase, anyone who can use your account on this computer can spend your Dash.",
+    "noPassphrase@mobile": "Without a passphrase, anyone who can use this device can spend your Dash.",
     skip: "Continue without a passphrase",
     empty: "Enter a passphrase.",
     mismatch: "The supplied passphrases do not match.",
     tooLong: "The passphrase is longer than 1024 characters.",
-    warning: "If you forget this passphrase, you can still restore the wallet with your recovery phrase.",
     strength: {
       weak: "Weak",
       fair: "Fair",
@@ -132,9 +125,9 @@ export const onboarding = {
   createPassphrase: {
     title: "Advanced: add a passphrase",
     "title@mobile": "Advanced: add an extra recovery word",
-    text: "An optional BIP39 passphrase is added to your recovery phrase, and the wallet is made from both together. It is not the passphrase that unlocks DashPay Desktop.",
-    "text@mobile": "An optional extra word (a BIP39 passphrase) is added to your recovery phrase. Only for experienced users.",
-    warning: "If you lose this passphrase, you lose your funds. It can't be recovered, and your recovery phrase alone won't restore this wallet.",
+    text: "Only if you know you need one. It is not the passphrase that unlocks the wallet.",
+    "text@mobile": "Only if you know you need one.",
+    warning: "If you lose this passphrase, you lose your funds: your recovery phrase alone won't restore this wallet.",
     "warning@mobile": "If you lose this extra word, you lose your funds. Your recovery phrase alone won't restore this wallet.",
     acknowledgement: "I understand that I need this passphrase and my recovery phrase to restore this wallet",
     "acknowledgement@mobile": "I understand that I need this extra word and my recovery phrase to restore this wallet",
@@ -192,16 +185,14 @@ export const onboarding = {
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
     resetting: "Resetting the passphrase…",
-    unavailable: "No wallet's keys are in this vault, so there is nothing to recover.",
+    unavailable: "There's no wallet here to recover.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
   },
   recovery: {
     title: "Recovery phrase",
-    warning: "Anyone with your recovery phrase can take your Dash. Never share it, and make sure no one can see your screen.",
-    "warning@mobile": "Anyone with these words can take your Dash. Never share them.",
-    writeDown: "Write down these words in order and keep them somewhere safe. Anyone with them can spend your funds.",
-    "writeDown@mobile": "Write these words down on paper, in order. Don't screenshot them.",
+    warning: "Keep these words secret.",
+    writeDown: "Write these words down, in order, and keep them safe.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",
@@ -265,14 +256,14 @@ export const onboarding = {
     },
     /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
     app: {
-      device_unlock_unavailable: "This phone can't protect the wallet with its lock. Set a screen lock (a PIN, pattern or password) in the phone's settings, or choose a passphrase.",
+      device_unlock_unavailable: "Set a screen lock in the phone's settings, or choose a passphrase.",
       device_unlock_cancelled: "Cancelled. Nothing changed.",
       device_unlock_locked_out: "Too many attempts. Wait, then try again, or unlock another way.",
-      device_unlock_key_lost: "This phone no longer has the key that protects this wallet. Restore the wallet with its recovery phrase.",
+      device_unlock_key_lost: "Restore this wallet with its recovery phrase to open it again.",
       device_unlock_timeout: "The unlock prompt timed out. Try again.",
-      device_unlock_failed: "The phone's secure storage did not respond. Try again.",
-      device_unlock_not_protected: "This wallet is not protected by the phone's lock. Enter its passphrase.",
-      device_protected_backup: "This wallet is protected by this phone's lock, so a backup file of it could be opened only on this phone. Your recovery phrase is its backup. Add a passphrase in Security to make backup files.",
+      device_unlock_failed: "Couldn't unlock. Try again.",
+      device_unlock_not_protected: "Enter your passphrase instead.",
+      device_protected_backup: "Your recovery phrase is this wallet's backup. To make backup files, add a passphrase in Security.",
     },
     compat: {
       corrupt: "The file is damaged.",

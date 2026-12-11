@@ -160,7 +160,7 @@ function showPrompt(phone: PhoneWorld, prompt: DevicePrompt, biometricOnly: bool
   const font = "-apple-system, system-ui, Roboto, sans-serif";
   const passcode = phone.lock === "passcode" && !biometricOnly;
   if (phone.os === "ios") {
-    el.style.cssText = `position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;font-family:${font};pointer-events:auto`;
+    el.style.cssText = `position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;font-family:${font}`;
     el.innerHTML = passcode
       ? `<div style="width:270px;border-radius:14px;background:color-mix(in srgb, whitesmoke 96%, transparent);color:black;text-align:center;padding:20px 16px;box-shadow:0 10px 40px color-mix(in srgb, black 30%, transparent)"><div style="font-weight:600;font-size:17px">Enter iPhone Passcode</div><div style="font-size:13px;margin-top:4px">for “DashPay”</div><div style="font-size:24px;letter-spacing:10px;margin-top:16px">○○○○○○</div></div>`
       : `<div style="width:156px;height:156px;border-radius:24px;background:color-mix(in srgb, black 80%, transparent);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:white;display:grid;place-items:center;align-content:center;gap:14px">${FACE_ID}<div style="font-size:15px;font-weight:500">${["Face", "ID"].join(" ")}</div></div>`;

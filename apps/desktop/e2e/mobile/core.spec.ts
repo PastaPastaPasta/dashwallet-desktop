@@ -205,21 +205,21 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });
 
-test("onboarding's passphrase step does not raise the keyboard over its choices on a phone", async ({ page }) => {
+test("onboarding's protect step raises no keyboard, and its passphrase field waits for a tap", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
+  await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
-  await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
 });
 
-test("where screenshots cannot be blocked, a phone says so on the phrase steps only, in iOS's words", async ({ page }) => {
+test("where screenshots cannot be blocked, a phone shows no note about it: the phrase's guidance is enough", async ({ page }) => {
   await openPhone(page, "no-wallet", "light", "&capture=unavailable");
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
   await page.getByTestId("onboarding-restore").tap();
   await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
-  await expect(page.getByTestId("protection-unavailable")).toContainText("iOS cannot block screenshots");
+  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
 });
 
 test("search fields take addresses as typed: no capitals, corrections or spell-check on a phone", async ({ page }) => {
