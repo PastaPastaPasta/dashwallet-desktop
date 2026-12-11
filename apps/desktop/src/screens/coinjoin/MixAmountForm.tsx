@@ -10,7 +10,7 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
-import { AmountInput } from "../../components/AmountInput";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -66,6 +66,8 @@ export function MixAmountForm({
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
   const id = useId();
+  // Max fills the amount without closing the keypad under it.
+  const keepsKeypad = useKeepsKeypad();
   const coinjoin = useCoinJoinStatus(walletId).data;
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
@@ -165,7 +167,7 @@ export function MixAmountForm({
           />
         </label>
         {!discreet && (
-          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
+          <DashButton {...keepsKeypad} variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
             {T.max}
           </DashButton>
         )}

@@ -54,7 +54,7 @@ export const dex = {
     stepReview: "Review & send",
     youSend: "You send (DASH)",
     youSendFor: "You send (DASH) for {symbol}",
-    "youSendFor@mobile": "You send",
+    "youSendFor@mobile": "You send (DASH)",
     youReceive: "Estimated receive",
     selectAsset: "Receive asset",
     "selectAsset@mobile": "You get",

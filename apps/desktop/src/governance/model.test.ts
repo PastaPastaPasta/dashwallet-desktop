@@ -154,6 +154,9 @@ describe("the clock card", () => {
     const [last, , next] = clockView(INFO, late, L).labels;
     expect(next).toBe("Oct 10");
     expect(last).toBe("Sep 11 · last payout");
+    // Seconds before an estimate with thousands of blocks still to come: the same.
+    const nearly = INFO.clock.superblockEta - 10;
+    expect(clockView(INFO, nearly, L).labels[0]).toBe("Sep 11 · last payout");
   });
 });
 

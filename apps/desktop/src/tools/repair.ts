@@ -9,7 +9,7 @@ import { hasCode, isAppError, type Backend } from "../api/backend";
 import { startSpvPastLock } from "../api/lockGate";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
-import { birthHeightFor } from "../onboarding/birthHeight";
+import { birthHeightFor, checkpointTime } from "../onboarding/birthHeight";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
@@ -199,9 +199,13 @@ export function heightForDate(date: Date, network: NetworkInfo["kind"], tip: Tip
   return Math.max(0, Math.min(checkpoint, tip.height - Math.max(0, back)));
 }
 
-/** When a block was mined, about: counted back from the tip at 2.5 minutes a block. */
-export function dateForHeight(height: number, tip: TipClock): Date | null {
-  if (tip.height === null || tip.time === null || height > tip.height) return null;
+/** When a block was mined, about: between the checkpoints around it, else counted back from the
+ * tip at 2.5 minutes a block. */
+export function dateForHeight(height: number, network: NetworkInfo["kind"], tip: TipClock): Date | null {
+  if (tip.height !== null && height > tip.height) return null;
+  const known = checkpointTime(height, network);
+  if (known !== null) return new Date(known * 1000);
+  if (tip.height === null || tip.time === null) return null;
   return new Date((tip.time - (tip.height - height) * BLOCK_SECS) * 1000);
 }
 

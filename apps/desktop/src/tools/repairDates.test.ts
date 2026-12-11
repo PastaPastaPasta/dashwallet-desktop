@@ -29,12 +29,18 @@ describe("a rescan date as a block height", () => {
 });
 
 describe("a block height as a date", () => {
-  it("counts back from the tip at 2.5 minutes a block", () => {
-    expect(dateForHeight(TIP.height - 576, TIP)?.getTime()).toBe((TIP.time - DAY) * 1000);
+  it("reads between the checkpoints around it", () => {
+    // Mainnet's 2,350,000 and 2,400,000 checkpoints: halfway is halfway between their times.
+    expect(dateForHeight(2_375_000, "mainnet", TIP)?.getTime()).toBe(((1_759_648_416 + 1_767_528_049) / 2) * 1000);
   });
 
-  it("has none without a tip, or past it", () => {
-    expect(dateForHeight(1, { height: null, time: null })).toBeNull();
-    expect(dateForHeight(TIP.height + 1, TIP)).toBeNull();
+  it("counts back from the tip at 2.5 minutes a block past the last checkpoint", () => {
+    const tip = { height: 2_600_000, time: 1_800_000_000 };
+    expect(dateForHeight(tip.height - 576, "mainnet", tip)?.getTime()).toBe((tip.time - DAY) * 1000);
+  });
+
+  it("has none past the tip, or past the checkpoints without a tip", () => {
+    expect(dateForHeight(2_600_000, "mainnet", { height: null, time: null })).toBeNull();
+    expect(dateForHeight(TIP.height + 1, "mainnet", TIP)).toBeNull();
   });
 });

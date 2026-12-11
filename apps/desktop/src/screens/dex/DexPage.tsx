@@ -10,7 +10,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { FoldOnPhone } from "../../components/adaptive";
-import { AmountInput } from "../../components/AmountInput";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -836,6 +836,8 @@ export function SellFlow({
   const t = useT();
   const b = useBackend();
   const amountId = useId();
+  // Max fills the amount without closing the keypad under it.
+  const keepsKeypad = useKeepsKeypad();
   const shown = useDisplay(network);
   const { walletId } = wallet;
   const locked = useLockStatus().data?.state === "locked";
@@ -1082,7 +1084,7 @@ export function SellFlow({
                     {spendable !== undefined && <span>{t("pay.form.availableLine", { label: t("pay.available.any"), amount: shown.full(spendable), unit: shown.name })}</span>}
                     {pending > 0 && <span>{t("common.pendingAmount", { amount: shown.withUnit(pending) })}</span>}
                   </span>
-                  <DashButton variant="tintedBlue" size="small" aria-busy={max.isPending} disabled={!asset || asset.halted || locked || wallet.watchOnly || max.isPending} onClick={fillMax}>
+                  <DashButton {...keepsKeypad} variant="tintedBlue" size="small" aria-busy={max.isPending} disabled={!asset || asset.halted || locked || wallet.watchOnly || max.isPending} onClick={fillMax}>
                     {t("pay.form.max")}
                   </DashButton>
                 </span>

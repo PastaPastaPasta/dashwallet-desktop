@@ -50,3 +50,14 @@ export function birthHeightFor(date: Date, network: NetworkInfo["kind"]): number
   }
   return height;
 }
+
+/** When block `height` was mined, about (Unix seconds): read between the two checkpoints around it;
+ * `null` past the last checkpoint, or on a network without them. */
+export function checkpointTime(height: number, network: NetworkInfo["kind"]): number | null {
+  const anchors = ANCHORS[network] ?? [];
+  const at = anchors.findIndex(([h]) => h >= height);
+  if (at < 0) return null;
+  if (at === 0) return anchors[0][1];
+  const [[h0, t0], [h1, t1]] = [anchors[at - 1], anchors[at]];
+  return t0 + ((height - h0) / (h1 - h0)) * (t1 - t0);
+}

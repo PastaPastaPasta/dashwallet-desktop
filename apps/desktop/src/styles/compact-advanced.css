@@ -6,8 +6,9 @@
 
 /* A sheet opened from a row's details (vote on a proposal or a name, a masternode's keys) is the
    next screen, not a card on a card: it takes the full height and covers the details below it, so
-   no second title peeks out at the top. Closing it shows the details again. */
-[data-layout="compact"] .sheet-scrim:has(.detail-pane-sheet) ~ .sheet-scrim > .sheet {
+   no second title peeks out at the top. Closing it shows the details again. A small sheet (a
+   rename, a prompt) stays a short sheet over them. */
+[data-layout="compact"] .sheet-scrim:has(.detail-pane-sheet) ~ .sheet-scrim > .sheet:not(.sheet-small) {
   height: 100%;
 }
 
@@ -30,63 +31,63 @@
   overflow-wrap: anywhere;
 }
 
-/* A proposal or name row: the name and its subtitle on the left, the status and margin on the
-   right, and the vote bar under both at the row's full width, so every row's bar starts and ends
-   at the same place. */
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide {
+/* A proposal or name row (not Mine's or In progress's, which carry their own lines and buttons):
+   the name and its subtitle on the left, the status and margin on the right, and the vote bar
+   under both at the row's full width, so every row's bar starts and ends at the same place. */
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   column-gap: var(--dw-space-s);
   row-gap: var(--dw-space-xxxs);
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide > .mg-row-text {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) > .mg-row-text {
   display: contents;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide .mg-row-title {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) .mg-row-title {
   grid-column: 1;
   grid-row: 1;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide .mg-row-sub {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) .mg-row-sub {
   grid-column: 1;
   grid-row: 2;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide > .mg-row-trailing {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) > .mg-row-trailing {
   grid-column: 2;
   grid-row: 1 / span 2;
   max-width: 45vw;
   text-align: end;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide .mg-row-meta {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) .mg-row-meta {
   white-space: normal;
 }
 
 /* A proposal's margin ("about +414 over") reads with its bar: it sits under the bar, so the status
    alone holds the right edge and the name keeps the width. */
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide:has(.mg-votebar) > .mg-row-trailing {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]):has(.mg-votebar) > .mg-row-trailing {
   display: contents;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide:has(.mg-votebar) > .mg-row-trailing > .chip {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]):has(.mg-votebar) > .mg-row-trailing > .chip {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide:has(.mg-votebar) > .mg-row-trailing > .chip ~ .chip {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]):has(.mg-votebar) > .mg-row-trailing > .chip ~ .chip {
   grid-row: 2;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide:has(.mg-votebar) .mg-row-meta {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]):has(.mg-votebar) .mg-row-meta {
   grid-column: 1 / -1;
   grid-row: 4;
 }
 
-[data-layout="compact"] .page-masternodes .mg-list .mg-row-wide .mg-votebar {
+[data-layout="compact"] .page-masternodes .mg-list :is([data-testid^="proposal-row-"], [data-testid^="name-row-"]) .mg-votebar {
   grid-column: 1 / -1;
   grid-row: 3;
   margin-top: var(--dw-space-xs);
@@ -363,6 +364,15 @@
 
 [data-layout="compact"] .mg-sheet-footer > .mg-sheet-footer-note:empty {
   display: none;
+}
+
+/* A sheet's actions stay under the thumb while its body scrolls (and the sheet does not open
+   scrolled down to reach its focused Done). */
+[data-layout="compact"] .sheet .mg-sheet-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  background: var(--dw-role-card);
 }
 
 [data-layout="compact"] .page-walletConnect .wc-panel > h2 {

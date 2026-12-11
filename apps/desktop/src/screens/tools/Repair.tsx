@@ -296,12 +296,12 @@ const today = () => {
 };
 
 /** "block 1,197,600, around Sep 2026": a height as the phone names it. */
-function useBlockLine(tip: TipClock) {
+function useBlockLine(network: NetworkInfo, tip: TipClock) {
   const t = useT();
   const locale = formatLocale(undefined);
   const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" });
   return (height: number) => {
-    const at = dateForHeight(height, tip);
+    const at = dateForHeight(height, network.kind, tip);
     const block = numberFormat(locale).format(height);
     return at ? t("tools.repair.phone.blockAround", { height: block, date: month.format(at) }) : t("tools.repair.phone.block", { height: block });
   };
@@ -314,7 +314,7 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
   const [from, setFrom] = useState<RescanFrom>("birth");
   const [day, setDay] = useState("");
   const [height, setHeight] = useState("");
-  const blockLine = useBlockLine(tip);
+  const blockLine = useBlockLine(network, tip);
   const now = Date.now();
   const start: number | null =
     from === "month"
@@ -396,7 +396,7 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
   const t = useT();
   const [day, setDay] = useState("");
   const [height, setHeight] = useState("");
-  const blockLine = useBlockLine(tip);
+  const blockLine = useBlockLine(network, tip);
   const date = localDate(day);
   const fromDay = date ? heightForDate(date, network.kind, tip) : null;
   const typed = parseHeight(height);
