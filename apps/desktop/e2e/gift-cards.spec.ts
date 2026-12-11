@@ -84,7 +84,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
     await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
-    // Clicking Get payment quote prompts inline CTX sign-in when not yet signed in.
+    // Clicking Continue to payment prompts inline CTX sign-in when not yet signed in.
     await page.getByTestId("gift-quote-submit").click();
     await expect(page.getByTestId("ctx-account-panel")).toBeVisible();
     await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
@@ -275,7 +275,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
   // The fixture quote, 0.12345678 DASH, and its 226-duff network fee.
-  await expect(short).toContainText("The quote asks for 0.12345904 DASH, network fee included. Your Dash wallet can spend 0.05000000 DASH");
+  await expect(short).toContainText("This costs 0.12345904 DASH with the network fee, but you have 0.05000000 DASH");
   await expect(short).toContainText("nothing was paid");
   await expect(short).toContainText("Add 0.07345904 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);

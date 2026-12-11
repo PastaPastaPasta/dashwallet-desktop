@@ -39,7 +39,7 @@ export const home = {
     exact: "Exact balance: {amount}",
     mixing: {
       title: "Mixing balance",
-      text: "Dash that CoinJoin is still mixing. It shows as Mixed once it is done. A payment from Dash can still use it, and mixing then takes less.",
+      text: "Dash that CoinJoin is still mixing. It shows as Mixed once it's done.",
     },
     mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Send to spend them." },
     core: {

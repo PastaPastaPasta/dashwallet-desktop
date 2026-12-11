@@ -89,7 +89,7 @@ test("WalletConnect surfaces unreadable saved sessions and resets after confirma
 
   await expect(page.getByTestId("walletconnect-persistence-blocked")).toBeVisible();
   await expect(page.getByTestId("walletconnect-persistence-blocked")).toContainText(
-    "Saved sessions couldn't be read; new sessions won't be saved.",
+    "Couldn't read saved connections. New ones won't be saved.",
   );
   await page.getByTestId("wc-reset-saved-sessions").click();
   await expect(page.getByTestId("wc-reset-confirm-box")).toBeVisible();

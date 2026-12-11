@@ -73,7 +73,7 @@ test.describe("General", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
     // A launch theme wins and says so.
     await settings(page, "general", "funded", "light");
-    await expect(page.getByTestId("settings-display")).toContainText("Light is in use for this session. Your choice below applies the next time DashPay Desktop starts normally.");
+    await expect(page.getByTestId("settings-display")).toContainText("Light is in use for now. Your choice applies from the next start.");
   });
 
   test("QT141_resetOptionsAsksFirst", async ({ page }) => {
@@ -362,10 +362,10 @@ test.describe("Wallets", () => {
   });
 
   for (const [reason, text] of [
-    ["inFlight", "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed."],
+    ["inFlight", "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed."],
     [
       "carriedOver",
-      "DashPay Desktop can't tell whether an earlier Shielded payment from this wallet went through, so nothing was removed. You can keep using this wallet, but this version may not be able to remove it.",
+      "An earlier Shielded payment from this wallet hasn't settled, so nothing was removed. You can keep using this wallet.",
     ],
   ] as const) {
     test(`a removal refused (${reason}) says why and removes nothing`, async ({ page }) => {
@@ -513,7 +513,7 @@ test.describe("Backups", () => {
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("The latest automatic backup failed");
     const year = new Date(failedAt * 1000).getUTCFullYear();
-    await expect(row).toContainText(new RegExp(`DashPay Desktop could not write an automatic backup of Main on [^.]*${year}`));
+    await expect(row).toContainText(new RegExp(`Couldn't back up Main on [^.]*${year}`));
     await expect(row).toContainText("and that DashPay Desktop can write to it.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await row.getByTestId("settings-backup-failed-back-up").click();

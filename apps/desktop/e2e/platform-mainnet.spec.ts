@@ -15,7 +15,7 @@ const RECEIVE = "dash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 const OFF = "This version can move and send from Platform addresses on test networks only.";
 const HELD = /^[\d.]+ DASH is on your Platform addresses\. It's still yours\. This version can move it to your Dash wallet on test networks only\.$/;
 const EXIT =
-  "A payment or move you made earlier from your Platform balance hasn't finished, and DashPay Desktop can't tell yet whether it will go through. You can move what's on those Platform addresses to your Dash wallet instead. Only one of the two can go through, never both. If the earlier one goes through first, its recipient is paid and this move fails. If this move goes through, the earlier one doesn't, so whatever it paid for stays unpaid.";
+  "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through.";
 
 async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", sendsOff = false) {
   const errors = trackPageErrors(page);
@@ -188,8 +188,8 @@ for (const theme of ["light", "dark"] as const) {
     test("a held move with more on the addresses names the rest", async ({ page }) => {
       const errors = await open(page, "platform-move-held-and-rest", theme, true);
       await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.");
-      await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.`);
+      await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can only move it on test networks.");
+      await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can only move it on test networks.`);
       // The exit takes the held move's inputs only (0.4, its fee included): the rest stays.
       await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
       await shot(page, `${theme}-transfer-held-exit-rest`);
@@ -211,7 +211,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByTestId("sidebar-receive").click();
       await page.getByTestId("receive-qr").waitFor();
       await page.getByTestId("platform-receive-toggle").click();
-      await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveText("This version can't receive to a Platform address on this network. To receive Dash, use your Dash wallet address.");
+      await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveText("Platform addresses don't work on this network yet. Use your Dash address.");
       await expect(page.getByTestId("platform-receive-address")).toHaveCount(0);
       await expect(page.getByTestId("platform-receive-qr")).toHaveCount(0);
       await expect(page.getByTestId("platform-receive-copy")).toHaveCount(0);

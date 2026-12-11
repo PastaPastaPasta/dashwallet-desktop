@@ -107,7 +107,7 @@ test("Disconnect failure shows a plain error and keeps the row in the list", asy
   await authorize(page);
 
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "Dash Platform didn't confirm the change, so the keys may already be disabled. Try again: DashPay Desktop checks first, so you don't pay twice.",
+    "The change wasn't confirmed, so the keys may already be disabled. Try again: DashPay Desktop checks first, so you don't pay twice.",
   );
   await page.getByTestId("disconnect-cancel").click();
   await expect(page.getByTestId("disconnect-sheet")).toHaveCount(0);
@@ -277,7 +277,7 @@ test("Disconnect warns when an earlier sign-in response was still in flight", as
   await expect(page.getByTestId("disconnect-sheet")).toHaveCount(0);
   const done = page.getByTestId("connected-apps-done");
   await expect(done).toHaveAttribute("role", "alert");
-  await expect(done).toContainText("Disconnected “Yappr”. Its session keys are disabled, but a sign-in response was still in flight, so a key may already have reached the app.");
+  await expect(done).toContainText("Disconnected “Yappr”. A key may already have reached the app.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

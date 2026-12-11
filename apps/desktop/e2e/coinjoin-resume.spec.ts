@@ -62,7 +62,7 @@ test("a resume the engine refuses opens the sheet, which says why; the tile keep
   // A move of mixed coins started behind the page's back: the engine refuses the start.
   await page.evaluate((w) => void (window.__dwFixture!.world.coinjoin.sweeping = [w]), FIXTURE_WALLET_ID);
   await tileResume(page).click();
-  await expect(sheet(page).getByTestId("balance-info-resume-problem")).toHaveText("A move of your mixed coins is running. Start mixing once it ends.");
+  await expect(sheet(page).getByTestId("balance-info-resume-problem")).toHaveText("Wait for the move of your mixed coins to finish, then start mixing.");
   await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Mixing stopped");
   await expect(sheet(page).getByTestId("balance-info-resume")).toBeEnabled();
   await expect(tileSubtitle(page)).toHaveText("Mixing stopped");
@@ -75,7 +75,7 @@ test("while syncing, Resume mixing says the mixer waits for the sync", async ({ 
   await expect(tileResume(page)).toHaveText("Resume mixing");
   await tile(page).click();
   await expect(sheet(page).getByTestId("balance-info-resume-why")).toHaveText(
-    "The wallet is still syncing. Mixing resumes now and takes its next step once syncing finishes.",
+    "Mixing resumes once the wallet has synced.",
   );
   await sheet(page).getByTestId("balance-info-resume").click();
   await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Starting…");
@@ -87,7 +87,7 @@ test("not enough to mix: the reason in place of the button, and the minimum in t
   await expect(tileResume(page)).toHaveCount(0);
   await expect(page.getByTestId("breakdown-mixing-resume-why")).toHaveText("Not enough to mix");
   await tile(page).click();
-  await expect(sheet(page).getByTestId("balance-info-resume-why")).toHaveText("CoinJoin requires at least 0.00140001 tDASH to use.");
+  await expect(sheet(page).getByTestId("balance-info-resume-why")).toHaveText("You need at least 0.00140001 tDASH to mix.");
   await expect(sheet(page).getByTestId("balance-info-resume")).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -122,7 +122,7 @@ test("the Mixing card shows no line while the masternode reports no error, and p
   await expect(page.getByTestId("coinjoin-card-line")).toHaveCount(0);
   await expect(page.getByTestId("coinjoin-card")).not.toContainText("No errors detected");
   await open(page, "coinjoin-pool-problem");
-  await expect(page.getByTestId("coinjoin-card-line")).toHaveText("A mixing session ended before it finished. Mixing tries again on its own.");
+  await expect(page.getByTestId("coinjoin-card-line")).toHaveText("A mixing round ended early. Trying again.");
   await expect(page.getByTestId("coinjoin-card")).not.toContainText("Session not complete");
 });
 

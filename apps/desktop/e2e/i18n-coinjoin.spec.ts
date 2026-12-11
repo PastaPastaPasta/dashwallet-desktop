@@ -277,7 +277,7 @@ const SETTINGS_ENGLISH = [
   "Mixing rounds",
   "Target balance",
   "Parallel sessions",
-  "Inputs per denomination",
+  "Coins per amount",
   "This setting determines the amount of individual masternodes",
   "This amount acts as a threshold",
   "Use this many separate masternodes",
@@ -378,7 +378,7 @@ test("the possibly-sent refusal of a move to Shielded follows a language change 
   const errors = trackPageErrors(page);
   await shieldMove(page, "light", "en", `window.__dwFixture.world.coinjoin.drainUnknown = "next"`);
   const refusal = page.getByTestId("move-mixed-refusal");
-  await expect(refusal).toHaveText("The payment may have been sent. Open Tools ▸ Repair to settle it; you can move Dash into Shielded again once it has.");
+  await expect(refusal).toHaveText("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   await page.evaluate(() => window.__dwFixture!.setLanguage("en-XA"));
   await expect(refusal).toHaveText(/^⟦.+⟧$/);
   expect(errors).toEqual([]);

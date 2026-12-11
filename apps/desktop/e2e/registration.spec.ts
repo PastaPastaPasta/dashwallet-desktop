@@ -125,7 +125,7 @@ test("IOS-067 / IOS-068: Confirm & pay, the progress through its steps on the pa
   await expect(card(page)).toHaveAttribute("data-state", "creating");
   await expect(card(page).getByTestId("dashpay-card-step")).toHaveText("(1/3) Processing payment");
   await advance(page, draft);
-  await expect(card(page).getByTestId("dashpay-card-step")).toHaveText("(2/3) Creating identity");
+  await expect(card(page).getByTestId("dashpay-card-step")).toHaveText("(2/3) Creating your account");
 
   // The progress survives leaving the page.
   await toJoin(page);
@@ -196,7 +196,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
   await page.getByTestId("join-create").click();
   const step = page.getByTestId("registration-pay-with");
   await expect(step.getByRole("heading", { level: 2 })).toHaveText("Make your username private");
-  await expect(page.getByTestId("privacy-body")).toHaveText("To help keep your payment activity private, we recommend paying for the username from your Shielded balance");
+  await expect(page.getByTestId("privacy-body")).toHaveText("Paying from your Shielded balance keeps your payment activity private.");
   await expect(step).toHaveAttribute("data-kind", "sources");
   const radio = (s: string) => page.getByTestId(`pay-with-${s}`).getByRole("radio");
   await expect(page.getByTestId("pay-with-sources").or(step.locator(".pay-with-source"))).toHaveCount(2);
@@ -500,7 +500,7 @@ test("C-funding F4, F7, F22: paid from the Platform balance, a start waits on an
   await chooseName(page, LABEL);
   // Confirm: what leaves the Platform balance, the identity's funding and the fee.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.020415 tDASH leaves your Platform balance: 0.02 tDASH for your identity and a Platform fee of about 0.000415 tDASH. Your identity starts with a balance of 0.02 tDASH.",
+    "About 0.020415 tDASH leaves your Platform balance, including a fee of about 0.000415 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("registration-pay").click();
@@ -604,7 +604,7 @@ test("C-funding F10: a create from the Platform balance that fails in a block sa
   await platformRunFails(page, LABEL, "paidFailure");
   await expect(screen(page)).toContainText("Registration failed");
   await expect(page.getByTestId("registration-lines")).toHaveText(
-    "Dash Platform could not create the identity with this wallet's keys and kept a Platform fee and a penalty from your Platform balance for the attempt. The rest of your Platform balance was not used.",
+    "The username couldn't be created. A fee and a penalty were taken from your Platform balance; the rest is untouched.",
   );
   await expect(page.getByTestId("registration-repair")).toHaveCount(0);
   await expect(page.getByTestId("registration-continue")).toHaveCount(0);
@@ -628,7 +628,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await platformRunFails(page, LABEL, "replanRefused");
   await expect(screen(page)).toContainText("Registration failed");
   await expect(page.getByTestId("registration-lines")).toHaveText(
-    "No identity was paid for. If you chose Move to Dash wallet for this registration, that Dash is in your Dash wallet now, less that move's fee. Review the cost and confirm to try again.",
+    "Nothing was paid. Review the cost and confirm to try again.",
   );
   await expect(page.getByTestId("registration-lines")).not.toContainText("Nothing was paid");
   await expect(page.getByTestId("registration-lines")).not.toContainText("registration.quote_changed");
@@ -649,7 +649,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await page.getByTestId("registration-reconfirm").click();
   // Confirm for the same name from the Platform balance, with the new quote; nothing starts by itself.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.02042 tDASH leaves your Platform balance: 0.02 tDASH for your identity and a Platform fee of about 0.00042 tDASH.",
+    "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   expect(await calls(page, "registration_quote")).toBeGreaterThan(quotes);
@@ -686,7 +686,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   await expect(page.getByTestId("registration-error")).toHaveText("The cost changed. Review it and confirm again. Nothing was paid.");
   // The new cost, read after the refusal, is the one Pay pays.
   await expect(page.getByTestId("registration-cost")).toContainText(
-    "About 0.02042 tDASH leaves your Platform balance: 0.02 tDASH for your identity and a Platform fee of about 0.00042 tDASH.",
+    "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",
   );
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   expect(await calls(page, "start_registration")).toBe(1);
@@ -796,7 +796,7 @@ test.describe("the instant username beside a contested one", () => {
     await complete(page, await draftOf(page));
     await expect(screen(page)).toHaveAttribute("data-kind", "voting");
     await expect(page.getByTestId("registration-lines")).toContainText(
-      "In the meantime you are reachable at “alice2”, which is yours to keep. If the vote awards you “alice”, you will be reachable at both usernames.",
+      "Until then, friends can find you as “alice2”. If you win “alice”, you keep both.",
     );
     expect(await assetLocks(page)).toBe(1);
   });
@@ -823,7 +823,7 @@ test.describe("the instant username beside a contested one", () => {
     await authorize(page);
     await complete(page, await draftOf(page));
     await expect(page.getByTestId("registration-lines")).toContainText(
-      "The instant username “alice2” could not be registered, so you have no username to use while the vote runs.",
+      "“alice2” couldn't be registered, so you have no username to use during the vote.",
     );
     await page.getByTestId("registration-instantRetry").click();
     await expect(page.getByTestId("registration-name")).toContainText("Create instant username");

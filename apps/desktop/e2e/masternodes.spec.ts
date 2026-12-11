@@ -82,7 +82,7 @@ test("list → pane → rename → copy", async ({ page }) => {
   await expect(page.getByTestId("mn-fact-service")).toHaveText("203.0.113.7:19999");
   await expect(page.getByTestId("mn-vote")).toBeEnabled();
   await page.getByTestId("mn-more").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Copy collateral outpoint", "Release collateral…", "Service update or revoke…"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Copy ProTx hash", "Copy collateral outpoint", "Release collateral", "Service update or revoke"]);
   await page.getByTestId("mn-more-rename").click();
   await page.getByTestId("mn-rename-input").fill("Basement node");
   await page.getByTestId("mn-rename-save").click();
@@ -95,7 +95,7 @@ test("list → pane → rename → copy", async ({ page }) => {
   // A tracked evonode's collateral isn't resolved: no outpoint to copy.
   await row(page, CLUB).click();
   await page.getByTestId("mn-more").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Service update or revoke…", "Add keys…", "Stop tracking"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Copy ProTx hash", "Service update or revoke", "Add keys", "Stop tracking"]);
   await page.keyboard.press("Escape");
   await row(page, HOME).click();
   // Vote goes to Governance, filtered to what needs a vote.

@@ -181,7 +181,7 @@ for (const theme of THEMES) {
     });
     await page.getByTestId("topup-pay").click();
     await authorize(page);
-    await expect(page.getByTestId("topup-refusal")).toHaveText("What you can pay from your Platform addresses changed since you reviewed this top-up. Review it again.");
+    await expect(page.getByTestId("topup-refusal")).toHaveText("What you can pay from Platform changed. Review it again.");
     await shot(page, theme, "platform-fee-input-changed");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("topup-refused-back").click();
@@ -217,7 +217,7 @@ for (const theme of THEMES) {
     const amountRow = page.getByTestId("topup-quote").locator(".detail-row").first().locator(".detail-value");
     expect((await amountRow.textContent())!.replace(/\D/g, "")).toBe("");
     // Masked amounts; only the fee address keeps its digits.
-    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from your Platform addresses? About #.## leaves them");
+    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from Platform? About #.## leaves it");
     expect(errors).toEqual([]);
   });
 
@@ -267,7 +267,7 @@ for (const theme of THEMES) {
     await topUpLands(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     await expect(page.getByTestId("platform-move-refused-back")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.some((a) => a.kind === "moveToCore"))).toBe(false);
     await moveShot(page, theme, "exit-quote-changed");
@@ -287,7 +287,7 @@ for (const theme of THEMES) {
     await topUpLands(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     expect(errors).toEqual([]);
   });
 
@@ -317,7 +317,7 @@ for (const theme of THEMES) {
     });
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     expect(errors).toEqual([]);
   });
 
@@ -355,7 +355,7 @@ for (const theme of THEMES) {
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
-    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from your Platform balance went first, possibly from another device using the same recovery phrase. Check your Platform balance: anything still there can be moved again.");
+    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from Platform went first, maybe from another device with the same recovery phrase. Anything still on Platform can be moved again.");
     const failed = page.getByTestId("platform-move-progress").locator('[data-state="failed"]');
     await expect(failed).toHaveAttribute("data-stage", "confirmPlatformWithdrawal");
     await expect(failed.getByRole("alert")).toBeVisible();

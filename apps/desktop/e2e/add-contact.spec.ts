@@ -206,7 +206,7 @@ test("D3 a network failure says so with Try again; Close returns focus to Add co
 
 test("IOS-073 a Contacts search's network row opens its hit; Show more carries the search", async ({ page }) => {
   await openContacts(page);
-  await page.getByRole("searchbox", { name: "Search contacts or a username" }).fill("ma");
+  await page.getByRole("searchbox", { name: "Name or username" }).fill("ma");
   await page.getByTestId("contacts-network-more").click();
   await expect(field(page)).toHaveValue("ma");
   await expect(hit(page, "Mayumi")).toBeVisible();
@@ -350,7 +350,7 @@ test("IOS-043 D10 Scan a Screen Region: the picker's region, its cancel, Cancel,
     scan.screen = "unavailable";
   });
   await page.getByTestId("add-contact-screen").click();
-  await expect(page.getByTestId("add-contact-scan-error")).toHaveText("This desktop has no screen capture. Take a screenshot, then open or paste it here.");
+  await expect(page.getByTestId("add-contact-scan-error")).toHaveText("Take a screenshot, then open or paste it here.");
 });
 
 test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut", async ({ page }) => {

@@ -122,7 +122,7 @@ for (const route of ["coreToShielded", "coreToPlatform"] as const) {
 
     await setCoin("change");
     await expect(from).toContainText("0.00000000");
-    await expect(hint).toHaveText("Dash is still confirming. You can move it after an InstantSend lock or a block confirmation.");
+    await expect(hint).toHaveText("Your Dash is still confirming. You can move it in a moment.");
 
     await setCoin("mixed");
     await expect(hint).toHaveText("Your CoinJoin funds are kept apart from this transfer.");
@@ -562,8 +562,8 @@ test.describe("Transfer quotes", () => {
 
   // MG: Add and Transfer name the cause when the vault's lock or a watch-only wallet holds the account.
   for (const [scenario, line] of [
-    ["shielded-locked", "Shielded starts syncing when you unlock the wallet. Unlock it, then try again once the sync finishes."],
-    ["shielded-mixing-only", "The wallet is unlocked for mixing only, so Shielded can't sync. Unlock it fully, then try again once the sync finishes."],
+    ["shielded-locked", "Unlock the wallet to sync Shielded, then try again."],
+    ["shielded-mixing-only", "Unlock the wallet fully to sync Shielded, then try again."],
     ["shielded-watch-only", "Shielded isn't available in a watch-only wallet."],
   ])
     test(`Add and Transfer out of Shielded name the cause in ${scenario}`, async ({ page }) => {
@@ -719,7 +719,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
   await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(0);
   await page.getByTestId("transfer-from").click();
   await page.getByTestId("mix-amount-amount").fill("1.5");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing runs until 2.00000000 tDASH is fully mixed, then keeps that much mixed until you stop it.");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 2.00000000 tDASH is fully mixed.");
   await page.getByTestId("mix-amount-start").click();
   // The wallet's first start explains CoinJoin first.
   await page.getByTestId("coinjoin-explainer-start").click();

@@ -76,7 +76,7 @@ for (const theme of THEMES) {
     await hold(page, 0, 1, { watchOnly: true, hasMnemonic: false });
     const text = await openWayOut(page);
     await expect(text).toContainText("you'll remove Main and add it again as a watch-only wallet.");
-    await expect(text).toContainText("Then, in Settings ▸ Wallet: add another wallet (a new one is fine), remove Main, and add it again with Add watch-only wallet… and that key.");
+    await expect(text).toContainText("Then, in Settings ▸ Wallet: add another wallet (a new one is fine), remove Main, and add it again with Add watch-only wallet and that key.");
     await expect(text).toContainText("so don't create a payment from it until syncing finishes");
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-way-out-watch-only-single.png`) });
   });
@@ -85,7 +85,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("two-wallets", theme));
     await hold(page, 150_000_000, 0);
     const text = await openWayOut(page);
-    await expect(text).toContainText("Then, in Settings ▸ Wallet, remove Main (if it asks you to open another wallet first, do that), and restore it with Add wallet… and its phrase.");
+    await expect(text).toContainText("Then, in Settings ▸ Wallet, remove Main (if it asks you to open another wallet first, do that), and restore it with Add wallet and its phrase.");
     await expect(text).not.toContainText("add another wallet");
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-way-out-several.png`) });
   });
@@ -94,7 +94,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("two-wallets", theme));
     await hold(page, 0, 1, { watchOnly: true, hasMnemonic: false });
     const text = await openWayOut(page);
-    await expect(text).toContainText("Then, in Settings ▸ Wallet, remove Main and add it again with Add watch-only wallet… and that key.");
+    await expect(text).toContainText("Then, in Settings ▸ Wallet, remove Main and add it again with Add watch-only wallet and that key.");
     await expect(text).not.toContainText("add another wallet");
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-way-out-watch-only-several.png`) });
   });

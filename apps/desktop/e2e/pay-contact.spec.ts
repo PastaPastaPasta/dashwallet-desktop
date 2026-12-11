@@ -379,7 +379,7 @@ test("IOS-074 the pane's Pay and Accept and pay open the tab on that contact", a
   // dave's lock: the pane says so and Pay leads to the banner.
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
   await row("dave").click();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. The Send screen shows it and checks it again.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. Send shows it.");
   await page.getByTestId("contact-pay").click();
   await expect(page.getByTestId("pay-banner")).toHaveAttribute("data-kind", "paymentLock");
 });
@@ -513,7 +513,7 @@ for (const theme of THEMES) {
     await openPay(page, "dashpay-private-request", theme);
     await pickerRow(page, GRACE).click();
     await page.getByTestId("pay-amount").fill("0.02");
-    const refusal = page.getByText("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
+    const refusal = page.getByText("They sent you a private contact request, which this version can't pay. You can ignore it in Contacts.");
     await expect(refusal).toBeVisible();
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await refusal.scrollIntoViewIfNeeded();

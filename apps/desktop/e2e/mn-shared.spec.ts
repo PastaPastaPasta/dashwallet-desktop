@@ -607,10 +607,10 @@ test("the shared setup refuses a private server address, says why, and shows the
   await expect(page.getByTestId("sh-setup-service")).toHaveAttribute("placeholder", "IP address:19999");
   for (const [service, text] of [
     ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],
-    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is set aside for examples in documentation, so no server has it."],
+    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is a documentation example."],
     ["127.0.0.1:19999", "Use your server's public IPv4 address. 127.0.0.1 is a local address the network can't reach."],
     ["1.2.3.30:9999", "9999 is the Mainnet port. This wallet is on Testnet, where masternodes use 19999."],
-    ["1.2.3.30", "Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet."],
+    ["1.2.3.30", "Use an IPv4 address and port, as address:port."],
   ]) {
     await page.getByTestId("sh-setup-service").fill(service);
     await page.getByTestId("sh-setup-continue").click();

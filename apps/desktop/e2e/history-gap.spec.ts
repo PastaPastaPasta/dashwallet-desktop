@@ -28,11 +28,11 @@ for (const theme of THEMES) {
     const notice = page.getByTestId("history-gap-notice");
     await expect(notice).toBeVisible();
     await expect(notice.getByRole("heading")).toHaveText("Older payments aren't shown yet");
-    await expect(page.getByTestId("history-gap-text")).toHaveText(/^The history of “[^”]+” starts before block 1100000, where this app's block data begins\./);
+    await expect(page.getByTestId("history-gap-text")).toHaveText(/^Payments in “[^”]+” before block 1100000 aren't shown yet/);
     await expect(page.getByTestId("history-gap-action")).toHaveText(
-      "Reset chain data and resync downloads it again from the earliest wallet's birth. Your wallets, keys and settings are kept. It takes several minutes, and you can't send until it finishes.",
+      "Reset chain data and resync to fetch them. Your wallets and keys are kept. You can't send until it finishes.",
     );
-    await expect(page.getByTestId("history-gap-reset")).toHaveText("Reset chain data and resync…");
+    await expect(page.getByTestId("history-gap-reset")).toHaveText("Reset chain data and resync");
     await expect(page.getByTestId("history-gap-not-now")).toHaveText("Not now");
     await shoot(page, `home-history-gap-${theme}`);
     expect(errors).toEqual([]);
@@ -75,7 +75,7 @@ test("the reset asks as Repair does, and the notice goes once it has run", async
   const errors = await open(page, "history-gap", "light");
   await page.getByTestId("history-gap-reset").click();
   const sheet = page.getByTestId("history-gap-confirm");
-  await expect(sheet).toContainText("This deletes the downloaded block headers and filters and syncs them again. Your wallets, keys and settings are kept. Continue?");
+  await expect(sheet).toContainText("This deletes the blocks DashPay downloaded and downloads them again, which can take a while. Your wallets, keys and settings stay as they are.");
   await page.getByTestId("history-gap-confirm-cancel").click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByTestId("history-gap-notice")).toBeVisible();
@@ -101,7 +101,7 @@ test("a reset refused while a mixing round settles says to wait, and sync runs a
   await page.getByTestId("history-gap-reset").click();
   await page.getByTestId("history-gap-confirm-ok").click();
   await expect(page.getByTestId("history-gap-error")).toHaveText(
-    "A CoinJoin round that just finished is still settling, so chain data can't be reset yet. This takes up to an hour. Try again then.",
+    "A mixing round is still settling. Try again in up to an hour.",
   );
   await expect(page.getByTestId("history-gap-notice")).toBeVisible();
   await expect(page.getByTestId("history-gap-reset")).toBeEnabled();

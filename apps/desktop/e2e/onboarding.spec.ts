@@ -261,7 +261,7 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(page.getByTestId("hero")).toBeVisible();
   // Restored with a BIP39 passphrase and caught up with nothing found: a wrong passphrase is a likely cause.
   await expect(page.getByTestId("history-empty-bip39")).toHaveText(
-    "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
+    "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   );
 });
 

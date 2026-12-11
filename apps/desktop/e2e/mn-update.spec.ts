@@ -207,7 +207,7 @@ for (const theme of THEMES)
     await page.getByTestId("mn-change-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("mn-change-send").click();
     await expect(page.getByTestId("mn-change-error")).toHaveText(
-      "An abandoned change to this masternode may still confirm, and it would undo this one. To clear it, send one of that change's coins to yourself. You can make this change once that payment is in a block.",
+      "An abandoned change may still confirm and undo this one. Send one of its coins to yourself, then try again once that's in a block.",
     );
     await expect(page.getByTestId("mn-change-keys-sent")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.grants.filter((g) => !g.used).length)).toBe(0);

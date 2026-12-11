@@ -70,7 +70,7 @@ for (const theme of THEMES) {
     await expect(create).toBeDisabled();
     await expect(create).toHaveAttribute("title", "Enter an address and an amount first.");
     await expect(page.getByTestId("pay-psbt-note")).toHaveText(
-      "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
+      "Nothing is signed or sent. Copy or save the PSBT and sign it in another wallet.",
     );
     await enter(page);
     await expect(create).toBeEnabled();

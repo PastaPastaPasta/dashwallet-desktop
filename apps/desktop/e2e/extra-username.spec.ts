@@ -49,7 +49,7 @@ test("extra username registration and primary-name chooser: availability, credit
 
   // Availability checks: own name, taken by someone else, locked, then available.
   await field.fill("alice");
-  await expect(page.getByTestId("registration-availability")).toHaveText("This identity already owns this username");
+  await expect(page.getByTestId("registration-availability")).toHaveText("You already own this username");
   await expect(next).toBeDisabled();
 
   await field.fill("bob");

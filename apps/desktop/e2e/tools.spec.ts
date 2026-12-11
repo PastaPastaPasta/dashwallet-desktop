@@ -51,7 +51,7 @@ async function authorize(page: Page, passphrase = "demo") {
   await expect(sheet).toHaveCount(0);
 }
 
-/** Sign's Choose…, the book's `label` row chosen, and its address once the field shows it. The choice
+/** Sign's Choose, the book's `label` row chosen, and its address once the field shows it. The choice
  * reaches the field an effect later than the click, so a read right after the click could see the old
  * value: on CI's Chromium it read "" (U-05 D44). */
 async function chooseToSign(page: Page, label: string) {
@@ -185,7 +185,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-drop-unconfirmed").click();
     await page.getByTestId("repair-confirm-ok").click();
     await expect(page.getByTestId("repair-outcome")).toHaveText(
-      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet… and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
     );
   });
 
@@ -195,7 +195,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-drop-unconfirmed").click();
     await page.getByTestId("repair-confirm-ok").click();
     await expect(page.getByTestId("repair-outcome")).toHaveText(
-      "The wallet is catching up with the network. You can remove unconfirmed transactions once it has finished.",
+      "The wallet is catching up. Try again once it's done.",
     );
   });
 
@@ -459,7 +459,7 @@ test.describe("PSBT", () => {
     await expect(page.getByTestId("psbt-status")).toContainText("Transaction still needs signature(s).");
     await expect(page.getByTestId("psbt-sign")).toBeDisabled();
     await page.getByTestId("psbt-save").click();
-    await expect(page.getByTestId("psbt-message")).toHaveText("PSBT saved to disk.");
+    await expect(page.getByTestId("psbt-message")).toHaveText("PSBT saved.");
     const saved = await world(page, (w) => w.tools.files.saved.at(-1)!);
     expect(saved).toMatchObject({ purpose: "psbt", data: FOREIGN });
     expect(saved.path).toMatch(/\.psbt$/);
@@ -587,7 +587,7 @@ test.describe("Coin Selection", () => {
     const errors = await open(page, "restore-holds");
     await tools(page, "coinSelection");
     const held = page.getByTestId(`coin-${"4e".repeat(4)}-1`);
-    const line = "DashPay Desktop can't yet tell whether the payment that sent this coin will confirm, so the coin isn't counted in your spendable balance or offered for spending until it does.";
+    const line = "This coin isn't spendable until the payment that sent it confirms.";
     await expect(held.getByTitle(line, { exact: true })).toHaveText("Pending");
     await expect(held.locator("input[type=checkbox]")).toBeDisabled();
     await expect(held.locator("input[type=checkbox]")).toHaveAccessibleDescription(line);

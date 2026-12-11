@@ -219,12 +219,12 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   await page.getByTestId("contact-accept").click();
   await authorize(page);
   const alert = page.getByTestId("toast-alert");
-  const why = "Dash Platform did not confirm this change. It may already have gone through, so check before trying again.";
+  const why = "This may already have gone through. Check before trying again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   await expect(alert).toHaveAttribute("role", "alert");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
 
-  await page.getByRole("button", { name: "Copy identity" }).click();
+  await page.getByRole("button", { name: "Copy DashPay ID" }).click();
   await expect(page.locator(".toast")).toHaveText("Copied");
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   // A toast coming and going under the alert does not move it.

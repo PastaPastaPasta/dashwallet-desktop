@@ -332,14 +332,14 @@ test.describe("network choice", () => {
     await page.getByTestId("onboarding-welcome").waitFor();
     await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("onboarding-network-pinned")).toHaveText("Testnet is in use for this session. Mainnet will be used the next time DashPay Desktop starts normally.");
+    await expect(page.getByTestId("onboarding-network-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
 
     await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
     await page.getByTestId("hero").waitFor();
     await toSettings(page);
     await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use for this session. Mainnet will be used the next time DashPay Desktop starts normally.");
+    await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
   });
 
   test("Welcome on a first run: no network opens before the choice; choosing Testnet opens it at once, and Create goes on", async ({ page }, info) => {
@@ -402,7 +402,7 @@ test.describe("network choice", () => {
     await page.getByTestId("settings-network-choice-mainnet").click();
     const sheet = page.getByTestId("network-switch-sheet");
     await expect(sheet).toContainText("Switch to Mainnet?");
-    await expect(sheet).toContainText("DashPay Desktop locks this wallet and opens Mainnet. Payments you haven't sent are dropped. Your Testnet wallet stays on this computer.");
+    await expect(sheet).toContainText("DashPay Desktop locks this wallet and opens Mainnet. Unsent payments are dropped. Your Testnet wallet stays on this computer.");
     await expect(page.getByTestId("network-switch-pending")).toHaveCount(0);
     await shot(page, "light-settings-network-confirm");
     // Cancel changes nothing.
@@ -470,7 +470,7 @@ test.describe("network choice", () => {
     await setKnobs(page, { closeRefused: "shielded_spend_unresolved" });
     await page.getByTestId("settings-network-choice-mainnet").click();
     await page.getByTestId("network-switch-confirm").click();
-    await expect(page.getByTestId("settings-network-choice-problem")).toHaveText("DashPay Desktop doesn't know yet whether a Shielded payment from this wallet went through, so switching networks now would lose track of it. This usually clears on its own once the payment is confirmed. You can still quit DashPay Desktop.");
+    await expect(page.getByTestId("settings-network-choice-problem")).toHaveText("A Shielded payment from this wallet hasn't settled yet, so you can't switch networks now. This usually clears once it's confirmed.");
     await setKnobs(page, { closeRefused: "transfer_preparing" });
     await page.getByTestId("settings-network-choice-mainnet").click();
     await page.getByTestId("network-switch-confirm").click();
@@ -545,7 +545,7 @@ test.describe("network choice", () => {
     await takeHeldAcrossSwitch(page);
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     await expect(page.locator(".toast")).toContainText(
-      "A link that arrived during the network switch was for Testnet, so it was not opened. Open it again.",
+      "A link for Testnet arrived during the switch and wasn't opened. Open it again.",
     );
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     await expect(page.getByTestId("page-pay")).toHaveCount(0);
@@ -653,7 +653,7 @@ test.describe("network choice", () => {
   test("a window started with --network only saves the choice", async ({ page }) => {
     await open(page, "network-pinned");
     await toSettings(page);
-    await expect(page.getByTestId("settings-network-choice-pinned")).toContainText("Regtest is in use for this session. Mainnet will be used the next time DashPay Desktop starts normally.");
+    await expect(page.getByTestId("settings-network-choice-pinned")).toContainText("Regtest is in use now. Mainnet is used from the next start.");
     await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "false");
     await page.getByTestId("settings-network-choice-testnet").click();
@@ -1216,7 +1216,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-refusal")).toHaveText("Shielded withdrawals open once the network's shielded pool has enough activity. Try again later.");
+    await expect(page.getByTestId("shielded-refusal")).toHaveText("Not enough people use Shielded yet for this. Try again later.");
     await shot(page, "light-shielded-pool-small");
   });
 

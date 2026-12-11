@@ -198,7 +198,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
     const row = page.getByTestId("shielded-checking");
     await expect(row).toContainText("Checking");
-    await expect(row).toContainText("This amount may already be in your shielded balance. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
+    await expect(row).toContainText("This may already be in Shielded. Choose Check again to confirm it. If not, Check again tries to add it. If not, Check again tries to add it.");
     await expect(page.getByTestId("shielded-finish")).toHaveText("Check again");
     await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
     // It blocks no new shield.

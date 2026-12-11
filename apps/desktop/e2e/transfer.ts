@@ -256,10 +256,10 @@ async function secondArrival(page: Page, route: "coreToShielded" | "coreToPlatfo
 }
 
 const MAX_ARRIVING_LOCKED = "Max can't run: some coins in your Dash wallet are locked. Enter an amount instead.";
-const maxArrivingCantMove = (amount: string) => `Your Dash wallet's coins are still arriving (${amount} tDASH), but Max can't move them as they are, even once they've confirmed.`;
+const maxArrivingCantMove = (amount: string) => `Your Dash is still arriving (${amount} tDASH), and Max can't move it as it is.`;
 
-const MAX_ALL_ARRIVING = "Your Dash wallet's coins are still arriving (0.00200000 tDASH). Max can move them once they've confirmed.";
-const MAX_ARRIVING_TOO_SMALL = "Your Dash wallet's coins are still arriving (0.00005000 tDASH), but even once they've confirmed, that's less than the smallest amount this transfer can move.";
+const MAX_ALL_ARRIVING = "Your Dash is still arriving (0.00200000 tDASH). Max can move it once it's confirmed.";
+const MAX_ARRIVING_TOO_SMALL = "Your Dash is still arriving (0.00005000 tDASH), and it's less than the smallest amount you can move.";
 const MAX_NOTHING = "Max has nothing to move: your CoinJoin funds are kept apart from this transfer.";
 
 /** Max from the Dash wallet whose one coin came from a contact: it fills the amount and Continue runs,
@@ -374,7 +374,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "transfer-shield-pending",
     go: async (page) => {
       await openTransfer(page, "coreToShielded");
-      await maxRefused(page, "An earlier add to Shielded is not finished. Finish it from Unfinished transfers on Home first.");
+      await maxRefused(page, "An earlier move into Shielded isn't finished. Finish it from Unfinished transfers on Home first.");
       expect(await callsOf(page, "shield_quote")).toBe(1);
     },
   },
@@ -455,7 +455,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await typed(page, "coreToPlatform", "0.5");
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE_ON_NEXT_STEP);
       await page.getByTestId("transfer-continue").click();
-      await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier add to Platform is not finished. Finish it from Unfinished transfers on Home first.");
+      await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.");
       await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
     },
   },
@@ -477,7 +477,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "paddr-fund-proof-waiting",
     go: async (page) => {
       await openTransfer(page, "coreToPlatform");
-      await maxRefused(page, "An earlier add to Platform is not finished. Finish it from Unfinished transfers on Home first.");
+      await maxRefused(page, "An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.");
       expect(await callsOf(page, "platform_fund_quote")).toBe(1);
     },
   },
@@ -694,7 +694,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.evaluate(() => window.__dwFixture!.fail("unshield_to_platform", "artifact"));
       await run(page, "shieldedToPlatform");
       await expect(page.getByTestId("shielded-progress").locator('[data-state="waiting"]')).toHaveAttribute("data-stage", "platformSubmission");
-      await expect(page.getByTestId("shielded-refusal")).toHaveText("This move may still go through. Until DashPay Desktop knows, these Shielded funds stay held. Don't move them again until Activity shows this move as done or failed.");
+      await expect(page.getByTestId("shielded-refusal")).toHaveText("This move may still go through. Don't move these Shielded funds again until Activity shows it done or failed.");
       await expect(page.getByTestId("shielded-refused-back")).toHaveCount(0);
     },
   },

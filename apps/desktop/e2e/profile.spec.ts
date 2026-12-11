@@ -66,7 +66,7 @@ for (const theme of THEMES) {
     await expect(tip).toBeHidden();
     await trigger.hover();
     await expect(tip).toBeVisible();
-    await expect(tip).toHaveText("Your DashPay balance pays Dash Platform fees for your username, profile and contacts. It's separate from your Platform address funds.");
+    await expect(tip).toHaveText("Your DashPay balance pays for your username, profile and contacts.");
     await trigger.focus();
     await expect(tip).toBeVisible();
     await page.keyboard.press("Escape");
@@ -275,7 +275,7 @@ test("IOS-069 P4: header, usernames, identity id with copy, credits and the cont
   await expect(page.getByTestId("profile-header")).toContainText("Down the rabbit hole");
   await expect(page.getByTestId("profile-edit")).toBeEnabled();
   await expect(page.getByTestId("profile-usernames")).toContainText("@alice");
-  await expect(page.getByTestId("profile-identity").getByRole("button", { name: "Copy identity ID" })).toBeVisible();
+  await expect(page.getByTestId("profile-identity").getByRole("button", { name: "Copy DashPay ID" })).toBeVisible();
   await expect(page.getByTestId("profile-credits-figure")).toHaveText(/^1\.845/);
   await expect(page.getByTestId("profile-credits-estimate")).toHaveText("≈ 1,961 contact requests · 1,537 profile updates");
   // The fixture's journal holds a lost contest for "al" (D12).
@@ -323,7 +323,7 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
-  await expect(sheet(page)).toContainText("You have chosen to top up your identity.");
+  await expect(sheet(page)).toContainText("to top up your identity.");
   await page.getByTestId("topup-pay").click();
   await authorize(page);
   await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
@@ -487,7 +487,7 @@ test("D2: My Profile without an identity is DP1-08's card with its action", asyn
 // DP1-09 D4 reversed: the request's details while the own contest is open, and the won card.
 test("the request card: a temporary name that failed offers Try again prefilled; short credits offer Top up", async ({ page }) => {
   await openProfile(page, "dashpay-instant-failed");
-  await expect(request(page)).toContainText("The instant username “alice2” could not be registered");
+  await expect(request(page)).toContainText("“alice2” could not be registered");
   await expect(page.getByTestId("profile-instant")).toHaveCount(0);
   await page.getByTestId("profile-instant-retry").click();
   await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");
@@ -510,5 +510,5 @@ test("vote won: the contested name is now the main one, the instant one kept; no
 
 test("the success line on the request card", async ({ page }) => {
   await openProfile(page, "dashpay-instant-ok");
-  await expect(request(page)).toContainText("In the meantime you are reachable at “alice2”");
+  await expect(request(page)).toContainText("Until then, friends can find you as “alice2”");
 });

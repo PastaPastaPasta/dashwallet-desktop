@@ -326,7 +326,7 @@ test("create: a network fee that changed at Pay stops for a fresh confirm, then 
   await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH, so you pay 1.00004500 tDASH in all. Nothing was paid");
+  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH (1.00004500 tDASH in all. Nothing was paid");
   await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00004500\s*tDASH/);
   expect(await createCalls(page)).toBe(0);
   // The next press confirms the figures now shown; the fixture refuses a grant above them plus the margin.
@@ -438,7 +438,7 @@ test("create: a second Pay for a name in progress is refused and sends the user 
   await toReview(page, "desktop-docs");
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-underway")).toContainText("A payment for a proposal named desktop-docs is already under way, so Pay stays off. Nothing was paid just now.");
+  await expect(page.getByTestId("create-underway")).toContainText("A payment for desktop-docs is already under way, so Pay stays off. Nothing was paid just now.");
   await expect(page.getByTestId("create-pay")).toBeDisabled();
   await expect(page.getByTestId("mine-chip-desktop-docs")).toHaveCount(0);
   // A refusal paid nothing: Back works, and another name can be paid for (#188).

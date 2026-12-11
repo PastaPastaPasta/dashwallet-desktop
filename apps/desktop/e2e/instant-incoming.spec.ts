@@ -7,8 +7,8 @@ import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 
 const ROW = "tx-row-5f0c2a6e9d-0";
-const SYNCING = "Still syncing, balance may change";
-const STOPPED = "Syncing has stopped, balance may be out of date";
+const SYNCING = "Syncing, balance may change";
+const STOPPED = "Sync stopped, balance may be out of date";
 
 async function checked(page: Page, errors: string[]) {
   await fontsReady(page);

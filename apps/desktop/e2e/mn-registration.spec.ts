@@ -65,7 +65,7 @@ async function hostedToKeys(page: Page, service = SERVICE, operatorKey = OPERATO
   await expect(page.getByTestId("reg-owner")).toBeVisible();
 }
 
-const SEND_OFF = "You can review this registration, but this version can't send it yet. Nothing has been sent.";
+const SEND_OFF = "This version can't send registrations yet. Nothing was sent.";
 
 /** Mainnet: Review and Prove end with the send-off line. */
 async function expectSendOff(page: Page) {
@@ -165,7 +165,7 @@ test("Send it from this wallet without the collateral stops on Collateral and sa
   await expect(page.getByTestId("reg-collateral-fund-new")).toContainText("Available: 9.99999416");
   await next(page);
   await expect(step(page, "collateral")).toBeVisible();
-  await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash to send. Choose an output already in this wallet, or one in another wallet.");
+  await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash. Choose an existing output, or one in another wallet.");
   const radio = page.getByTestId("reg-collateral-fund-new").locator("input");
   await expect(radio).toHaveAttribute("aria-invalid", "true");
   await expect(radio).toHaveAccessibleDescription(/doesn't have 4,000 Dash to send/);
@@ -301,7 +301,7 @@ test("External: Review names the other wallet's coin; Continue saves it and open
   await expect(page.getByTestId("reg-owner")).toBeVisible();
   await toReview(page);
   await expect(page.getByTestId("reg-review-collateral")).toContainText(`${EXTERNAL_OUTPOINT.slice(0, 8)}:0, in another wallet`);
-  await expect(page.getByTestId("reg-review-collateral-note")).toHaveText("Keep it unspent in the wallet that holds it. Spending it removes this masternode from the masternode list.");
+  await expect(page.getByTestId("reg-review-collateral-note")).toHaveText("Keep it unspent. Spending it ends this masternode.");
   await expect(page.getByTestId("reg-continue")).toBeEnabled();
   await expect(page.getByTestId("reg-register")).toHaveCount(0);
   await expect(page.getByTestId("reg-send-off")).toHaveCount(0);
@@ -347,7 +347,7 @@ test("D5: Review shows the first figures, then Register's re-read, then sends", 
   expect(errors).toEqual([]);
 });
 
-test("self-run, Sent: Masternode keys… opens the keys on the operator role to copy the secret", async ({ page }) => {
+test("self-run, Sent: Masternode keys opens the keys on the operator role to copy the secret", async ({ page }) => {
   const errors = await open(page, "reg");
   await setUp(page);
   await page.getByTestId("reg-runner-self").click();
@@ -399,7 +399,7 @@ test("field errors: an IPv6 or bad IPv4 service, a bad operator key, the voting 
   await page.getByTestId("reg-operator-key").fill("abc");
   await page.getByTestId("reg-service").fill("203.0.113.300:19999");
   await next(page);
-  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet.");
+  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, as address:port.");
   await expect(page.getByTestId("reg-error-operatorKey")).toHaveText("Enter a BLS public key: 96 hexadecimal characters.");
   await expect(page.getByTestId("reg-service")).toHaveAttribute("aria-invalid", "true");
   await page.getByTestId("reg-service").fill("[2001:db8::7]:19999");
@@ -432,13 +432,13 @@ test("step 3 refuses a private, local or example address and says why, before an
   await next(page);
   await expect(step(page, "operator")).toBeVisible();
   await expect(page.getByTestId("reg-service")).toHaveAttribute("placeholder", "IP address:19999");
-  await expect(page.getByTestId("reg-step-operator")).toContainText("Your server's public IPv4 address and its port, written as address:port. Masternodes on Testnet use port 19999.");
+  await expect(page.getByTestId("reg-step-operator")).toContainText("Your server's public IPv4 address and port, as address:port. Testnet uses port 19999.");
   const from = await page.evaluate(() => window.__dwFixture!.calls.length);
   for (const [service, text] of [
     ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],
-    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is set aside for examples in documentation, so no server has it."],
+    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is a documentation example."],
     ["127.0.0.1:19999", "Use your server's public IPv4 address. 127.0.0.1 is a local address the network can't reach."],
-    ["100.64.0.9:19999", "Use your server's public IPv4 address. 100.64.0.9 is an internet provider's shared address the network can't reach."],
+    ["100.64.0.9:19999", "Use your server's public IPv4 address. 100.64.0.9 is a shared provider address."],
     ["224.0.0.1:19999", "Use your server's public IPv4 address. 224.0.0.1 is a reserved address the network can't reach."],
   ]) {
     await page.getByTestId("reg-service").fill(service);

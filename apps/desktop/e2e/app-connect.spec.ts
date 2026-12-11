@@ -19,7 +19,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(sheet.getByRole("heading", { name: "Sign in to an app" })).toBeVisible();
   await expect(page.getByTestId("connect-claim")).toHaveText("“Yappr” (name given by the app, not verified)");
   await expect(page.getByTestId("connect-unverified")).toHaveText(
-    "DashPay Desktop can't check which app sent this request. Approve it only if you just started signing in on that app's own website.",
+    "DashPay Desktop can't tell which app sent this. Approve only if you just started signing in on that app's own website.",
   );
   await expect(page.getByTestId("connect-app-id")).toHaveText(APP_ID);
   await expect(page.getByTestId("connect-returns-to")).toHaveText("Returns you to yappr.example");
@@ -74,7 +74,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
 test("Deny answers the request; Return goes back to the app and closes the sheet", async ({ page }) => {
   await openConnect(page, "ok");
   await page.getByTestId("connect-deny").click();
-  await expect(page.getByTestId("connect-denied")).toHaveText("You declined this sign-in request. Nothing was added to your identity.");
+  await expect(page.getByTestId("connect-denied")).toHaveText("You declined. Nothing was added.");
   expect((await link(page, "ok"))?.answer).toBe("declined");
   await page.getByTestId("connect-return").click();
   await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
@@ -173,7 +173,7 @@ test("on mainnet the sheet signs in like on a test network, with the same warnin
   const sheet = await openConnect(page, "ok", "light", CONNECT_HOST, "&network=mainnet");
   await expect(page.getByTestId("connect-claim")).toHaveText("“Yappr” (name given by the app, not verified)");
   await expect(page.getByTestId("connect-unverified")).toHaveText(
-    "DashPay Desktop can't check which app sent this request. Approve it only if you just started signing in on that app's own website.",
+    "DashPay Desktop can't tell which app sent this. Approve only if you just started signing in on that app's own website.",
   );
   await expect(page.getByTestId("connect-app-id")).toHaveText(APP_ID);
   const rows = sheet.getByTestId("connect-binding");
@@ -193,7 +193,7 @@ test("a send that failed says so; Retry sending signs in", async ({ page }) => {
   await page.getByTestId("connect-approve").click();
   await authorize(page);
   await expect(page.getByTestId("connect-send-failed")).toHaveText(
-    "The keys were added to your identity, but the app may not have received them yet. Retry sending, or return to the app and start again.",
+    "The app may not have received the keys yet. Retry, or go back to the app and start again.",
   );
   await expect(page.getByTestId("connect-return")).toHaveCount(0);
   await page.getByTestId("connect-retry").click();
@@ -243,7 +243,7 @@ test("a temporary Platform error when refreshing after a group mismatch keeps Tr
   await page.getByTestId("connect-quote-retry").click();
   await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "sheet");
   await expect(page.getByTestId("connect-refusal")).toHaveCount(0);
-  await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform is unavailable for this request. Make sure Dash Platform is on and connected, then try again.");
+  await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform isn't available right now. Try again.");
   await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await expect(page.getByTestId("connect-limit")).toBeDisabled();
@@ -265,7 +265,7 @@ test("keys not confirmed in time leave the sheet open, and approving again finis
   await page.getByTestId("connect-approve").click();
   await authorize(page);
   await expect(page.getByTestId("connect-quote-error")).toHaveText(
-    "Sign-in didn't finish: Dash Platform didn't confirm the new keys in time. They may still be added; if you try again, DashPay Desktop checks your identity first.",
+    "Sign-in didn't finish: The new keys weren't confirmed in time. If you try again, DashPay Desktop checks first.",
   );
   await expect(page.getByTestId("connect-approve")).toBeEnabled();
   await expect(page.getByTestId("connect-limit")).toBeDisabled();
@@ -276,7 +276,7 @@ test("keys not confirmed in time leave the sheet open, and approving again finis
 
 test("a reopened sheet whose quote failed offers Try again, which quotes the same choice and turns Approve on", async ({ page }) => {
   await openConnect(page, "quoteOffline");
-  await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform is unavailable for this request. Make sure Dash Platform is on and connected, then try again.");
+  await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform isn't available right now. Try again.");
   await expect(page.getByTestId("connect-limit")).toBeDisabled();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-quote-retry").click();
@@ -307,7 +307,7 @@ test("a Deny after keys not confirmed doesn't say nothing was added", async ({ p
   await expect(page.getByTestId("connect-quote-error")).toBeVisible();
   await page.getByTestId("connect-deny").click();
   await expect(page.getByTestId("connect-denied")).toHaveText(
-    "You declined this sign-in request. Keys from your earlier approval may already be on your identity, and the app may already have them.",
+    "You declined. Keys from your earlier approval may already be with the app.",
   );
 });
 
@@ -319,7 +319,7 @@ test("a Deny after keys not confirmed on a typed request shows the denied state 
   await expect(page.getByTestId("connect-quote-error")).toBeVisible();
   await page.getByTestId("connect-deny").click();
   await expect(page.getByTestId("connect-denied")).toHaveText(
-    "You declined this sign-in request. Keys from your earlier approval may already be on your identity, and the app may already have them.",
+    "You declined. Keys from your earlier approval may already be with the app.",
   );
   await expect(page.getByTestId("connect-return")).toHaveCount(0);
   await page.getByTestId("connect-close").click();
@@ -341,7 +341,7 @@ test("a request that arrives while locked opens once the wallet is unlocked", as
 test("a request refused because every kept request is open or being approved says so, and the open sheet stays", async ({ page }) => {
   await openConnect(page, "ok");
   await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }]));
-  await expect(page.getByText("DashPay Desktop already has too many sign-in requests in progress. Finish or close one, then start signing in again from the app.")).toBeVisible();
+  await expect(page.getByText("Too many sign-ins in progress. Finish or close one, then start again from the app.")).toBeVisible();
   await expect(page.getByTestId("connect-claim")).toBeVisible();
 });
 
