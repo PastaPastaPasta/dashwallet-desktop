@@ -556,6 +556,7 @@ pub fn run(
                 session: Arc::clone(session),
                 wallet,
                 grant_id: None,
+                refuse_typed_passphrase: false,
             };
             let mut outcome = engine.block_on(ctx.run(&line));
             if let Err(ConsoleFailure::AuthorizationRequired { purpose, wallet }) = &outcome

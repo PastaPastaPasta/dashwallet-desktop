@@ -104,6 +104,25 @@ test("send: the money button, an address and amount, review, sent", async ({ pag
   expect(errors).toEqual([]);
 });
 
+test("a wallet the phone's lock protects: the lock screen and Send ask through the phone's prompt, never a field", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-registered", "light", "&deviceLock=1");
+  await fromMore(page, "lock");
+  // The lock screen offers the phone's prompt once as it appears; the fixture's phone accepts.
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByRole("combobox", { name: "Send to" }).fill(ADDRESS);
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-device")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+  await page.getByTestId("pay-confirm-send").tap();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("scan opens the full-screen scanner, and back returns to where it was opened", async ({ page }) => {
   await openPhone(page);
   await page.getByTestId("tab-money").tap();

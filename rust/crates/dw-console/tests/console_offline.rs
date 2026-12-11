@@ -64,6 +64,7 @@ fn test_qt_145_console_answers_wallet_commands_offline() {
         session: Arc::clone(&s),
         wallet: None,
         grant_id: None,
+        refuse_typed_passphrase: false,
     };
     let run = |ctx: &mut ConsoleContext, line: &str| engine.block_on(ctx.run(line));
 

@@ -2,6 +2,7 @@ package org.dash.wallet.device
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,8 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
@@ -210,6 +213,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   fun cancel(invoke: Invoke) {
     main.post {
       active?.cancelAuthentication()
+      // The next prompt may open at once; the closed one's callback clears only itself.
+      active = null
       invoke.resolve(JSObject())
     }
   }
@@ -245,9 +250,10 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           }
         }
         .build()
+      var self: BiometricPrompt? = null
       val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-          active = null
+          if (active === self) active = null
           val authorized = result.cryptoObject?.cipher
           worker.execute {
             try {
@@ -261,7 +267,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         override fun onAuthenticationError(code: Int, message: CharSequence) {
-          active = null
+          if (active === self) active = null
           Log.i(TAG, "prompt closed: $code $message")
           worker.execute {
             onError()
@@ -277,6 +283,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         }
       }
       val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
+      self = prompt
       active = prompt
       prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
@@ -380,12 +387,37 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       @Suppress("DEPRECATION")
       if (info.isInsideSecureHardware) "tee" else null
     }
-    if (level == null || !info.isUserAuthenticationRequirementEnforcedBySecureHardware) {
+    val enforced = info.isUserAuthenticationRequirementEnforcedBySecureHardware
+    if (level == null || !enforced) {
+      if (softwareKeyAllowedForTest()) {
+        Log.w(TAG, "TEST ONLY: emulator software key accepted (level $level, enforced $enforced)")
+        return key
+      }
+      Log.w(TAG, "refused a key outside secure hardware (level $level, enforced $enforced)")
       deleteKey(alias)
       throw Refused("unavailable", "noHardware")
     }
     Log.i(TAG, "new key in $level")
     return key
+  }
+
+  /**
+   * TEST ONLY. The Android emulator's KeyMint is software, so every key above is refused there. A
+   * debuggable build on the emulator takes it when `debug.dw.secure_store.software` is `1`, which
+   * only adb can set, so the prompts and flows can be proven on the emulator. A release build is
+   * never debuggable, and a phone is not the emulator.
+   */
+  private fun softwareKeyAllowedForTest(): Boolean {
+    if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+    val emulator = systemProperty("ro.kernel.qemu") == "1" || systemProperty("ro.boot.qemu") == "1"
+    return emulator && systemProperty("debug.dw.secure_store.software") == "1"
+  }
+
+  private fun systemProperty(name: String): String = try {
+    val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
+    process.inputStream.bufferedReader().use { it.readText().trim() }.also { process.waitFor() }
+  } catch (e: Exception) {
+    ""
   }
 
   private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -403,7 +435,10 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
 
   /** version ‖ iv length ‖ iv ‖ ciphertext and tag, written to a temporary file and renamed. */
   private fun write(label: String, iv: ByteArray, sealed: ByteArray) {
-    if (!dir.isDirectory && !dir.mkdirs()) throw Refused("failed", "no store directory")
+    if (!dir.isDirectory) {
+      if (!dir.mkdirs()) throw Refused("failed", "no store directory")
+      dir.parentFile?.let { syncDir(it) }
+    }
     val tmp = File(dir, "$label.tmp")
     FileOutputStream(tmp).use { out ->
       out.write(byteArrayOf(FORMAT, iv.size.toByte()))
@@ -414,6 +449,17 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     if (!tmp.renameTo(fileOf(label))) {
       tmp.delete()
       throw Refused("failed", "the entry was not written")
+    }
+    syncDir(dir)
+  }
+
+  /** The new name survives a power loss before the caller relies on the entry. */
+  private fun syncDir(of: File) {
+    val fd = Os.open(of.path, OsConstants.O_RDONLY, 0)
+    try {
+      Os.fsync(fd)
+    } finally {
+      Os.close(fd)
     }
   }
 
