@@ -542,6 +542,13 @@ pub enum CredentialSpec {
     /// (docs/design/MOBILE-UNLOCK.md). `app.device_unlock_not_protected` on
     /// any other wallet.
     Device { prompt: DevicePrompt },
+    /// The app PIN of a PIN wallet (docs/design/MOBILE-UNLOCK.md, "App
+    /// PIN"). `app.pin_not_protected` on any other wallet.
+    Pin { pin: String },
+    /// A PIN wallet's biometric item, behind the system biometric prompt.
+    /// Refused (`app.pin_required`) for purposes that need the PIN itself:
+    /// revealing the recovery phrase, Wipe, key export, credential changes.
+    Biometric { prompt: DevicePrompt },
 }
 
 impl std::fmt::Debug for CredentialSpec {
@@ -551,6 +558,8 @@ impl std::fmt::Debug for CredentialSpec {
             CredentialSpec::QuickUnlock { .. } => "QuickUnlock(<redacted>)",
             CredentialSpec::Unencrypted => "Unencrypted",
             CredentialSpec::Device { .. } => "Device",
+            CredentialSpec::Pin { .. } => "Pin(<redacted>)",
+            CredentialSpec::Biometric { .. } => "Biometric",
         })
     }
 }
@@ -572,6 +581,10 @@ enum OwnedCredential {
 enum CredentialInput {
     Owned(OwnedCredential),
     Device(DevicePrompt),
+    #[cfg_attr(not(test), expect(dead_code, reason = "the app PIN is wired on feat/mobile-pin"))]
+    Pin(Zeroizing<String>),
+    #[expect(dead_code, reason = "the app PIN is wired on feat/mobile-pin")]
+    Biometric(DevicePrompt),
 }
 
 impl From<CredentialSpec> for CredentialInput {
@@ -585,6 +598,8 @@ impl From<CredentialSpec> for CredentialInput {
             }
             CredentialSpec::Unencrypted => OwnedCredential::None,
             CredentialSpec::Device { prompt } => return Self::Device(prompt),
+            CredentialSpec::Pin { pin } => return Self::Pin(Zeroizing::new(pin)),
+            CredentialSpec::Biometric { prompt } => return Self::Biometric(prompt),
         })
     }
 }
@@ -608,6 +623,7 @@ impl CredentialInput {
                 let (passphrase, slot) = device_passphrase(state, session, prompt).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
+            Self::Pin(_) | Self::Biometric(_) => Err(AppError::app(AppCode::PinUnavailable, "the app PIN is not built yet")),
         }
     }
 }
@@ -1963,8 +1979,17 @@ mod tests {
     fn owned(c: CredentialSpec) -> OwnedCredential {
         match CredentialInput::from(c) {
             CredentialInput::Owned(c) => c,
-            CredentialInput::Device(_) => panic!("a device credential"),
+            CredentialInput::Device(_) | CredentialInput::Pin(_) | CredentialInput::Biometric(_) => {
+                panic!("a device, PIN or biometric credential")
+            }
         }
+    }
+
+    #[test]
+    fn a_pin_credential_parses_and_never_prints() {
+        let c: CredentialSpec = serde_json::from_str(r#"{"kind":"pin","pin":"123456"}"#).unwrap();
+        assert!(!format!("{c:?}").contains("123456"));
+        assert!(matches!(CredentialInput::from(c), CredentialInput::Pin(p) if p.as_str() == "123456"));
     }
 
     #[test]

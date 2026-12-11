@@ -286,6 +286,54 @@ vault as device-protected.
 slot after they succeed. `backup_wallet` refuses a device-protected wallet with
 `app.device_protected_backup` (see Backups below).
 
+## App PIN (contract)
+
+The owner's ruling (2026-12-11): on a phone the default is an app PIN with Face ID / Touch ID /
+fingerprint on top; a passphrase is the advanced choice; the device-protected mode above is no
+longer offered to new wallets (existing ones keep working). Desktop is unchanged. The design of the
+PIN item and its attempt counter is in "App PIN (design)" below, once built.
+
+### Renderer contract
+
+- `DeviceUnlockStatus.pin`: the network's vault is PIN-protected. `protected` is true as well (no
+  passphrase field anywhere); `biometricUnlock` means the PIN's biometric item exists;
+  `pinWaitSecs` is the wait before the next PIN attempt after wrong ones (`null`: none).
+- `apps/desktop/src/app/deviceUnlock.ts`: `PIN_LENGTH` (6), `pinCredential(pin)` (a marker passed
+  wherever a passphrase is), `isPinCredential(c)`, `isWellFormedPin(pin)`. `BIOMETRIC_CREDENTIAL`
+  asks a PIN wallet for its biometric item, as it asks a passphrase wallet for slot B.
+- `api/tauri.ts` maps the marker to the PIN commands, as it maps `DEVICE_CREDENTIAL`;
+  `engineCredential` turns it into `CredentialSpec::Pin` for grants. On `feat/mobile-pin-contract`
+  every PIN flow answers `app.pin_unavailable`.
+
+### Flows that take the PIN credential
+
+| Flow | Renderer call | Notes |
+| --- | --- | --- |
+| Create with PIN | `createVault(pinCredential(pin))` | then `setPinBiometric(pinCredential(pin), true)` if the user accepts biometrics |
+| Restore with PIN | `recoverWithMnemonic(id, phrase, bip39, pinCredential(pin))` | same biometric offer after |
+| Unlock (full / mixing only) | `unlock(pinCredential(pin))`, `unlockMixingOnly(…)` | `BIOMETRIC_CREDENTIAL` for the biometric item |
+| Every grant and `requires_credential` purpose (pay, signing window, reveal phrase, keys, Wipe) | `authorize*` / `destroyVault` with `{kind: "passphrase", passphrase: pinCredential(pin)}`, or `BIOMETRIC_CREDENTIAL` for the biometric item (`CredentialSpec::Biometric`) | showing the phrase, Wipe, key export and credential changes take the PIN itself: the biometric item is refused there with `app.pin_required` |
+| Change PIN | `changePassphrase(pinCredential(old), pinCredential(new))` | the current PIN is required; biometrics are not enough |
+| PIN → passphrase | `changePassphrase(pinCredential(pin), passphrase)` | removes the PIN and biometric items |
+| Passphrase → PIN | `changePassphrase(passphrase, pinCredential(pin))` | |
+| Device lock → PIN | `changePassphrase(DEVICE_CREDENTIAL, pinCredential(pin))` | one system prompt for the device secret |
+| Biometric on / off | `setPinBiometric(pinCredential(pin), on)` | on shows the system biometric prompt |
+
+### Error codes
+
+| Code | Data | Meaning |
+| --- | --- | --- |
+| `app.pin_wrong` | `pinWrong.attemptsLeft` (only when ≤ 3, else `null`; `pinAttemptsLeft(e)`) | the attempt was counted |
+| `app.pin_wait` | `retryAfter.secs` (`retryAfterSecs(e)`) | no attempt taken until the wait ends |
+| `app.pin_destroyed` | | the last attempt failed: PIN and biometric items are gone; restore with the recovery phrase |
+| `app.pin_biometric_changed` | | a new fingerprint or face invalidated the biometric item; it is gone, use the PIN |
+| `app.pin_biometric_unavailable` | | no biometric item or none enrolled; use the PIN |
+| `app.device_unlock_cancelled` | | the biometric prompt was closed; no PIN attempt counted |
+| `app.pin_required` | | a typed passphrase or the device lock on a PIN wallet; nothing counted |
+| `app.pin_not_protected` | | a PIN for a wallet without one |
+| `app.pin_rejected` | | a new PIN that is not `PIN_LENGTH` digits; nothing changed |
+| `app.pin_unavailable` | | no app PIN in this build or on this device |
+
 ## Lifecycle
 
 | Event | What happens | Why |

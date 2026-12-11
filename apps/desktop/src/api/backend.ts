@@ -290,6 +290,9 @@ export interface Backend {
   enrollBiometricUnlock?(grantId: string): Promise<DeviceUnlockStatus>;
   /** Turns the biometric unlock off (no prompt). Phones only. */
   removeBiometricUnlock?(): Promise<DeviceUnlockStatus>;
+  /** A PIN wallet's biometric item on or off; `pin` is `pinCredential(pin)` (app/deviceUnlock.ts).
+   * On shows the system biometric prompt. Phones only. */
+  setPinBiometric?(pin: string, on: boolean): Promise<DeviceUnlockStatus>;
   /** "Ask for my passphrase for every payment". Off is the post-unlock signing window. */
   paymentAuthentication(): Promise<boolean>;
   /** The spend limit and whether the post-unlock signing window is open. */
@@ -801,6 +804,12 @@ export function retryAfterSecs(e: unknown): number {
   if (e.data?.kind === "retryAfter") return e.data.secs;
   if (e.data?.kind === "wrongPassphrase") return e.data.retryAfterSecs ?? 0;
   return 0;
+}
+
+/** `app.pin_wrong`'s attempts left before the PIN is destroyed; `null` while more than three remain
+ * (or for any other error). */
+export function pinAttemptsLeft(e: unknown): number | null {
+  return isAppError(e) && e.data?.kind === "pinWrong" ? e.data.attemptsLeft : null;
 }
 
 /** Display text for anything a backend call or a query may throw. */

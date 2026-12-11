@@ -258,6 +258,29 @@ codes! {
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",
+        /// A wrong app PIN. [`ErrorData::PinWrong`] carries the attempts
+        /// left once there are three or fewer. The attempt was counted.
+        PinWrong = "app.pin_wrong",
+        /// Wrong PINs: no attempt is taken until the wait
+        /// ([`ErrorData::RetryAfter`]) ends. Nothing was counted.
+        PinWait = "app.pin_wait",
+        /// The last allowed PIN attempt failed: the PIN and biometric items
+        /// are gone, and only the recovery phrase restores the wallet.
+        PinDestroyed = "app.pin_destroyed",
+        /// The PIN's biometric item no longer opens (a new fingerprint or
+        /// face was enrolled): it is gone; the PIN still works.
+        PinBiometricChanged = "app.pin_biometric_changed",
+        /// No biometric item, or no enrolled biometric: use the PIN.
+        PinBiometricUnavailable = "app.pin_biometric_unavailable",
+        /// The wallet unlocks with its PIN: a typed passphrase or the device
+        /// lock is refused, and no attempt is counted.
+        PinRequired = "app.pin_required",
+        /// A PIN was given for a wallet that has none.
+        PinNotProtected = "app.pin_not_protected",
+        /// A new PIN that is not `PIN_LENGTH` digits. Nothing changed.
+        PinRejected = "app.pin_rejected",
+        /// This build or device has no app PIN (no hardware key store).
+        PinUnavailable = "app.pin_unavailable",
     }
 }
 
@@ -372,6 +395,9 @@ pub enum ErrorData {
         network: crate::dto::NetworkInfo,
         rolled_back: bool,
     },
+    /// `app.pin_wrong`: the attempts left before the PIN is destroyed, only
+    /// once there are three or fewer.
+    PinWrong { attempts_left: Option<u32> },
     /// `vault.wrong_passphrase`: failed attempts so far, and the wait before
     /// the next try once the vault throttles.
     WrongPassphrase {
