@@ -166,6 +166,16 @@ test.describe("Scan to pay from the lock screen", () => {
     await expect(page.getByTestId("lock-field")).toBeVisible();
     await expect(page.getByTestId("lock-scan-pay")).toBeVisible();
   });
+
+  test("a phone turned sideways keeps Scan to pay, beside Quick Receive", async ({ page }) => {
+    await stubCamera(page);
+    await lockFromMore(page);
+    await page.setViewportSize({ width: 900, height: 420 });
+    await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+    await expect(page.getByTestId("lock-quick-receive")).toBeVisible();
+    await expect(page.getByTestId("lock-scan-pay")).toBeVisible();
+    await expect(page.getByTestId("lock-scan-pay")).toHaveCount(1);
+  });
 });
 
 // Reading a code needs the canvas camera's frames, which WebKit's iPhone emulation never plays (the
@@ -227,6 +237,23 @@ test.describe("Scan to pay reads the code", () => {
     await expect(page.getByTestId("lock-field")).toBeVisible();
     const asked = await page.evaluate(() => [...window.__dwFixture!.calls]);
     expect(asked).not.toContain("route_link");
+  });
+
+  test("Discard drops the scanned request even when the wallet locked on Pay", async ({ page }) => {
+    await stubCamera(page);
+    await openPhone(page, "funded", "light", "&unlock=passphrase");
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-send").tap();
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-scan-pay").tap();
+    await expect(page.getByTestId("lock-scan-camera-sheet-view")).toHaveAttribute("data-state", "live");
+    await page.evaluate((a) => window.__camera!.show([`dash:${a}?amount=0.25`]), ADDRESS);
+    await page.getByTestId("lock-scan-discard").tap({ timeout: FRAME_WAIT });
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
   });
 
   test("Discard drops the scanned request before the unlock", async ({ page }) => {

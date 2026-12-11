@@ -25,7 +25,7 @@ export function useDeviceUnlock(): DeviceUnlockStatus | null {
 
 /** The engine has not yet answered for the vault's current state. */
 export function useDeviceUnlockPending(): boolean {
-  return useDeviceUnlockQuery().data === undefined;
+  return useDeviceUnlockQuery().isPending;
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

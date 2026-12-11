@@ -29,8 +29,9 @@ const showsByDefault = (network: NetworkInfo) => network.kind === "mainnet" || (
 export function defaultPending(settings: RatesSettings, store: Store | null): boolean {
   if (!store) return false;
   try {
-    if (settings.disclosed) store.setItem(APPLIED_KEY, "1");
-    return !settings.disclosed && settings.enabled && store.getItem(APPLIED_KEY) === null;
+    const applied = store.getItem(APPLIED_KEY) !== null;
+    if (settings.disclosed && !applied) store.setItem(APPLIED_KEY, "1");
+    return !settings.disclosed && settings.enabled && !applied;
   } catch {
     return false;
   }
@@ -59,7 +60,9 @@ export function useRatesDefault(network: NetworkInfo, walletOpen: boolean) {
   const b = useBackend();
   const client = useQueryClient();
   const settings = useRates().data?.settings;
-  const due = walletOpen && showsByDefault(network) && !!settings && defaultPending(settings, localStore());
+  // Read (and marked once disclosed) on every network, so an Off chosen anywhere is kept everywhere.
+  const pending = !!settings && defaultPending(settings, localStore());
+  const due = pending && walletOpen && showsByDefault(network);
   const saved = useRef(false);
   useEffect(() => {
     if (!due || !settings || saved.current) return;

@@ -138,6 +138,15 @@ test("Quick Receive shows the receive QR and the wallet stays locked", async ({ 
   expect(await lockState(page)).toBe("locked");
 });
 
+test("a wallet this phone can no longer open offers its recovery phrase, and no Scan to pay", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.keyLost = true));
+  await lock(page);
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  await expect(page.getByTestId("lock-receive")).toBeVisible();
+  await expect(page.getByTestId("lock-scan-pay")).toHaveCount(0);
+});
+
 test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {
   await openPhone(page, "funded", "light", "&prompt=cancel");
   await page.getByTestId("tab-money").tap();

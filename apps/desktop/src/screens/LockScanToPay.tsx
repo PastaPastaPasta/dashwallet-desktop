@@ -10,6 +10,7 @@ import { paymentOf } from "../app/lockScan";
 import { navigate, openPayForm, openPaymentRequest, ui, type Route } from "../app/ui";
 import { CameraScanSheet } from "../components/CameraScanSheet";
 import { cameraSupported } from "../components/cameraScan";
+import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import "./everyday.css";
 
@@ -23,7 +24,7 @@ export function scanPrompt(state: ScanToPayState): { key: "lock.scanPay.ready" |
   return null;
 }
 
-export function ScanToPay({ network, state, setState }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void }) {
+export function ScanToPay({ network, state, setState, tile }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void; tile: boolean }) {
   const t = useT();
   const b = useBackend();
   const native = device.info.capabilities.nativeScan;
@@ -54,26 +55,31 @@ export function ScanToPay({ network, state, setState }: { network: NetworkInfo; 
     else setCamera(true);
   };
   const discard = () => {
-    navigate(before.current ?? "home");
+    navigate(before.current ?? "home", { payPrefill: null, payRequest: null });
     before.current = null;
     setState("idle");
   };
 
-  // In place of each other, so the lock screen never moves: Scan to pay, and Discard once a payment
-  // waits; a tile in the thumb zone beside Quick Receive.
+  // In place of each other, so the lock screen never moves: Scan to pay, and Discard once a payment waits.
   const ready = state === "ready";
+  const action = {
+    "data-testid": ready ? "lock-scan-discard" : "lock-scan-pay",
+    disabled: state === "reading",
+    onClick: ready ? discard : scan,
+  };
+  const label = t(ready ? "lock.scanPay.discard" : "lock.scanPay.button");
   return (
     <>
-      <button
-        type="button"
-        className="lock-tile"
-        data-testid={ready ? "lock-scan-discard" : "lock-scan-pay"}
-        disabled={state === "reading"}
-        onClick={ready ? discard : scan}
-      >
-        {ready ? <DiscardGlyph /> : <ScanGlyph />}
-        <span>{t(ready ? "lock.scanPay.discard" : "lock.scanPay.button")}</span>
-      </button>
+      {tile ? (
+        <button type="button" className="lock-tile" {...action}>
+          {ready ? <DiscardGlyph /> : <ScanGlyph />}
+          <span>{label}</span>
+        </button>
+      ) : (
+        <DashButton variant="tintedWhite" {...action}>
+          {label}
+        </DashButton>
+      )}
       {camera && <CameraScanSheet testId="lock-scan-camera-sheet" onClose={() => setCamera(false)} onCodes={(texts) => void read(texts)} />}
     </>
   );

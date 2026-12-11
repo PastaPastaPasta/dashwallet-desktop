@@ -4,6 +4,7 @@
 // unlock from mixing only with the same model and copy.
 
 import { useBackSuspended } from "../app/navigation";
+import { useCompact } from "../app/layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
@@ -130,6 +131,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [mixingOnly, setMixingOnly] = useState(false);
   const [scan, setScan] = useState<ScanToPayState>("idle");
   const scanned = scanPrompt(scan);
+  const compact = useCompact();
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
@@ -215,6 +217,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     setShown(false);
     await unlockWith(promptCredential);
   };
+
+  // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
+  // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
+  // this screen cannot open.
+  const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} tile={compact} /> : null;
 
   const message = model.code === CANCELLED ? (biometric ? null : t("lock.device.stillLocked")) : model.message;
   const unlockLabel = model.working ? t("lock.unlocking") : t("lock.device.unlockWith", { method });
@@ -344,12 +351,13 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </DashButton>
           )}
           {walletId && <QuickReceiveButton walletId={walletId} />}
+          {!compact && scanToPay}
         </div>
         <LockReportNotice />
         {/* A phone's thumb zone: receive, or scan a payment that waits for the unlock. */}
         <div className="compact-only lock-quick" data-testid="lock-quick">
           {walletId && <QuickReceiveButton walletId={walletId} tile />}
-          {walletId && <ScanToPay network={network} state={scan} setState={setScan} />}
+          {compact && scanToPay}
         </div>
       </div>
     </div>

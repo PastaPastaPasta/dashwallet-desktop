@@ -210,8 +210,7 @@ test("onboarding's protect step raises no keyboard, and its passphrase field wai
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
-  // Focus starts on the step's one action, as each step's first control does.
-  await expect(page.getByTestId("onboarding-device-lock")).toBeFocused();
+  await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
   await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
   await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();

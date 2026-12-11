@@ -769,7 +769,8 @@
 /* Quick Receive and Scan to Pay: two tiles in the thumb zone, as the official wallets have them. */
 [data-layout="compact"] .lock-quick {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   gap: var(--dw-space-s);
   margin-top: var(--dw-space-l);
 }

@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -80,11 +80,7 @@ export function Onboarding({
   // Each step starts on its first field, else its title, so screen readers hear the step. On a
   // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
-  const focusStep = () => {
-    const first = body.current?.querySelector<HTMLElement>("[data-autofocus]");
-    const typed = first?.matches("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]") ?? false;
-    (first && !(compact && typed) ? first : body.current?.querySelector<HTMLElement>("h1"))?.focus();
-  };
+  const focusStep = () => focusStepIn(body.current, compact);
   useEffect(focusStep, [step, ready, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
@@ -646,17 +642,33 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
   );
 }
 
+/** Focuses a step's first field, else its title, so screen readers hear the step; on a phone a
+ * text field waits for a tap, and a control still disabled cannot take focus. */
+function focusStepIn(body: HTMLElement | null, compact: boolean) {
+  const first = body?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
+  const typed = first?.matches("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]") ?? false;
+  (first && !(compact && typed) ? first : body?.querySelector<HTMLElement>("h1"))?.focus();
+}
+
 function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
+  const compact = useCompact();
   // On a phone the default is the phone's own lock (docs/design/MOBILE-UNLOCK.md), one tap and no
   // typing; a passphrase stays the stronger choice, and is the only one without a secure screen lock.
-  const device = useDeviceUnlock();
-  const phone = device !== null && device.reason !== "notSupported";
-  const deviceOffered = phone && device.available;
-  const method = unlockMethod(device);
+  const unlock = useDeviceUnlock();
+  const phone = unlock !== null && unlock.reason !== "notSupported";
+  const deviceOffered = phone && unlock.available;
+  const method = unlockMethod(unlock);
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
-  if (deviceOffered && !passphrase)
+  // A phone shows its choices once it knows them, never one and then the other.
+  const waiting = useDeviceUnlockPending() && device.info.mobile;
+  const choice = waiting ? "waiting" : deviceOffered && !passphrase ? "device" : "passphrase";
+  useEffect(() => {
+    if (choice !== "waiting") focusStepIn(document.querySelector<HTMLElement>(".onboarding-body"), compact);
+  }, [choice, compact]);
+  if (choice === "waiting") return null;
+  if (choice === "device")
     return (
       <>
         <span className="onboarding-protect-art" aria-hidden="true">
@@ -682,7 +694,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   return (
     <>
       <Title>{t("onboarding.passphrase.title")}</Title>
-      {phone && !device.available ? (
+      {phone && !unlock.available ? (
         <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
           {t("onboarding.device.noLock")}
         </p>
