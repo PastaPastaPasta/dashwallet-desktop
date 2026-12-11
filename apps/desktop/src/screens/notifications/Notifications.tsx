@@ -321,6 +321,13 @@ function EarlierByDay({ events, nameOf, onOpen }: { events: DashPayEventInfo[]; 
   );
 }
 
+/** One value per row, never a date a heading already says: the time today or under a day's
+ * heading, else the day alone ("Oct 5", with the year only when it isn't this one). */
+function rowWhen(at: Date, now: Date, locale: string | undefined, timeOnly: boolean): string {
+  if (timeOnly || at.toDateString() === now.toDateString()) return timeOfDay(at, locale);
+  return at.toLocaleDateString(locale, { month: "short", day: "numeric", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
 /** A list of events (D13); a row with somewhere to go is a button (D12). `timeOnly`: the list is
  * one day's, so a row says only its time. */
 function Events({
@@ -344,7 +351,9 @@ function Events({
 }) {
   const t = useT();
   const titleId = useId();
-  const { locale } = useBackend();
+  const backend = useBackend();
+  const { locale } = backend;
+  const now = backend.now();
   return (
     <section className="bell-section" aria-labelledby={titleId} data-testid={testId}>
       <h3 className="bell-section-title" id={titleId}>
@@ -358,7 +367,7 @@ function Events({
               {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub">{timeOnly ? timeOfDay(new Date(e.at * 1000), locale) : detailDate(new Date(e.at * 1000), locale)}</span>
+                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>{rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}</span>
               </span>
             </>
           );

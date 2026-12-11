@@ -243,7 +243,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expect(page.getByTestId("hero")).toBeVisible();
     await command(page, { kind: "addWallet" });
     for (const id of ["onboarding-create", "onboarding-restore", "onboarding-restore-file"]) await expect(page.getByTestId(id)).toBeVisible();
-    await expect(page.getByTestId("onboarding-welcome-text")).toHaveText("Create a new wallet, or restore one with its recovery phrase or a backup file.");
+    await expect(page.getByTestId("onboarding-welcome-text")).toHaveCount(0);
     await page.getByTestId("onboarding-cancel").click();
     await page.evaluate(() => (window.__dwFixture!.world.restored = true));
 

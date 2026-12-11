@@ -1411,13 +1411,6 @@
 
 /* ------------------------------------------------------------------ onboarding without the extra words */
 
-/* Protect: the emblem, the title and the button that names the method say it; no line repeats it.
-   Restore: the field's own label says what goes in it. */
-[data-layout="compact"] .onboarding-protect-art ~ .onboarding-text,
-[data-layout="compact"] .onboarding-body:has([data-testid="restore-input"]) > .onboarding-text:not([role]) {
-  display: none;
-}
-
 /* ------------------------------------------------------------------ Home's first fold */
 
 /* The first history rows show above the tab bar on a 360×800 Android phone and on an iPhone SE:

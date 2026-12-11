@@ -9,7 +9,6 @@ export const onboarding = {
   welcome: {
     title: "Welcome to DashPay Desktop",
     addTitle: "Add a wallet",
-    text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
     restoreOnly: "Restore your wallet with its recovery phrase.",
     restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
     create: "Create a new wallet",
@@ -28,7 +27,6 @@ export const onboarding = {
   },
   restore: {
     title: "Restore a wallet",
-    text: "Enter the wallet's recovery phrase: 12, 15, 18, 21 or 24 words.",
   },
   /** Restore from a file: a DashPay Desktop backup, or a Dash Core wallet.dat or dumpwallet file. */
   file: {
@@ -96,7 +94,6 @@ export const onboarding = {
     orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
     noLock: "This phone has no screen lock, so protect the wallet with a passphrase.",
     /** The phone's own lock, named as the OS names it ("Face ID", "passcode"). */
-    textWith: "Unlock and confirm payments with {method}.",
     useWith: "Protect with {method}",
     usePassphrase: "Use a passphrase instead",
   },
