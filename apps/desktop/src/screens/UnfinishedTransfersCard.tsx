@@ -7,7 +7,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { NetworkInfo } from "../api/generated/types";
+import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
 import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
@@ -61,6 +61,8 @@ const ATTENTION = {
   checking: (kind: PendingKind, amount: string) => t(`transfer.pending.checking.${kind}`, { amount }),
   late: (kind: PendingKind, amount: string) => t(`transfer.pending.late.${kind}`, { amount }),
 };
+
+const asksAttention = (p: PendingTransfer): p is PendingTransfer & { state: keyof typeof ATTENTION } => p.state === "failed" || p.state === "checking" || p.state === "late";
 
 function useFlows(walletId: string) {
   const backend = useBackend();
@@ -156,7 +158,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   const syncing = shieldedWaitText(status.data);
   const [details, setDetails] = useState(false);
-  const own = transfers.filter((p) => p.kind === pool && p.state !== "failed" && p.state !== "checking" && p.state !== "late");
+  const own = transfers.filter((p) => p.kind === pool && !asksAttention(p));
   const view = pendingView(restored, model.state, pool, errorText);
   if (own.length === 0 && !view) return null;
   const finishOwn = (p: PendingTransfer) => {
@@ -175,18 +177,21 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const inlineFinish = view !== null && view.actions.length === 1 && view.actions[0] === "finish" && view.lock !== null;
   return (
     <div className="pending-transfers" data-testid={`pending-${pool}`}>
-      {own.map((p) => (
-        <p key={p.txid} className="pending-transfer-row" data-testid="pending-row" data-state={p.state}>
-          <bdi dir="ltr" className="pending-transfer-amount">
-            {pendingText(fmt.duffs(p.duffs))}
-          </bdi>
-          {p.state === "needsUser" && (
-            <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" disabled={finishWhy(p.kind, shielded, fund, syncing) !== null} why={finishWhy(p.kind, shielded, fund, syncing)} onClick={() => finishOwn(p)}>
-              {S.card.finish}
-            </DashButton>
-          )}
-        </p>
-      ))}
+      {own.map((p) => {
+        const why = finishWhy(p.kind, shielded, fund, syncing);
+        return (
+          <p key={p.txid} className="pending-transfer-row" data-testid="pending-row" data-state={p.state}>
+            <bdi dir="ltr" className="pending-transfer-amount">
+              {pendingText(fmt.duffs(p.duffs))}
+            </bdi>
+            {p.state === "needsUser" && (
+              <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" disabled={why !== null} why={why} onClick={() => finishOwn(p)}>
+                {S.card.finish}
+              </DashButton>
+            )}
+          </p>
+        );
+      })}
       {view?.locks.filter((l) => !view.unanswered.includes(l)).map((l) => (
         <p key={lockKey(l)} className="pending-transfer-row" data-testid="pending-restored-row" data-state={l.state}>
           <bdi dir="ltr" className="pending-transfer-amount">
@@ -273,9 +278,10 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const showRoute = shieldedRoute(shielded.kind);
 
   const lines: AttentionLine[] = [];
+  const syncing = shieldedWaitText(s);
   for (const p of transfers) {
-    if (p.state !== "failed" && p.state !== "checking" && p.state !== "late") continue;
-    const why = finishWhy(p.kind, shielded, fund, shieldedWaitText(s));
+    if (!asksAttention(p)) continue;
+    const why = finishWhy(p.kind, shielded, fund, syncing);
     const amount = fmt.duffs(p.duffs);
     lines.push({
       key: `${p.kind}:${p.txid}`,
@@ -299,8 +305,10 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     lines.push({ key: `restored-${restoredLine.kind}`, id: `restored-${restoredLine.kind}`, text: restoredLine.text, action: actionLabel(restoredLine.action), disabled: model.running, run: run[restoredLine.action] ?? (() => undefined) });
   }
   // A restore's transfer the user left unfinished past its time: Home asks once, with Finish (Details for several).
-  const late = restoredPending(restored).filter((l) => l.state === "ready" && Date.now() - finisher.seenAt(`restored:${lockKey(l)}`) >= LATE_MS);
-  useLateTick(restoredPending(restored).filter((l) => l.state === "ready").map((l) => finisher.seenAt(`restored:${lockKey(l)}`) + LATE_MS));
+  const readyRestored = restoredPending(restored).filter((l) => l.state === "ready");
+  const lateAt = (l: UnfinishedLock) => finisher.seenAt(`restored:${lockKey(l)}`) + LATE_MS;
+  const late = readyRestored.filter((l) => Date.now() >= lateAt(l));
+  useLateTick(readyRestored.map(lateAt));
   if (late.length > 0 && !restoredLine) {
     const total = late.reduce((n, l) => n + l.duffs, 0);
     const kind: PendingKind = late.every((l) => lockPool(l.kind) === "platform") ? "platform" : "shielded";

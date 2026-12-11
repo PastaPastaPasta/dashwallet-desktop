@@ -23,6 +23,8 @@ const openRow = (pool: "shielded" | "platform") => async (page: Page) => {
 };
 
 export const STATES: ShotState[] = [
+  { name: "00-home-normal", scenario: "funded", before: "funded" },
+  { name: "00-home-held", scenario: "shielded-held", before: "shielded-held" },
   { name: "01-home-pending-shield", scenario: "home-pending-shield", before: "transfer-shield-pending" },
   { name: "02-sheet-pending-shield", scenario: "home-pending-shield-ask", before: "transfer-shield-pending", act: openRow("shielded") },
   { name: "03-home-pending-fund", scenario: "home-pending-fund", before: "paddr-fund-proof-waiting" },

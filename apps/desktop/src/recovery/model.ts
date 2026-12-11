@@ -273,9 +273,9 @@ export function attentionView(
   if (checking.length > 0 && !data?.checking) return { kind: "checking", text: RECOVERY_COPY.unchecked(checking.length), action: "checkAgain", lock: null };
   const recoverable = restored.filter(partlyUsed).filter((l) => l.state === "recoverable");
   if (recoverable.length === 0) return null;
-  const total = recoverable.reduce((n, l) => n + BigInt(l.remainingCredits), 0n);
+  const total = duffs(creditsToDuffs(String(recoverable.reduce((n, l) => n + BigInt(l.remainingCredits), 0n))));
   // A recover that moved nothing says why in place of the line, its Recover kept.
-  const text = state.kind === "done" && state.recover ? state.text : recoverable.length === 1 ? RECOVERY_COPY.leftOne(duffs(creditsToDuffs(String(total)))) : RECOVERY_COPY.leftSeveral(recoverable.length, duffs(creditsToDuffs(String(total))));
+  const text = state.kind === "done" && state.recover ? state.text : recoverable.length === 1 ? RECOVERY_COPY.leftOne(total) : RECOVERY_COPY.leftSeveral(recoverable.length, total);
   // Off on mainnet in this version: no Recover anywhere.
   const one = recoverable.length === 1 && !mainnet;
   return { kind: "recoverable", text, action: one ? "recover" : "details", lock: one ? recoverable[0] : null };

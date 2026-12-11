@@ -186,22 +186,22 @@ export class PendingFinisher extends Model {
   }
 
   /** The locks whose automatic finish may run, in the lists' order. */
-  #candidates(): { kind: PendingKind; txid: string }[] {
+  #candidates(): { kind: PendingKind; txid: string; e: Entry }[] {
     const out: { kind: PendingKind; txid: string }[] = [];
     if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown) out.push({ kind: "shielded", txid: s.txid });
     for (const f of this.#inputs.funds ?? []) if (f.state === "ready" && f.proved && !f.consumptionUnknown) out.push({ kind: "platform", txid: f.txid });
-    return out;
+    return out.map((c) => ({ ...c, e: this.#entries.get(key(c.kind, c.txid))! }));
   }
 
   async #next(): Promise<void> {
     if (this.#busy) return;
     const now = this.now();
-    const due = this.#candidates().find(({ kind, txid }) => {
-      const at = this.#nextTry(this.#entries.get(key(kind, txid))!);
+    const due = this.#candidates().find(({ kind, e }) => {
+      const at = this.#nextTry(e);
       return at !== null && at <= now && !this.flows[kind].quietBlocked;
     });
     if (!due) return this.#schedule();
-    const e = this.#entries.get(key(due.kind, due.txid))!;
+    const { e } = due;
     this.#busy = true;
     try {
       const got = await (this.flows[due.kind] as QuietFinisher<Outcome>).finishQuietly(due.txid);
@@ -223,9 +223,9 @@ export class PendingFinisher extends Model {
     this.#timer = null;
     const now = this.now();
     const times: number[] = [];
-    for (const { kind, txid } of this.#candidates()) {
-      const at = this.#nextTry(this.#entries.get(key(kind, txid))!);
-      if (at !== null && at > now) times.push(at);
+    for (const { e } of this.#candidates()) {
+      const at = this.#nextTry(e);
+      if (at !== null) times.push(at);
     }
     for (const p of this.transfers) if (p.state === "pending" || p.state === "needsUser") times.push(this.seenAt(key(p.kind, p.txid)) + LATE_MS);
     const at = Math.min(...times.filter((t) => t > now));

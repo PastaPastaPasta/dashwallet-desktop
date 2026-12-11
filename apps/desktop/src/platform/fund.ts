@@ -13,7 +13,7 @@ import { platformOp } from "../dashpay/topup";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
-import type { QuietFinish } from "../shielded/flow";
+import { quietResume, type QuietFinish } from "../shielded/flow";
 import { Preparing } from "../transfer/preparing";
 import { toastPendingTransfer } from "../transfer/dispatch";
 import { isAddressSendsOff } from "./mainnetOff";
@@ -384,32 +384,13 @@ export class PlatformFundFlow extends Model {
    * `running` alone; the user's own calls wait for it. Only a call that ran settles. */
   finishQuietly(txid: string): Promise<QuietFinish<PlatformFundOutcome>> {
     if (this.quietBlocked) return Promise.resolve({ kind: "busy" });
-    const call = this.quietCall(txid);
+    const call = quietResume(this.grants, this.walletId, (grantId) => this.api.resumePlatformFund(this.walletId, txid, grantId), onMoveSettledNotify);
     this.quiet = call;
     this.changed();
     return call.finally(() => {
       this.quiet = null;
       this.changed();
     });
-  }
-
-  private async quietCall(txid: string): Promise<QuietFinish<PlatformFundOutcome>> {
-    let ran = false;
-    try {
-      const grant = await this.grants.obtainQuietly(platformOp({ maxDuffs: 1, maxCredits: "0" }), this.walletId);
-      if (!grant) return { kind: "needsUser" };
-      ran = true;
-      try {
-        return { kind: "ran", outcome: await this.api.resumePlatformFund(this.walletId, txid, grant.id) };
-      } finally {
-        // Single use: spent by the call, or dropped if the call never redeemed it.
-        this.grants.revoke(grant);
-      }
-    } catch (error) {
-      return { kind: "refused", error, ran };
-    } finally {
-      if (ran) onMoveSettledNotify();
-    }
   }
 
   /** Confirm: the quote's grant, then the call (one at a time). */
