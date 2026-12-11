@@ -26,7 +26,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformMoving, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -165,6 +165,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
+  const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformMoving(platformHold.activity.data, platformHold.block) }) : [];
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
@@ -193,9 +194,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
-      {home && balances && (
+      {home && balances && rows.length > 0 && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
-          {breakdownRows(home.pools).map((row, i) => {
+          {rows.map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";
             let detail = "";
