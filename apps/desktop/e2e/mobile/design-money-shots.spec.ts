@@ -5,7 +5,7 @@ import { openPhone, settle } from "./phone";
 
 // The money screens' design shots: DW_DM_SHOTS=<dir> writes <dir>/{light,dark}/NN-name.png from
 // iphone-webkit (390 × 844), <dir>/360/NN-name.png from android-chromium (360 × 740) and
-// <dir>/inset/NN-name.png from iphone-webkit in an iPhone frame (402 × 874, safe areas 62 / 34).
+// <dir>/inset{,-dark}/NN-name.png from iphone-webkit in an iPhone frame (402 × 874, safe areas 62 / 34).
 // DW_DM_BEFORE=1 walks the same states on an earlier build, skipping what it does not have.
 // Without DW_DM_SHOTS the spec only walks the states.
 
@@ -316,15 +316,15 @@ const SHOTS: Shot[] = [
 const only = process.env.DW_DM_ONLY ? new RegExp(process.env.DW_DM_ONLY) : null;
 
 for (const shot of SHOTS)
-  for (const variant of ["light", "dark", "inset"] as const)
+  for (const variant of ["light", "dark", "inset", "inset-dark"] as const)
     test(`${shot.name} ${variant}`, async ({ page }, info) => {
       test.setTimeout(120_000);
       const project = info.project.name;
       if (only && !only.test(shot.name)) test.skip();
       if (project === "iphone-chromium" || (project === "android-chromium" && variant !== "light")) test.skip();
-      const frame: Frame = variant === "inset" && project === "iphone-webkit" ? "inset" : "plain";
+      const frame: Frame = variant.startsWith("inset") && project === "iphone-webkit" ? "inset" : "plain";
       if (frame === "inset") await page.setViewportSize({ width: 402, height: 874 });
-      await shot.go(page, variant === "dark" ? "dark" : "light", frame);
+      await shot.go(page, variant.endsWith("dark") ? "dark" : "light", frame);
       await settle(page);
       if (!OUT) return;
       const dir = join(OUT, project === "android-chromium" ? "360" : variant);
