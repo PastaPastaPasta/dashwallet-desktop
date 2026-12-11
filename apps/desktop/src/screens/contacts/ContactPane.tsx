@@ -398,14 +398,15 @@ function ActivityRow({ item, ctx, when, fiat = false }: { item: ContactActivityI
 /** The payments by day ("Today", "October 4, 2026"), each row with its time; undated ones last. */
 function ActivityByDay({ items, ctx }: { items: ContactActivityItem[]; ctx: RowContext }) {
   const t = useT();
+  const id = useId();
   return (
     <div className="contact-activity-days">
       {groupByDay(items, (i) => (i.timestamp === null ? null : new Date(i.timestamp * 1000))).map((d) => {
-        const key = d.day ? dayKey(d.day) : "pending";
+        const key = d.day ? dayKey(d.day) : "undated";
         return (
-          <div key={key} className="contact-activity-day" role="group" aria-label={d.day ? dayTitle(d.day, ctx.now, ctx.locale) : t("contacts.activity.pending")} data-testid={`contact-activity-day-${key}`}>
-            <h4 className="contact-activity-day-title" aria-hidden="true">
-              {d.day ? dayTitle(d.day, ctx.now, ctx.locale) : t("contacts.activity.pending")}
+          <div key={key} className="contact-activity-day" role="group" aria-labelledby={`${id}-${key}`} data-testid={`contact-activity-day-${key}`}>
+            <h4 className="contact-activity-day-title" id={`${id}-${key}`}>
+              {d.day ? dayTitle(d.day, ctx.now, ctx.locale) : t("components.history.undated")}
             </h4>
             <ul className="tx-group-rows contact-activity-rows">
               {d.items.map((item) => (

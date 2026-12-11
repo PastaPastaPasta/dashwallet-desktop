@@ -125,12 +125,14 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
     expect(phoneOffer(q, "0")?.requests).toBeNull();
     expect(phoneOffer(quote({ remainingCredits: "0" }), "500000")?.requests).toBeNull();
     expect(REG_COPY.confirm.offer.includes(2000)).toBe("What's left becomes your identity balance: about 2,000 contact requests.");
-    expect(REG_COPY.confirm.offer.contested(VOTE)).toBe("The network votes on this name for 1 hour 30 minutes; if it goes to someone else, the payment isn't returned.");
+    expect(REG_COPY.confirm.offer.contested(VOTE)).toBe("The network votes on this name for 1 hour 30 minutes; if someone else gets it, the voting fee isn't returned but your identity keeps its balance.");
   });
 
   it("a phone's card is for Dash wallet quotes only: Platform and Shielded quotes keep their own lines", () => {
     const platform = { fundingCredits: "2000000000", feeCredits: "41500001", feeReserveCredits: "124500000", debitCredits: "2124500000" };
     expect(phoneOffer(quote({ platform }), "500000")).toBeNull();
+    // A Shielded quote whose balance cannot pay has no denomination: it is still not the Dash wallet's.
+    expect(phoneOffer(quote({ readiness: { denomination: null, checks: [], readyAt: null, poolNotes: null, poolRequired: 250, change: null } }), "500000")).toBeNull();
   });
 
   it("D5: a shortfall when what the funding can spend now is below the total, none at exactly the total", () => {

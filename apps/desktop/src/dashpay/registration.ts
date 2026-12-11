@@ -207,7 +207,7 @@ export interface PhoneOffer {
 }
 
 export function phoneOffer(quote: RegistrationQuote, contactRequestCredits: string | undefined): PhoneOffer | null {
-  if (quote.platform !== null || quote.readiness?.denomination != null) return null;
+  if (quote.platform !== null || quote.readiness !== null) return null;
   const cost = contactRequestCredits === undefined ? 0n : BigInt(contactRequestCredits);
   const left = BigInt(quote.remainingCredits);
   return {
@@ -218,8 +218,9 @@ export function phoneOffer(quote: RegistrationQuote, contactRequestCredits: stri
   };
 }
 
-/** The progress screen's way out: "OK" on a phone that cannot notify (alerts.ts). */
-const homeLabel = () => (progressOffer() === "ok" ? REG_COPY.progress.ok : REG_COPY.progress.home);
+/** The progress screen's way out: "OK" on a phone that cannot notify when `newIdentity`'s run
+ * ends (alerts.ts). */
+const homeLabel = (newIdentity: boolean) => (progressOffer(newIdentity) === "ok" ? REG_COPY.progress.ok : REG_COPY.progress.home);
 
 /** The quote's cost: from the Dash wallet, its total and what the funding can spend; from the
  * Platform balance (C-funding F9), what leaves it, the identity's funding and the fee; from the
@@ -430,7 +431,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   if (row.waiting === "unlock") return base("unlock", progressTitle, [REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
-  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel())], {
+  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
     busy: true,
   });
 }
@@ -445,7 +446,7 @@ export function pendingModel(readFailed = false): ScreenModel {
     lines: readFailed ? [REG_COPY.progress.readFailed] : [],
     step: null,
     busy: !readFailed,
-    actions: [act("home", homeLabel())],
+    actions: [act("home", homeLabel(false))],
   };
 }
 

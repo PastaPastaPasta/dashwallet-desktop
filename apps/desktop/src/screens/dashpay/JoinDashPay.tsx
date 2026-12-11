@@ -166,7 +166,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     switch (kind) {
       case "home":
         // A phone that shows notifications asks once, then posts one when the name is ready.
-        if (row && progressOffer() === "notify") void notifyWhenRegistered(walletId, row.label);
+        if (row && progressOffer(!isExistingNamePair(row)) === "notify") void notifyWhenRegistered(walletId, row.label);
         return navigate("home");
       case "unlock":
       case "repair":

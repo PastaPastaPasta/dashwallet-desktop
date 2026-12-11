@@ -263,7 +263,7 @@ describe("fixture backend", () => {
     const quote = (label: string, funding: RegistrationFunding = { kind: "coreBalance" }) =>
       cmd.registrationQuote(FIXTURE_WALLET_ID, { label, temporaryLabel: null, funding, initialProfile: null });
     expect(await quote("dashpaydesktopquote2")).toMatchObject({ contested: false, lockDuffs: 3_000_000, totalDuffs: 3_002_260 });
-    expect(await quote("alice")).toMatchObject({ contested: true, lockDuffs: 15_000_000 });
+    expect(await quote("alice")).toMatchObject({ contested: true, lockDuffs: 25_000_000 });
     await expect(quote("-alice")).rejects.toMatchObject({ code: "name.invalid" });
     // DP5-03: a claim's quote reads the stash; a link not in it has expired.
     await expect(quote("dashpaydesktopquote2", { kind: "invitation", linkId: "1".padStart(32, "0"), requestInviter: true })).rejects.toMatchObject({

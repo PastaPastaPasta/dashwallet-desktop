@@ -502,16 +502,12 @@ function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   return { funding, reserve, debit: funding + reserve };
 }
 
-/** registration_flow.rs `contested_lock_duffs` at the fixture's protocol version (15): the 0.1 Dash
- * contest fund from version 14 on, and the 0.05 Dash margin. */
-export const CONTESTED_LOCK_DUFFS = 15_000_000;
-
 /** The fixture quote's costs for `label` (handlers.ts `registration_quote`), and for the temporary
  * name beside it (registration.rs `plan`: only a contested label takes one). The contested lock
  * floor covers both names' credits, so the total does not change. */
 export function costs(label: string, temporaryLabel: string | null = null) {
   const contested = checkUsername(label).contested;
-  const lockDuffs = contested ? CONTESTED_LOCK_DUFFS : 3_000_000;
+  const lockDuffs = contested ? 25_000_000 : 3_000_000;
   const totalDuffs = lockDuffs + 2_260;
   const credits = contested && temporaryLabel !== null ? 2n * NAME_CREDITS : NAME_CREDITS;
   return { contested, lockDuffs, feeDuffs: 2_260, totalDuffs, credits };

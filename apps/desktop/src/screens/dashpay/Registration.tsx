@@ -446,10 +446,15 @@ function CostLines({
   if (compact && phoneOffer(quote.data, undefined))
     return (
       <>
-        <OfferLines walletId={walletId} label={wiz.label} quote={quote.data} voteFor={voteFor} inputs={inputs} />
+        <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
         {model.shortfall && (
           <p className="registration-line registration-problem" data-testid="registration-shortfall">
             {model.shortfall}
+          </p>
+        )}
+        {block !== null && (
+          <p className="registration-line registration-problem" data-testid="registration-shielded-block">
+            {block}
           </p>
         )}
       </>
@@ -481,9 +486,9 @@ function CostLines({
   );
 }
 
-/** The phone's cost card: the name and what it gets, its price with its value, then the network
- * fee and the total; a contested name's vote in one sentence. */
-function OfferLines({ walletId, label, quote, voteFor, inputs }: { walletId: string; label: string; quote: RegistrationQuote; voteFor: string; inputs: StatusInputs }) {
+/** The phone's cost card (the step's message names the username): what the name gets, its price
+ * with its value, then the network fee and the total; a contested name's vote in one sentence. */
+function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; quote: RegistrationQuote; voteFor: string; inputs: StatusInputs }) {
   useT();
   const fiat = useFiat();
   const costs = useCostTable(walletId);
@@ -493,7 +498,6 @@ function OfferLines({ walletId, label, quote, voteFor, inputs }: { walletId: str
   const value = (duffs: number, testId: string) => <FiatLine fiat={fiat} duffs={duffs} hidden={inputs.discreet} className="registration-offer-fiat" testId={testId} />;
   return (
     <div className="registration-offer" data-testid="registration-offer">
-      <p className="registration-offer-name verbatim">@{label}</p>
       <p className="registration-offer-gets">{O.gets}</p>
       <p className="registration-offer-price">
         <span className="registration-fee-amount" data-testid="registration-fee">

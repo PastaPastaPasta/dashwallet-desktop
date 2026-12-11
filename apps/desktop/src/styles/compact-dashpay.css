@@ -93,6 +93,13 @@
   mask-composite: exclude;
 }
 
+@media (forced-colors: active) {
+  [data-layout="compact"] .page-contacts .search-clear::before {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+}
+
 /* The user's own profile over the contacts (iOS's): avatar, name, username and a chevron. */
 [data-layout="compact"] .contacts-own {
   display: flex;
@@ -1056,7 +1063,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The phone's cost card: the name and what it gets, the price with its value, the fee rows. */
+/* The phone's cost card: what the name gets, the price with its value, the fee rows. */
 [data-layout="compact"] .registration-offer {
   display: flex;
   flex-direction: column;
@@ -1064,19 +1071,11 @@
   text-align: center;
 }
 
-[data-layout="compact"] .registration-offer-name {
+[data-layout="compact"] .registration-offer-gets {
   margin: 0;
   color: var(--dw-role-text-primary);
-  font-size: var(--dw-type-title3-size);
-  font-weight: var(--dw-type-title3-weight);
-  line-height: var(--dw-type-title3-line);
-  overflow-wrap: anywhere;
-}
-
-[data-layout="compact"] .registration-offer-gets {
-  margin: var(--dw-space-xxs) 0 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
+  font-size: var(--dw-type-callout-size);
+  font-weight: var(--dw-type-callout-medium-weight);
 }
 
 [data-layout="compact"] .registration-offer-price {

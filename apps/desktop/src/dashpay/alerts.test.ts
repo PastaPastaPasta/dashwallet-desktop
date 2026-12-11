@@ -2,8 +2,8 @@
 // and what a registration's end and an incoming contact request post.
 
 import { describe, expect, it } from "vitest";
-import type { DashPayEventInfo } from "../api/generated/types";
-import { progressOffer, registrationAlert, requestAlert } from "./alerts";
+import type { DashPayEventInfo, DashPayStatus } from "../api/generated/types";
+import { progressOffer, publicName, registrationAlert, requestAlert } from "./alerts";
 
 const caps = (notifications: boolean) => ({
   haptics: false,
@@ -20,35 +20,47 @@ const caps = (notifications: boolean) => ({
   notifications,
   maps: false,
 });
+const phone = { mobile: true, capabilities: caps(true) };
 
 const event = (kind: DashPayEventInfo["kind"], contact: string | null, id = 1): DashPayEventInfo => ({ id, kind, contact, reference: null, at: 1, readAt: null });
+const ready: DashPayStatus = { kind: "ready", main: "id" };
 
 describe("the progress screen's button", () => {
-  it("goes Home on a computer, asks to notify on a phone that can, and says OK on one that cannot", () => {
-    expect(progressOffer({ mobile: false, capabilities: caps(true) })).toBe("home");
-    expect(progressOffer({ mobile: true, capabilities: caps(true) })).toBe("notify");
-    expect(progressOffer({ mobile: true, capabilities: caps(false) })).toBe("ok");
+  it("goes Home on a computer, and asks to notify on a phone that can, for a new identity", () => {
+    expect(progressOffer(true, { mobile: false, capabilities: caps(true) }, null)).toBe("home");
+    expect(progressOffer(true, phone, null)).toBe("notify");
+    expect(progressOffer(true, phone, "granted")).toBe("notify");
+  });
+
+  it("says OK where no notification could follow: none on the phone, refused, or a name added to an identity", () => {
+    expect(progressOffer(true, { mobile: true, capabilities: caps(false) }, null)).toBe("ok");
+    expect(progressOffer(true, phone, "denied")).toBe("ok");
+    expect(progressOffer(false, phone, "granted")).toBe("ok");
   });
 });
 
 describe("a registration's alert", () => {
-  it("posts once an armed registration ends in its name or in the network's vote on it", () => {
-    expect(registrationAlert("satoshi42", "registering", { kind: "ready", main: "id" })).toEqual({
+  it("posts the name once the identity holds it, or the network's vote on it", () => {
+    expect(registrationAlert("satoshi42", ready, ["satoshi42"])).toEqual({
       title: "Your username is ready",
       body: "@satoshi42 is yours. Friends can now find you and pay you by name.",
     });
-    expect(registrationAlert("satoshi", "registering", { kind: "contestPending", identity: "id", label: "satoshi", endsAt: null, votePollMs: null })).toEqual({
+    expect(registrationAlert("satoshi", { kind: "contestPending", identity: "id", label: "satoshi", endsAt: null, votePollMs: null }, undefined)).toEqual({
       title: "Your username request is in",
       body: "The network is now voting on @satoshi.",
     });
   });
 
-  it("posts nothing unarmed, without a registration before, or while it still runs or failed", () => {
-    expect(registrationAlert(undefined, "registering", { kind: "ready", main: "id" })).toBeNull();
-    expect(registrationAlert("a", undefined, { kind: "ready", main: "id" })).toBeNull();
-    expect(registrationAlert("a", "ready", { kind: "ready", main: "id" })).toBeNull();
-    expect(registrationAlert("a", "registering", { kind: "registering", draft: "d" })).toBeNull();
-    expect(registrationAlert("a", "registering", { kind: "noIdentity", reason: null })).toBeNull();
+  it("says the name was not created when the identity is ready without it, or none came", () => {
+    const failed = { title: "Your username wasn't created", body: "@satoshi42 couldn't be registered. Open DashPay to see why and try again." };
+    expect(registrationAlert("satoshi42", ready, [])).toEqual(failed);
+    expect(registrationAlert("satoshi42", { kind: "noIdentity", reason: null }, undefined)).toEqual(failed);
+  });
+
+  it("waits while the registration runs, the start-up is incomplete, or the identity's names are not read", () => {
+    expect(registrationAlert("a", { kind: "registering", draft: "d" }, undefined)).toBeUndefined();
+    expect(registrationAlert("a", { kind: "startupIncomplete", startup: {} as never }, undefined)).toBeUndefined();
+    expect(registrationAlert("a", ready, undefined)).toBeUndefined();
   });
 });
 
@@ -64,5 +76,11 @@ describe("a contact request's alert", () => {
     const events = [event("requestReceived", "a", 1), event("requestReceived", "b", 2), event("requestReceived", "a", 3), event("paymentReceived", "c", 4)];
     expect(requestAlert({ events }, names)).toEqual({ title: "New contact requests", body: "2 people want to add you as a contact." });
     expect(requestAlert({ events: [event("paymentReceived", "c"), event("requestAccepted", "d")] }, names)).toBeNull();
+  });
+
+  it("names people publicly, never by the user's private alias", () => {
+    expect(publicName({ displayName: "Grace Hopper", username: "grace" })).toBe("Grace Hopper");
+    expect(publicName({ displayName: " ", username: "heidi" })).toBe("@heidi");
+    expect(publicName({ displayName: null, username: null })).toBeNull();
   });
 });

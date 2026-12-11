@@ -164,7 +164,7 @@ function WalletChrome({
   const dashpay = useDashPayShell(wallet?.walletId);
   const walletDashPay = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
-  useRegistrationAlert(wallet?.walletId, dashpay.status);
+  useRegistrationAlert(wallet?.walletId, dashpay.status, dashpay.main?.names);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
   const masternodesItem = useMasternodesItem(wallet?.walletId ?? null);

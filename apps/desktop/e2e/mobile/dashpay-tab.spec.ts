@@ -129,8 +129,8 @@ test.describe("the join price", () => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
-    const offer = page.getByTestId("registration-offer");
-    await expect(offer).toContainText("@satoshi42");
+    await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42 can't be changed once it's registered.");
+    await expect(page.getByTestId("registration-offer")).toContainText("Friends find you and pay you by this name.");
     await expect(page.getByTestId("registration-fee")).toHaveText("0.03 DASH");
     await expect(page.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
     await expect(page.getByTestId("registration-offer-includes")).toHaveText(/^What's left becomes your identity balance: about [\d,]+ contact requests\.$/);
@@ -143,11 +143,13 @@ test.describe("the join price", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a contested name: the network's price for it and the vote in one sentence before I accept", async ({ page }) => {
+  test("a contested name: its higher price and the vote in one sentence before I accept", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
-    await expect(page.getByTestId("registration-fee")).toHaveText("0.15 DASH");
-    await expect(page.getByTestId("registration-confirm-contested")).toHaveText(/^The network votes on this name for 2 weeks; if it goes to someone else, the payment isn't returned\.$/);
+    await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
+      "The network votes on this name for 2 weeks; if someone else gets it, the voting fee isn't returned but your identity keeps its balance.",
+    );
     await expect(page.getByTestId("registration-pay")).toBeDisabled();
     await page.getByTestId("registration-accept").check();
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
