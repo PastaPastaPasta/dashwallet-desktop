@@ -12,14 +12,15 @@ import { fromMore, settle, tab } from "./phone";
 const OUT = process.env.DW_DESIGN_SHOTS;
 
 type Variant = { dir: string; theme: Theme; width: number; height: number; extra: string };
+const LIGHT: Variant = { dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" };
 const VARIANTS: Variant[] = OUT
   ? [
-      { dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" },
-      { dir: "dark", theme: "dark", width: 390, height: 844, extra: "&device=ios" },
+      LIGHT,
+      { ...LIGHT, dir: "dark", theme: "dark" },
       { dir: "360", theme: "light", width: 360, height: 740, extra: "&device=android&safeBottom=16" },
       { dir: "inset", theme: "light", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34" },
     ]
-  : [{ dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" }];
+  : [LIGHT];
 
 /** `instant`: shoot as soon as `go` returns (a toast leaves after 1.5 s). */
 type Shot = { name: string; scenario?: string; instant?: boolean; go: (page: Page) => Promise<void> };

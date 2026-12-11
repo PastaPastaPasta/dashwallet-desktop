@@ -104,7 +104,7 @@ export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">
   shortcutScanQR: { glyph: "scan", look: "disc", tone: "accent" },
   shortcutBackup: { glyph: "backup", look: "disc", tone: "accent" },
   copy: { glyph: "copy", look: "plain" },
-  messageWarning: { glyph: "warning", look: "plain" },
+  messageWarning: { glyph: "warning", look: "tint", tone: "reward" },
   searchMagnifyingGlass: { glyph: "search", look: "plain" },
   coinjoin: { glyph: "coinJoin", look: "tint", tone: "mixing" },
   coinjoinMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },

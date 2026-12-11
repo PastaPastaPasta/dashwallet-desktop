@@ -6,14 +6,29 @@
 // To add one: draw it on the 24 grid inside 2.5…21.5, add it to GLYPHS, and use <VectorIcon name>.
 // A coloured disc or tint around it (Home's shortcuts, history rows) is a `VectorBadge`.
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 const dot = (x: number, y: number) => <circle className="is-fill" cx={x} cy={y} r="1.15" />;
+const tile = (x: number, y: number, fill?: boolean) => <rect className={fill ? "is-fill" : undefined} x={x} y={y} width="6.5" height="6.5" rx="1.75" />;
 
 const GEAR =
   "M12.82 4.75 14.08 2.83 17.01 4.05 16.55 6.29 17.71 7.45 19.95 6.99 21.17 9.92 19.25 11.18 19.25 12.82 21.17 14.08 19.95 17.01 17.71 16.55 16.55 17.71 17.01 19.95 14.08 21.17 12.82 19.25 11.18 19.25 9.92 21.17 6.99 19.95 7.45 17.71 6.29 16.55 4.05 17.01 2.83 14.08 4.75 12.82 4.75 11.18 2.83 9.92 4.05 6.99 6.29 7.45 7.45 6.29 6.99 4.05 9.92 2.83 11.18 4.75Z";
 const HOUSE = "M4 10.6 12 4l8 6.6v8.4a1.5 1.5 0 0 1-1.5 1.5H15v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5H5.5A1.5 1.5 0 0 1 4 19Z";
 const PERSON_BODY = "M5 20c.7-3.7 3.4-5.6 7-5.6s6.3 1.9 7 5.6";
+const ROWS = "M9 6.5h11M9 12h11M9 17.5h11";
+const ROW_DOTS = (
+  <>
+    {dot(4.75, 6.5)}
+    {dot(4.75, 12)}
+    {dot(4.75, 17.5)}
+  </>
+);
+const EYE = (
+  <>
+    <path d="M2.75 12S6.2 5.75 12 5.75 21.25 12 21.25 12 17.8 18.25 12 18.25 2.75 12 2.75 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </>
+);
 
 export const GLYPHS = {
   // the tab bar (outline, and the filled form a selected tab shows)
@@ -21,18 +36,14 @@ export const GLYPHS = {
   homeFill: <path className="is-fill" d={HOUSE} />,
   activity: (
     <>
-      <path d="M9 6.5h11M9 12h11M9 17.5h11" />
-      {dot(4.75, 6.5)}
-      {dot(4.75, 12)}
-      {dot(4.75, 17.5)}
+      <path d={ROWS} />
+      {ROW_DOTS}
     </>
   ),
   activityFill: (
     <>
-      <path className="is-bold" d="M9 6.5h11M9 12h11M9 17.5h11" />
-      {dot(4.75, 6.5)}
-      {dot(4.75, 12)}
-      {dot(4.75, 17.5)}
+      <path className="is-bold" d={ROWS} />
+      {ROW_DOTS}
     </>
   ),
   person: (
@@ -49,18 +60,18 @@ export const GLYPHS = {
   ),
   grid: (
     <>
-      <rect x="4" y="4" width="6.5" height="6.5" rx="1.75" />
-      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.75" />
-      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.75" />
-      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.75" />
+      {tile(4, 4)}
+      {tile(13.5, 4)}
+      {tile(4, 13.5)}
+      {tile(13.5, 13.5)}
     </>
   ),
   gridFill: (
     <>
-      <rect className="is-fill" x="4" y="4" width="6.5" height="6.5" rx="1.75" />
-      <rect className="is-fill" x="13.5" y="4" width="6.5" height="6.5" rx="1.75" />
-      <rect className="is-fill" x="4" y="13.5" width="6.5" height="6.5" rx="1.75" />
-      <rect className="is-fill" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.75" />
+      {tile(4, 4, true)}
+      {tile(13.5, 4, true)}
+      {tile(4, 13.5, true)}
+      {tile(13.5, 13.5, true)}
     </>
   ),
   // money
@@ -88,16 +99,10 @@ export const GLYPHS = {
       <path d="M10 21h4" />
     </>
   ),
-  eye: (
-    <>
-      <path d="M2.75 12S6.2 5.75 12 5.75 21.25 12 21.25 12 17.8 18.25 12 18.25 2.75 12 2.75 12Z" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
+  eye: EYE,
   eyeOff: (
     <>
-      <path d="M2.75 12S6.2 5.75 12 5.75 21.25 12 21.25 12 17.8 18.25 12 18.25 2.75 12 2.75 12Z" />
-      <circle cx="12" cy="12" r="3" />
+      {EYE}
       <path d="M4.5 4.5l15 15" />
     </>
   ),
@@ -235,11 +240,12 @@ export function VectorIcon({ name, size = 24, className, stroke }: { name: Vecto
 export type VectorTone = "accent" | "success" | "danger" | "neutral" | "mixing" | "reward";
 
 /** A glyph on a circle: `disc` is filled in the tone with a white glyph (Home's shortcuts), `tint`
- * a soft wash of the tone behind the glyph in the tone (history rows, a result's mark). */
+ * a soft wash of the tone behind the glyph in the tone (history rows, a result's mark). Its size is
+ * a default (`--vbadge-size`): a class that sizes the icon wins, and the glyph keeps its share. */
 export function VectorBadge({ name, tone, look, size, className }: { name: VectorName; tone: VectorTone; look: "disc" | "tint"; size: number; className?: string }) {
   const glyph = Math.round(size * (look === "disc" ? 0.5 : 0.52));
   return (
-    <span className={`vbadge is-${look} is-${tone}${className ? ` ${className}` : ""}`} style={{ width: size, height: size }} aria-hidden="true">
+    <span className={`vbadge is-${look} is-${tone}${className ? ` ${className}` : ""}`} style={{ "--vbadge-size": `${size}px` } as CSSProperties} aria-hidden="true">
       <VectorIcon name={name} size={glyph} stroke={vectorStroke(glyph, look === "disc" ? 2.2 : 2)} />
     </span>
   );

@@ -28,7 +28,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -158,9 +158,9 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-/** The phone's one word on syncing (the compact layout shows it in place of the hero's caption and
- * the History header's percent): while it runs, how far it is, with a bar; else the caption's
- * line. A tap opens the sync sheet. */
+/** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
+ * stays the live region for assistive tech, and of the History header's percent): while this
+ * wallet syncs, how far it is, with a bar; else the caption's line. A tap opens the sync sheet. */
 function HeroSyncPill({ line, running, percent }: { line: string; running: boolean; percent: number | null }) {
   const tr = useT();
   if (!line) return null;
@@ -203,10 +203,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
-      <span className="hero-caption regular-only" role="status" data-testid="hero-sync-line">
+      <span className="hero-caption" role="status" data-testid="hero-sync-line">
         {syncLine}
       </span>
-      <HeroSyncPill line={syncLine} running={hero.running} percent={percent} />
+      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
       {home && digits ? (
         <button
           type="button"

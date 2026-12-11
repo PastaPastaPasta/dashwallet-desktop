@@ -111,6 +111,11 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
+/* Off Home the middle is empty: the wallet's name may take the width up to the bar's buttons. */
+[data-layout="compact"] .compact-topbar:not([data-pushed]):not([data-hero]) {
+  grid-template-columns: minmax(0, 1fr) 0 auto;
+}
+
 [data-layout="compact"] .compact-topbar-centre {
   display: flex;
   justify-content: center;
@@ -178,10 +183,6 @@
   inset-inline-end: var(--dw-space-xxs);
 }
 
-[data-layout="compact"] .compact-back {
-  color: var(--dw-role-text-link);
-}
-
 /* The wallet switcher as the bar's leading title: avatar, name, chevron; its menu a sheet-like card. */
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger {
   min-height: var(--compact-tap);
@@ -192,7 +193,6 @@
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger {
-  background: color-mix(in srgb, var(--dw-role-hero-card) 14%, transparent);
   color: var(--dw-role-text-on-hero);
 }
 

@@ -39,7 +39,7 @@
   --ph-hairline: 0.5px;
   --ph-button-large: 50px;
   --ph-button-medium: 44px;
-  --ph-button-small: 34px;
+  --ph-button-small: 36px;
 
   /* Surfaces (light; dark below). */
   --ph-card-shadow: 0 1px 2px color-mix(in srgb, var(--dw-role-text-primary) 5%, transparent), 0 4px 14px color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
@@ -71,8 +71,9 @@
   --ph-tab-indicator: transparent;
   --ph-tab-indicator-width: 44px;
   --ph-tab-indicator-height: 30px;
-  --ph-tab-label-size: 10.5px;
-  --ph-tab-label-line: 13px;
+  /* Tab labels follow the text size up to the point the bar's height holds, as the OSes cap them. */
+  --ph-tab-label-size: min(calc(10.5rem / 16), 13px);
+  --ph-tab-label-line: min(calc(13rem / 16), 16px);
   --ph-tab-label-weight: 500;
   --ph-tab-label-active-weight: 600;
   --ph-tab-label-tracking: 0.1px;
@@ -91,10 +92,8 @@
   --ph-tab-icon: 24px;
   --ph-tab-indicator: color-mix(in srgb, var(--dw-role-accent) 16%, transparent);
   --ph-tab-indicator-width: 56px;
-  --ph-tab-indicator-height: 30px;
-  --ph-tab-label-size: 12px;
-  --ph-tab-label-line: 16px;
-  --ph-tab-label-weight: 500;
+  --ph-tab-label-size: min(calc(12rem / 16), 14px);
+  --ph-tab-label-line: min(calc(16rem / 16), 18px);
   --ph-tab-label-active-weight: 700;
   --ph-tab-label-tracking: 0.2px;
   --ph-tab-idle: var(--dw-role-text-secondary);
@@ -110,7 +109,6 @@
 [data-layout="compact"][data-theme="dark"] {
   --ph-card-shadow: none;
   --ph-card-ring: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
-  --ph-bar-fill: var(--dw-role-card);
   --ph-bar-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 14%, transparent);
@@ -168,16 +166,24 @@
   display: inline-grid;
   flex: none;
   place-items: center;
+  width: var(--vbadge-size);
+  height: var(--vbadge-size);
   border-radius: 50%;
+}
+
+[data-layout="compact"] .vbadge.is-disc > .vicon {
+  width: 50%;
+  height: 50%;
+}
+
+[data-layout="compact"] .vbadge.is-tint > .vicon {
+  width: 52%;
+  height: 52%;
 }
 
 [data-layout="compact"] .vbadge.is-disc {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
-}
-
-[data-layout="compact"] .vbadge.is-disc.is-success {
-  background: var(--dw-role-success);
 }
 
 [data-layout="compact"] .vbadge.is-tint.is-accent {
@@ -281,12 +287,6 @@
 [data-layout="compact"] .dash-button-tintedGray:active:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
   filter: none;
-}
-
-/* Disabled: still a button's shape, its label readable, nothing that looks tappable. */
-[data-layout="compact"] .dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-tintedWhite) {
-  background: var(--ph-segment-track);
-  color: color-mix(in srgb, var(--dw-role-text-primary) 38%, transparent);
 }
 
 /* ------------------------------------------------------------------ segmented controls */
@@ -485,7 +485,19 @@
 [data-layout="compact"] .hero-band > .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-rows: max(26px, var(--ph-footnote-line));
   justify-items: center;
+}
+
+/* The caption stays the hero's live region for assistive tech; the pill says it on screen. */
+[data-layout="compact"] .hero-band > .hero > .hero-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [data-layout="compact"] .hero-band > .hero > * {
@@ -508,12 +520,12 @@
 }
 
 [data-layout="compact"] .hero-sync {
+  position: relative;
   display: inline-flex;
-  max-width: calc(100vw - 2 * var(--compact-gutter-start) - 96px);
   align-items: center;
   gap: var(--dw-space-s);
   min-height: 26px;
-  max-width: 100%;
+  max-width: calc(100vw - 2 * var(--compact-gutter-start) - 96px);
   padding: 0 var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-capsule);
@@ -523,6 +535,13 @@
   font-weight: var(--ph-weight-medium);
   line-height: var(--ph-footnote-line);
   white-space: nowrap;
+}
+
+/* A 44 pt press around the 26 pt pill. */
+[data-layout="compact"] .hero-sync::after {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
 }
 
 [data-layout="compact"] .hero-sync:active {
@@ -555,7 +574,7 @@
 }
 
 /* The hero says the wallet is syncing; the History header does not say it again. */
-[data-layout="compact"] .page-overview .history-syncing {
+[data-layout="compact"] .page-overview:has(.hero-sync[data-running]) .history-syncing {
   display: none;
 }
 
@@ -655,10 +674,6 @@
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger:active,
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[aria-expanded="true"] {
   background: var(--ph-pressed);
-}
-
-[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger {
-  background: transparent;
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is(:active, [aria-expanded="true"]) {
@@ -772,4 +787,10 @@
   height: 18px;
   stroke: var(--ph-chevron);
   stroke-width: 2.1;
+}
+
+/* The Sent result shows its success mark alone: the transaction's badge stays hidden there, as its
+   PNG is (compact-money.css). */
+[data-layout="compact"] .result-sent > .vbadge {
+  display: none;
 }

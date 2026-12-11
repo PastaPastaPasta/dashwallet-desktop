@@ -61,7 +61,8 @@ test("a syncing Home says so once, with its progress, and the pill opens the syn
   const pill = page.getByTestId("hero-sync");
   await expect(pill).toBeVisible();
   await expect(pill).toHaveText(/Syncing \d+(\.\d)?%/);
-  await expect(page.getByTestId("hero-sync-line")).toBeHidden();
+  // The caption stays for assistive tech only.
+  expect((await box(page, "hero-sync-line")).width).toBeLessThanOrEqual(1);
   await expect(page.locator(".page-overview .history-syncing")).toBeHidden();
   await pill.tap();
   await expect(page.locator(".sheet")).toBeVisible();
@@ -103,6 +104,6 @@ test("a tap draws no focus ring; the keyboard does", async ({ page }) => {
   await page.getByTestId("tab-home").focus();
   expect(await outline()).toBe("none");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Shift+Tab");
   expect(await page.locator("html").getAttribute("data-input")).toBe("keyboard");
+  expect(await outline()).not.toBe("none");
 });

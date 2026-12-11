@@ -121,7 +121,7 @@ export function installInputModality(win: Window = window) {
     if (root.dataset.input !== mode) root.dataset.input = mode;
   };
   win.addEventListener("keydown", (e) => {
-    if (e.key === "Tab" || e.key.startsWith("Arrow")) set("keyboard");
+    if (e.key === "Tab" || e.key?.startsWith("Arrow")) set("keyboard");
   }, true);
   win.addEventListener("pointerdown", () => set("touch"), true);
 }
