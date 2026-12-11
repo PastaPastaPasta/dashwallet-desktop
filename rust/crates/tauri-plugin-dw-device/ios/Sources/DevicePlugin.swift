@@ -93,7 +93,12 @@ class DevicePlugin: Plugin {
   /// What this device has.
   @objc public func info(_ invoke: Invoke) {
     let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
-    invoke.resolve(["haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera])
+    // Dynamic Type against the default body size (17 pt).
+    let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17) / 17
+    invoke.resolve([
+      "haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera,
+      "textScale": textScale,
+    ])
   }
 
   /// The status bar's style itself (Info.ios.plist sets UIViewControllerBasedStatusBarAppearance
