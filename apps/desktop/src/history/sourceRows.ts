@@ -16,7 +16,13 @@ import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 
 export type RowSource = "platform" | "shielded";
-export type ActivityRow = TxRow & { pendingDispatch?: PendingDispatch };
+export type ActivityRow = TxRow & {
+  pendingDispatch?: PendingDispatch;
+  /** Earliest possible time (UNIX seconds) for an undated Shielded row. */
+  notBefore?: number;
+  /** Latest possible time (UNIX seconds) for an undated Shielded row. */
+  notAfter?: number;
+};
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
 
@@ -177,6 +183,8 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     address: a.counterparty,
     label: a.memo,
     ...(a.status === "pending" && !mayLand && (internal || a.kind === "sent" || a.kind === "unshield" || a.kind === "withdrawal") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
+    ...(a.notBefore !== undefined ? { notBefore: a.notBefore } : {}),
+    ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
   };
 }
 
@@ -241,19 +249,42 @@ export interface SourceFilter {
 }
 
 /** The `extra` rows the date range and minimum amount keep, as the engine applies them to Core
- * rows (a row without a time is the newest: a date range drops it, as it does Core's). */
-export function filterExtra(extra: TxRow[], filter: SourceFilter): TxRow[] {
+ * rows (an unbounded row without a time is dropped by a date range; a row bounded on both ends
+ * stays when its whole window lies inside the range). */
+export function filterExtra(extra: ActivityRow[], filter: SourceFilter): ActivityRow[] {
   const dated = filter.dateFrom !== undefined || filter.dateTo !== undefined;
-  return extra.filter(
-    (r) =>
-      (r.timestamp === null ? !dated : (filter.dateFrom === undefined || r.timestamp >= filter.dateFrom) && (filter.dateTo === undefined || r.timestamp < filter.dateTo)) &&
-      (filter.minAmount === undefined || Math.abs(r.amount) >= filter.minAmount),
-  );
+  return extra.filter((r) => {
+    const inDate =
+      r.timestamp !== null
+        ? (filter.dateFrom === undefined || r.timestamp >= filter.dateFrom) && (filter.dateTo === undefined || r.timestamp < filter.dateTo)
+        : !dated ||
+          (r.notBefore !== undefined &&
+            r.notAfter !== undefined &&
+            (filter.dateFrom === undefined || r.notBefore >= filter.dateFrom) &&
+            (filter.dateTo === undefined || r.notAfter < filter.dateTo));
+    return inDate && (filter.minAmount === undefined || Math.abs(r.amount) >= filter.minAmount);
+  });
 }
 
-/** Newest first; a row without a time (a fresh arrival) is the newest, as the engine sorts it. */
-const at = (r: TxRow) => r.timestamp ?? Number.POSITIVE_INFINITY;
-const newestFirst = (a: TxRow, b: TxRow) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
+const sameLocalDay = (a: number, b: number) => {
+  const da = new Date(a * 1000);
+  const db = new Date(b * 1000);
+  return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+};
+
+/** Newest first; a bounded undated row sorts in the same position its group card renders
+ * (multi-day windows sit immediately below `notAfter`, same-day windows sit between their bounds
+ * inside that day), and an unbounded row (a fresh arrival) is the newest, as the engine sorts it. */
+const at = (r: ActivityRow) => {
+  if (r.timestamp !== null) return r.timestamp;
+  if (r.notBefore !== undefined && r.notAfter !== undefined) {
+    return sameLocalDay(r.notBefore, r.notAfter) ? (r.notBefore + r.notAfter) / 2 : r.notAfter - 0.5;
+  }
+  if (r.notBefore !== undefined) return r.notBefore + 0.5;
+  if (r.notAfter !== undefined) return r.notAfter - 0.5;
+  return Number.POSITIVE_INFINITY;
+};
+const newestFirst = (a: ActivityRow, b: ActivityRow) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
 
 const isSyntheticWithdrawal = (r: TxRow): boolean =>
   r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
@@ -262,12 +293,12 @@ const isSyntheticWithdrawal = (r: TxRow): boolean =>
  * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
  * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
  * whose Core asset lock is there (`dedupeCoreShields`). */
-export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
   return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
 }
 
 /** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
-function dropPaired(extra: TxRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): TxRow[] {
+function dropPaired(extra: ActivityRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): ActivityRow[] {
   if (pairs.length === 0) return extra;
   pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
   const matchedExtra = new Set<number>();
@@ -291,7 +322,7 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
 /** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
  * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
  * closest in time first (issue 1718). */
-function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
   if (extra.length === 0) return extra;
   const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
   if (locks.length === 0) return extra;
@@ -309,7 +340,7 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] 
   return dropPaired(extra, pairs);
 }
 
-function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
   for (let i = 0; i < coreRows.length; i++) {
@@ -341,7 +372,7 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
 
 /** `extra` paired with `coreRows`' payouts and locks, then filtered: a move outside the filter still
  * claims its own payout, so no other move takes it. */
-export function pairedExtra(coreRows: readonly TxRow[], extra: TxRow[], filter: Parameters<typeof filterExtra>[1]): TxRow[] {
+export function pairedExtra(coreRows: readonly TxRow[], extra: ActivityRow[], filter: Parameters<typeof filterExtra>[1]): ActivityRow[] {
   return filterExtra(dedupeCoreWithdrawals(coreRows, extra), filter);
 }
 
@@ -350,7 +381,7 @@ export function pairedExtra(coreRows: readonly TxRow[], extra: TxRow[], filter: 
  * older than the oldest loaded Core row wait for them, so a row never appears above where a later
  * page puts the Core rows. Pass `dedupeWithdrawals = false` when `extra` has already passed through
  * `dedupeCoreWithdrawals` for the same `rows`. */
-export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[], dedupeWithdrawals = true): TxRow[] {
+export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], dedupeWithdrawals = true): ActivityRow[] {
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
   // Paired before the page cut: a move past it still claims its own payout.
   const paired = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, extra) : extra;

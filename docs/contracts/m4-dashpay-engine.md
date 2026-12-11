@@ -3101,6 +3101,8 @@ pub struct ShieldedActivity {
     pub #[serde(default, skip_serializing_if = "Option::is_none")] contact: Option<Counterparty>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] refusal: Option<ShieldedRefusal>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] core_txid: Option<String>,
+    pub #[serde(default, skip_serializing_if = "Option::is_none")] not_before: Option<u64>,
+    pub #[serde(default, skip_serializing_if = "Option::is_none")] not_after: Option<u64>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

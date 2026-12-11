@@ -716,3 +716,57 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     expect(withShieldedLegs(rows, history.map(({ coreTxid: _, ...a }) => a))).toBe(rows);
   });
 });
+
+describe("bounded undated Shielded rows", () => {
+  it("carries notBefore and notAfter onto the ActivityRow and merges chronologically", () => {
+    const after24 = shieldedRow(shield("s-after", { kind: "sent", direction: "out", createdAt: null, notBefore: 3000 }));
+    const between = shieldedRow(shield("s-mid", { kind: "sent", direction: "out", createdAt: null, notBefore: 1000, notAfter: 3000 }));
+    const before1 = shieldedRow(shield("s-before", { kind: "received", direction: "in", createdAt: null, notAfter: 1000 }));
+    expect(after24).toMatchObject({ timestamp: null, notBefore: 3000 });
+    expect(between).toMatchObject({ timestamp: null, notBefore: 1000, notAfter: 3000 });
+    expect(before1).toMatchObject({ timestamp: null, notAfter: 1000 });
+
+    const merged = mergeActivity([core("c3", 3000), core("c1", 1000)], false, [before1, after24, between]);
+    expect(ids(merged)).toEqual(["shielded:sent:s-after", "c3", "shielded:sent:s-mid", "c1", "shielded:received:s-before"]);
+  });
+
+  it("holds bounded rows behind an unloaded page boundary when more Core pages exist", () => {
+    const olderAfter = shieldedRow(shield("s-old", { kind: "sent", direction: "out", createdAt: null, notBefore: 1000 }));
+    const newerAfter = shieldedRow(shield("s-new", { kind: "sent", direction: "out", createdAt: null, notBefore: 3000 }));
+    const merged = mergeActivity([core("c4", 4000), core("c3", 3000)], true, [olderAfter, newerAfter]);
+    expect(ids(merged)).toEqual(["c4", "shielded:sent:s-new", "c3"]);
+  });
+
+  it("admits a multi-day bounded row whose notAfter lands on the loaded Core page even when its midpoint is older", () => {
+    const oct1 = Math.floor(new Date(2026, 9, 1, 12, 0).getTime() / 1000);
+    const oct20 = Math.floor(new Date(2026, 9, 20, 12, 0).getTime() / 1000);
+    const oct31 = Math.floor(new Date(2026, 9, 31, 12, 0).getTime() / 1000);
+    const windowed = shieldedRow(shield("s-oct", { kind: "sent", direction: "out", createdAt: null, notBefore: oct1, notAfter: oct31 }));
+    const merged = mergeActivity([core("c31", oct31), core("c20", oct20)], true, [windowed]);
+    expect(ids(merged)).toEqual(["c31", "shielded:sent:s-oct", "c20"]);
+  });
+
+  it("keeps fully bracketed undated rows inside a matching date filter and drops open bounds", () => {
+    const openAfter = shieldedRow(shield("a", { kind: "sent", direction: "out", createdAt: null, notBefore: 1500 }));
+    const inside = shieldedRow(shield("b", { kind: "sent", direction: "out", createdAt: null, notBefore: 1200, notAfter: 1800 }));
+    const straddling = shieldedRow(shield("c", { kind: "sent", direction: "out", createdAt: null, notBefore: 900, notAfter: 1800 }));
+    expect(ids(filterExtra([openAfter, inside, straddling], { dateFrom: 1000, dateTo: 2000 }))).toEqual(["shielded:sent:b"]);
+    expect(ids(filterExtra([openAfter, inside, straddling], {}))).toEqual(["shielded:sent:a", "shielded:sent:b", "shielded:sent:c"]);
+  });
+
+  it("shows the bound caption in SourceDetailSheet for an undated bounded Shielded row", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const record = shield("b1", { kind: "sent", direction: "out", createdAt: null, notBefore: 1_795_536_000, counterparty: "tdash1zxyz" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(keys.platformActivity("w1"), []);
+    client.setQueryData(keys.shieldedHistory("w1"), [record]);
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+      ),
+    );
+    expect(html).toContain('data-testid="source-detail-when">After ');
+  });
+});

@@ -641,6 +641,8 @@ mod own_withdrawal_tests {
             contact: None,
             refusal: None,
             core_txid: None,
+            not_before: None,
+            not_after: None,
         }
     }
 

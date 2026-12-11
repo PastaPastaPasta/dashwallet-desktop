@@ -9,10 +9,11 @@ use platform_wallet::wallet::shielded::{
     ShieldedDirection as Direction, ShieldedNote, compute_activity_id,
 };
 
-use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, restore};
+use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, TimeBound, restore};
 
 const LOCK: u64 = 20_000_000_000;
 const POOL_FEE: u64 = 164_140_000;
+const TRANSFER_FEE: u64 = 211_000_000;
 const ADDED: u64 = LOCK - POOL_FEE;
 const WITHDRAW_FEE: u64 = 226_480_000;
 const CARVE: u64 = 190_000;
@@ -32,6 +33,10 @@ impl Fees for Testnet {
 
     fn withdrawal(&self, out: u64, _spends: usize) -> Option<(u64, u64)> {
         Some((WITHDRAW_FEE, out.checked_sub(WITHDRAW_FEE + CARVE)?))
+    }
+
+    fn transfer(&self, spends: usize) -> Option<u64> {
+        Some(TRANSFER_FEE + u64::try_from(spends.saturating_sub(2)).ok()? * 50_000_000)
     }
 }
 
@@ -688,4 +693,399 @@ fn a_spend_two_unlocks_could_have_taken_leaves_both_as_they_were() {
     let r = restore(rows.clone(), &notes, &legs, &Testnet);
     assert_eq!(r.rows, rows);
     assert!(r.legs.is_empty());
+}
+
+fn scanned_sent(
+    ext_cmx: u8,
+    amount: u64,
+    change: &[u8],
+    spent: &[u8],
+    fee: Option<u64>,
+) -> ShieldedActivityEntry {
+    let mut note_cmxs: Vec<[u8; 32]> = change.iter().map(|n| [*n; 32]).collect();
+    note_cmxs.push([ext_cmx; 32]);
+    ShieldedActivityEntry {
+        id: compute_activity_id(&note_cmxs),
+        kind: Kind::Sent,
+        direction: Direction::Out,
+        amount,
+        fee,
+        counterparty: Some(vec![0xaa; 43]),
+        memo: None,
+        block_height: None,
+        status: Status::Confirmed,
+        created_at_ms: 0,
+        min_note_position: change.iter().map(|n| u64::from(*n)).min(),
+        note_cmxs,
+        spent_nullifiers: spent.iter().map(|n| nullifier(*n)).collect(),
+    }
+}
+
+#[test]
+fn a_max_sent_matches_its_spent_notes_by_value_and_bounds_after_the_newest() {
+    // Reproduces: Nov 1 shield -> Nov 1 partial unshield (leaving change) ->
+    // Nov 24 shield -> undated change-less Max send draining both remaining notes.
+    let nov1_lock: u64 = 1_000_000_000;
+    let nov1_added = nov1_lock - POOL_FEE;
+    let unshield_out: u64 = 500_000_000 + WITHDRAW_FEE;
+    let unshield_unlocked = unshield_out - WITHDRAW_FEE - CARVE;
+    let nov1_change = nov1_added - unshield_out;
+    let nov24_lock: u64 = 1_498_594_000;
+    let nov24_added = nov24_lock - POOL_FEE;
+    let sent_amount = nov1_change + nov24_added - TRANSFER_FEE;
+
+    let nov1_at = 1_793_530_860;
+    let nov1_unshield_at = 1_793_530_920;
+    let nov24_at = 1_795_536_000;
+
+    let notes = [
+        note(10, nov1_added, true, None),
+        note(11, nov1_change, true, Some(10)),
+        note(20, nov24_added, true, None),
+    ];
+    let sent = scanned_sent(99, sent_amount, &[], &[], None);
+    let sent_id = sent.id;
+    let rows = vec![
+        scanned(Kind::ShieldedSpend, Direction::Out, 0, &[10, 11, 20], &[10]),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, nov1_lock, nov1_at),
+            shield_leg(2, nov24_lock, nov24_at),
+        ],
+        unlocks: vec![unlock_leg(3, unshield_unlocked, nov1_unshield_at)],
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found_sent = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found_sent.fee, Some(TRANSFER_FEE));
+    assert!(found_sent.spent_nullifiers.contains(&nullifier(11)));
+    assert!(found_sent.spent_nullifiers.contains(&nullifier(20)));
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(nov24_at),
+            not_after: None,
+        })
+    );
+}
+
+#[test]
+fn a_partial_rho_sent_completes_its_inputs_and_fee_by_value() {
+    // 2 inputs spent with 1 change output: rho linked only input 20, leaving
+    // fee None until input 10 is matched by value.
+    let a = 400_000_000;
+    let b = 600_000_000;
+    let change = 150_000_000;
+    let amount = a + b - change - TRANSFER_FEE;
+    let notes = [
+        note(10, a, true, None),
+        note(20, b, true, None),
+        note(25, change, false, Some(20)),
+    ];
+    let sent = scanned_sent(99, amount, &[25], &[20], None);
+    let sent_id = sent.id;
+    let rows = vec![
+        scanned(Kind::Received, Direction::In, a + b, &[10, 20], &[]),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, a + POOL_FEE, LOCKED_AT),
+            shield_leg(2, b + POOL_FEE, LOCKED_AT + 3_600),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, Some(TRANSFER_FEE));
+    assert_eq!(found.spent_nullifiers, [nullifier(20), nullifier(10)]);
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(LOCKED_AT + 3_600),
+            not_after: None,
+        })
+    );
+}
+
+#[test]
+fn an_undated_row_between_two_dated_anchors_is_bracketed_both_ways() {
+    let change = 200_000_000;
+    let sent_amount = ADDED - change - TRANSFER_FEE;
+    let later_received = 500_000_000;
+    let later_at = LOCKED_AT + 86_400 * 10;
+
+    let notes = [
+        note(10, ADDED, true, None),
+        note(20, change, false, Some(10)),
+        note(50, later_received, false, None),
+    ];
+    let sent = scanned_sent(99, sent_amount, &[20], &[10], Some(TRANSFER_FEE));
+    let sent_id = sent.id;
+    let recorded_later = ShieldedActivityEntry {
+        id: compute_activity_id(&[[50; 32]]),
+        kind: Kind::Received,
+        direction: Direction::In,
+        amount: later_received,
+        fee: None,
+        counterparty: None,
+        memo: None,
+        block_height: Some(25),
+        status: Status::Confirmed,
+        created_at_ms: later_at * 1000,
+        min_note_position: Some(50),
+        note_cmxs: vec![[50; 32]],
+        spent_nullifiers: Vec::new(),
+    };
+    let rows = vec![
+        scanned(Kind::Received, Direction::In, ADDED, &[10], &[]),
+        recorded_later,
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![shield_leg(1, LOCK, LOCKED_AT)],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(LOCKED_AT),
+            not_after: Some(later_at),
+        })
+    );
+}
+
+#[test]
+fn a_restored_core_shield_is_not_used_as_an_upper_position_anchor() {
+    // A Core asset lock funded at T1 can be applied later via `resume_shield`
+    // at a higher tree position than a payment received at T2 > T1: the Core
+    // lock time must not become `not_after` for the earlier-position payment.
+    let payment_value = 300_000_000;
+    let notes = [
+        note(10, payment_value, false, None),
+        note(50, ADDED, false, None),
+    ];
+    let payment = scanned(Kind::Received, Direction::In, payment_value, &[10], &[]);
+    let payment_id = payment.id;
+    let resumed_shield = scanned(Kind::Received, Direction::In, ADDED, &[50], &[]);
+    let legs = CoreLegs {
+        shields: vec![shield_leg(1, LOCK, LOCKED_AT)],
+        unlocks: Vec::new(),
+    };
+    let r = restore(vec![payment, resumed_shield], &notes, &legs, &Testnet);
+    assert_eq!(r.bounds.get(&payment_id), None);
+}
+
+#[test]
+fn a_partial_rho_sent_with_understated_scanned_fee_still_completes_its_inputs() {
+    // Scanner computed fee = 900M - 700M - 89M = 111M from only the rho-linked
+    // 900M input; the real spend also consumed 100M for the 211M consensus fee.
+    let a = 900_000_000;
+    let b = 100_000_000;
+    let sent_amount = 700_000_000;
+    let change = 89_000_000;
+    let understated_fee = a - sent_amount - change;
+    assert_ne!(understated_fee, TRANSFER_FEE);
+
+    let notes = [
+        note(10, a, true, None),
+        note(20, b, true, None),
+        note(25, change, false, Some(10)),
+    ];
+    let sent = scanned_sent(99, sent_amount, &[25], &[10], Some(understated_fee));
+    let sent_id = sent.id;
+    let rows = vec![
+        scanned(Kind::Received, Direction::In, a + b, &[10, 20], &[]),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, a + POOL_FEE, LOCKED_AT),
+            shield_leg(2, b + POOL_FEE, LOCKED_AT + 7_200),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, Some(TRANSFER_FEE));
+    assert_eq!(found.spent_nullifiers, [nullifier(10), nullifier(20)]);
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(LOCKED_AT + 7_200),
+            not_after: None,
+        })
+    );
+}
+
+#[test]
+fn a_truncated_search_over_too_many_free_notes_does_not_pick_a_false_singleton() {
+    // 21 unexplained spent notes (> MAX_SPENDS_SEARCHED): the true pair
+    // (300M + 400M) and a later singleton (700M) both cover 489M + 211M.
+    // Because pair search would be truncated, leave the inputs unknown.
+    let sent_amount = 489_000_000;
+    let mut notes = vec![
+        note(1, 300_000_000, true, None),
+        note(2, 400_000_000, true, None),
+        note(3, 700_000_000, true, None),
+    ];
+    for i in 4u8..=21 {
+        notes.push(note(i, 10_000_000 + u64::from(i), true, None));
+    }
+    let sent = scanned_sent(99, sent_amount, &[], &[], None);
+    let sent_id = sent.id;
+    let all_cmxs: Vec<u8> = (1u8..=21).collect();
+    let rows = vec![
+        scanned(
+            Kind::Received,
+            Direction::In,
+            notes.iter().map(|n| n.value).sum(),
+            &all_cmxs,
+            &[],
+        ),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![shield_leg(3, 700_000_000 + POOL_FEE, LOCKED_AT + 86_400)],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, None);
+    assert!(found.spent_nullifiers.is_empty());
+    assert_eq!(r.bounds.get(&sent_id), None);
+}
+
+#[test]
+fn an_undated_receipt_spent_by_a_dated_withdrawal_gets_an_upper_bound() {
+    let notes = [note(5, ADDED, true, None)];
+    let receipt = scanned(Kind::Received, Direction::In, ADDED, &[5], &[]);
+    let receipt_id = receipt.id;
+    let legs = CoreLegs {
+        shields: Vec::new(),
+        unlocks: vec![unlock_leg(2, UNLOCKED, UNLOCKED_AT)],
+    };
+    let r = restore(vec![receipt], &notes, &legs, &Testnet);
+    assert_eq!(
+        r.bounds.get(&receipt_id),
+        Some(&TimeBound {
+            not_before: None,
+            not_after: Some(UNLOCKED_AT),
+        })
+    );
+}
+
+#[test]
+fn ambiguous_spent_notes_of_the_same_value_are_not_guessed_for_sent() {
+    // Two spent notes of equal value: either one could have funded the send,
+    // so neither is attached and no false lower bound is invented.
+    let amount = ADDED - TRANSFER_FEE;
+    let notes = [note(10, ADDED, true, None), note(20, ADDED, true, None)];
+    let sent = scanned_sent(99, amount, &[], &[], None);
+    let sent_id = sent.id;
+    let rows = vec![
+        scanned(Kind::Received, Direction::In, ADDED * 2, &[10, 20], &[]),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, LOCK, LOCKED_AT),
+            shield_leg(2, LOCK, LOCKED_AT + 86_400),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, None);
+    assert!(found.spent_nullifiers.is_empty());
+    assert_eq!(r.bounds.get(&sent_id), None);
+}
+
+#[test]
+fn sent_matching_and_bounds_run_even_when_shield_was_already_recorded() {
+    // When the shield row was kept (already dated, so `made` is empty), a
+    // scan-derived Max send still matches its spent note and gets `not_before`.
+    let amount = ADDED - TRANSFER_FEE;
+    let notes = [note(10, ADDED, true, None)];
+    let recorded_shield = ShieldedActivityEntry {
+        id: compute_activity_id(&[[10; 32]]),
+        kind: Kind::ShieldFromAssetLock,
+        direction: Direction::In,
+        amount: ADDED,
+        fee: None,
+        counterparty: None,
+        memo: None,
+        block_height: Some(12),
+        status: Status::Confirmed,
+        created_at_ms: LOCKED_AT * 1000,
+        min_note_position: Some(10),
+        note_cmxs: vec![[10; 32]],
+        spent_nullifiers: Vec::new(),
+    };
+    let sent = scanned_sent(99, amount, &[], &[], None);
+    let sent_id = sent.id;
+    let r = restore(
+        vec![recorded_shield, sent],
+        &notes,
+        &CoreLegs::default(),
+        &Testnet,
+    );
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, Some(TRANSFER_FEE));
+    assert_eq!(found.spent_nullifiers, [nullifier(10)]);
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(LOCKED_AT),
+            not_after: None,
+        })
+    );
+}
+
+#[test]
+fn a_four_note_max_send_matches_the_full_unexplained_pool() {
+    // Exceeds MAX_SPENDS (3): the single full-pool candidate still matches.
+    let v = [100_000_000, 200_000_000, 300_000_000, 400_000_000];
+    let fee = Testnet.transfer(4).unwrap();
+    let amount = v.iter().sum::<u64>() - fee;
+    let notes = [
+        note(1, v[0], true, None),
+        note(2, v[1], true, None),
+        note(3, v[2], true, None),
+        note(4, v[3], true, None),
+    ];
+    let sent = scanned_sent(99, amount, &[], &[], None);
+    let sent_id = sent.id;
+    let rows = vec![
+        scanned(
+            Kind::Received,
+            Direction::In,
+            v.iter().sum(),
+            &[1, 2, 3, 4],
+            &[],
+        ),
+        sent,
+    ];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, v[0] + POOL_FEE, LOCKED_AT),
+            shield_leg(2, v[1] + POOL_FEE, LOCKED_AT + 100),
+            shield_leg(3, v[2] + POOL_FEE, LOCKED_AT + 200),
+            shield_leg(4, v[3] + POOL_FEE, LOCKED_AT + 300),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
+    assert_eq!(found.fee, Some(fee));
+    assert_eq!(found.spent_nullifiers.len(), 4);
+    assert_eq!(
+        r.bounds.get(&sent_id),
+        Some(&TimeBound {
+            not_before: Some(LOCKED_AT + 300),
+            not_after: None,
+        })
+    );
 }

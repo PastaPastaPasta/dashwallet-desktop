@@ -609,6 +609,17 @@ pub struct ShieldedActivity {
     /// unlock, when the row's notes match one; `None` on every other row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_txid: Option<String>,
+    /// Earliest possible time (UNIX seconds) for an undated scan-derived
+    /// row, from the dated notes it spent or sits after in the commitment
+    /// tree; `None` when `created_at` is known or no earlier anchor exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<u64>,
+    /// Latest possible time (UNIX seconds) for an undated scan-derived
+    /// row, from a dated row that spent its output or sits after it in the
+    /// commitment tree; `None` when `created_at` is known or no later
+    /// anchor exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<u64>,
 }
 
 /// Whether a spend's outcome is held open (`Held`: the wallet cannot rule

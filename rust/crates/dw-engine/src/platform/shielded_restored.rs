@@ -27,10 +27,12 @@ use platform_wallet::wallet::shielded::{
     ShieldedDirection as Direction, ShieldedNote, compute_activity_id, sort_activity_for_display,
 };
 
-/// The most spends one withdrawal is matched across, and the most unmatched
-/// spends for which sets of more than one are tried.
+/// The most spends one withdrawal or send is matched across, and the most
+/// unmatched spends for which sets of more than one are tried.
 const MAX_SPENDS: usize = 3;
 const MAX_SPENDS_SEARCHED: usize = 20;
+/// Upper limit for testing the single full-pool set on a change-less Max send.
+const MAX_FULL_POOL_SPENDS: usize = 64;
 
 /// One Core transaction of the wallet that moved value to or from the pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,14 +61,28 @@ pub(crate) trait Fees {
     /// What a withdrawal of `out` credits from `spends` notes takes as
     /// Platform's fee, and what its unlock pays on Core.
     fn withdrawal(&self, out: u64, spends: usize) -> Option<(u64, u64)>;
+    /// What a shielded-to-shielded transfer spending `spends` notes takes as
+    /// Platform's fee.
+    fn transfer(&self, spends: usize) -> Option<u64>;
 }
 
-/// The rows to show, sorted for display, and the Core transaction of each
-/// row this module matched to a leg, by row id.
+/// Chronological bounds (UNIX seconds) inferred for an undated scan-derived
+/// row from dated notes it spent, dated rows that spent its outputs, or
+/// commitment-tree order against dated anchors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct TimeBound {
+    pub(crate) not_before: Option<u64>,
+    pub(crate) not_after: Option<u64>,
+}
+
+/// The rows to show, sorted for display, the Core transaction of each row
+/// this module matched to a leg, and chronological bounds for remaining
+/// undated rows, by row id.
 #[derive(Debug, Default)]
 pub(crate) struct Restored {
     pub(crate) rows: Vec<ShieldedActivityEntry>,
     pub(crate) legs: HashMap<[u8; 32], Txid>,
+    pub(crate) bounds: HashMap<[u8; 32], TimeBound>,
 }
 
 impl Restored {
@@ -74,6 +90,7 @@ impl Restored {
         Self {
             rows,
             legs: HashMap::new(),
+            bounds: HashMap::new(),
         }
     }
 }
@@ -263,30 +280,353 @@ pub(crate) fn restore(
         made.push((withdrawal_row(&taken, leg, out, fee), leg.txid));
     }
 
-    if made.is_empty() {
-        return Restored::as_they_are(entries);
-    }
-    let mut rows: Vec<ShieldedActivityEntry> = (entries.into_iter())
-        .filter_map(|e| {
-            residual(
-                e,
-                &by_cmx,
-                &by_nullifier,
-                &explained_cmxs,
-                &explained_nullifiers,
-            )
-        })
-        .collect();
-    let mut matched = HashMap::new();
-    for (row, txid) in made {
-        matched.insert(row.id, txid);
-        rows.push(row);
-    }
-    sort_activity_for_display(&mut rows);
+    let (mut rows, matched) = if made.is_empty() {
+        (entries, HashMap::new())
+    } else {
+        let mut rows: Vec<ShieldedActivityEntry> = (entries.into_iter())
+            .filter_map(|e| {
+                residual(
+                    e,
+                    &by_cmx,
+                    &by_nullifier,
+                    &explained_cmxs,
+                    &explained_nullifiers,
+                )
+            })
+            .collect();
+        let mut matched = HashMap::new();
+        for (row, txid) in made {
+            matched.insert(row.id, txid);
+            rows.push(row);
+        }
+        sort_activity_for_display(&mut rows);
+        (rows, matched)
+    };
+    match_sent_spends(&mut rows, notes, &by_cmx, &by_nullifier, fees);
+    let bounds = bounds_of(&rows, notes, &matched);
     Restored {
         rows,
         legs: matched,
+        bounds,
     }
+}
+
+/// Matches scan-derived outgoing `Sent` rows (which lack a Core leg and, on a
+/// change-less Max send or partial rho linkage, lack complete `spent_nullifiers`
+/// or exact `fee`) to the wallet's unaccounted spent notes by exact transfer
+/// value + `fees.transfer(spends)`. Only unique, non-overlapping matches from an
+/// untruncated search are accepted.
+fn match_sent_spends(
+    rows: &mut [ShieldedActivityEntry],
+    notes: &[ShieldedNote],
+    by_cmx: &HashMap<[u8; 32], &ShieldedNote>,
+    by_nullifier: &HashMap<[u8; 32], &ShieldedNote>,
+    fees: &impl Fees,
+) {
+    let claimed_nullifiers: HashSet<[u8; 32]> = rows
+        .iter()
+        .flat_map(|e| e.spent_nullifiers.iter().copied())
+        .collect();
+    let free_spends: Vec<&ShieldedNote> = notes
+        .iter()
+        .filter(|n| n.is_spent && !claimed_nullifiers.contains(&n.nullifier))
+        .collect();
+    let mut found: Vec<(usize, Vec<usize>, u64)> = Vec::new();
+
+    for (row_idx, row) in rows.iter().enumerate() {
+        if !scanned(row) || row.kind != Kind::Sent || row.direction != Direction::Out {
+            continue;
+        }
+        let mut already: Vec<[u8; 32]> = Vec::new();
+        let mut already_sum: u64 = 0;
+        let mut missing_note = false;
+        for nf in &row.spent_nullifiers {
+            if already.contains(nf) {
+                continue;
+            }
+            match by_nullifier.get(nf) {
+                Some(n) => {
+                    already.push(*nf);
+                    match already_sum.checked_add(n.value) {
+                        Some(v) => already_sum = v,
+                        None => {
+                            missing_note = true;
+                            break;
+                        }
+                    }
+                }
+                None => {
+                    missing_note = true;
+                    break;
+                }
+            }
+        }
+        if missing_note {
+            continue;
+        }
+        let Some(change_total) = row
+            .note_cmxs
+            .iter()
+            .filter_map(|c| by_cmx.get(c))
+            .try_fold(0u64, |acc, n| acc.checked_add(n.value))
+        else {
+            continue;
+        };
+        let Some(target) = row.amount.checked_add(change_total) else {
+            continue;
+        };
+
+        // Fast path: if the rho-linked inputs alone already balance at the
+        // exact consensus transfer fee, no completion search is needed.
+        // A scanned fee that does not match the consensus fee (e.g. partial
+        // rho linkage of a multi-input send) still enters completion.
+        if !already.is_empty()
+            && let Some(expected_fee) = fees.transfer(already.len())
+            && target.checked_add(expected_fee) == Some(already_sum)
+        {
+            if row.fee != Some(expected_fee) {
+                found.push((row_idx, Vec::new(), expected_fee));
+            }
+            continue;
+        }
+
+        let max_extra = MAX_SPENDS
+            .saturating_sub(already.len())
+            .min(free_spends.len());
+        // If enumerating subsets up to `max_extra` would be truncated, leave
+        // the inputs unknown rather than treating a partial search as unique.
+        if max_extra > 1 && free_spends.len() > MAX_SPENDS_SEARCHED {
+            continue;
+        }
+
+        let mut matches: Vec<(Vec<usize>, u64)> = Vec::new();
+        let mut check_extra = |extra: Vec<usize>| {
+            let total_spends = already.len() + extra.len();
+            if total_spends == 0 {
+                return;
+            }
+            let Some(fee) = fees.transfer(total_spends) else {
+                return;
+            };
+            let Some(needed) = target.checked_add(fee) else {
+                return;
+            };
+            let Some(extra_sum) = extra
+                .iter()
+                .try_fold(0u64, |acc, &i| acc.checked_add(free_spends[i].value))
+            else {
+                return;
+            };
+            if already_sum.checked_add(extra_sum) == Some(needed) {
+                matches.push((extra, fee));
+            }
+        };
+        let mut tested_full = false;
+        for size in 0..=max_extra {
+            if size == free_spends.len() {
+                tested_full = true;
+            }
+            for extra in subsets(free_spends.len(), size) {
+                check_extra(extra);
+            }
+        }
+        if !tested_full
+            && !free_spends.is_empty()
+            && already.len() + free_spends.len() <= MAX_FULL_POOL_SPENDS
+        {
+            check_extra((0..free_spends.len()).collect());
+        }
+        if let [(extra, fee)] = &matches[..] {
+            found.push((row_idx, extra.clone(), *fee));
+        }
+    }
+
+    let mut rows_per_spend: HashMap<usize, usize> = HashMap::new();
+    for i in found.iter().flat_map(|(_, extra, _)| extra) {
+        *rows_per_spend.entry(*i).or_default() += 1;
+    }
+    for (row_idx, extra, fee) in found {
+        if !extra.iter().all(|i| rows_per_spend[i] == 1) {
+            continue;
+        }
+        let row = &mut rows[row_idx];
+        for i in extra {
+            let nf = free_spends[i].nullifier;
+            if !row.spent_nullifiers.contains(&nf) {
+                row.spent_nullifiers.push(nf);
+            }
+        }
+        row.fee = Some(fee);
+    }
+}
+
+/// Chronological bounds for every undated row in `entries`, from dated rows
+/// (`created_at_ms > 0`) and the wallet's `notes`.
+///
+/// `core_legs` names rows whose timestamp came from a Core transaction rather
+/// than Platform execution: a Core asset lock (`ShieldFromAssetLock`) can be
+/// applied later (`resume_shield`), so its time is a valid lower bound only; a
+/// Core asset unlock (`Withdrawal`) confirms at or after Platform execution,
+/// so its time is a valid upper bound only.
+pub(crate) fn bounds_of(
+    entries: &[ShieldedActivityEntry],
+    notes: &[ShieldedNote],
+    core_legs: &HashMap<[u8; 32], Txid>,
+) -> HashMap<[u8; 32], TimeBound> {
+    if !entries.iter().any(scanned) {
+        return HashMap::new();
+    }
+    let by_cmx: HashMap<[u8; 32], &ShieldedNote> = notes.iter().map(|n| (n.cmx, n)).collect();
+    let by_nullifier: HashMap<[u8; 32], &ShieldedNote> =
+        notes.iter().map(|n| (n.nullifier, n)).collect();
+
+    let mut note_created_at: HashMap<[u8; 32], u64> = HashMap::new();
+    let mut note_spent_at: HashMap<[u8; 32], u64> = HashMap::new();
+    let mut lower_anchors: Vec<(u64, u64)> = Vec::new();
+    let mut upper_anchors: Vec<(u64, u64)> = Vec::new();
+
+    for e in entries.iter().filter(|e| !scanned(e)) {
+        let t = e.created_at_ms / 1000;
+        if t == 0 {
+            continue;
+        }
+        let from_core = core_legs.contains_key(&e.id);
+        let valid_lower = !(from_core && e.kind == Kind::Withdrawal);
+        let valid_upper = !(from_core && e.kind == Kind::ShieldFromAssetLock);
+
+        for c in &e.note_cmxs {
+            if let Some(n) = by_cmx.get(c) {
+                if valid_lower {
+                    note_created_at
+                        .entry(n.nullifier)
+                        .and_modify(|prev| *prev = (*prev).min(t))
+                        .or_insert(t);
+                    lower_anchors.push((n.position, t));
+                }
+                if valid_upper {
+                    upper_anchors.push((n.position, t));
+                }
+            }
+        }
+        if let Some(pos) = e.min_note_position {
+            if valid_lower {
+                lower_anchors.push((pos, t));
+            }
+            if valid_upper {
+                upper_anchors.push((pos, t));
+            }
+        }
+        if valid_upper {
+            for nf in &e.spent_nullifiers {
+                note_spent_at
+                    .entry(*nf)
+                    .and_modify(|prev| *prev = (*prev).min(t))
+                    .or_insert(t);
+            }
+        }
+    }
+
+    if note_created_at.is_empty()
+        && note_spent_at.is_empty()
+        && lower_anchors.is_empty()
+        && upper_anchors.is_empty()
+    {
+        return HashMap::new();
+    }
+
+    lower_anchors.sort_unstable_by_key(|&(pos, _)| pos);
+    let mut prefix_max: Vec<u64> = Vec::with_capacity(lower_anchors.len());
+    let mut running_max = 0u64;
+    for &(_, t) in &lower_anchors {
+        running_max = running_max.max(t);
+        prefix_max.push(running_max);
+    }
+
+    upper_anchors.sort_unstable_by_key(|&(pos, _)| pos);
+    let mut suffix_min: Vec<u64> = vec![0; upper_anchors.len()];
+    let mut running_min = u64::MAX;
+    for (i, &(_, t)) in upper_anchors.iter().enumerate().rev() {
+        running_min = running_min.min(t);
+        suffix_min[i] = running_min;
+    }
+
+    let bump_max = |slot: &mut Option<u64>, t: u64| {
+        *slot = Some(slot.map_or(t, |prev| prev.max(t)));
+    };
+    let bump_min = |slot: &mut Option<u64>, t: u64| {
+        *slot = Some(slot.map_or(t, |prev| prev.min(t)));
+    };
+
+    let mut bounds = HashMap::new();
+    for e in entries.iter().filter(|e| scanned(e)) {
+        let mut not_before: Option<u64> = None;
+        let mut not_after: Option<u64> = None;
+
+        for nf in &e.spent_nullifiers {
+            if let Some(&t) = note_created_at.get(nf) {
+                bump_max(&mut not_before, t);
+            }
+            if let Some(n) = by_nullifier.get(nf) {
+                let idx = lower_anchors.partition_point(|&(pos, _)| pos <= n.position);
+                if idx > 0 {
+                    bump_max(&mut not_before, prefix_max[idx - 1]);
+                }
+            }
+        }
+
+        let own_positions: Vec<u64> = e
+            .note_cmxs
+            .iter()
+            .filter_map(|c| by_cmx.get(c).map(|n| n.position))
+            .collect();
+        if let Some(min_pos) = own_positions
+            .iter()
+            .copied()
+            .chain(e.min_note_position)
+            .min()
+        {
+            let idx = lower_anchors.partition_point(|&(pos, _)| pos < min_pos);
+            if idx > 0 {
+                bump_max(&mut not_before, prefix_max[idx - 1]);
+            }
+        }
+
+        for c in &e.note_cmxs {
+            if let Some(n) = by_cmx.get(c)
+                && let Some(&t) = note_spent_at.get(&n.nullifier)
+            {
+                bump_min(&mut not_after, t);
+            }
+        }
+        if let Some(max_pos) = own_positions
+            .iter()
+            .copied()
+            .chain(e.min_note_position)
+            .max()
+        {
+            let idx = upper_anchors.partition_point(|&(pos, _)| pos <= max_pos);
+            if idx < upper_anchors.len() {
+                bump_min(&mut not_after, suffix_min[idx]);
+            }
+        }
+
+        if let (Some(b), Some(a)) = (not_before, not_after)
+            && b > a
+        {
+            not_before = Some(a);
+            not_after = Some(b);
+        }
+        if not_before.is_some() || not_after.is_some() {
+            bounds.insert(
+                e.id,
+                TimeBound {
+                    not_before,
+                    not_after,
+                },
+            );
+        }
+    }
+    bounds
 }
 
 /// Every `size`-element subset of `0..n`, in lexicographic order.

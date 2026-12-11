@@ -466,18 +466,18 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
+  const ctx = useRowContext(network);
   const pages = recent.data?.pages;
   const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
-  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);
+  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
   const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
   useEffect(() => {
     if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
-  const ctx = useRowContext(network);
   const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };

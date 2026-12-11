@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -222,5 +222,91 @@ describe("date filter", () => {
 
   it("takes last December in January", () => {
     expect(dateRange("lastMonth", new Date(2027, 0, 15))).toEqual({ dateFrom: s(new Date(2026, 11, 1)), dateTo: s(new Date(2027, 0, 1)) });
+  });
+});
+
+describe("bounded undated history rows", () => {
+  const sec = (y: number, m: number, d: number, h = 12, min = 0) => Math.floor(new Date(y, m, d, h, min).getTime() / 1000);
+  const now = new Date(2026, 11, 10, 12, 0); // Dec 10, 2026
+  const row = (id: string, timestamp: number | null, bounds?: { notBefore?: number; notAfter?: number }): any => ({
+    txid: id,
+    recordIndex: 0,
+    txType: "sendToAddress",
+    category: "sent",
+    amount: -1000,
+    status: { kind: "confirmed", confirmations: 1, instantLocked: false, chainLocked: false, maturesIn: null },
+    timestamp,
+    blockHeight: null,
+    fee: null,
+    address: null,
+    label: null,
+    countsTowardBalance: false,
+    involvesWatchOnly: false,
+    ...bounds,
+  });
+
+  it("places an on-or-after row above its earliest possible day", () => {
+    const nov24 = sec(2026, 10, 24, 16, 0);
+    const nov1 = sec(2026, 10, 1, 11, 1);
+    const rows = [
+      row("sent", null, { notBefore: nov24 }),
+      row("shield2", nov24),
+      row("shield1", nov1),
+    ];
+    const buckets = groupHistoryRows(rows, now);
+    expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
+      ["after", "On or after November 24, 2026", ["sent"]],
+      ["day", "November 24, 2026", ["shield2"]],
+      ["day", "November 1, 2026", ["shield1"]],
+    ]);
+  });
+
+  it("places between, before, same-day, today-after, and unbounded buckets in chronological order", () => {
+    const dec10 = sec(2026, 11, 10, 9, 0);
+    const nov24 = sec(2026, 10, 24, 16, 0);
+    const nov1a = sec(2026, 10, 1, 11, 1);
+    const nov1b = sec(2026, 10, 1, 11, 5);
+    const rows = [
+      row("afterToday", null, { notBefore: dec10 }),
+      row("todayTx", dec10),
+      row("nov24Tx", nov24),
+      row("midRange", null, { notBefore: nov1b, notAfter: nov24 }),
+      row("nov1Tx", nov1b),
+      row("sameDay", null, { notBefore: nov1a, notAfter: nov1b }),
+      row("beforeNov1", null, { notAfter: nov1a }),
+      row("unbounded", null),
+    ];
+    const buckets = groupHistoryRows(rows, now);
+    expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
+      ["day", "Today", ["afterToday", "todayTx"]],
+      ["day", "November 24, 2026", ["nov24Tx"]],
+      ["between", "November 1 – November 24, 2026", ["midRange"]],
+      ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
+      ["before", "On or before November 1, 2026", ["beforeNov1"]],
+      ["undated", "Undated", ["unbounded"]],
+    ]);
+  });
+
+  it("includes both years on a cross-year between heading", () => {
+    const b = groupHistoryRows([row("x", null, { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) })], new Date(2027, 0, 10))[0];
+    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("December 28, 2026 – January 3, 2027");
+  });
+
+  it("formats honest detail captions for bounded undated rows", () => {
+    const nov1a = sec(2026, 10, 1, 11, 1);
+    const nov1b = sec(2026, 10, 1, 11, 5);
+    const nov24 = sec(2026, 10, 24, 16, 0);
+    expect(detailBoundDate({ notBefore: nov24 }, "en-US")).toBe(`After ${detailDate(new Date(nov24 * 1000), "en-US")}`);
+    expect(detailBoundDate({ notAfter: nov1a }, "en-US")).toBe(`Before ${detailDate(new Date(nov1a * 1000), "en-US")}`);
+    expect(detailBoundDate({ notBefore: nov1a, notAfter: nov24 }, "en-US")).toBe(`${detailDate(new Date(nov1a * 1000), "en-US")} – ${detailDate(new Date(nov24 * 1000), "en-US")}`);
+    expect(detailBoundDate({ notBefore: nov1a, notAfter: nov1b }, "en-US")).toContain("Nov 1, 2026");
+    expect(detailBoundDate({}, "en-US")).toBeNull();
+  });
+
+  it("firstShownRows keeps bounded rows in chronological order alongside dated rows", () => {
+    const nov24 = sec(2026, 10, 24, 16, 0);
+    const nov1 = sec(2026, 10, 1, 11, 1);
+    const rows = [row("sent", null, { notBefore: nov24 }), row("s2", nov24), row("s1", nov1)];
+    expect(firstShownRows(rows, 2, now).map((r) => r.txid)).toEqual(["sent", "s2"]);
   });
 });

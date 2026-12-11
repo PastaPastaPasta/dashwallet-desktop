@@ -952,6 +952,14 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_txid: Option<String>,
+    /// Earliest possible time (UNIX seconds) for an undated scan-derived row.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<u64>,
+    /// Latest possible time (UNIX seconds) for an undated scan-derived row.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<u64>,
 }
 
 impl From<engine::ShieldedActivity> for ShieldedActivity {
@@ -970,6 +978,8 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             contact,
             refusal,
             core_txid,
+            not_before,
+            not_after,
         } = a;
         ShieldedActivity {
             id,
@@ -987,6 +997,8 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             contact: contact.map(Into::into),
             refusal: refusal.map(Into::into),
             core_txid,
+            not_before,
+            not_after,
         }
     }
 }
