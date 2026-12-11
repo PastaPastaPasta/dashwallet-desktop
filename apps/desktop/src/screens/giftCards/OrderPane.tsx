@@ -1274,7 +1274,12 @@ function CardsRelayOrderPane({
     (details.order.status === "rejected" ||
       (details.order.status === "unpaid" && Date.now() >= details.order.expiresAt * 1000));
   const deleteOrder = async () => {
-    await b.cardsrelayGiftCardDeleteOrder(walletId, orderId);
+    try {
+      await b.cardsrelayGiftCardDeleteOrder(walletId, orderId);
+    } catch (e) {
+      void client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", walletId] });
+      throw e;
+    }
     recentSends.delete(sendKey);
     client.setQueryData<CardsRelayOrder[]>(
       ["cardsrelayGiftCards", walletId, "orders"],

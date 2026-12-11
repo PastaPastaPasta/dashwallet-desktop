@@ -36,6 +36,9 @@ const QUOTE_MARGIN_SECS: u64 = 60;
 /// refund address, this wallet's, so the cards it can still issue are
 /// issued by then; a refund it still owes reaches the wallet either way.
 const SETTLED_SECS: u64 = 7 * 24 * 3600;
+/// CardsRelay honours a payment that arrives this long after the order,
+/// even once its quote has expired.
+const LATE_PAYMENT_SECS: u64 = 24 * 3600;
 const MAX_TEXT: usize = 256;
 const BARCODE_FORMATS: &[&str] = &["code128", "code128a", "itf", "code39", "pdf417", "ean13", "upca", "qr"];
 
@@ -360,15 +363,17 @@ impl OrderResponse {
         }
     }
 
-    /// CardsRelay holds no payment for the order: it still awaits one, or
-    /// its quote ran out or was cancelled with nothing paid.
-    fn nothing_received(&self) -> bool {
+    /// CardsRelay holds no payment for the order and will take none: it
+    /// still awaits one, was cancelled, or expired longer ago than a late
+    /// payment is honoured.
+    fn nothing_received(&self, created_at: u64) -> bool {
         match order_status(&self.status) {
             CardsRelayOrderStatus::Unpaid => true,
-            CardsRelayOrderStatus::Rejected => matches!(
-                order_reason(self.reason.as_deref()),
-                Some(CardsRelayOrderReason::QuoteExpired | CardsRelayOrderReason::Cancelled)
-            ),
+            CardsRelayOrderStatus::Rejected => match order_reason(self.reason.as_deref()) {
+                Some(CardsRelayOrderReason::Cancelled) => true,
+                Some(CardsRelayOrderReason::QuoteExpired) => now().saturating_sub(created_at) > LATE_PAYMENT_SECS,
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -812,7 +817,7 @@ pub(super) async fn cardsrelay_order_details(
     let status = order_status(&data.status);
     let reason = order_reason(data.reason.as_deref());
     let network = context.session.network().core_network();
-    let mut first_invoice = if stored.view.invoice.is_none()
+    let first_invoice = if stored.view.invoice.is_none()
         && matches!(status, CardsRelayOrderStatus::Unpaid)
         && state.gift_cards.quote_deadline(&key).is_some()
     {
@@ -831,8 +836,8 @@ pub(super) async fn cardsrelay_order_details(
         if first_invoice.is_some() {
             updated.view.invoice = first_invoice.clone();
         }
-        if context.save_order(&updated).await.is_err() {
-            first_invoice = None;
+        if context.save_order(&updated).await.is_err() && first_invoice.is_some() {
+            return Err(fail("Could not save the CardsRelay invoice. Try again."));
         }
     }
     context.check()?;
@@ -914,7 +919,18 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
         context.check_owner(&stored).await?;
     } else {
         let data = context.provider_order(&stored).await?;
-        if !data.nothing_received() && !data.finished(stored.view.created_at) {
+        let status = order_status(&data.status);
+        let reason = order_reason(data.reason.as_deref());
+        if stored.view.status != status || stored.view.reason != reason {
+            if !matches!(status, CardsRelayOrderStatus::Unknown) {
+                let mut updated = stored.clone();
+                updated.view.status = status;
+                updated.view.reason = reason;
+                let _ = context.save_order(&updated).await;
+            }
+            return Err(fail("CardsRelay updated this order. Check it before deleting."));
+        }
+        if !data.nothing_received(stored.view.created_at) && !data.finished(stored.view.created_at) {
             return Err(fail(
                 "CardsRelay received a payment for this order. Delete it once it is complete or refunded.",
             ));
