@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
 // pages with back (the top bar's and the system's, through history), bottom sheets, and the flows
@@ -221,4 +221,14 @@ test("where screenshots cannot be blocked, a phone says so on the phrase steps o
   await page.getByTestId("onboarding-restore").tap();
   await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
   await expect(page.getByTestId("protection-unavailable")).toContainText("iOS cannot block screenshots");
+});
+
+test("search fields take addresses as typed: no capitals, corrections or spell-check on a phone", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  const search = page.locator('input[type="search"]').first();
+  await search.tap();
+  await expect(search).toHaveAttribute("autocapitalize", "off");
+  await expect(search).toHaveAttribute("autocorrect", "off");
+  await expect(search).toHaveAttribute("spellcheck", "false");
 });
