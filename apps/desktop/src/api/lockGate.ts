@@ -233,6 +233,7 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "lock",
   "unlock",
   "unlockMixingOnly",
+  "deviceUnlockStatus",
   "lastLockReport",
   "leases",
   "dispatchStatus",

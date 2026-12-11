@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
+import { device } from "../../app/device";
 import { useUi } from "../../app/ui";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
@@ -40,6 +41,9 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
     return onReceived((batch) => {
       const toast = receivedToast(batch, walletId, names, shown);
       showToast(toast.text, undefined, toast.discreet);
+      // A payment in the background is announced by the shell (dw-app shell::notices); the OS
+      // asks for that permission here, at the first payment seen in the app, not at launch.
+      void device.notifications(true);
     });
   }, [shown, locked, walletId, names]);
   return null;

@@ -459,12 +459,18 @@ commands! {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        if crate::api::vault::device_protected(&state, &session).await {
+            return Err(AppError::app(
+                AppCode::DeviceProtectedBackup,
+                "a device-protected wallet's backup would open only on this device",
+            ));
+        }
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
-        Ok(session
-            .backup_wallet(id, dest, passphrase)
-            .await?
-            .into())
+        let summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
+        #[cfg(mobile)]
+        share_written(&state, &summary.path).await;
+        Ok(summary)
     }
 
     /// Restores the wallets of a `.dwbackup`: verifies it, stores each
@@ -651,10 +657,35 @@ commands! {
         let session = state.session().await?;
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
-        Ok(session
+        #[cfg(mobile)]
+        let written = dest.clone();
+        let report = session
             .export_for_core(id, format.into(), dest, grant_id)
             .await?
-            .into())
+            .into();
+        #[cfg(mobile)]
+        share_written(&state, &written.to_string_lossy()).await;
+        Ok(report)
+    }
+}
+
+/// On a phone the backup directory is inside the app, out of the user's
+/// reach: a file written there is also handed to the share sheet, so the
+/// user keeps a copy where they choose. Cancelling it keeps the file in the
+/// app's own backups; a share that fails is logged, the export stands.
+#[cfg(mobile)]
+async fn share_written(state: &crate::state::AppState, path: &str) {
+    let path = std::path::PathBuf::from(path);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let data = match tauri::async_runtime::spawn_blocking(move || std::fs::read(path)).await {
+        Ok(Ok(data)) => data,
+        _ => return eprintln!("dw-app: the written export could not be read to share"),
+    };
+    if let Err(e) = crate::api::device::share_file(state, &name, &data).await {
+        eprintln!("dw-app: share of the export: {}", e.code_str());
     }
 }
 

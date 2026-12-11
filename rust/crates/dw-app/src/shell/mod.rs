@@ -13,7 +13,10 @@
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod appimage;
 pub mod camera;
+pub mod device;
 pub mod files;
+#[cfg(target_os = "ios")]
+pub mod ios;
 pub mod links;
 #[cfg(desktop)]
 pub mod menu;
@@ -21,6 +24,8 @@ pub mod menu;
 pub mod mobile;
 #[cfg(desktop)]
 pub mod native;
+#[cfg_attr(desktop, allow(dead_code))]
+pub mod notices;
 #[cfg(desktop)]
 pub mod quit;
 pub mod sleep;
@@ -160,6 +165,12 @@ pub struct Shell {
     choose: Mutex<Option<files::ChooseFn>>,
     /// A file dialog is open: a second is refused, not stacked (U-05 D31).
     choosing: AtomicBool,
+    /// The phone's native calls (`shell::mobile`); none on the desktop.
+    native: std::sync::OnceLock<Arc<dyn device::NativeDevice>>,
+    /// Sends a command to the renderer ([`Shell::command`]); set by the shell that has one.
+    emitter: std::sync::OnceLock<Box<dyn Fn(ShellEvent) + Send + Sync>>,
+    /// Commands that came before the renderer took its first links.
+    deferred: Mutex<Option<Vec<ShellCommand>>>,
     /// The self-test's link trace (`--selftest-link-trace`), behind a lock:
     /// lines come from concurrent commands and native callbacks.
     trace: Option<Mutex<PathBuf>>,
@@ -173,6 +184,9 @@ impl Shell {
             protect: Mutex::default(),
             choose: Mutex::default(),
             choosing: AtomicBool::new(false),
+            native: std::sync::OnceLock::new(),
+            emitter: std::sync::OnceLock::new(),
+            deferred: Mutex::new(Some(Vec::new())),
             trace: trace.map(Mutex::new),
         }
     }
@@ -209,6 +223,55 @@ impl Shell {
             Some(reply) => reply
                 .await
                 .unwrap_or_else(|_| Err("the main thread did not run the change".to_owned())),
+        }
+    }
+
+    /// Installs the phone's native calls, once.
+    pub fn set_native(&self, native: Arc<dyn device::NativeDevice>) {
+        let _ = self.native.set(native);
+    }
+
+    /// The device's facts and calls: the native ones, or the desktop's.
+    pub fn device(&self) -> Arc<dyn device::NativeDevice> {
+        self.native
+            .get()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(device::Desktop))
+    }
+
+    /// How [`Shell::command`] reaches the renderer.
+    pub fn set_emitter(&self, emit: Box<dyn Fn(ShellEvent) + Send + Sync>) {
+        let _ = self.emitter.set(emit);
+    }
+
+    /// Sends `command` to the renderer (a launcher shortcut), or keeps it
+    /// until the renderer has started: its first `take_links`.
+    pub fn command(&self, command: ShellCommand) {
+        if let Some(waiting) = self
+            .deferred
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            waiting.push(command);
+            return;
+        }
+        if let Some(emit) = self.emitter.get() {
+            emit(ShellEvent::Command { command });
+        }
+    }
+
+    /// The renderer took its links: it listens now. Sends what waited.
+    pub fn renderer_ready(&self) {
+        let waiting = self
+            .deferred
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let (Some(waiting), Some(emit)) = (waiting, self.emitter.get()) {
+            for command in waiting {
+                emit(ShellEvent::Command { command });
+            }
         }
     }
 
@@ -321,34 +384,42 @@ pub fn emit<R: Runtime>(app: &AppHandle<R>, event: ShellEvent) {
 /// From any other thread Tauri only queues the change; on the main thread
 /// it applies it at once and returns its result, so the change runs there
 /// and the answer comes back once it is in effect. Linux has no content
-/// protection (D15): nothing to apply, the answer is immediate.
+/// protection (D15): nothing to apply, the answer is immediate. A phone
+/// applies it through tauri-plugin-dw-device (`shell::mobile::protect`).
 pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
     let Some(shell) = shell(app) else { return };
     let app = app.clone();
     shell.on_protect(Box::new(move |on| {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        // Tauri's content protection does nothing on Linux, Android or iOS.
-        if cfg!(any(target_os = "linux", mobile)) {
-            let platform = if cfg!(mobile) { "this device" } else { "Linux" };
+        // A phone: tauri-plugin-dw-device (Android's FLAG_SECURE, iOS's
+        // cover); the call waits for the main thread, so not on it.
+        #[cfg(mobile)]
+        {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(mobile::protect(&app, on));
+            });
+        }
+        // Tauri's content protection does nothing on Linux.
+        #[cfg(desktop)]
+        if cfg!(target_os = "linux") {
             let _ = tx.send(if on {
-                Err(format!(
-                    "unsupported: screen-capture protection is not available on {platform}"
-                ))
+                Err("unsupported: screen-capture protection is not available on Linux".to_owned())
             } else {
                 Ok(())
             });
-            return rx;
+        } else {
+            let handle = app.clone();
+            // Not run (the event loop is gone): `tx` is dropped with the closure
+            // and `Shell::protect` answers with an error.
+            let _ = app.run_on_main_thread(move || {
+                let applied = match handle.get_webview_window("main") {
+                    Some(window) => window.set_content_protected(on).map_err(|e| e.to_string()),
+                    None => Err("no main window".to_owned()),
+                };
+                let _ = tx.send(applied);
+            });
         }
-        let handle = app.clone();
-        // Not run (the event loop is gone): `tx` is dropped with the closure
-        // and `Shell::protect` answers with an error.
-        let _ = app.run_on_main_thread(move || {
-            let applied = match handle.get_webview_window("main") {
-                Some(window) => window.set_content_protected(on).map_err(|e| e.to_string()),
-                None => Err("no main window".to_owned()),
-            };
-            let _ = tx.send(applied);
-        });
         rx
     }));
 }

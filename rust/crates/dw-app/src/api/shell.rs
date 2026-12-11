@@ -24,7 +24,10 @@ commands! {
     #[facade()]
     fn take_links(state, network: String) -> Vec<LinkRoute> {
         let session = state.session().await.ok();
-        state.shell.inbox.take(session, &network).await
+        let links = state.shell.inbox.take(session, &network).await;
+        // The renderer listens now: launcher shortcuts that waited go to it.
+        state.shell.renderer_ready();
+        links
     }
 
     /// Where `text` leads, for File ▸ Open URI… (QT-019): the routing and

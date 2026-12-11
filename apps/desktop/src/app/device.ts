@@ -3,9 +3,18 @@
 // primitives ask here and never sniff the platform themselves; every call is a no-op where the
 // device lacks it, so a desktop window needs no branch.
 //
-// The native shell supplies the facts and the calls through `installDeviceBridge` (a Tauri command
-// and plugins on Android and iOS). Until it does, the facts come from the web view itself, and the
-// fixture build can pretend to be a phone with `?device=ios` or `?device=android`.
+// Inside the app the native shell answers: `installNativeDevice` (at boot) reads dw-app's
+// `device_info` and routes each call to its `device_*` command (rust/crates/dw-app/src/api/device.rs,
+// backed on a phone by the official Tauri plugins and tauri-plugin-dw-device). Before that, and in a
+// browser, the facts come from the web view itself, and the fixture build can pretend to be a phone
+// with `?device=ios` or `?device=android`.
+//
+// Adding a call: a `device_*` command in dw-app, an optional method on `DeviceBridge`, its native
+// wiring in `nativeBridge`, and a no-op-safe wrapper on `device`.
+
+import { invoke } from "@tauri-apps/api/core";
+import * as cmd from "../api/generated/commands";
+import type { DeviceInfo as NativeInfo } from "../api/generated/types";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
@@ -19,7 +28,8 @@ export interface DeviceCapabilities {
   share: boolean;
   /** A live camera QR scanner the OS provides (otherwise the web camera sheet is used). */
   nativeScan: boolean;
-  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet. */
+  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet (the vault's
+   * biometric unlock, docs/design/MOBILE-UNLOCK.md; the key never reaches the renderer). */
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
@@ -33,6 +43,12 @@ export interface DeviceCapabilities {
   launchAtLogin: boolean;
   /** The app downloads and installs its own updates (an app store updates a phone's). */
   selfUpdate: boolean;
+  /** A shown secret is really kept out of screenshots, recordings and the app switcher. */
+  screenProtection: boolean;
+  /** The OS can show the app's notifications (`notifications`, `notify`). */
+  notifications: boolean;
+  /** `openMaps` opens the OS maps app. */
+  maps: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -50,7 +66,11 @@ export interface ShareContent {
   title?: string;
   text?: string;
   url?: string;
+  /** A file (a CSV, a QR image); the native share sheet only. */
+  file?: { name: string; mimeType: string; dataBase64: string };
 }
+
+export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /** What the native shell supplies. Every call may reject; callers treat that as "not done". */
 export interface DeviceBridge {
@@ -63,16 +83,9 @@ export interface DeviceBridge {
   pasteText?(): Promise<string>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
-  /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
-   * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
-  biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
-  /** Whether a passphrase is kept for the wallet (no prompt). */
-  hasBiometricPassphrase?(walletId: string): Promise<boolean>;
-  /** Keeps the wallet's passphrase in the OS keystore behind the biometric prompt; `false` when the
-   * user cancelled the prompt. */
-  storeBiometricPassphrase?(walletId: string, passphrase: string): Promise<boolean>;
-  /** Deletes the kept passphrase; nothing kept is fine. */
-  removeBiometricPassphrase?(walletId: string): Promise<void>;
+  openMaps?(query: string): Promise<void>;
+  notifications?(ask: boolean): Promise<NotificationPermission>;
+  notify?(title: string, body: string): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -109,7 +122,42 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       fileManager: !mobile,
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
+      screenProtection: false,
+      notifications: false,
+      maps: false,
     },
+  };
+}
+
+/** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
+export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
+  // The shell does not report these two: the web view's own facts stand.
+  const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
+  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+}
+
+/** The calls dw-app's `device_*` commands make. */
+export function nativeBridge(info: DeviceInfo): DeviceBridge {
+  return {
+    info,
+    haptic: (kind) => cmd.deviceHaptic(kind).then(() => undefined),
+    share: (content) => cmd.deviceShare(content),
+    // The official plugin keeps its Rust handle private: its own commands (capabilities/mobile.json).
+    scan: async () => {
+      const granted = await invoke<{ camera: string }>("plugin:barcode-scanner|request_permissions");
+      if (granted.camera !== "granted") return null;
+      try {
+        const read = await invoke<{ content: string }>("plugin:barcode-scanner|scan", { formats: ["QR_CODE"], windowed: false });
+        return [read.content];
+      } catch (e) {
+        if (String(e).toLowerCase().includes("cancel")) return null;
+        throw e;
+      }
+    },
+    statusBar: (style) => cmd.deviceSetStatusBar(style).then(() => undefined),
+    openMaps: (query) => cmd.deviceOpenMaps(query).then(() => undefined),
+    notifications: (ask) => cmd.deviceNotifications(ask),
+    notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
   };
 }
 
@@ -122,6 +170,17 @@ let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, n
 export function installDeviceBridge(next: DeviceBridge) {
   bridge = next;
   if (typeof document !== "undefined") document.documentElement.dataset.os = next.info.os;
+}
+
+/** Inside the app: asks dw-app what this device is and routes `device.*` to it. Outside (the
+ * fixture build, a browser) the web view's facts stay. A shell that cannot answer leaves them too. */
+export async function installNativeDevice(inApp: boolean): Promise<void> {
+  if (!inApp) return;
+  try {
+    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), nav)));
+  } catch (e) {
+    console.warn("device_info failed; using the web view's facts", e);
+  }
 }
 
 export const device = {
@@ -138,6 +197,10 @@ export const device = {
     } catch {
       // A web view may refuse vibration: the feel is optional.
     }
+  },
+  /** Feedback after a copy to the clipboard: a light tap (Android 13+ also shows its own notice). */
+  copied() {
+    device.haptic("light");
   },
   /** The OS share sheet; `false` when there is none, so the caller falls back to Copy. */
   async share(content: ShareContent): Promise<boolean> {
@@ -169,23 +232,31 @@ export const device = {
     }
     void bridge.statusBar?.(style).catch(() => undefined);
   },
-  /** The wallet's passphrase from the OS keystore behind the biometric prompt; `null` where there
-   * is none, or the user cancelled. */
-  async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
-    return bridge.biometricPassphrase(walletId, reason).catch(() => null);
-  },
-  /** Turning the biometric unlock on and off for a wallet (Settings ▸ Security); `null` where the
-   * device or its shell has no keystore for it. */
-  get biometricKeystore(): { has(walletId: string): Promise<boolean>; store(walletId: string, passphrase: string): Promise<boolean>; remove(walletId: string): Promise<void> } | null {
-    const b = bridge;
-    if (!b.info.capabilities.biometrics || !b.hasBiometricPassphrase || !b.storeBiometricPassphrase || !b.removeBiometricPassphrase) return null;
-    return { has: (w) => b.hasBiometricPassphrase!(w), store: (w, p) => b.storeBiometricPassphrase!(w, p), remove: (w) => b.removeBiometricPassphrase!(w) };
-  },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
     return bridge.scan().catch(() => null);
+  },
+  /** Opens the OS maps app at an address or `lat,lon`; `false` where there is none. */
+  async openMaps(query: string): Promise<boolean> {
+    if (!bridge.info.capabilities.maps || !bridge.openMaps) return false;
+    return bridge.openMaps(query).then(
+      () => true,
+      () => false,
+    );
+  },
+  /** Whether the OS shows notifications; with `ask`, asks the user once. "denied" where there are none. */
+  async notifications(ask = false): Promise<NotificationPermission> {
+    if (!bridge.info.capabilities.notifications || !bridge.notifications) return "denied";
+    return bridge.notifications(ask).catch(() => "denied" as const);
+  },
+  /** Shows an OS notification; nothing where there are none or they are not allowed. */
+  async notify(title: string, body: string): Promise<boolean> {
+    if (!bridge.info.capabilities.notifications || !bridge.notify) return false;
+    return bridge.notify(title, body).then(
+      () => true,
+      () => false,
+    );
   },
 };
 

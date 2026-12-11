@@ -23,6 +23,7 @@ import { BackendContext, cachedPlatformOff } from "./api/queries";
 import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
+import { installNativeDevice } from "./app/device";
 import { installDropGuard } from "./app/dropGuard";
 import { installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
@@ -30,7 +31,7 @@ import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
-import { device, installDeviceBridge } from "./app/device";
+import { device } from "./app/device";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -105,6 +106,8 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
 
 async function boot() {
   const { backend, fixturePassphrase } = await connect();
+  // The device's facts before anything reads them (layout, back, copy).
+  await installNativeDevice(inTauri());
   const launch = await backend.launchInfo();
   milestones.launchInfo = performance.now();
   await loadPrefs(backend, launch);
@@ -119,19 +122,15 @@ async function boot() {
   const lockGuard = startVaultLockGuard(backend, client);
   readPlatformOffFrom(() => cachedPlatformOff(client));
   if (fixturePassphrase !== null) exposeSelftest(backend, client, fixturePassphrase);
-  // The fixture's stand-in for the OS keystore behind Face ID or the fingerprint (`?biometrics=1`).
-  if (fixturePassphrase !== null && device.info.capabilities.biometrics) {
-    const kept = new Set<string>();
-    installDeviceBridge({
-      info: device.info,
-      biometricPassphrase: async () => fixturePassphrase,
-      hasBiometricPassphrase: async (walletId) => kept.has(walletId),
-      storeBiometricPassphrase: async (walletId) => {
-        kept.add(walletId);
-        return true;
-      },
-      removeBiometricPassphrase: async (walletId) => void kept.delete(walletId),
-    });
+  // The fixture's phone has its biometric unlock on (`?biometrics=1`), through the vault's own
+  // commands as on a phone; a scenario without an encrypted vault has none.
+  if (fixturePassphrase !== null && device.info.capabilities.biometrics && backend.enrollBiometricUnlock) {
+    try {
+      const grant = await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: fixturePassphrase });
+      await backend.enrollBiometricUnlock(grant.id);
+    } catch {
+      // Nothing to enrol in this scenario.
+    }
   }
 
   installDropGuard();

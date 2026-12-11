@@ -4,6 +4,7 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
+import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
@@ -14,7 +15,8 @@ import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
-  backedUp: (path: string) => `The backup was written to ${path}.`,
+  // A phone keeps the backup inside the app and hands a copy to the share sheet (dw-app `backup_wallet`).
+  backedUp: (path: string) => (device.info.capabilities.fileManager ? `The backup was written to ${path}.` : "The backup was saved in the app, and a copy went to where you chose to keep it."),
   backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */
@@ -39,7 +41,10 @@ export const FilesText = {
   invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
   invalidDescriptors: "Paste the whole output of listdescriptors true.",
   /** QT-109. */
-  exported: (keys: number, path: string) => `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`,
+  exported: (keys: number, path: string) =>
+    device.info.capabilities.fileManager
+      ? `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`
+      : `${keys} keys were exported to where you chose. Keep that file safe: it holds your private keys.`,
   exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
   /** D30: a lower count deletes files at once. */
   keepTitle: "Delete automatic backups?",

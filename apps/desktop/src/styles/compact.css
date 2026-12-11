@@ -5,10 +5,13 @@
    (`interactive-widget=resizes-content` in index.html). */
 
 [data-layout="compact"] {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  /* The one place safe areas are read. Android's web view may report env() as zero under its
+     edge-to-edge bars, so its shell sets --native-safe-* on <html> (tauri-plugin-dw-device);
+     iOS and browsers use env(). */
+  --safe-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--native-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--native-safe-right, env(safe-area-inset-right, 0px));
   /* Pages, cards and sheets take the phone's margins; every rule that reads these follows. */
   --dw-layout-page-padding-h: var(--dw-layout-compact-page-padding-h);
   --dw-layout-page-padding-top: var(--dw-space-s);
@@ -37,6 +40,17 @@
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  /* A long press selects nothing and opens no callout, as in a native app, except in fields and
+     what app.css makes selectable (addresses, ids). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:where([data-layout="compact"]) :where(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on

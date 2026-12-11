@@ -51,6 +51,15 @@ commands! {
         let data = ::base64::engine::general_purpose::STANDARD
             .decode(data)
             .map_err(|e| AppError::invalid_argument(format!("data: {e}")))?;
+        // A phone has no folder to save in: the share sheet takes the file
+        // (Save to Files or Drive, a message, …). The name stands for the path.
+        #[cfg(mobile)]
+        {
+            let _ = purpose;
+            let shared = crate::api::device::share_file(&state, &suggested_name, &data).await?;
+            return Ok(shared.then_some(suggested_name));
+        }
+        #[cfg_attr(mobile, allow(unreachable_code))]
         let Some(path) = choose(&state, purpose, true, Some(suggested_name)).await? else {
             return Ok(None);
         };

@@ -621,3 +621,67 @@ fn a_damaged_limit_on_an_enrolled_vault_can_be_set_again() {
             .is_err()
     );
 }
+
+/// A phone's biometric unlock of a passphrase vault (docs/design/MOBILE-UNLOCK.md):
+/// slot B's key unlocks, under slot B's rules, and never stands in for the passphrase.
+#[test]
+fn slot_b_unlocks_while_the_passphrase_is_fresh() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    assert_eq!(v.lock_state(), LockState::Locked);
+    assert_eq!(
+        v.unlock_quick(&[7; 32], UnlockScope::Full),
+        Err(VaultError::QuickUnlockUnavailable)
+    );
+    assert!(matches!(
+        v.unlock_quick(&[7; 5], UnlockScope::Full),
+        Err(VaultError::InvalidArgument(_))
+    ));
+    assert_eq!(v.lock_state(), LockState::Locked);
+    assert_eq!(v.status().failed_attempts, 0);
+
+    v.unlock_quick(&key, UnlockScope::MixingOnly).unwrap();
+    assert_eq!(v.lock_state(), LockState::UnlockedMixingOnly);
+    v.lock();
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    assert_eq!(v.lock_state(), LockState::Unlocked);
+
+    // Unlocked by slot B, the passphrase is still asked where it always is.
+    assert_eq!(
+        v.authorize(GrantPurpose::RevealSecret, Some(&wallet(1)), Credential::None)
+            .unwrap_err(),
+        VaultError::CredentialRequired
+    );
+    v.lock();
+
+    fx.clock.advance(PASSPHRASE_MAX_AGE_SECS + 1);
+    assert_eq!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::PassphraseStale)
+    );
+    assert_eq!(v.lock_state(), LockState::Locked);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    v.lock();
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    v.lock();
+
+    assert!(!v.remove_quick_unlock().unwrap().quick_unlock_enrolled);
+    assert_eq!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::QuickUnlockUnavailable)
+    );
+}
+
+#[test]
+fn slot_b_waits_out_the_passphrase_throttle() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    for _ in 0..3 {
+        assert!(v.unlock(b"wrong", UnlockScope::Full).is_err());
+    }
+    assert!(matches!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::Throttled { .. })
+    ));
+    assert_eq!(v.lock_state(), LockState::Locked);
+}
