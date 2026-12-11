@@ -2,7 +2,8 @@
 // input, and firing once.
 
 import { describe, expect, it } from "vitest";
-import { armedFor, AutoLockTimer, type AutoLockClock } from "./autoLock";
+import { armedFor, AutoLockTimer, defaultAutoLockSecs, LOCK_ON_LEAVE_SECS, type AutoLockClock } from "./autoLock";
+import { AUTO_LOCK_CHOICES, autoLockChoices } from "./security";
 
 function clock() {
   let now = 0;
@@ -122,5 +123,21 @@ describe("auto lock", () => {
     t.activity();
     expect(locks).toBe(1);
     expect(t.armed).toBe(false);
+  });
+});
+
+describe("a phone's Auto-Lock", () => {
+  it("starts at a minute on a phone and never on a computer", () => {
+    expect(defaultAutoLockSecs(true)).toBe(60);
+    expect(defaultAutoLockSecs(false)).toBeNull();
+  });
+
+  it("offers Immediately first and Never last on a phone; a computer's choices are as before", () => {
+    const phone = autoLockChoices(true).map((c) => c.secs);
+    expect(phone[0]).toBe(LOCK_ON_LEAVE_SECS);
+    expect(phone.at(-1)).toBeNull();
+    expect(phone).toEqual([LOCK_ON_LEAVE_SECS, 60, 300, 3600, 86_400, null]);
+    expect(autoLockChoices(false)).toBe(AUTO_LOCK_CHOICES);
+    expect(autoLockChoices(true)[0].label).toBe("Immediately");
   });
 });

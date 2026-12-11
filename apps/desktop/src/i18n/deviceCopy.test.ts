@@ -106,6 +106,7 @@ describe("the catalogs", () => {
     "settings.about.backups": "About lists the folders only with capabilities.fileManager",
     "settings.about.copyBackups": "About lists the folders only with capabilities.fileManager",
     "lock.biometric.touchId": "named only on an iPhone whose biometrics are Touch ID (LockScreen picks by os and kind)",
+    "lock.method.touchId": "named only on an iPhone whose biometrics are Touch ID (unlockMethod picks by os and kind)",
     "settings.updates.unavailable.moveToApplications": "macOS disk images only",
     "components.camera.deniedMac": "macOS only (CameraScanSheet picks by device.info.os)",
     "components.camera.deniedWindows": "Windows only (CameraScanSheet picks by device.info.os)",

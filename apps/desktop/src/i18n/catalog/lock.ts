@@ -5,7 +5,7 @@ export const lock = {
   prompt: "Enter your passphrase to unlock your wallet.",
   passphrase: "Passphrase",
   mixingOnly: "For mixing only",
-  mixingContinues: "Locked, mixing continues. The wallet locks fully when mixing finishes or stops.",
+  mixingContinues: "Mixing continues while locked.",
   unlock: "Unlock",
   unlocking: "Unlocking…",
   showPassphrase: "Show passphrase",
@@ -19,6 +19,16 @@ export const lock = {
     generic: "Unlock with biometrics",
     /** What the OS prompt says it is for. */
     reason: "Unlock your Dash wallet",
+  },
+  /** The phone's unlock method inside a sentence, as the OS names it. */
+  method: {
+    faceId: "Face ID",
+    touchId: "Touch ID",
+    face: "face unlock",
+    fingerprint: "your fingerprint",
+    biometrics: "your fingerprint or face",
+    passcode: "your passcode",
+    screenLock: "your screen lock",
   },
   forgot: "Forgot passphrase?",
   quickReceive: {
@@ -42,18 +52,28 @@ export const lock = {
   },
   disabled: "Too many incorrect attempts. Restore the wallet with your recovery phrase to set a new passphrase.",
   attemptsRemaining: { one: "{count} attempt remaining", other: "{count} attempts remaining" },
-  wrongPassphrase: "The passphrase entered for the wallet decryption was incorrect.",
+  wrongPassphrase: "Wrong passphrase.",
   passphraseRequired: "Enter your wallet passphrase.",
-  tryAgainIn: "Wallet disabled, please try again in {wait}",
+  tryAgainIn: "Too many attempts. Try again in {wait}.",
   /** A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's lock opens it. */
   device: {
     screen: "Use your fingerprint, face or screen lock to unlock your wallet.",
     unlock: "Unlock with fingerprint or screen lock",
     confirm: "Confirm with fingerprint or screen lock",
     confirmHint: "This wallet is protected by this phone's lock.",
-    keyLost:
-      "This phone no longer has the key that protects this wallet, because its screen lock was removed or its app data was cleared. Restore the wallet with its recovery phrase.",
+    keyLost: "Restore this wallet with its recovery phrase to open it again.",
     restore: "Restore with recovery phrase",
+    /** A phone's lock screen over a wallet its biometric or passcode opens. */
+    welcome: "Welcome back",
+    screenWith: "Use {method} to open your wallet.",
+    unlockWith: "Unlock with {method}",
+    confirmWith: "Confirm with {method}",
+    sendWith: "Send with {method}",
+    /** Where a passphrase wallet shows its field: the phone's prompt confirms instead. */
+    confirmNote: "You'll confirm with {method}.",
+    /** After the phone's prompt was cancelled. */
+    stillLocked: "Your wallet is still locked.",
+    usePassphrase: "Use passphrase instead",
     /** The system prompt's own text (Android BiometricPrompt, iOS LocalAuthentication). */
     system: {
       unlockTitle: "Unlock DashPay",
