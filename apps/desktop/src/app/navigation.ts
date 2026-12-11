@@ -186,6 +186,16 @@ export function useBackSuspended(active: boolean) {
 /** The handlers back may run: a covering screen hides the pages' own. */
 const live = () => (suspended > 0 ? handlers.filter((h) => !h.page) : handlers);
 
+/** What `goBack` would do: close a sheet or overlay, pop a page, return from another tab to Home,
+ * or nothing. iOS's edge swipe takes only the first two (a tab bar's roots have no back gesture);
+ * Android's back takes all three. */
+export function backKind(): "sheet" | "page" | "tab" | null {
+  if (live().length > 0) return "sheet";
+  if (suspended > 0) return null;
+  if (stack.length > 1) return "page";
+  return stack[0] !== "home" ? "tab" : null;
+}
+
 /** Whether `goBack` has anything to do. */
 export function canGoBack(): boolean {
   return live().length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
@@ -221,6 +231,10 @@ let installed = false;
 function syncGuard() {
   scheduled = false;
   if (!installed) return;
+  // The native shell reads it (iOS's edge swipe: DevicePlugin.swift).
+  const kind = layoutClass() === "compact" ? backKind() : null;
+  if (kind) document.documentElement.dataset.back = kind;
+  else delete document.documentElement.dataset.back;
   const want = layoutClass() === "compact" && canGoBack();
   if (want && !guarded) {
     history.pushState({ [GUARD]: true }, "");
