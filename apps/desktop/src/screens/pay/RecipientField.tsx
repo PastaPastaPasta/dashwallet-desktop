@@ -230,7 +230,11 @@ export function RecipientField({
     close();
     scanner.dismiss();
     if (/^(dash|pay):/i.test(pasted)) void scanner.codes([pasted]);
-    else onText(pasted);
+    else {
+      onText(pasted);
+      setPopup("search");
+      inputRef.current?.focus();
+    }
   };
   const title = t("pay.toAddress.payTo");
   const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
@@ -448,7 +452,7 @@ export function RecipientField({
           </div>
         )}
       </div>
-      {scanning && (
+      {scanning && phone && (
         <ScanScreen
           testId="pay-scanner"
           onClose={() => setScanning(false)}

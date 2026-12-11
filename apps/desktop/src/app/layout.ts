@@ -51,10 +51,21 @@ export function useCompact(): boolean {
  * same way. */
 let systemInset = 0;
 let keypadInset = 0;
+let keypadOwner: object | null = null;
 let applyInset: (() => void) | null = null;
 
-export function setKeypadInset(px: number) {
+/** The keypad `owner` shows is `px` tall; the last one shown owns the inset. */
+export function setKeypadInset(owner: object, px: number) {
+  keypadOwner = owner;
   keypadInset = Math.max(0, Math.round(px));
+  applyInset?.();
+}
+
+/** `owner`'s keypad closed: the inset goes, unless another keypad has taken it since. */
+export function clearKeypadInset(owner: object) {
+  if (keypadOwner !== owner) return;
+  keypadOwner = null;
+  keypadInset = 0;
   applyInset?.();
 }
 

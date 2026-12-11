@@ -537,9 +537,10 @@ export function Pay({
   const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
+    // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? (payee?.payee.name ?? null)
-      : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : (spec.recipient.label || spec.recipient.address);
+      : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : spec.recipient.address;
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
   };
@@ -561,8 +562,9 @@ export function Pay({
   useEffect(() => {
     if (!scanReview) return;
     if (ui.get().payReview) ui.set({ payReview: false });
-    if (amountOrigin.current !== "link" || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
-    else if (ready && estimate.data && spec && !hold && phase.kind === "editing") {
+    // A name the link claims for the payee is said only on the form: that form is shown, not skipped.
+    if (amountOrigin.current !== "link" || linkUsername !== null || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
+    else if (ready && estimate.data && spec && !hold && phase.kind === "editing" && started !== null && watchOnly !== undefined) {
       setScanReview(false);
       review("review");
     }
@@ -686,7 +688,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
-      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
+      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onPointerDown={() => setScanReview(false)} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;
         if (external) {

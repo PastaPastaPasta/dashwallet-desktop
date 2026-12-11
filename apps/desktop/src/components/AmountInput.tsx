@@ -9,10 +9,10 @@
 //
 // `onValue` gets the new text, typed or keyed. Every other prop is the <input>'s own.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type Ref } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { device } from "../app/device";
-import { setKeypadInset, useCompact } from "../app/layout";
+import { clearKeypadInset, setKeypadInset, useCompact } from "../app/layout";
 import { useT } from "../i18n";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "inputMode" | "type"> & {
@@ -38,6 +38,19 @@ function assign<T>(ref: Ref<T> | undefined, value: T | null) {
   else if (ref) (ref as { current: T | null }).current = value;
 }
 
+// One keypad at a time: the field focused last owns it, so moving from one amount to the next
+// swaps what the keypad types into without a second keypad, or a gap, in between.
+let activeField: string | null = null;
+const activeWatchers = new Set<() => void>();
+function activate(field: string | null) {
+  activeField = field;
+  for (const w of activeWatchers) w();
+}
+const subscribeActive = (w: () => void) => {
+  activeWatchers.add(w);
+  return () => void activeWatchers.delete(w);
+};
+
 /** Whether the app's keypad stands in for the OS keyboard: a phone, in the phone layout. */
 export function useKeypad(): boolean {
   return useCompact() && device.info.mobile;
@@ -45,8 +58,15 @@ export function useKeypad(): boolean {
 
 export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disabled, ...rest }: Props) {
   const keypad = useKeypad();
+  const field = useId();
+  const active = useSyncExternalStore(subscribeActive, () => activeField === field, () => false);
   const own = useRef<HTMLInputElement | null>(null);
-  const [open, setOpen] = useState(false);
+  // Where the keypad draws: the sheet the field is in (so a screen reader inside the sheet reaches
+  // it), else the page. `null` while closed.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  // A held delete repeats on the newest text, not the text its press began on.
+  const current = useRef(value);
+  current.current = value;
   const bind = useCallback(
     (el: HTMLInputElement | null) => {
       own.current = el;
@@ -54,13 +74,16 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     },
     [inputRef],
   );
-  const shown = keypad && open && !disabled;
+  const shown = keypad && active && host !== null && !disabled;
+  useEffect(() => () => {
+    if (activeField === field) activate(null);
+  }, [field]);
   const press = (key: string) => {
     const el = own.current;
     if (!el) return;
     const selected = el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value !== "";
-    const next = keyed(value, key, selected);
-    if (next !== value) onValue(next);
+    const next = keyed(current.current, key, selected);
+    if (next !== current.current) onValue(next);
     device.haptic("selection");
     requestAnimationFrame(() => {
       const at = el.value.length;
@@ -77,59 +100,68 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
         inputMode={keypad ? "none" : "decimal"}
         onChange={(e) => onValue(e.target.value)}
         onFocus={(e) => {
-          setOpen(true);
+          setHost(e.currentTarget.closest<HTMLElement>('[aria-modal="true"]') ?? document.body);
+          activate(field);
           onFocus?.(e);
         }}
         onBlur={(e) => {
-          closeAfterPress(() => setOpen(false));
+          const el = e.currentTarget;
+          closeAfterPress(() => {
+            if (document.activeElement === el) return;
+            setHost(null);
+            if (activeField === field) activate(null);
+          });
           onBlur?.(e);
         }}
       />
-      {shown && <Keypad onKey={press} />}
+      {shown && <Keypad host={host} onKey={press} />}
     </>
   );
 }
 
-// A blur from a press elsewhere closes the keypad only once that press is over: closing it at
-// pointerdown would move the page under the finger, and the press would land on something else.
-let pointerDown = false;
-if (typeof document !== "undefined") {
-  document.addEventListener("pointerdown", () => (pointerDown = true), true);
-  document.addEventListener("pointerup", () => setTimeout(() => (pointerDown = false), 0), true);
-  document.addEventListener("pointercancel", () => (pointerDown = false), true);
-}
-
+// A blur closes the keypad only once the press that moved focus is over: closing it at once would
+// move the page under the finger between press and release (a tap's focus change lands between
+// them on Android), and the press would land on something else, or nowhere.
 function closeAfterPress(close: () => void) {
-  if (!pointerDown) return close();
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
-    window.removeEventListener("click", finish);
+    window.removeEventListener("click", after, true);
     close();
   };
-  window.addEventListener("click", finish);
-  setTimeout(finish, 450);
+  const after = () => setTimeout(finish, 0);
+  window.addEventListener("click", after, true);
+  setTimeout(finish, 350);
 }
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "delete"] as const;
 
-function Keypad({ onKey }: { onKey: (key: string) => void }) {
+function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => void }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const repeat = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A sheet still sliding in moves what it holds: the keypad waits for it to settle.
+  const [settled, setSettled] = useState(() => host.getAnimations().length === 0);
+  useEffect(() => {
+    if (settled) return;
+    let live = true;
+    void Promise.all(host.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => live && setSettled(true));
+    return () => void (live = false);
+  }, [host, settled]);
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
-    const measure = () => setKeypadInset(el.getBoundingClientRect().height);
+    const owner = {};
+    const measure = () => setKeypadInset(owner, el.getBoundingClientRect().height);
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => {
       watch.disconnect();
-      setKeypadInset(0);
+      clearKeypadInset(owner);
     };
-  }, []);
+  }, [settled]);
   useEffect(() => () => {
     if (repeat.current) clearTimeout(repeat.current);
   }, []);
@@ -149,6 +181,7 @@ function Keypad({ onKey }: { onKey: (key: string) => void }) {
     if (repeat.current) clearTimeout(repeat.current);
     repeat.current = null;
   };
+  if (!settled) return null;
   return createPortal(
     <div ref={panel} className="amount-keypad" role="group" aria-label={t("components.keypad.label")} data-testid="amount-keypad" onPointerDown={keep} onMouseDown={keep}>
       {KEYS.map((key) => (
@@ -176,6 +209,6 @@ function Keypad({ onKey }: { onKey: (key: string) => void }) {
         </button>
       ))}
     </div>,
-    document.body,
+    host,
   );
 }

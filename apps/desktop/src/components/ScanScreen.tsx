@@ -17,6 +17,7 @@ import { imageError, MAX_IMAGE_BYTES } from "../contacts/add";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { CameraMessage } from "./CameraScanSheet";
+import { showShellToast } from "./toast";
 import { CameraScanModel, cameraSupported, grabFrame } from "./cameraScan";
 
 export type ScanHandler = (texts: string[]) => Promise<string | null> | string | null;
@@ -52,18 +53,22 @@ function NativeScan({ onCodes, onClose }: { onCodes: ScanHandler; onClose: () =>
   useEffect(() => {
     let live = true;
     void (async () => {
+      let why: string | null = null;
       for (let tries = 0; tries < 2 && live; tries++) {
         const texts = await device.scan();
         if (!live) return;
         if (texts === null) break;
-        const why = await done.current.onCodes(texts);
+        why = await done.current.onCodes(texts);
         if (why === null) {
           device.haptic("success");
           return done.current.onClose();
         }
         device.haptic("error");
       }
-      if (live) done.current.onClose();
+      if (!live) return;
+      // The OS scanner has closed: what it read and could not use is said over the page.
+      if (why !== null) showShellToast(why);
+      done.current.onClose();
     })();
     return () => void (live = false);
   }, []);
@@ -78,8 +83,9 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const take = useRef<(texts: string[]) => void>(() => undefined);
   const [model] = useState(
     () =>
-      new CameraScanModel({ media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image) }, (texts) =>
-        take.current(texts),
+      new CameraScanModel(
+        { media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image), rear: device.info.mobile },
+        (texts) => take.current(texts),
       ),
   );
   const camera = useModel(model);
@@ -88,7 +94,12 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const closeButton = useRef<HTMLButtonElement>(null);
   const supported = cameraSupported();
 
+  // One code at a time: the camera, Paste and an image can each read one at once.
+  const taking = useRef(false);
   take.current = async (texts) => {
+    if (taking.current) return;
+    taking.current = true;
+    model.close();
     setBusy(true);
     setProblem(null);
     let why: string | null;
@@ -98,13 +109,14 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
       why = imageError(e);
     }
     setBusy(false);
+    taking.current = false;
     if (why === null) {
       device.haptic("success");
       return onClose();
     }
     device.haptic("error");
     setProblem(why);
-    if (supported) void model.start(model.state.kind === "live" ? model.state.deviceId : null);
+    if (supported) void model.start();
   };
 
   useBackHandler(true, onClose);

@@ -308,7 +308,7 @@
 
 [data-layout="compact"] .pay-amount-main .amount-entry .dash-button {
   grid-row: 4;
-  min-height: 40px;
+  min-height: var(--compact-tap);
   padding-inline: var(--dw-space-l);
   border-radius: var(--dw-radius-capsule);
 }
@@ -899,13 +899,13 @@
 
 [data-layout="compact"] .page-receive .receive-card .qr,
 [data-layout="compact"] .request-qr .qr {
-  width: min(64vw, 264px);
+  width: min(70vw, 272px);
   height: auto;
 }
 
 [data-layout="compact"] .page-receive .receive-card .qr-placeholder {
-  width: min(64vw, 264px) !important; /* overrides QrPlaceholder's inline desktop size */
-  height: min(64vw, 264px) !important;
+  width: min(70vw, 272px) !important; /* overrides QrPlaceholder's inline desktop size */
+  height: min(70vw, 272px) !important;
 }
 
 [data-layout="compact"] .receive-username {
@@ -963,6 +963,41 @@
 
 [data-layout="compact"] .fold-sheet .request-form > .form-field:has([data-testid="request-amount"]) {
   order: -1;
+  align-items: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
+}
+
+/* The requested amount as Send's: large and centred, the unit switch under it. */
+[data-layout="compact"] .fold-sheet .request-form .amount-entry {
+  flex-direction: column;
+  align-self: stretch;
+}
+
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"] {
+  width: 100%;
+  min-height: 60px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--dw-role-accent);
+  color: var(--dw-role-text-primary);
+  font-size: 40px; /* as Transfer's amount */
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]:focus-visible {
+  outline: none;
 }
 
 [data-layout="compact"] .fold-sheet .request-form .card-actions {
@@ -1043,24 +1078,53 @@
 
 /* ------------------------------------------------------------------ Transfer */
 
+/* The amount as on Send: large and centred, Max a pill under it. */
 [data-layout="compact"] .transfer-amount-row {
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
 }
 
 [data-layout="compact"] .transfer-amount-row > .form-field {
-  flex: 1 1 100%;
+  align-self: stretch;
+  align-items: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
 }
 
 [data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"] {
-  min-height: 56px;
-  font-size: var(--dw-type-title2-size);
-  font-weight: var(--dw-type-title2-weight);
+  width: 100%;
+  min-height: 60px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--dw-role-accent);
+  color: var(--dw-role-text-primary);
+  font-size: 40px; /* Send's large amount, a step smaller in a sheet */
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: 52px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]:focus-visible {
+  outline: none;
+}
+
 [data-layout="compact"] .transfer-amount-row > .dash-button {
-  flex: 1 1 100%;
   min-height: var(--compact-tap);
+  margin: 0;
+  padding-inline: var(--dw-space-xl);
+  border-radius: var(--dw-radius-capsule);
+}
+
+[data-layout="compact"] .topup-form .transfer-fee {
+  text-align: center;
 }
 
 /* ------------------------------------------------------------------ the money sheet */

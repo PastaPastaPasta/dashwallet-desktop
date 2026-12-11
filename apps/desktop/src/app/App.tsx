@@ -262,8 +262,13 @@ function WalletChrome({
   const scanning = useUi((s) => s.scanner);
   const backend = useBackend();
   useEffect(() => {
-    if (!compact) setMoney(false);
+    if (!compact) {
+      setMoney(false);
+      if (ui.get().scanner) ui.set({ scanner: false });
+    }
   }, [compact]);
+  // A lock takes the page down: the camera does not come back on its own after the unlock.
+  useEffect(() => () => ui.set({ scanner: false }), []);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (
@@ -348,7 +353,7 @@ function WalletChrome({
             )}
           </div>
           {money && compact && wallet && <MoneySheet walletId={wallet.walletId} swap onClose={() => setMoney(false)} />}
-          {scanning && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
+          {scanning && compact && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
