@@ -357,8 +357,10 @@ export function recentNotices(): Promise<Array<RecentNotice>> {
 
 /**
  * A start-up milestone of the renderer (`shell`: the window's first
- * frame; `first-paint`: the first Overview frame with data). Returns
- * milliseconds since the top of `main` and logs them (U5 cold start).
+ * frame; `lock`: the lock screen's; `ready`: the first frame worth
+ * showing, when a phone's launch screen comes down; `first-paint`: the
+ * first Overview frame with data). Returns milliseconds since the top of
+ * `main` and logs them (U5 cold start).
  */
 export function startupMark(mark: string): Promise<number> {
   return invoke<number>("startup_mark", { mark });

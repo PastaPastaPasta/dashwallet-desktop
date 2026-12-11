@@ -754,12 +754,8 @@ async fn open_any_network(
     Ok(s)
 }
 
-/// Whether the window's network was chosen: the launch pinned it, a choice
-/// was saved, or an earlier start left a network's data (builds before
-/// #1867 saved no choice for the network they opened unasked). Until then a
-/// first run opens and syncs nothing.
 /// [`open_network`]'s work: also run at a phone's start, before the
-/// renderer asks ([`prewarm_window_network`]).
+/// renderer asks (`prewarm_window_network`).
 pub(crate) async fn open_network_for(
     state: &AppState,
     network: Option<String>,
@@ -805,7 +801,7 @@ pub(crate) async fn open_network_for(
 /// once a network was chosen: a first run opens none until the choice. The
 /// vault opens locked, as it does for the renderer; a failure is the
 /// renderer's to show, when its own call meets it again.
-#[cfg(mobile)]
+#[cfg(any(mobile, test))]
 pub(crate) async fn prewarm_window_network(state: &AppState) {
     if !network_chosen(state) {
         return;
@@ -815,6 +811,10 @@ pub(crate) async fn prewarm_window_network(state: &AppState) {
     }
 }
 
+/// Whether the window's network was chosen: the launch pinned it, a choice
+/// was saved, or an earlier start left a network's data (builds before
+/// #1867 saved no choice for the network they opened unasked). Until then a
+/// first run opens and syncs nothing.
 fn network_chosen(state: &AppState) -> bool {
     state.launch.pinned()
         || network_choice::read_network_choice(&state.data_root).is_some()
