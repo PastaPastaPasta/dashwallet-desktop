@@ -942,7 +942,8 @@ test.describe("Move to Dash wallet", () => {
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
-    expect(await platformMoveWhy(page)).toBe("Nothing on your Platform addresses to move yet.");
+    // An empty Platform is not offered as Transfer's source.
+    expect(await platformMoveWhy(page)).toBeNull();
     await expectFundOpens(page);
     await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
     await page.getByTestId("sidebar-activity").click();
@@ -992,7 +993,8 @@ test.describe("Move to Dash wallet", () => {
     });
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
-    expect(await platformMoveWhy(page)).toBe("Nothing on your Platform addresses to move yet.");
+    // An empty Platform is not offered as Transfer's source.
+    expect(await platformMoveWhy(page)).toBeNull();
     await expectFundOpens(page);
   });
 
@@ -1014,7 +1016,8 @@ test.describe("Move to Dash wallet", () => {
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
     });
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
-    expect(await platformMoveWhy(page)).toBe("Nothing on your Platform addresses to move yet.");
+    // An empty Platform is not offered as Transfer's source.
+    expect(await platformMoveWhy(page)).toBeNull();
     await expectFundOpens(page);
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   });

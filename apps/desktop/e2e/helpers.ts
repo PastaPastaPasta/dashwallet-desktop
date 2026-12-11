@@ -184,6 +184,19 @@ export async function openTransfer(page: Page, route: TransferRoute) {
   await expect(body).toHaveAttribute("data-route", route);
 }
 
+/** Whether Transfer offers `pool` as the source (an empty pool is not offered); the sheet closes again. */
+export async function transferSourceOffered(page: Page, pool: "shielded" | "platform"): Promise<boolean> {
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.getByTestId("transfer-from").click();
+  const offered = (await page.getByTestId(`transfer-picker-${pool}`).getAttribute("aria-disabled")) !== "true";
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await page.getByTestId("transfer-cancel").click();
+  await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  return offered;
+}
+
 /** Transfer does not offer `pool` as the source: it has nothing to move. Its From row is shown,
  * not chosen, and the swap does not make it the source either. */
 export async function transferSourceNotOffered(page: Page, pool: "shielded" | "platform") {
@@ -206,6 +219,7 @@ export async function moveFromPlatform(page: Page) {
 
 /** What Transfer from Platform says while it can't move (Continue waits); the sheet is closed after. */
 export async function platformMoveWhy(page: Page): Promise<string | null> {
+  if (!(await transferSourceOffered(page, "platform"))) return null;
   await openTransfer(page, "platformToCore");
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   const why = await page.getByTestId("transfer-unavailable").textContent();
