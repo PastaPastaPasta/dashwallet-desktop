@@ -987,7 +987,7 @@
    copies on a tap, a live line, and Share as the one primary. A new address and a requested amount
    are rows under it. */
 [data-layout="compact"] .page-receive {
-  --receive-qr-side: min(66vw, 264px);
+  --receive-qr-side: min(70vw, 276px);
   --receive-glyph-new: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 0 0-14.9-3.9M4 4v3.6h3.6M4 13a8 8 0 0 0 14.9 3.9M20 20v-3.6h-3.6'/%3E%3C/svg%3E");
   --receive-glyph-amount: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='6' height='6' rx='1.2'/%3E%3Crect x='14' y='4' width='6' height='6' rx='1.2'/%3E%3Crect x='4' y='14' width='6' height='6' rx='1.2'/%3E%3Cpath d='M14 14h2.5v2.5M20 14v.01M14 20h.01M17.5 17.5H20V20h-2.5z'/%3E%3C/svg%3E");
   padding-bottom: calc(var(--dw-space-xxl) + var(--safe-bottom));
@@ -1056,7 +1056,7 @@
    light card; on a dark card the white tile stands alone. */
 [data-layout="compact"] .page-receive .receive-card .qr,
 [data-layout="compact"] .request-qr .qr {
-  width: var(--receive-qr-side, min(66vw, 264px));
+  width: var(--receive-qr-side, min(70vw, 276px));
   height: auto;
   border-radius: var(--dw-radius-card);
   box-shadow: 0 0 0 1px var(--dw-role-separator), var(--dw-shadow-floating);

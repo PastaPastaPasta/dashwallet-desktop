@@ -82,7 +82,7 @@ const SHOTS: Shot[] = [
       await openReceive(p, theme, frame);
       await p.evaluateHandle(() => (window as unknown as { __dwFixture: { hold(c: string): () => void } }).__dwFixture.hold("current_receive_address"));
       await pay(p, 150_000_000);
-      await p.getByTestId("receive-moment").waitFor();
+      await p.getByTestId(BEFORE ? "receive-received" : "receive-moment").waitFor();
       await p.waitForTimeout(400);
     },
   },
@@ -332,4 +332,3 @@ for (const shot of SHOTS)
       await page.screenshot({ path: join(dir, `${shot.name}.png`), animations: "disabled", caret: "hide" });
     });
 
-void BEFORE;
