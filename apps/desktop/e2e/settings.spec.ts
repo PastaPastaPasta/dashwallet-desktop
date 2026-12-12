@@ -84,6 +84,8 @@ test.describe("General", () => {
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
   });
 
   test("QT075_dustProtectionKeepsItsThresholdInRange", async ({ page }) => {
@@ -578,16 +580,6 @@ test.describe("Backups", () => {
     await release();
   });
 
-  test("QT109_exportForCoreNeedsThePassphrase", async ({ page }) => {
-    await settings(page, "backups");
-    await page.getByTestId("settings-export").click();
-    await page.getByTestId("settings-export-descriptors").click();
-    await page.getByTestId("settings-export-passphrase-field").fill(PASS);
-    await page.getByTestId("settings-export-passphrase-submit").click();
-    await expect(page.getByTestId("settings-export-done")).toContainText("62");
-    await expect(page.getByTestId("settings-export-path")).toContainText("-descriptors.json");
-  });
-
   test("Show Folder opens the backup folder in the file manager, and says why when it can't", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-show-folder").click();
@@ -670,6 +662,31 @@ test.describe("Backups", () => {
     await page.getByTestId("settings-keys-text").fill("0f".repeat(64));
     await page.getByTestId("settings-keys-import").click();
     await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+  });
+});
+
+test.describe("Advanced", () => {
+  test("QT109_exportForCoreNeedsThePassphrase", async ({ page }) => {
+    await settings(page, "backups", "two-wallets");
+    await expect(page.getByTestId("settings-backup")).toBeVisible();
+    await expect(page.getByTestId("settings-export")).toHaveCount(0);
+    await page.getByTestId("settings-tabs-advanced").click();
+    const picker = page.getByTestId("settings-export-wallet");
+    await expect(picker).toHaveValue(FIXTURE_WALLET_ID);
+    await picker.selectOption(SECOND_WALLET_ID);
+    await page.getByTestId("settings-export").click();
+    await expect(page.getByTestId("settings-export-sheet")).toContainText("Export Savings for Dash Core");
+    await page.getByTestId("settings-export-descriptors").click();
+    await page.getByTestId("settings-export-passphrase-field").fill(PASS);
+    await page.getByTestId("settings-export-passphrase-submit").click();
+    await expect(page.getByTestId("settings-export-done")).toContainText("62");
+    await expect(page.getByTestId("settings-export-path")).toContainText("-descriptors.json");
+  });
+
+  test("watch-only wallets have no Dash Core export action", async ({ page }) => {
+    await settings(page, "advanced", "watch-only");
+    await expect(page.getByTestId("settings-export-card")).toContainText("No wallet on this network has keys to export.");
+    await expect(page.getByTestId("settings-export")).toHaveCount(0);
   });
 });
 

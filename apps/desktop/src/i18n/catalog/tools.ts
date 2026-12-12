@@ -394,6 +394,7 @@ export const tools = {
     alreadyInBookUnlabeled: 'The entered address "{address}" is already in the address book.',
   },
   signVerify: {
+    deviceFormat: "Enter 1 to 1,024 characters for Trezor. Use printable ASCII characters, spaces and line breaks only.",
     signTitle: "Sign Message",
     signIntro:
       "You can sign messages with your addresses to prove you can receive Dash sent to them. Be careful not to sign anything vague or random, as phishing attacks may try to trick you into signing your identity over to them. Only sign fully-detailed statements you agree to.",

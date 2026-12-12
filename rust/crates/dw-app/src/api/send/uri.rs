@@ -71,13 +71,11 @@ pub enum AddressClass {
     Invalid { problem: AddressProblem },
 }
 
-/// A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`), or one
-/// that pays a shielded address on the network, which dash-qt has no type
-/// for: read the same way, plus its `memo`.
+/// A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentUri {
-    /// A valid L1 address on the network, or a shielded one (lower-cased).
+    /// A valid address on the network. Platform and Shielded addresses are lower-cased.
     pub address: String,
     /// Duffs; `null` when absent or zero.
     pub amount: Option<u64>,
@@ -234,13 +232,13 @@ pub(crate) fn parse_plain_payment_uri(network: Network, text: &str) -> Result<Ur
 
 /// dash-qt's handler and then the supply check; `Err(None)` for an amount
 /// that is negative or above the maximum supply. An address the handler
-/// refuses is read once more as a shielded one ([`shielded_uri`]).
+/// refuses is read once more as a Platform or Shielded one.
 fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejection>> {
     let (r, memo) = match handle_uri(text, network) {
         Ok(r) => (r, None),
         Err(e @ (UriRejection::InvalidAddress(_) | UriRejection::Bip70Unsupported)) => {
-            match shielded_uri(network, text) {
-                Some(shielded) => shielded.map_err(Some)?,
+            match pool_uri(network, text) {
+                Some(payment) => payment.map_err(Some)?,
                 None => return Err(Some(e)),
             }
         }
@@ -260,24 +258,24 @@ fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejec
     })
 }
 
-/// `text` as a payment to a shielded address on `network`: the recipient as
-/// dash-qt's parser reads it, its address lower-cased, and its memo
+/// `text` as a payment to a Platform or Shielded address on `network`: the recipient as
+/// dash-qt's parser reads it, its address lower-cased, and for Shielded its memo
 /// (`memo=`, the last one, percent-decoded as UTF-8). `None` when the
-/// address is not a shielded one on `network`; `Unparsable` for a memo
+/// address is neither on `network`; `Unparsable` for a memo
 /// that does not decode or holds a control character, which the memo
 /// field would not show.
-fn shielded_uri(
+fn pool_uri(
     network: Network,
     text: &str,
 ) -> Option<Result<(SendCoinsRecipient, Option<String>), UriRejection>> {
     let mut r = parse_bitcoin_uri(text)?;
-    if !matches!(
-        keyio::classify_address(&r.address, network),
-        AddressKind::Shielded(_)
-    ) {
-        return None;
-    }
+    let kind = keyio::classify_address(&r.address, network);
     r.address.make_ascii_lowercase();
+    match kind {
+        AddressKind::Platform(_) => return Some(Ok((r, None))),
+        AddressKind::Shielded(_) => {}
+        _ => return None,
+    }
     let memo = match raw_query_value(text, "memo").map(dw_uri::ext::remove_percent_encoding) {
         None => None,
         Some(Some(memo)) if !memo.chars().any(char::is_control) => non_empty(memo),
@@ -421,6 +419,33 @@ mod tests {
             UriParse::Rejected { reason } => reason,
             other => panic!("{text}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn platform_request_round_trips_only_on_its_network() {
+        let address = "tdash1kpauhq3lu52qdjqzxtx34wr4zsxangwrg5ddkfkq";
+        let link = build_payment_uri(
+            address.into(),
+            Some(12345),
+            Some("A & B".into()),
+            Some("Dinner".into()),
+            None,
+        )
+        .unwrap();
+        let payment = accepted("testnet", &link);
+        assert_eq!(payment.address, address);
+        assert_eq!(payment.amount, Some(12345));
+        assert_eq!(payment.label.as_deref(), Some("A & B"));
+        assert_eq!(payment.message.as_deref(), Some("Dinner"));
+        assert_eq!(payment.memo, None);
+        assert!(matches!(
+            rejected("mainnet", &link),
+            UriRejected::InvalidAddress { .. }
+        ));
+        assert_eq!(
+            rejected("testnet", &format!("{link}&req-extra=1")),
+            UriRejected::Unparsable
+        );
     }
 
     #[test]

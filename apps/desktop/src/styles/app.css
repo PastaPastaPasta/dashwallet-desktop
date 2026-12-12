@@ -533,6 +533,20 @@ select.verbatim,
   padding-top: var(--dw-space-sm);
 }
 
+.sidebar-update {
+  margin-bottom: var(--dw-space-xs);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-update .sidebar-icon {
+  flex: none;
+}
+
+.sidebar.is-collapsed .sidebar-update .dash-button {
+  padding-inline: 0;
+  min-height: 36px;
+}
+
 .sidebar-item {
   display: flex;
   align-items: center;
@@ -3943,19 +3957,9 @@ select.verbatim,
   border-radius: var(--dw-radius-card);
 }
 
-/* The request column keeps one size on every tab: the form and the Platform or Shielded panel share
-   one cell, the form kept (inert and unseen) while another tab shows. */
 .receive-request {
   display: grid;
   align-self: start;
-}
-
-.receive-request > * {
-  grid-area: 1 / 1;
-}
-
-.request-form[inert] {
-  visibility: hidden;
 }
 
 /* Below the 760 px content maximum, keep the form inside its grid track. */
@@ -3979,8 +3983,15 @@ select.verbatim,
   }
 }
 
-.request-unavailable p {
+.receive-note {
   margin: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.receive-note .sheet-text {
+  margin: 0;
+  font: inherit;
 }
 
 .receive-card .qr,
@@ -9281,8 +9292,49 @@ details[open]:not(.row-menu) > summary::before,
 
 /* The tabs switch the whole page's address, above both columns. */
 .receive-selector {
-  width: fit-content;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--dw-space-xxs);
+  gap: var(--dw-space-xxs);
+  border-radius: var(--dw-radius-search-field);
   margin-bottom: var(--dw-space-l);
+}
+
+.receive-selector button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-s);
+  min-height: 44px;
+  padding: var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-group);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-headline-weight);
+  overflow-wrap: anywhere;
+}
+
+.receive-selector button:enabled:hover {
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+}
+
+.receive-selector button[aria-pressed="true"]:enabled {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+.receive-selector button:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+@media (max-width: 720px) {
+  .receive-selector button {
+    flex-direction: column;
+    gap: var(--dw-space-xxs);
+  }
 }
 
 @media (max-width: 979px) {

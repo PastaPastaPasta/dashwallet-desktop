@@ -300,8 +300,6 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   // A wallet is made on the network this window runs on. Choosing the other one moves the window
   // there (the page boots again), so until then neither action may go on. "Add a wallet" adds to
   // this network and has no picker: switching networks is Settings' (row 74).
-  // While the network's data is a restore not yet synced (RESTORED; a damaged store set up again in a
-  // new folder starts so), a wallet comes only from its recovery phrase: no new wallet, no file.
   const t = useT();
   const restoreOnly = useRestored().data === true;
   const picker = useNetworkPicker();
@@ -337,7 +335,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
             {t("onboarding.welcome.restoreFile")}
           </DashButton>
         )}
-        {model.device && !restoreOnly && (
+        {model.device && (
           <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-trezor" onClick={() => model.startHardware()}>
             {t("onboarding.hardware.start")}
           </DashButton>

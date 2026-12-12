@@ -216,7 +216,7 @@ export class PsbtModel extends Model {
     if (!a) return null;
     if (a.status === "missingInputInfo") return PsbtText.missingInputInfo;
     if (a.status === "complete") return PsbtText.complete;
-    const but = { noWallet: PsbtText.noWallet, watchOnly: PsbtText.cannotSign, noMatchingKeys: PsbtText.noMatchingKeys, canSign: null }[a.signability];
+    const but = { noWallet: PsbtText.noWallet, watchOnly: PsbtText.cannotSign, noMatchingKeys: PsbtText.noMatchingKeys, canSign: null, trezor: null }[a.signability];
     return but ? `${PsbtText.needsSignatures} ${but}` : PsbtText.needsSignatures;
   }
 
@@ -225,7 +225,7 @@ export class PsbtModel extends Model {
   }
 
   get canSignOnDevice(): boolean {
-    return this.step === "ready" && this.earlier === null && this.walletId !== null && this.analysis?.status === "needsSignatures" && this.analysis.signability === "watchOnly";
+    return this.step === "ready" && this.earlier === null && this.walletId !== null && this.analysis?.status === "needsSignatures" && this.analysis.signability === "trezor";
   }
 
   /** This payment's broadcast, by this tab or another. */

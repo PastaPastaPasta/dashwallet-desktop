@@ -25,7 +25,11 @@ these allow it:
    button. On a release candidate it also has "Get release candidates", off by default, and the card always says
    which track checks read.
 
-A found update is only shown, with its version and **Release notes**, which opens that release's page
+When a check finds a new version, **Update available** appears above Settings in the sidebar. It opens the
+Updates card without starting the download. After installation the shortcut changes to **Restart to update**
+and opens the same card. With the sidebar collapsed, the icons show these labels on hover or keyboard focus.
+
+The card shows the version and **Release notes**, which opens that release's page
 (`…/releases/tag/vX.Y.Z` on this repository). It is downloaded, its signature checked and installed when the user
 clicks **Download and install**, and the app restarts when the user clicks **Restart now**, through the normal quit
 path: the engine locks and flushes the wallets first. Only the steps that close the engine wait while a payment is
