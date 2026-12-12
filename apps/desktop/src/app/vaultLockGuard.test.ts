@@ -629,6 +629,26 @@ describe("a phone counts the time away from the app", () => {
     guard.dispose();
   });
 
+  it("where the shell sends presence, it keeps the clock: the renderer's deadline goes and none starts again", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard, emitShell } = setup({ autoLockSecs: 60, page });
+    await flushMicrotasks();
+    page.set("hidden");
+    emitShell({ kind: "presence", state: "away" });
+    clock.advance(5 * 60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    page.set("visible");
+    emitShell({ kind: "presence", state: "front", awayMs: 300_000 });
+    page.set("hidden");
+    clock.advance(5 * 60_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
   it("Never stays never, in front and away", async () => {
     phone();
     const page = fakePage();

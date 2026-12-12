@@ -240,6 +240,13 @@ export function startVaultLockGuard(
     timer.disarm();
   };
 
+  // The shell keeps the clock from here (its `presence`): a deadline started here goes.
+  const onShellClock = () => {
+    if (!away) return;
+    away = false;
+    timer.disarm();
+  };
+
   const onKey = (e: Event) => {
     if (disposed) return;
     const ke = e as KeyboardEvent;
@@ -275,7 +282,7 @@ export function startVaultLockGuard(
     }
   });
 
-  const stopPresence = watchAppPresence(pageEvents, target, { onLeave, onReturn });
+  const stopPresence = watchAppPresence(pageEvents, target, { onLeave, onReturn, onShellClock }, (listener) => backend.onShellEvent(listener));
   if (target) {
     for (const ev of ACTIVITY_EVENTS) target.addEventListener(ev, onActivity, { capture: true, passive: true });
     if (bindBrowserShortcut) target.addEventListener("keydown", onKey);
