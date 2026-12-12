@@ -21,8 +21,9 @@ use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
 use tauri_plugin_dw_device::DwDeviceExt as _;
 
 use super::device::{
-    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, HapticKind,
-    NativeDevice, NotificationPermission, ShareContent, ShareOutcome,
+    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, GeoPoint,
+    HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode, PastePlace,
+    ShareContent, ShareOutcome,
 };
 use super::links::LinkSource;
 use super::{Route, ShellCommand};
@@ -85,6 +86,7 @@ pub fn run() {
     }
     links(&handle);
     notification_taps(&handle);
+    presence(&handle);
     // What an earlier run handed the share sheet (an export) goes now that
     // no receiving app can still be reading it.
     forget_shared(&handle);
@@ -204,14 +206,24 @@ fn now_ms() -> u64 {
 /// still not active, or at the latest on return.
 fn suspended(app: &AppHandle<Wry>) {
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
-    let since = now_ms();
-    BACKGROUND_SINCE.store(since, Ordering::SeqCst);
     eprintln!("dw-lifecycle: suspended");
     if let Some(state) = app.try_state::<AppState>()
         && let Some(session) = state.session_now()
     {
         session.vault().end_signing_window();
     }
+    // iOS sends `Suspended` for a Face ID prompt or a system alert as well:
+    // there the plugin's presence events tell leaving apart ([`presence`]).
+    if cfg!(not(target_os = "ios")) {
+        went_away(app);
+    }
+}
+
+/// The user left the app: Auto-Lock's clock starts.
+fn went_away(app: &AppHandle<Wry>) {
+    let since = now_ms();
+    BACKGROUND_SINCE.store(since, Ordering::SeqCst);
+    send_presence(app, super::Presence::Away, None);
     let Some(secs) = auto_lock_secs(app) else {
         return;
     };
@@ -240,20 +252,76 @@ fn suspended(app: &AppHandle<Wry>) {
 /// not run (deep sleep) locks now, off the event loop. SPV reconnects its
 /// peers by itself.
 fn resumed(app: &AppHandle<Wry>) {
-    let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
     eprintln!("dw-lifecycle: resumed");
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
     // Back from the share sheet or the app a file was shared to: it has had
     // the file.
     forget_shared_if_staying(app);
-    if since != 0
-        && let Some(secs) = auto_lock_secs(app)
-        && now_ms().saturating_sub(since) >= secs * 1000
-    {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
+    if cfg!(not(target_os = "ios")) {
+        came_back(app);
+    }
+}
+
+/// The user is back in front: a deadline that passed while away (the
+/// timer could not run in deep sleep) locks first, then the renderer hears
+/// it, with how long the user was away.
+fn came_back(app: &AppHandle<Wry>) {
+    let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
+    let away_ms = (since != 0).then(|| now_ms().saturating_sub(since));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(ms) = away_ms
+            && let Some(secs) = auto_lock_secs(&app)
+            && ms >= secs * 1000
+        {
             lock(&app, "auto-lock deadline passed in the background").await;
+        }
+        send_presence(&app, super::Presence::Front, away_ms);
+    });
+}
+
+fn send_presence(app: &AppHandle<Wry>, state: super::Presence, away_ms: Option<u64>) {
+    eprintln!(
+        "dw-lifecycle: presence {state:?}{}",
+        away_ms
+            .map(|ms| format!(" after {ms} ms"))
+            .unwrap_or_default()
+    );
+    if let Some(shell) = super::shell(app) {
+        shell.send(super::ShellEvent::Presence { state, away_ms });
+    }
+}
+
+/// iOS: the plugin's presence events (`Presence.swift`) drive Auto-Lock's
+/// clock: only time in the background counts, never a Face ID prompt, a
+/// permission alert or Control Center over the app. The system Paste
+/// button's text goes to the renderer the same way. Both arrive on the main
+/// thread: the work moves off it.
+fn presence(app: &AppHandle<Wry>) {
+    let handle = app.clone();
+    let heard = app.dw_device().on_presence(move |state| {
+        use tauri_plugin_dw_device::Presence as Native;
+        if cfg!(not(target_os = "ios")) {
+            return;
+        }
+        let handle = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || match state {
+            Native::Away => went_away(&handle),
+            Native::Front => came_back(&handle),
+            Native::Covered => send_presence(&handle, super::Presence::Covered, None),
         });
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-lifecycle: presence not followed: {e}");
+    }
+    let handle = app.clone();
+    let heard = app.dw_device().on_pasted(move |text| {
+        if let Some(shell) = super::shell(&handle) {
+            shell.send(super::ShellEvent::Pasted { text });
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-device: paste button not followed: {e}");
     }
 }
 
@@ -543,6 +611,11 @@ impl NativeDevice for Phone {
                 notifications: true,
                 maps: true,
                 paste_text: cfg!(target_os = "ios").then_some(true),
+                // iOS only until the Kotlin side has the same methods.
+                paste_button: cfg!(target_os = "ios").then_some(true),
+                app_settings: cfg!(target_os = "ios").then_some(true),
+                screen_bright: cfg!(target_os = "ios").then_some(true),
+                locate: cfg!(target_os = "ios").then_some(true),
                 ..DeviceCapabilities::default()
             },
         }
@@ -608,6 +681,58 @@ impl NativeDevice for Phone {
             Ok(false) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
+    }
+
+    fn paste_text(&self) -> DeviceResult<Option<String>> {
+        self.app.dw_device().paste_text().map_err(failed)
+    }
+
+    fn paste_hint(&self) -> DeviceResult<PasteHint> {
+        let has_text = self.app.dw_device().paste_has_text().map_err(failed)?;
+        Ok(PasteHint { has_text })
+    }
+
+    fn paste_button(&self, place: Option<PastePlace>) -> DeviceResult<bool> {
+        let place = place.map(|p| tauri_plugin_dw_device::PasteButton {
+            x: p.x,
+            y: p.y,
+            width: p.width,
+            height: p.height,
+            background: p.background,
+            foreground: p.foreground,
+            mode: p.mode.map(|m| match m {
+                PasteMode::Label => "label",
+                PasteMode::Icon => "icon",
+                PasteMode::IconAndLabel => "iconAndLabel",
+            }),
+        });
+        self.app
+            .dw_device()
+            .paste_button(place.as_ref())
+            .map_err(failed)
+    }
+
+    fn open_app_settings(&self) -> DeviceResult<()> {
+        match self.app.dw_device().open_app_settings() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(failed("the settings did not open")),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    fn set_screen_bright(&self, on: bool) -> DeviceResult<()> {
+        self.app.dw_device().set_screen_bright(on).map_err(failed)
+    }
+
+    fn locate(&self) -> DeviceResult<Located> {
+        use tauri_plugin_dw_device::Located as Native;
+        Ok(match self.app.dw_device().locate().map_err(failed)? {
+            Native::Found { lat, lon } => Located::Found {
+                at: GeoPoint { lat, lon },
+            },
+            Native::Denied => Located::Denied,
+            Native::Unavailable => Located::Unavailable,
+        })
     }
 
     fn launch_done(&self) {

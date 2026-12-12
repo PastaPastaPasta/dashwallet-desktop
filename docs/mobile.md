@@ -436,14 +436,24 @@ size by itself. It is read at start.
 ### Lifecycle
 
 - `WindowEvent::Suspended` (Android `onPause`, iOS `willResignActive`): the
-  signing window ends, and if Auto-Lock is set (`settings.json`
-  `autoLockSecs`) the shell locks the vault itself at the deadline (the web
-  view's timers may be paused) and, at the latest, on `Resumed` if the wall
-  clock says it passed (deep sleep stops the monotonic clock).
+  signing window ends.
+- Auto-Lock counts only time away from the app. On iOS, `willResignActive`
+  also comes with a Face ID prompt, a permission alert or Control Center over
+  the app, so the plugin's `presence` events (`Presence.swift`) tell them
+  apart: `away` (`didEnterBackground`), `covered` (resigned, not in the
+  background) and `front` (`didBecomeActive`). A share sheet, photo picker or
+  the camera are the app's own views and send nothing. Android uses
+  `Suspended`/`Resumed` until its plugin sends the same events.
+- On `away`, if Auto-Lock is set (`settings.json` `autoLockSecs`), the shell
+  locks the vault itself at the deadline (the web view's timers may be
+  paused) and, at the latest, on `front` if the wall clock says it passed
+  (deep sleep stops the monotonic clock). The renderer hears each change as
+  the shell event `presence` (`state`: `front` | `covered` | `away`; `front`
+  after `away` carries `awayMs`), after any such lock.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
-- iOS suspends the process soon after `Suspended`, so the background timer
+- iOS suspends the process soon after `away`, so the background timer
   does not run there: the lock happens on return.
 
 ### Notifications
