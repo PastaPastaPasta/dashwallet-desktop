@@ -78,7 +78,7 @@ export function ProposalPane({
           </dd>
           <dt>{t("masternodes.governance.pane.link")}</dt>
           <dd className="copy-value">
-            <span className="mg-pane-link" title={GovText.linkNote} data-testid="proposal-pane-link">
+            <span className="mg-pane-link" data-testid="proposal-pane-link">
               {linkText(row.url)}
             </span>
             <CopyIconButton text={row.url} label={t("masternodes.governance.pane.copyLink")} />
@@ -96,7 +96,6 @@ export function ProposalPane({
             <span className="l-abstain">{votes.legend.abstain}</span>
             <span className="l-threshold">{t("masternodes.governance.numbersSheet.fundingLine")}</span>
           </div>
-          <p className="mg-muted mg-small mg-flush">{votes.range}</p>
         </div>
         {nodes && nodes.length > 0 && (
           <div>

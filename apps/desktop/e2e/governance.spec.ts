@@ -484,7 +484,7 @@ test("Governance numbers and the status bar's voting item", async ({ page }) => 
   await page.getByTestId("governance-more").click();
   await page.getByTestId("governance-more-numbers").click();
   await expect(page.getByTestId("numbers-cycle")).toContainText("Block 2,375,048 · about Oct 10");
-  await expect(page.getByTestId("numbers-votes")).toContainText("2,850 masternodes and 180 evonodes");
+  await expect(page.getByTestId("numbers-votes")).toContainText("3,570");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("numbers-done").click();

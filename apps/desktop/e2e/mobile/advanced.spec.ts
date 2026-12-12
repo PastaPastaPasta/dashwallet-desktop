@@ -211,8 +211,8 @@ test("WalletConnect's request says what the app may do in words, not method IDs"
   await page.getByTestId("walletconnect-pair").tap();
   const sheet = page.getByTestId("walletconnect-proposal-sheet");
   await expect(sheet.getByTestId("wc-proposal-methods")).toContainText("See your public username");
-  for (const id of await sheet.getByTestId("wc-proposal-methods").locator(".mono").all()) await expect(id).toBeHidden();
-  await expect(sheet.getByTestId("wc-proposal-icon")).toBeHidden();
+  await expect(sheet.getByTestId("wc-proposal-methods").locator(".mono")).toHaveCount(0);
+  await expect(sheet.getByTestId("wc-proposal-icon")).toHaveCount(0);
 });
 
 test("CoinJoin is off on a phone until its user turns it on", async ({ page }) => {

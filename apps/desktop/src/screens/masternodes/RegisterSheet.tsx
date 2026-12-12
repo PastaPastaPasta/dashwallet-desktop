@@ -323,7 +323,7 @@ export function RegisterSheet({
       <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} {...(field && fieldProps(field))} />
       <span className="mg-choice-text">
         <strong>{title}</strong>
-        <span className="mg-small mg-muted">{text}</span>
+        {text && <span className="mg-small mg-muted">{text}</span>}
       </span>
     </label>
   );
@@ -340,7 +340,7 @@ export function RegisterSheet({
         <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-reg-runner`} data-testid="reg-runner">
           <span id={`${id}-reg-runner`} className="mg-section-title">{t(`${R}.type.who`)}</span>
           {choice("runner", "hosted", d.runner === "hosted", () => set({ runner: "hosted" }), t(`${R}.type.hosted`), t(`${R}.type.hostedText`), "reg-runner-hosted")}
-          {choice("runner", "self", d.runner === "self", () => set({ runner: "self", operatorFromWallet: true, nodeFromWallet: true }), t(`${R}.type.self`), t(`${R}.type.selfText`), "reg-runner-self")}
+          {choice("runner", "self", d.runner === "self", () => set({ runner: "self", operatorFromWallet: true, nodeFromWallet: true }), t(`${R}.type.self`), null, "reg-runner-self")}
         </div>
       </>
     );
@@ -364,7 +364,7 @@ export function RegisterSheet({
             d.collateral === "fund_new" ? "fundNew" : undefined,
           )}
           {d.collateral === "fund_new" && fieldError("fundNew")}
-          {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), t(`${R}.collateral.existingText`, { amount: dash }), "reg-collateral-existing")}
+          {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), null, "reg-collateral-existing")}
           {d.collateral === "existing" && (
             <div className="mg-coins" data-testid="reg-coins" {...fieldProps("outpoint")}>
               {coins.length === 0 ? (
@@ -400,7 +400,6 @@ export function RegisterSheet({
             <label className={`mg-field mg-span ${errors.externalAddress ? "has-error" : ""}`}>
               {t(`${R}.collateral.address`)}
               <input data-testid="reg-external-address" className="mono" value={d.externalAddress} autoComplete="off" spellCheck={false} onChange={(e) => set({ externalAddress: e.target.value })} {...fieldProps("externalAddress")} />
-              <span className="mg-field-help">{t(`${R}.collateral.addressHelp`)}</span>
               {fieldError("externalAddress")}
             </label>
           </div>
@@ -413,11 +412,11 @@ export function RegisterSheet({
     const k = keys.data;
     const walletOperator = self && d.operatorFromWallet && k;
     const intro = !self
-      ? t(`${R}.operator.hostedIntro`)
+      ? null
       : walletOperator && evo && d.nodeFromWallet && k.platformNode
-        ? t(`${R}.operator.selfIntroEvo`, { index: String(k.operator.index + 1), node: String(k.platformNode.index + 1) })
+        ? t(`${R}.operator.selfIntroEvo`)
         : walletOperator
-          ? t(`${R}.operator.selfIntro`, { index: String(k.operator.index + 1) })
+          ? t(`${R}.operator.selfIntro`)
           : null;
     body = (
       <>
@@ -450,7 +449,6 @@ export function RegisterSheet({
           <label className={`mg-field ${errors.service ? "has-error" : ""}`}>
             {t(`${R}.operator.service`)}
             <input data-testid="reg-service" className="mono" value={d.service} placeholder={t(`${R}.operator.servicePlaceholder`, { port: String(ports.own) })} autoComplete="off" spellCheck={false} onChange={(e) => set({ service: e.target.value })} {...fieldProps("service")} />
-            <span className="mg-field-help">{self ? t(`${R}.operator.serviceHelpSelf`, { port: String(ports.own), network: ports.network }) : t(`${R}.operator.serviceHelp`)}</span>
             {fieldError("service")}
           </label>
           <label className={`mg-field ${errors.operatorShare ? "has-error" : ""}`}>

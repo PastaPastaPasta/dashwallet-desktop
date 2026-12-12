@@ -8724,13 +8724,6 @@ details[open]:not(.row-menu) > summary::before,
   grid-template-columns: 20px minmax(0, 1fr) 64px 160px;
 }
 
-/* The masternode list's height line keeps its place while its read is out, failed or unsynced:
- * nothing below it moves when the read answers. */
-.mg-list-height {
-  min-height: var(--dw-type-footnote-line);
-  margin-bottom: var(--dw-space-s);
-}
-
 /* A dropdown (components/Dropdown.tsx): its list drawn over what is under the trigger, never
    moving it; above the trigger when there is no room below. */
 .dropdown {
@@ -9509,29 +9502,6 @@ details[open]:not(.row-menu) > summary::before,
 .mg-empty p {
   max-width: 520px;
   margin: 0;
-  color: var(--dw-role-text-secondary);
-}
-
-.mg-empty-points {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--dw-space-l);
-  max-width: 680px;
-  margin: var(--dw-space-s) 0;
-  padding: 0;
-  list-style: none;
-  text-align: left;
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-.mg-empty-points strong {
-  display: block;
-  margin-bottom: var(--dw-space-xxxs);
-  font-weight: var(--dw-type-footnote-medium-weight);
-}
-
-.mg-empty-points span {
   color: var(--dw-role-text-secondary);
 }
 

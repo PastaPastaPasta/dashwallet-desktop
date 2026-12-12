@@ -106,7 +106,7 @@ describe("Coin Selection (QT-069…074)", () => {
     expect(m.groups).toHaveLength(2);
     expect(m.groups.find((g) => g.address === A1)).toMatchObject({ label: "Salary", total: 300 });
     expect(coinLabel(m.visible.find((u) => u.isChange)!)).toBe(CoinText.change);
-    expect(coinLabel(utxo(9, 1))).toBe(CoinText.noLabel);
+    expect(coinLabel(utxo(9, 1))).toBe("");
   });
 
   it("QT070_copyMenuAndLocks", async () => {

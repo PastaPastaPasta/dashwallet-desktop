@@ -28,7 +28,6 @@ export const GovText = messageTable("masternodes.governance", [
   "search",
   "sortBy",
   "disabled",
-  "disabledHelp",
   "turnOn",
   "turnOnFailed",
   "superblocksFailed",
@@ -44,14 +43,9 @@ export const GovText = messageTable("masternodes.governance", [
   "noVotingKey",
   "emptyMine",
   "emptyNeedsVote",
-  "mineNote",
-  "linkNote",
   "privacy",
   "voteNote",
-  "voteCounts",
   "feeAfter",
-  "firstPaymentHelp",
-  "nameHelp",
   "submitting",
 ]);
 
@@ -179,14 +173,14 @@ export function clockView(info: GovernanceInfo, now: number, locale?: string): C
     return {
       ...base,
       title: t("masternodes.governance.clock.openTitle", { left: spanLong(left), payout }),
-      sub: t("masternodes.governance.clock.openSub", { payout, hour: hourOf(c.superblockEta, locale), block }),
+      sub: t("masternodes.governance.clock.openSub", { payout, hour: hourOf(c.superblockEta, locale) }),
       statusBar: t("masternodes.governance.clock.statusBar", { payout, left: spanShort(left) }),
     };
   }
   return {
     ...base,
     title: t("masternodes.governance.clock.lateTitle", { payout }),
-    sub: t("masternodes.governance.clock.lateSub", { left: spanLong(c.superblockEta - now), block }),
+    sub: t("masternodes.governance.clock.lateSub", { left: spanLong(c.superblockEta - now) }),
     statusBar: null,
   };
 }
@@ -350,9 +344,8 @@ export function askSpan(row: Pick<ProposalRow, "paymentsRequested" | "startEpoch
   return t("masternodes.governance.askSpan", { payments: paymentsSuffix(row.paymentsRequested), from: shortDate(row.startEpoch, locale), to: shortDate(row.endEpoch, locale) });
 }
 
-/** The pane's weighted votes: the headline, the legend and the range line (MG-00 D45). */
+/** The pane's weighted votes: the headline and the legend (MG-00 D45). */
 export function votesView(tally: VoteTally, threshold: number) {
-  const [lo, hi] = netRange(tally);
   return {
     head: t("masternodes.governance.votes.head", { net: tally.netYesEstimate, threshold }),
     legend: {
@@ -360,7 +353,6 @@ export function votesView(tally: VoteTally, threshold: number) {
       no: t("masternodes.governance.votes.no", { votes: tally.no.estimate }),
       abstain: t("masternodes.governance.votes.abstain", { votes: tally.abstain.estimate }),
     },
-    range: lo === hi ? t("masternodes.governance.votes.exact") : t("masternodes.governance.votes.range", { low: lo, high: hi }),
   };
 }
 
@@ -792,28 +784,27 @@ export function budgetNotice(info: GovernanceInfo | undefined, amount: (duffs: n
 /** The rows of Governance numbers… (MG-00 D20, §4.25.3). */
 export function numbersRows(info: GovernanceInfo, sync: GovernanceSyncState | undefined, rows: ProposalRow[] | undefined, amount: (d: number) => string, locale?: string) {
   const c = info.clock;
-  const regular = info.validMasternodes - info.validEvonodes;
   const N = "masternodes.governance.numbersSheet";
   const cycle = [
     { label: t(`${N}.lastSuperblock`), value: c.lastSuperblock > 0 ? t(`${N}.block`, { height: c.lastSuperblock }) : t(`${N}.noneYet`) },
     {
       label: t(`${N}.cutoff`),
-      value: t(`${N}.cutoffValue`, { height: c.votingCutoffHeight, date: shortDate(c.votingCutoffEstimate, locale), payout: shortDate(c.superblockEta, locale) }),
+      value: t(`${N}.cutoffValue`, { height: c.votingCutoffHeight, date: shortDate(c.votingCutoffEstimate, locale) }),
     },
     { label: t(`${N}.nextSuperblock`), value: t(`${N}.nextValue`, { height: c.nextSuperblock, date: shortDate(c.superblockEta, locale) }) },
-    { label: t(`${N}.cycleLength`), value: t(`${N}.cycleValue`, { blocks: info.superblockCycle, window: info.maturityWindow }) },
+    { label: t(`${N}.cycleLength`), value: t(`${N}.cycleValue`, { blocks: info.superblockCycle }) },
   ];
   const synced = info.proposals !== null && info.allocatedEstimate !== null;
   const open = rows?.filter((r) => !isEnded(r)).length;
   const votes = [
-    { label: t(`${N}.weight`), value: t(`${N}.weightValue`, { weight: info.validWeight, regular, evonodes: info.validEvonodes }) },
+    { label: t(`${N}.weight`), value: t(`${N}.weightValue`, { weight: info.validWeight }) },
     { label: t(`${N}.fundingLine`), value: t(`${N}.fundingLineValue`, { votes: info.passingThreshold }) },
     { label: t(`${N}.budget`), value: t(`${N}.budgetValue`, { amount: amount(info.budget) }) },
     {
       label: t(`${N}.passing`),
       value:
         synced && info.proposals
-          ? t(`${N}.passingValue`, { amount: amount(info.allocatedEstimate!), passing: info.proposals.passing, open: open ?? info.proposals.total, over: info.proposals.unfunded })
+          ? t(`${N}.passingValue`, { amount: amount(info.allocatedEstimate!), passing: info.proposals.passing, open: open ?? info.proposals.total })
           : t(`${N}.afterSync`),
     },
     {

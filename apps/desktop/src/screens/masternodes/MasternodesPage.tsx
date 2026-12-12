@@ -37,8 +37,6 @@ import {
 } from "../../governance/model";
 import { useGovernanceInfo, useGovernanceRefresh, useGovernanceSyncState, useMyProposals, useProposals, useTurnOnGovernance, useVotingByProposal } from "../../governance/queries";
 import { useT } from "../../i18n";
-import { MnText } from "../../masternodes/model";
-import { useMasternodeListState } from "../../masternodes/queries";
 import { savePrefs } from "../../settings/prefs";
 import { Page, Tabs, type Tab } from "../Routes";
 import { MoreMenu, Notice, StatusChip, useNowSecs, VoteBar } from "./common";
@@ -72,7 +70,6 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
     setShownTab(t);
     void savePrefs(backend, launch, { masternodesTab: t }).catch(() => undefined);
   };
-  const mnList = useMasternodeListState();
   const [showEnded, setShowEnded] = useState(false);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [sheet, setSheet] = useState<"create" | "numbers" | null>(null);
@@ -113,7 +110,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
             </DashButton>
           }
         >
-          <strong>{GovText.disabled}</strong> {GovText.disabledHelp}
+          <strong>{GovText.disabled}</strong>
         </Notice>
         {mineBelow}
       </>
@@ -215,9 +212,6 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   return (
     <Page route="masternodes" title={GovText.title} actions={actions} actionsTestId={tab === "governance" ? "governance-actions" : "mn-actions"}>
       <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
-        <p className="mg-muted mg-small mg-list-height" data-testid="mn-list-slot">
-          {!mnList.isError && mnList.data?.synced && mnList.data.height !== null && <span data-testid="mn-list-height">{MnText.listHeight(mnList.data.height)}</span>}
-        </p>
         {tab === "myMasternodes" ? (
           <MyMasternodes
             wallet={wallet}
@@ -291,7 +285,6 @@ function ClockCard({ info, shown, synced }: { info: GovernanceInfo; shown: Displ
       <div data-testid="governance-budget">
         <div className="mg-spread mg-small">
           <strong>{budget.title}</strong>
-          {budget.synced && <span className="mg-muted">{t("masternodes.governance.budget.estimate")}</span>}
         </div>
         <div className="mg-budget-bar" aria-hidden="true">
           {budget.synced && (

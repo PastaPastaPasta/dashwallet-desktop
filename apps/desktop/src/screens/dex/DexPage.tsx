@@ -611,20 +611,15 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         </section>
       </div>
 
-      <section className="card-l1 dex-panel" data-testid="dex-orders">
-        <div className="dex-panel-head">
-          <h2>{t("dex.portal.activeSwaps")}</h2>
-          {orders.length > 0 && (
+      {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
+      {orders.length > 0 && (
+        <section className="card-l1 dex-panel" data-testid="dex-orders">
+          <div className="dex-panel-head">
+            <h2>{t("dex.portal.activeSwaps")}</h2>
             <DashButton variant="tintedGray" size="small" onClick={() => void refreshActiveOrders()}>
               {t("dex.portal.refreshAll")}
             </DashButton>
-          )}
-        </div>
-        {ordersQuery.isPending && <LoadingState testId="dex-orders-loading" text={t("dex.portal.loading")} />}
-        {ordersQuery.isSuccess && orders.length === 0 && (
-          <p className="field-hint">{t("dex.portal.noOrders")}</p>
-        )}
-        {orders.length > 0 && (
+          </div>
           <ul className="dex-orders-list">
             {orders.map((order) => (
               <li key={order.id}>
@@ -650,8 +645,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
@@ -1687,11 +1682,6 @@ function BuyProgressCard({
     staleTime: Infinity,
   });
 
-  const copyText = (text: string) => {
-    void navigator.clipboard?.writeText(text);
-    showToast(t("dex.buy.copied"));
-  };
-
   const title = isCompleted
     ? t("dex.buy.completedTitle")
     : isSwapping
@@ -1767,12 +1757,15 @@ function BuyProgressCard({
       <div className="dex-qr-layout">
         {isAwaiting ? (
           assetKnown ? (
-            <div className="dex-qr-frame">
-              {qr.data ? (
-                <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
-              ) : (
-                <QrPlaceholder size={200} label={depositUri} />
-              )}
+            <div className="dex-qr-col">
+              <div className="dex-qr-frame">
+                {qr.data ? (
+                  <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
+                ) : (
+                  <QrPlaceholder size={200} label={depositUri} />
+                )}
+              </div>
+              {depositUri !== depositAddress && <CopyIconButton text={depositUri} label={t("dex.buy.copyUri")} testId="dex-buy-copy-uri" />}
             </div>
           ) : null
         ) : isSwapping ? (
@@ -1810,7 +1803,10 @@ function BuyProgressCard({
               </DetailRow>
               {depositMemo && (
                 <DetailRow label={t("dex.order.memo")}>
-                  <span className="dex-mono">{depositMemo}</span>
+                  <span className="dex-copyable">
+                    <span className="dex-mono">{depositMemo}</span>
+                    <CopyIconButton text={depositMemo} label={t("dex.buy.copyMemo")} />
+                  </span>
                 </DetailRow>
               )}
               {order && (
@@ -1818,18 +1814,6 @@ function BuyProgressCard({
                   <DexAddress value={order.toAddress} />
                 </DetailRow>
               )}
-              <div className="dex-actions-end">
-                {depositUri !== depositAddress && (
-                  <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositUri)}>
-                    {t("dex.buy.copyUri")}
-                  </DashButton>
-                )}
-                {depositMemo && (
-                  <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositMemo)}>
-                    {t("dex.buy.copyMemo")}
-                  </DashButton>
-                )}
-              </div>
             </>
           ) : (
             <>

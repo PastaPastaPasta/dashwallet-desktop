@@ -27,7 +27,7 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
   await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(20);
   await expect(sheet.getByTestId("mn-key-0")).toContainText("Keypair 1");
   await expect(sheet.getByTestId("mn-key-1-match")).toHaveText("Matched to Office node · 203.0.113.9:19999");
-  await expect(sheet.getByTestId("mn-key-2-match")).toHaveText("Not matched to a known masternode");
+  await expect(sheet.getByTestId("mn-key-2-match")).toHaveCount(0);
 
   await sheet.getByTestId("mn-keys-role-operator").click();
   await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(20);
@@ -100,7 +100,7 @@ test("a key says Checking… until the known masternodes are read, and never Not
   await expect(sheet.getByTestId("mn-key-2-match")).toHaveText("Checking…");
   await release!.evaluate((r) => r());
   await expect(sheet.getByTestId("mn-key-1-match")).toHaveText("Matched to Office node · 203.0.113.9:19999");
-  await expect(sheet.getByTestId("mn-key-2-match")).toHaveText("Not matched to a known masternode");
+  await expect(sheet.getByTestId("mn-key-2-match")).toHaveCount(0);
 });
 
 test("a failed read says Couldn't check, with Try again", async ({ page }) => {

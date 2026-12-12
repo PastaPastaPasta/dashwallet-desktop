@@ -292,10 +292,8 @@ function rescanDate(from: RescanFrom, day: string): Date | null {
   return from === "date" ? localDate(day) : null;
 }
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const today = () => ymd(new Date());
 
 /** "block 1,197,600, around Sep 2026": a height as the phone names it. */
 function useBlockLine(network: NetworkInfo, tip: TipClock) {
@@ -383,6 +381,9 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
   const [day, setDay] = useState("");
   const [height, setHeight] = useState("");
   const blockLine = useBlockLine(network, tip);
+  // The field shows the day the wallet looks from now, not an empty field the system fills with today.
+  const birthDate = wallet.birthHeight !== null ? dateForHeight(wallet.birthHeight, network.kind, tip) : null;
+  const shownBirth = birthDate ? ymd(birthDate) : "";
   const date = localDate(day);
   const fromDay = date ? heightForDate(date, network.kind, tip) : null;
   const typed = parseHeight(height);
@@ -394,16 +395,13 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
   };
   return (
     <div className="repair-choices" data-testid="repair-birth-choice">
-      <p className="placeholder-note">
-        {wallet.birthHeight !== null ? t("tools.repair.phone.birthNow", { block: blockLine(wallet.birthHeight) }) : t("tools.repair.phone.birthUnknown")}
-      </p>
       <label className="form-field">
         <span className="form-label">{t("tools.repair.phone.madeOn")}</span>
         <input
           type="date"
           data-testid="repair-birth-day"
           max={today()}
-          value={day}
+          value={day || shownBirth}
           onChange={(e) => {
             setDay(e.target.value);
             setHeight("");

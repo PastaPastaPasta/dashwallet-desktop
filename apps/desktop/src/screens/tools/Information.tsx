@@ -34,7 +34,7 @@ export function InformationTab() {
         </p>
       )}
       {informationSections(launch, model.info)
-        .map((section) => ({ ...section, rows: section.rows.filter((r) => (!r.path || device.info.capabilities.fileManager) && !(mobile && r.missing)) }))
+        .map((section) => ({ ...section, rows: section.rows.filter((r) => (!r.path || device.info.capabilities.fileManager) && !(mobile && (r.missing || r.computerOnly))) }))
         .filter((section) => section.rows.length > 0)
         .map((section) => (
           <ToolCard key={section.id} title={section.title} testId={`information-${section.id}`}>

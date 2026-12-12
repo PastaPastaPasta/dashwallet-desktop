@@ -310,13 +310,6 @@
 
 /* ------------------------------------------------------------------ WalletConnect */
 
-/* A connection request on a phone says what the app may do in words: the protocol's chain and
-   method IDs, and the icon's URL, are for a computer's closer look. */
-[data-layout="compact"] .wc-proposal-list .mono,
-[data-layout="compact"] .wc-proposal-section:has([data-testid="wc-proposal-icon"]) {
-  display: none;
-}
-
 /* ------------------------------------------------------------------ Explore: a merchant's page */
 
 /* Why a pinned button is unavailable reads above it, where the eye goes before the tap. */

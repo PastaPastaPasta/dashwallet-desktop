@@ -321,7 +321,6 @@ export function CreateProposalSheet({
         <label className={`mg-field mg-span ${errors.name ? "has-error" : ""}`}>
           {t("masternodes.governance.createSheet.name")}
           <input data-testid="create-name" className="mono" value={name} maxLength={40} autoComplete="off" data-autofocus onChange={(e) => setName(e.target.value)} {...fieldProps("name")} />
-          <span className="mg-field-help">{GovText.nameHelp}</span>
           {fieldError("name")}
         </label>
         <label className={`mg-field mg-span ${errors.url ? "has-error" : ""}`}>
@@ -352,7 +351,6 @@ export function CreateProposalSheet({
                   </option>
                 ))}
               </select>
-              <span className="mg-field-help">{GovText.firstPaymentHelp}</span>
               {fieldError("first_payment")}
             </label>
             <label className="mg-field">

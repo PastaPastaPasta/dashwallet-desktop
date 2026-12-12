@@ -14,7 +14,7 @@ import { DashButton, Icon } from "../../components/basics";
 import { DataList } from "../../components/DataList";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, coinjoinCaveats, LEVELS, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { AUTO_LOCK_CHOICES, SecurityText } from "../../settings/security";
@@ -52,7 +52,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
     closeExplainer();
     act.press("start");
   };
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
   // What may stop mixing, each line only while it applies (coinjoinCaveats).
@@ -175,7 +175,7 @@ function MoveMixedCard({ walletId, network, status }: { walletId: string; networ
   const returnFlow = returnToCoreFor(b, walletId);
   useModel(flow);
   useModel(returnFlow);
-  const plain = useCoinJoinAmount(network);
+  const plain = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const shownAmount = (duffs: number) => masked ?? plain(duffs);
   const id = useId();
@@ -313,7 +313,7 @@ function LevelCard({ mixing }: { mixing: boolean }) {
 /** dash-qt's panel, its progress tooltip and the advanced view's session table (QT-042, QT-047). */
 function SessionDetails({ status, network }: { status: CoinJoinStatus; network: NetworkInfo }) {
   const t = useT();
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const shown = (duffs: number) => masked ?? amount(duffs);
   const { progress, amountAndRounds: ar } = status;

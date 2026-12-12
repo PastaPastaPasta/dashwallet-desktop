@@ -63,7 +63,6 @@ export function MasternodeKeysSheet({
     setOpen(null);
   };
   const rows = keys.keys.map((k) => ({ key: k, matches: keyMatches(k, details, (d) => rowName(d.row)) }));
-  const matched = rows.filter((r) => r.matches.length > 0).length;
   return (
     <Sheet title={t(`${P}.title`)} width="large" testId="mn-keys" onClose={onClose}>
       {keys.watchOnly ? (
@@ -72,9 +71,6 @@ export function MasternodeKeysSheet({
         </p>
       ) : (
         <>
-          <p className="sheet-text" data-testid="mn-keys-intro">
-            {t(`${P}.intro`)} {known.state === "done" && matched > 0 && t(`${P}.matchedCount`, { count: matched })}
-          </p>
           {noSeed && (
             <p className="sheet-warning" role="note" data-testid="mn-keys-no-seed">
               {t(`${P}.noSeed`)}
@@ -128,12 +124,16 @@ export function MasternodeKeysSheet({
                       <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
                       {" · "}
                       <span className="mono">{shortKey(key)}</span>
-                      {" · "}
-                      <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
-                        {known.state === "done"
-                          ? matchText(t, matches)
-                          : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
-                      </span>
+                      {(known.state !== "done" || matches.length > 0) && (
+                        <>
+                          {" · "}
+                          <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
+                            {known.state === "done"
+                              ? matchText(t, matches)
+                              : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
+                          </span>
+                        </>
+                      )}
                     </span>
                     <DashButton
                       variant="tintedBlue"
@@ -164,7 +164,6 @@ export function MasternodeKeysSheet({
 type Translate = ReturnType<typeof useT>;
 
 function matchText(t: Translate, matches: KeyMatch[]): string {
-  if (matches.length === 0) return t(`${P}.notMatched`);
   const m = matches[0];
   const name = matches.map((x) => x.name).join(t("common.listSeparator"));
   return matches.length === 1 && m.service ? t(`${P}.matchedToService`, { name, service: m.service }) : t(`${P}.matchedTo`, { name });
