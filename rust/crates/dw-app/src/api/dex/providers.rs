@@ -437,6 +437,7 @@ pub(super) struct NearQuoteEnvelope {
 pub(super) struct NearQuoteDetail {
     pub deposit_address: Option<String>,
     pub deposit_memo: Option<String>,
+    pub amount_in: Option<String>,
     pub amount_in_formatted: Option<String>,
     pub amount_out_formatted: Option<String>,
     pub amount_out: Option<String>,

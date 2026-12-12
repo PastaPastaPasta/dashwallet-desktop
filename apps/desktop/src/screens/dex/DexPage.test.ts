@@ -115,7 +115,7 @@ describe("Swap step 1", () => {
     const [picker, search, amount, max, estimate, next] = positions(html, [
       'data-testid="dex-sell-step1"',
       `placeholder="${t("dex.sell.searchAssets")}"`,
-      t("dex.sell.youSendFor", { symbol: "USDC" }),
+      'data-testid="dex-sell-unit-asset"',
       `>${t("pay.form.max")}<`,
       'data-testid="dex-sell-quote-slot"',
       'data-testid="dex-sell-next-dest"',

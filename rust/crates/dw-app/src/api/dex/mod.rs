@@ -363,8 +363,10 @@ pub struct DexQuoteRequest {
     pub direction: DexDirection,
     /// Canonical `DexAsset.id` of the non-DASH asset.
     pub asset_id: String,
-    /// Human-unit input amount: DASH for Sell, external asset for Buy.
     pub amount: String,
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub exact_output: bool,
     /// Destination address for Sell; refund address for Buy. Optional when `dry` is true.
     pub address: Option<String>,
     /// True for indicative pricing only (no live deposit address or order created).
@@ -388,6 +390,40 @@ pub struct DexQuote {
     pub expires_at: Option<u64>,
     /// Populated when `dry == false` for Buy orders (already persisted in the wallet).
     pub order_id: Option<String>,
+}
+
+enum SellAmount {
+    Dash(u64),
+    Receive(String),
+}
+
+impl SellAmount {
+    fn parse(amount: &str, exact_output: bool, decimals: u8) -> Result<Self, AppError> {
+        if exact_output {
+            if amount.trim().split_once('.').is_some_and(|(_, fraction)| fraction.len() > usize::from(decimals)) {
+                return Err(fail("Too many decimal places for the receive asset."));
+            }
+            Ok(Self::Receive(human_to_base_units(amount, decimals)?))
+        } else {
+            human_to_base_units(amount, 8)?
+                .parse().map(Self::Dash).map_err(|_| fail("Amount is too large."))
+        }
+    }
+
+    fn deposit(&self, quote: &providers::NearQuoteDetail) -> Result<u64, AppError> {
+        match self {
+            Self::Dash(duffs) => Ok(*duffs),
+            Self::Receive(target) => {
+                if quote.amount_out.as_ref() != Some(target) || quote.min_amount_out.as_ref() != Some(target) {
+                    return Err(fail("The quote does not guarantee the requested receive amount."));
+                }
+                quote.amount_in.as_deref()
+                    .and_then(|raw| raw.parse::<u64>().ok())
+                    .filter(|duffs| *duffs > 0)
+                    .ok_or_else(|| fail("The quote has no valid DASH deposit amount."))
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -1253,6 +1289,9 @@ commands! {
 
         match request.direction {
             DexDirection::Buy => {
+                if request.exact_output {
+                    return Err(fail("A fixed receive amount requires selling DASH."));
+                }
                 if !asset.supports_buy {
                     return Err(fail("Buying Dash with this asset is not supported (Maya-only asset)."));
                 }
@@ -1388,10 +1427,7 @@ commands! {
                     None => return Err(fail("Enter a destination address.")),
                 };
 
-                let duffs_str = human_to_base_units(&request.amount, 8)?;
-                let duffs: u64 = duffs_str
-                    .parse()
-                    .map_err(|_| fail("Amount is too large."))?;
+                let amount = SellAmount::parse(&request.amount, request.exact_output, asset.decimals)?;
 
                 // Try NEAR Intents when available; fall back or compare with Maya.
                 let near_future = async {
@@ -1400,14 +1436,18 @@ commands! {
                     else {
                         return None;
                     };
+                    let (swap_type, units) = match &amount {
+                        SellAmount::Dash(duffs) => ("EXACT_INPUT", duffs.to_string()),
+                        SellAmount::Receive(target) => ("EXACT_OUTPUT", target.clone()),
+                    };
                     let body = NearQuoteBody {
                         dry: request.dry,
-                        swap_type: "EXACT_INPUT",
+                        swap_type,
                         slippage_tolerance: SLIPPAGE_BPS,
                         origin_asset: near_dash,
                         deposit_type: "ORIGIN_CHAIN",
                         destination_asset: near_dest,
-                        amount: &duffs_str,
+                        amount: &units,
                         refund_to: &wallet_receive,
                         refund_type: "ORIGIN_CHAIN",
                         recipient: &dest_addr,
@@ -1419,11 +1459,16 @@ commands! {
                         clients
                             .near_quote(&body)
                             .await
-                            .map_err(sell_quote_error),
+                            .map_err(|err| if request.exact_output {
+                                explain_near_quote_error(err, asset.decimals, &asset.symbol)
+                            } else {
+                                sell_quote_error(err)
+                            }),
                     )
                 };
 
                 let maya_future = async {
+                    let SellAmount::Dash(duffs) = amount else { return None };
                     let maya_id = asset.maya_asset_id.as_deref()?;
                     if asset.halted || duffs < MAYA_MIN_DEPOSIT_DUFFS {
                         return None;
@@ -1461,16 +1506,14 @@ commands! {
                 if let Some(near) = near_ok
                     && (maya_ok.is_none() || near_out_f >= maya_out_f)
                 {
-                    let expected = near
-                        .quote
-                        .amount_out_formatted
-                        .clone()
-                        .or_else(|| {
-                            near.quote
-                                .amount_out
-                                .as_deref()
-                                .map(|v| base_units_to_human(v, asset.decimals))
-                        })
+                    let duffs = amount.deposit(&near.quote)?;
+                    if !request.dry && (near.quote.deposit_address.as_deref().is_none_or(|address| address.trim().is_empty())
+                        || near.quote.deposit_memo.as_deref().is_some_and(|memo| !memo.trim().is_empty())) {
+                        return Err(fail("The quote requires an unsupported DASH deposit."));
+                    }
+                    let expected = near.quote.amount_out.as_deref()
+                        .map(|raw| base_units_to_human(raw, asset.decimals))
+                        .or_else(|| near.quote.amount_out_formatted.clone())
                         .unwrap_or_else(|| "0".into());
                     let min_out = near
                         .quote
@@ -1481,7 +1524,7 @@ commands! {
                         direction: DexDirection::Sell,
                         provider: DexProvider::Near,
                         asset_id: asset.id.clone(),
-                        from_amount: base_units_to_human(&duffs_str, 8),
+                        from_amount: base_units_to_human(&duffs.to_string(), 8),
                         expected_to_amount: expected,
                         min_to_amount: min_out,
                         estimated_seconds: near.quote.time_estimate,
@@ -1498,6 +1541,12 @@ commands! {
                     return Ok(quote);
                 }
 
+                let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
+                let SellAmount::Dash(duffs) = amount else {
+                    return Err(near_opt.and_then(Result::err).map(explain).unwrap_or_else(|| {
+                        fail("Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.")
+                    }));
+                };
                 if let Some(maya) = maya_ok {
                     let expected = maya_out_human.unwrap_or_else(|| "0".into());
                     let memo = maya.memo.clone().filter(|m| !m.trim().is_empty());
@@ -1524,7 +1573,7 @@ commands! {
                         direction: DexDirection::Sell,
                         provider: DexProvider::Maya,
                         asset_id: asset.id.clone(),
-                        from_amount: base_units_to_human(&duffs_str, 8),
+                        from_amount: base_units_to_human(&duffs.to_string(), 8),
                         expected_to_amount: expected,
                         min_to_amount: min_out,
                         estimated_seconds: Some(est),
@@ -1542,7 +1591,6 @@ commands! {
                 }
 
                 // Surface the most informative provider error.
-                let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
                 if let Some(Err(e)) = near_opt {
                     return Err(explain(e));
                 }
@@ -1595,6 +1643,7 @@ commands! {
                 direction: DexDirection::Sell,
                 asset_id: asset_id.clone(),
                 amount: base_units_to_human(&amount.to_string(), 8),
+                exact_output: false,
                 address: address.clone(),
                 dry: limit.is_none(),
             };
@@ -2023,6 +2072,32 @@ mod tests {
             is_mine,
             label: None,
         }
+    }
+
+    #[test]
+    fn exact_output_pays_the_buffered_deposit_only_for_the_requested_minimum() {
+        let amount = SellAmount::parse("10", true, 6).unwrap();
+        let mut quote: providers::NearQuoteDetail = serde_json::from_str(r#"{
+            "amountIn":"36262829", "minAmountIn":"35537572",
+            "amountOut":"10000000", "minAmountOut":"10000000"
+        }"#).unwrap();
+        assert_eq!(amount.deposit(&quote).unwrap(), 36_262_829);
+        assert_eq!(SellAmount::parse("1.5", false, 6).unwrap().deposit(&quote).unwrap(), 150_000_000);
+        assert!(SellAmount::parse("10.0000001", true, 6).is_err());
+        assert!(SellAmount::parse("0", true, 6).is_err());
+        assert!(SellAmount::parse("10.000000000000000001", true, 18).unwrap().deposit(&quote).is_err());
+        for invalid in [None, Some("0"), Some("1.5"), Some("18446744073709551616")] {
+            quote.amount_in = invalid.map(str::to_owned);
+            assert!(amount.deposit(&quote).is_err());
+        }
+        quote.amount_in = Some("36262829".into());
+        for invalid in [None, Some("9999999"), Some("10000001")] {
+            quote.min_amount_out = invalid.map(str::to_owned);
+            assert!(amount.deposit(&quote).is_err());
+        }
+        quote.min_amount_out = Some("10000000".into());
+        quote.amount_out = Some("9999999".into());
+        assert!(amount.deposit(&quote).is_err());
     }
 
     #[test]

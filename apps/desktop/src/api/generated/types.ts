@@ -1314,11 +1314,7 @@ export type DexQuoteRequest = { direction: DexDirection,
 /**
  * Canonical `DexAsset.id` of the non-DASH asset.
  */
-assetId: string,
-/**
- * Human-unit input amount: DASH for Sell, external asset for Buy.
- */
-amount: string,
+assetId: string, amount: string, exactOutput?: boolean,
 /**
  * Destination address for Sell; refund address for Buy. Optional when `dry` is true.
  */

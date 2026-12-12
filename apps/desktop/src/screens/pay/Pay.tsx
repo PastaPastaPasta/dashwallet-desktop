@@ -612,7 +612,7 @@ export function Pay({
   const externalBlocked = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
     : watchOnly ? t("pay.external.watchOnly")
-    : externalAmount.waitingForPrice ? t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
+    : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : externalAmount.shownError ?? externalAmount.maxError
     ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
       ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })

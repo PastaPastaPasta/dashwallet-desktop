@@ -282,12 +282,11 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDC");
     await expect(page.getByTestId("pay-subtract-fee")).toHaveCount(0);
 
-    // Denominate in destination asset (USDC): 32.5 USDC = 1 DASH at $32.50 fixture price
     await page.getByTestId("pay-unit-asset").click();
     await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
     const ctaBoxBefore = (await page.getByTestId("pay-continue-dex").boundingBox())!;
     await page.getByTestId("pay-amount").fill("32.5");
-    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02615695 DASH");
     await expect(page.getByTestId("pay-external-available")).toContainText("USDC");
     await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
     const ctaBoxAfter = (await page.getByTestId("pay-continue-dex").boundingBox())!;
@@ -298,11 +297,18 @@ for (const theme of THEMES) {
     // Switch to USD without losing precision
     await page.getByTestId("pay-unit-fiat").click();
     await expect(page.getByTestId("pay-unit-fiat")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("pay-amount")).toHaveValue("32.50");
-    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("33.35");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02615695 DASH");
     await expect(page.getByTestId("pay-amount-other")).toContainText("USDC");
 
-    // Continue in Dash DEX hands off 1 DASH to USDC on Arbitrum
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("32.5");
+    await page.getByTestId("pay-unit-fiat").click();
+    await page.getByTestId("pay-amount").fill("32.50");
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+    await page.getByTestId("pay-unit-dash").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.00000000");
     await page.getByTestId("pay-continue-dex").click();
     await expect(page.getByTestId("dex-sell-review")).toBeVisible();
     await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
@@ -343,6 +349,8 @@ test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }
   await page.getByTestId("pay-continue-dex").click();
   await expect(page.getByTestId("dex-sell-review")).toBeVisible();
   await expect(page.getByTestId("dex-sell-requested-from-pay")).toHaveText("0.001 BTC");
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText("2.99953568 DASH → 0.001 BTC");
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 });
 
 for (const theme of THEMES) {
@@ -724,7 +732,6 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-quote-slot")).toBeVisible();
     await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
 
-    // Sell: token, then the DASH amount (with Max) named for that token, then the estimate; a new token quotes it again.
     await buy.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByTestId("dex-start-sell").click();
     const sell = page.getByTestId("dex-sell-flow");
@@ -733,12 +740,12 @@ for (const theme of THEMES) {
     expect(await top(sellAmount)).toBeLessThan(await top(page.getByTestId("dex-sell-quote-slot")));
     await expect(sell.getByRole("button", { name: "Max", exact: true })).toBeVisible();
     await sellAmount.fill("1.5");
-    await expect(sell.getByText("You send (DASH) for BTC", { exact: true })).toBeVisible();
+    await expect(sell.getByTestId("dex-sell-unit-asset")).toHaveText("BTC");
     await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("BTC");
     await search.fill("usdc");
     await page.getByTestId(ETH_USDC).click();
     await expect(sellAmount).toHaveValue("1.5");
-    await expect(sell.getByText("You send (DASH) for USDC", { exact: true })).toBeVisible();
+    await expect(sell.getByTestId("dex-sell-unit-asset")).toHaveText("USDC");
     await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   });
@@ -769,6 +776,83 @@ async function setSellProvider(page: Page, provider: DexProvider) {
     window.__dwFixture!.world.dexSellProvider = p;
   }, provider);
 }
+
+test("A fixed USDC payment uses the quoted DASH deposit through refresh and send", async ({ page }) => {
+  await openArbitrumSell(page);
+  await setSellProvider(page, "maya");
+  await page.getByTestId("dex-sell-unit-asset").click();
+  const receive = page.getByTestId("dex-sell-amount");
+  await expect(receive).toHaveAccessibleName("Amount (USDC)");
+  await receive.fill("10.0000001");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("USDC has at most 6 decimal places.");
+  await receive.fill("10");
+  await expect(page.getByTestId("dex-sell-amount-other")).toContainText("0.31574060 DASH");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
+  await reviewArbitrumSell(page);
+  await page.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText("0.3157406 DASH → 10 USDC");
+  await expect(page.locator(".detail-row").filter({ hasText: "Minimum received" })).toContainText("10 USDC");
+  await page.getByTestId("dex-sell-confirm").click();
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByTestId("dex-order-detail")).toContainText("0.3157406 DASH");
+  await expect(page.getByTestId("dex-order-detail")).toContainText("10 USDC");
+});
+
+test("Switching the fixed side requotes, and changing tokens drops a receive target", async ({ page }) => {
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  const token = page.getByTestId("dex-sell-unit-asset");
+  await page.getByTestId("dex-sell-unit-fiat").click();
+  await expect(amount).toHaveAccessibleName("Amount (USD)");
+  await amount.fill("32.50");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("32.305 USDC");
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("1");
+  await token.click();
+  await expect(amount).toHaveValue("32.305");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("1.02 DASH");
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("1");
+  await token.click();
+  await amount.fill("10");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("0.3157406 DASH");
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("0.3157406");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
+  await token.click();
+  await expect(amount).toHaveValue("10");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await amount.fill("1000");
+  await expect(page.getByTestId("dex-sell-flow")).toContainText("Amount exceeds your available balance.");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await page.getByTestId("dex-asset-MAYA.CACAO").click();
+  await expect(token).toBeDisabled();
+  await expect(amount).toHaveValue("");
+  await expect(amount).toHaveAccessibleName("Amount (DASH)");
+});
+
+test("A late receive quote cannot replace the same number entered in DASH", async ({ page }) => {
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  const quotes = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "dex_quote").length);
+  const before = await quotes();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_quote"));
+  await page.getByTestId("dex-sell-unit-asset").click();
+  await amount.fill("10");
+  await expect.poll(quotes).toBe(before + 1);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("");
+  await amount.fill("10");
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("323.05 USDC");
+  await reviewArbitrumSell(page);
+  await expect(page.getByTestId("dex-sell-summary-line")).toHaveText("10 DASH → ≈ 323.05 USDC");
+});
 
 test("Sell shows the current provider while the estimate and Review change routes", async ({ page }) => {
   const pauseTime = new Date("2026-01-01T12:00:00Z");
