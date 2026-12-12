@@ -55,7 +55,7 @@ const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatf
 /** The fixture's Platform receive address, where Shielded → Platform pays. */
 export const PLATFORM_RECEIVE = "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 
-async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
+export async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
   await confirm(page, route, AMOUNT[route]);
   await page.getByTestId(GO[route]).click();
   await authorize(page);

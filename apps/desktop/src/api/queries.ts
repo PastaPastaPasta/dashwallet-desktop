@@ -267,6 +267,32 @@ export function usePlatformAddresses(walletId: string) {
 
 export const PENDING_MOVE_REFETCH_MS = 30_000;
 
+/** Money on its way between the wallet's own balances (`incoming_transfers`), one entry per source record id.
+ * Under the balance's key: whatever refreshes the Dash balance refreshes it, and it is read again while any is
+ * on its way. The last reading stays while a new one loads, so a total never dips between reads. */
+export function useIncomingTransfers(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  // The engine's four routes are read apart from the balances: a new reading of any balance reads them again.
+  useEffect(() => {
+    const balances = [keys.balance(walletId), keys.shieldedStatus(walletId), keys.platformAddresses(walletId)].map((k) => JSON.stringify(k));
+    return client.getQueryCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "success" && balances.includes(JSON.stringify(e.query.queryKey)))
+        void client.invalidateQueries({ queryKey: [...keys.balance(walletId), "incoming"], exact: true });
+    });
+  }, [client, walletId]);
+  return useQuery({
+    queryKey: [...keys.balance(walletId), "incoming"] as const,
+    queryFn: async () => {
+      const seen = new Set<string>();
+      return (await b.incomingTransfers(walletId)).filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
+    },
+    placeholderData: (previous) => previous,
+    refetchInterval: (q) => ((q.state.data?.length ?? 0) > 0 ? PENDING_MOVE_REFETCH_MS : false),
+    retry: false,
+  });
+}
+
 /** How soon Platform activity is read again: while a move or send is pending or may still land (it settles in the engine within minutes). */
 // Refresh while an outgoing operation can still execute or an incoming credit is awaiting proof.
 export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | null | undefined): number | false =>

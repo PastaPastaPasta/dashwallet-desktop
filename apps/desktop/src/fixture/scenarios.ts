@@ -66,6 +66,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
+  incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;

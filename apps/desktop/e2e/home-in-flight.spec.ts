@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { authorize, fixtureUrl, openTransfer } from "./helpers";
+import { run } from "./transfer";
 
 // Home's total while money moves between the wallet's own balances, on the fixture: a lock's coins
 // leave the Dash wallet once proved and the total keeps them in flight; a move back to the Dash wallet
@@ -30,3 +31,27 @@ test("a proved lock on its way to Platform or Shielded is counted once", async (
   await page.goto(fixtureUrl("paddr-fund-resume-ended", "light"));
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
 });
+
+const duffsOf = (name: string | null) => Math.round(Number((name ?? "").replace(/[^\d.]/g, "")) * 1e8);
+
+// The four routes the engine reports apart (`incoming_transfers`): held on their way, Home's total keeps the
+// money and the destination says pending; landed, it is in the destination and the total is unchanged.
+for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "shielded"], ["shieldedToPlatform", "platform"], ["shieldedToCore", "core"]] as const) {
+  test(`${route}: on its way, the total keeps it and ${to} says pending; landed, nothing moves`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light"));
+    const hero = page.getByTestId("hero-amount");
+    await expect(hero).toHaveAccessibleName(FUNDED);
+    await page.evaluate(() => window.__dwFixture!.deferArrivals());
+    await run(page, route);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+    await expect(page.getByTestId(`breakdown-${to}`)).toContainText("pending");
+    const held = duffsOf(await hero.innerText());
+    // Only the move's fees left the wallet.
+    expect(duffsOf(FUNDED) - held).toBeGreaterThanOrEqual(0);
+    expect(duffsOf(FUNDED) - held).toBeLessThan(1_000_000);
+    await page.evaluate(() => window.__dwFixture!.landIncoming());
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+    await expect.poll(async () => duffsOf(await hero.innerText())).toBe(held);
+  });
+}
