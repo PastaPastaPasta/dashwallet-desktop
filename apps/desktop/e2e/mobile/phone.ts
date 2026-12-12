@@ -181,17 +181,29 @@ export async function openGiftOnPhone(page: Page, key: string) {
 }
 
 /** An opened overlay (sheet, popover, menu, tooltip, toast) sits wholly inside the screen: its box,
- * after any animation, within the viewport (1 px of rounding allowed). Returns its box. */
-export async function expectInViewport(page: Page, overlay: import("@playwright/test").Locator) {
+ * after any animation, within the viewport (1 px of rounding allowed). With `safe`, also clear of
+ * the safe areas: a sheet below the status bar (its foot may run under the home indicator, which
+ * its own padding clears), anything else between both. Returns its box. */
+export async function expectInViewport(page: Page, overlay: import("@playwright/test").Locator, safe?: "sheet" | "float") {
   await expect(overlay).toBeVisible();
   await settle(page);
-  const { box, width, height } = await overlay.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width: window.innerWidth, height: window.innerHeight };
-  });
+  const box = await overlayBox(overlay);
   expect(box.left, "left edge").toBeGreaterThanOrEqual(-1);
-  expect(box.top, "top edge").toBeGreaterThanOrEqual(-1);
-  expect(box.right, "right edge").toBeLessThanOrEqual(width + 1);
-  expect(box.bottom, "bottom edge").toBeLessThanOrEqual(height + 1);
+  expect(box.top, "top edge").toBeGreaterThanOrEqual(-1 + (safe ? box.safeTop : 0));
+  expect(box.right, "right edge").toBeLessThanOrEqual(box.width + 1);
+  expect(box.bottom, "bottom edge").toBeLessThanOrEqual(box.height + 1 - (safe === "float" ? box.safeBottom : 0));
   return box;
+}
+
+/** An element's box with the screen's size and its safe-area insets (the app's `--safe-*`). */
+export async function overlayBox(overlay: import("@playwright/test").Locator) {
+  return overlay.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;width:0;top:var(--safe-top,0px);bottom:var(--safe-bottom,0px);visibility:hidden;pointer-events:none";
+    document.body.append(probe);
+    const p = probe.getBoundingClientRect();
+    probe.remove();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: window.innerWidth, height: window.innerHeight, safeTop: p.top, safeBottom: window.innerHeight - p.bottom };
+  });
 }
