@@ -10,6 +10,7 @@ import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
+import type { CtxSaved } from "./giftCards";
 import { sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
@@ -220,6 +221,8 @@ export interface World {
   sendRouteFinishRefusal?: AppError;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
+  /** CTX's stored account and orders (giftCards.ts), kept across a relaunch. */
+  ctxGiftCards?: CtxSaved;
 }
 
 /** A vault grant: single use (`used` once redeemed or revoked); `ownKey` when it was issued

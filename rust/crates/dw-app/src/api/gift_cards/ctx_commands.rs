@@ -666,6 +666,13 @@ pub(super) async fn ctx_order_details(
     view.status = status.clone();
     view.txid = payment;
     view.payment_unknown = false;
+    if let Some(stored) = stored
+        && matches!(status, CtxOrderStatus::Unpaid)
+        && view.txid.is_none()
+        && stored.view.created_at > 0
+    {
+        state.gift_cards.resume_quote(key, stored.view.expires_at);
+    }
     if state.gift_cards.quote_deadline(&key).is_none() {
         view.expires_at = 0;
     }
@@ -682,6 +689,12 @@ pub(super) async fn ctx_order_details(
             .invoice
             .as_ref()
             .is_some_and(|inv| data.verify_ctx_quote(inv, network).is_ok());
+    let invoice_problem = (matches!(status, CtxOrderStatus::Unpaid)
+        && !invoice_verifiable
+        && view.txid.is_none()
+        && view.expires_at > 0)
+        .then(|| ctx_invoice_problem(&data, view.invoice.as_ref(), network))
+        .flatten();
     if let Some(stored) = stored {
         let mut updated = stored.clone();
         let mut invoice_changed = false;
@@ -719,10 +732,16 @@ pub(super) async fn ctx_order_details(
     } else {
         None
     };
-    let barcode = match (&status, data.barcode_type.as_deref(), data.barcode_content.as_deref()) {
-        (CtxOrderStatus::Fulfilled, Some(kind), Some(content)) => super::GiftBarcode::new(kind, content),
+    let fulfilled = matches!(status, CtxOrderStatus::Fulfilled);
+    let barcode = match (fulfilled, data.barcode_type.as_deref(), data.barcode_content.as_deref()) {
+        (true, kind, Some(content)) => super::GiftBarcode::new(kind.unwrap_or(""), content),
         _ => None,
     };
+    let extras = (data.redeem_url_challenge.filter(|_| fulfilled))
+        .map(|value| super::GiftCardField { label: "Redeem page challenge".to_owned(), value: value.trim().to_owned() })
+        .filter(|f| !f.value.is_empty())
+        .into_iter()
+        .collect();
     Ok(CtxOrderDetails {
         order: view,
         invoice_verifiable,
@@ -731,7 +750,27 @@ pub(super) async fn ctx_order_details(
         card_pin,
         redeem_url,
         barcode,
+        extras,
+        invoice_problem,
     })
+}
+
+/// Why CTX's answer gives no payable invoice matching the one shown.
+fn ctx_invoice_problem(
+    data: &GiftCardResponse,
+    shown: Option<&GiftInvoice>,
+    network: dashcore::Network,
+) -> Option<super::CtxInvoiceProblem> {
+    use super::CtxInvoiceProblem as Problem;
+    let Some(uri) = data.dash_payment_uri() else {
+        return Some(Problem::NoInvoice);
+    };
+    let Ok(current) = GiftInvoice::parse(uri, network) else {
+        return Some(Problem::Unreadable);
+    };
+    shown
+        .filter(|inv| inv.address() != current.address() || inv.duffs() != current.duffs())
+        .map(|_| Problem::Changed)
 }
 
 pub(super) async fn ctx_open_claim(
@@ -791,6 +830,13 @@ pub(super) async fn ctx_orders(
                     view.payment_unknown = true;
                 }
             }
+        }
+        if view.txid.is_none()
+            && !view.payment_unknown
+            && matches!(view.status, CtxOrderStatus::Unpaid)
+            && view.created_at > 0
+        {
+            state.gift_cards.resume_quote(key, view.expires_at);
         }
         if state.gift_cards.quote_deadline(&key).is_none() {
             view.invoice = None;
@@ -927,6 +973,7 @@ mod tests {
             card_pin: None,
             barcode_type: None,
             barcode_content: None,
+            redeem_url_challenge: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
         }
@@ -1509,5 +1556,143 @@ mod tests {
         assert!(matches!(status(), CtxAccount::SignedIn { .. }), "the refreshed token is kept");
         forget();
         assert!(matches!(status(), CtxAccount::CanSignIn { email } if email == EMAIL));
+    }
+
+    /// Rewrites the fixture order so its stored quote window, by the wall
+    /// clock, is still open, as right after it was created.
+    fn reopen_stored_quote(demo: &Demo, wallet: WalletId, invoice: Option<GiftInvoice>) {
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+            let created_at = super::super::now() - 10;
+            stored.view.created_at = created_at;
+            stored.view.expires_at = created_at + super::super::INVOICE_WINDOW_SECS;
+            stored.view.invoice = invoice;
+            stored.created_at = created_at;
+            context.save_ctx_order(&stored).await.unwrap();
+        });
+    }
+
+    fn details_json(demo: &Demo, wallet: WalletId) -> Result<serde_json::Value, AppError> {
+        let state = demo.state();
+        tauri::async_runtime::block_on(ctx_order_details(&state, &wallet.to_string(), ORDER.into()))
+            .map(|d| serde_json::to_value(d).unwrap())
+    }
+
+    fn regtest_invoice(amount: &str) -> GiftInvoice {
+        GiftInvoice::parse(&format!("dash:{REGTEST_ADDR}?amount={amount}"), dashcore::Network::Regtest).unwrap()
+    }
+
+    /// The app restarted inside the order's quote window: the in-memory
+    /// deadline is gone but the stored order is unexpired, so it still
+    /// reaches the pay step instead of reading as expired.
+    #[test]
+    fn an_unexpired_ctx_order_reaches_pay_after_a_restart() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+        demo.state().gift_cards.forget_quote(&key);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], true);
+        assert!(details["order"]["expiresAt"].as_u64().unwrap() > super::super::now(), "{details}");
+        let state = demo.state();
+        tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .expect("the pay step opens");
+    }
+
+    /// A restart after the stored window closed reopens nothing, and a
+    /// resumed quote never outlasts the stored expiry or a fresh window.
+    #[test]
+    fn a_resumed_ctx_quote_never_outlasts_the_stored_window() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        state.gift_cards.forget_quote(&key);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["order"]["expiresAt"], 0, "the stored window closed long ago: {details}");
+        assert!(state.gift_cards.quote_deadline(&key).is_none());
+        let err = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("expired"), "{}", err.message);
+
+        let window = std::time::Duration::from_secs(super::super::INVOICE_WINDOW_SECS);
+        state.gift_cards.resume_quote(key, super::super::now() + 10_000);
+        let deadline = state.gift_cards.quote_deadline(&key).unwrap();
+        assert!(deadline <= tokio::time::Instant::now() + window);
+        let other = ctx_invoice_key("order-2");
+        state.gift_cards.resume_quote(other, super::super::now() + 30);
+        let deadline = state.gift_cards.quote_deadline(&other).unwrap();
+        assert!(deadline <= tokio::time::Instant::now() + std::time::Duration::from_secs(30));
+    }
+
+    /// CTX answered the order read with no Dash payment URL: no pay step,
+    /// and the reason is the one CTX's answer gives.
+    #[test]
+    fn a_ctx_read_without_a_payment_url_says_so() {
+        let body = json!({ "id": ORDER, "status": "unpaid" }).to_string();
+        let (base, _server) = mock_ctx(vec![body.leak()]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], false);
+        assert_eq!(details["invoiceProblem"], "noInvoice", "{details}");
+    }
+
+    /// CTX re-quoted the order (another amount): never paid, and the user
+    /// is told the price changed.
+    #[test]
+    fn a_ctx_requote_is_reported_and_never_paid() {
+        let changed = format!("dash:{REGTEST_ADDR}?amount=0.2");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &changed).leak()]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], false);
+        assert_eq!(details["order"]["invoice"]["duffs"], 12_345_678, "the shown invoice is the stored one");
+        assert_eq!(details["invoiceProblem"], "changed", "{details}");
+    }
+
+    /// CTX sent a payment URL this wallet does not pay (a BIP70 `r=`).
+    #[test]
+    fn an_unreadable_ctx_payment_url_is_reported() {
+        let bip70 = format!("dash:{REGTEST_ADDR}?amount=0.1&r=https://pay.example/i/1");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &bip70).leak()]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, None);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], false);
+        assert_eq!(details["invoiceProblem"], "unreadable", "{details}");
+    }
+
+    /// The purchase answer had no payment URL; a later read inside the
+    /// window carries one, which is adopted, kept, and payable.
+    #[test]
+    fn a_late_ctx_payment_url_is_adopted_inside_the_window() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak(), order_json("unpaid", &uri).leak()]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        reopen_stored_quote(&demo, wallet, None);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], true, "{details}");
+        assert!(details["invoiceProblem"].is_null(), "{details}");
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into())).unwrap();
+        let (address, duffs, _) = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+            .unwrap()
+            .expect("a CTX draft is checked");
+        assert_eq!((address.as_str(), duffs), (REGTEST_ADDR, 12_345_678));
+    }
+
+    /// A CTX answer that cannot be read is an error, not a waiting state.
+    #[test]
+    fn an_unreadable_ctx_order_read_is_an_error() {
+        let (base, _server) = mock_ctx(vec![r#"{"id": "order-1"}"#, "not json"]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        assert!(details_json(&demo, wallet).is_err());
+        assert!(details_json(&demo, wallet).is_err());
     }
 }

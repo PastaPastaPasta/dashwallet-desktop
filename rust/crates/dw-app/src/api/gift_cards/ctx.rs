@@ -211,6 +211,9 @@ pub(in crate::api) struct GiftCardResponse {
     pub barcode_type: Option<String>,
     #[serde(default, deserialize_with = "super::lenient_barcode_field")]
     pub barcode_content: Option<String>,
+    /// The code CTX's redeem page asks for, beside `redeem_url`.
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
+    pub redeem_url_challenge: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
 }
@@ -518,6 +521,7 @@ mod tests {
             card_pin: None,
             barcode_type: None,
             barcode_content: None,
+            redeem_url_challenge: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
         };

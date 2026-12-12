@@ -81,6 +81,7 @@ export function CardBarcode({ barcode, code, pin }: { barcode: GiftBarcode | nul
   const [shown, setShown] = useState(false);
   if (!barcode) return null;
   const can = drawable(barcode);
+  const content = barcode.content;
   return (
     <div className="gift-barcode" data-testid="gift-barcode">
       {can ? (
@@ -89,7 +90,10 @@ export function CardBarcode({ barcode, code, pin }: { barcode: GiftBarcode | nul
           {barcode.content !== code && <span className="gift-barcode-text">{barcode.content}</span>}
         </div>
       ) : (
-        <p className="field-hint">{t("explore.barcode.unsupported")}</p>
+        <>
+          <p className="field-hint">{t("explore.barcode.unsupported")}</p>
+          {content !== code && <span className="gift-barcode-text" data-testid="gift-barcode-content">{content}</span>}
+        </>
       )}
       <DashButton variant="tintedBlue" size="small" className="gift-cta-full" data-testid="gift-show-cashier" onClick={() => setShown(true)}>
         {t("explore.barcode.show")}

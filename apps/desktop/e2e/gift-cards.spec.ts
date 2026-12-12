@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
@@ -485,6 +486,33 @@ test("CTX orders can be deleted from My gift cards", async ({ page }) => {
   await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
 });
 
+test("an unpaid CTX order still offers Continue to Pay after a relaunch", async ({ page }) => {
+  await signIn(page, "light");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-tab-orders").click();
+  await page.getByTestId("gift-order-ctx-order-1").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
+});
+
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "dark");
@@ -575,6 +603,7 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
   await expect(page.getByText("FIXTURE-BITREFILL-CODE")).toBeVisible();
   await expect(page.getByText("4321", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("gift-barcode-qr")).toBeVisible();
   await expect(page.getByTestId("gift-instructions")).toContainText("amazon.de/einloesen");
 
   // Unified My gift cards tab displays the EUR order cleanly.

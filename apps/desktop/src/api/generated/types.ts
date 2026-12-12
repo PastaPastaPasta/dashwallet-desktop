@@ -333,7 +333,7 @@ export type BarStyle = "light" | "dark";
 /**
  * A barcode symbology a provider names for a card.
  */
-export type BarcodeFormat = "code128" | "code39" | "code93" | "qr" | "pdf417" | "aztec";
+export type BarcodeFormat = "code128" | "code39" | "code93" | "qr" | "pdf417" | "aztec" | "other";
 
 /**
  * Whether the merchant acknowledged the payment.
@@ -404,7 +404,19 @@ paidTxid: string | null, };
 
 export type BitrefillAccount = { "kind": "guest", guestEmail: string | null, } | { "kind": "canSignIn", guestEmail: string | null, } | { "kind": "signedIn", guestEmail: string | null, };
 
-export type BitrefillCardSecret = { code: string | null, pin: string | null, claimHost: string | null, instructions: string | null, };
+export type BitrefillCardSecret = { code: string | null, pin: string | null, claimHost: string | null, instructions: string | null,
+/**
+ * What a cashier scans, when Bitrefill gives it.
+ */
+barcode: GiftBarcode | null,
+/**
+ * The card's expiry as Bitrefill wrote it.
+ */
+expires: string | null,
+/**
+ * Every other value Bitrefill sent with the card, labelled.
+ */
+extras: Array<GiftCardField>, };
 
 export type BitrefillMerchant = { id: string, name: string, country: string, currency: string, inStock: boolean, };
 
@@ -1138,6 +1150,11 @@ export type CsvUnitName = "dash" | "milliDash" | "microDash" | "duffs";
 
 export type CtxAccount = { "kind": "signedOut" } | { "kind": "canSignIn", email: string, } | { "kind": "signedIn", email: string, };
 
+/**
+ * What CTX's latest answer for an unpaid order lacked for the wallet to pay.
+ */
+export type CtxInvoiceProblem = "noInvoice" | "changed" | "unreadable";
+
 export type CtxMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean, };
 
 export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };
@@ -1151,7 +1168,16 @@ finished: boolean, cardNumber: string | null, cardPin: string | null, redeemUrl:
 /**
  * What a cashier scans, once fulfilled and when CTX gives it.
  */
-barcode: GiftBarcode | null, };
+barcode: GiftBarcode | null,
+/**
+ * Other values CTX sent with the fulfilled card, labelled.
+ */
+extras: Array<GiftCardField>,
+/**
+ * Why an unpaid order inside its quote window has no pay step, read
+ * from CTX's answer just now.
+ */
+invoiceProblem: CtxInvoiceProblem | null, };
 
 export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
 
@@ -1818,13 +1844,23 @@ export type GiftBrand = { id: string, name: string, };
 
 export type GiftBrandSummary = { brandId: string, discountBps: number, hasFixed: boolean, hasRange: boolean, minCents: number | null, maxCents: number | null, };
 
+/**
+ * A labelled value a provider sent with a delivered card that has no field
+ * of its own, shown rather than dropped.
+ */
+export type GiftCardField = { label: string, value: string, };
+
 export type GiftCardProduct = { id: number, name: string, values: Array<number>, min: number | null, max: number | null, discountBps: number, instantDelivery: boolean, };
 
 export type GiftCardSecret = { name: string, code: string | null, pin: string | null, claimHost: string | null,
 /**
  * What a cashier scans, when the provider gives it.
  */
-barcode: GiftBarcode | null, };
+barcode: GiftBarcode | null,
+/**
+ * Other values the provider sent with the card, labelled.
+ */
+extras: Array<GiftCardField>, };
 
 export type GiftInvoice = { address: string, duffs: number, };
 

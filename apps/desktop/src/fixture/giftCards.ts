@@ -166,6 +166,8 @@ function checkAffordable(world: World, walletId: string, duffs: number): void {
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
+/** CTX's account and orders as the app's store keeps them, so a relaunch finds them again. */
+export type CtxSaved = Omit<CtxState, "drafts">;
 type BitrefillState = {
   accounts: Map<string, BitrefillAccount>;
   orders: (BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null })[];
@@ -285,8 +287,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoiceVerifiable: !order.paid && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
-          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null }
-          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" } }] : [],
+          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null, extras: [] }
+          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
@@ -445,6 +447,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
         barcode: order.paid ? { format: "qr", content: "FIXTURE-CTX-CODE" } : null,
+        extras: [],
+        invoiceProblem: null,
       };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
@@ -559,7 +563,15 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         finished: order.status === "complete" || order.status === "failed",
         cards: order.paid
-          ? [{ code: "FIXTURE-BITREFILL-CODE", pin: "4321", claimHost: order.claimHost, instructions: order.instructions }]
+          ? [{
+              code: "FIXTURE-BITREFILL-CODE",
+              pin: "4321",
+              claimHost: order.claimHost,
+              instructions: order.instructions,
+              barcode: { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
+              expires: null,
+              extras: [],
+            }]
           : [],
       };
     },
@@ -641,7 +653,9 @@ function ctxState(world: World): CtxState {
   }
   let state = ctxStates.get(world);
   if (!state) {
-    state = { account: { kind: "signedOut" }, pendingEmail: null, orders: [], drafts: new Map(), nextOrderId: 1 };
+    const saved = (world.ctxGiftCards ??= { account: { kind: "signedOut" }, pendingEmail: null, orders: [], nextOrderId: 1 });
+    // Open drafts live in memory only, as in the app: not enumerable, so a relaunch drops them.
+    state = Object.defineProperty(saved, "drafts", { value: new Map<number, string>(), enumerable: false }) as CtxState;
     ctxStates.set(world, state);
   }
   return state;

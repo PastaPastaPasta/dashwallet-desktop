@@ -1429,6 +1429,9 @@ pub(super) async fn bitrefill_order_details(
                     .and_then(claim_url)
                     .and_then(|u| u.domain().map(str::to_owned)),
                 instructions: c.instructions,
+                barcode: c.barcode,
+                expires: c.expires,
+                extras: c.extras,
             })
             .collect()
     } else {

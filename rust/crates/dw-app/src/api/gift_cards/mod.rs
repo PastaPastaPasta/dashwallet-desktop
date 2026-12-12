@@ -135,6 +135,16 @@ impl GiftCards {
         quotes.insert(key, now + Duration::from_secs(secs));
     }
 
+    /// Reopens an order's quote after a restart lost it, for what is left of
+    /// the window the stored order recorded, and never longer than a fresh
+    /// quote's.
+    fn resume_quote(&self, key: [u8; 32], expires_at: u64) {
+        let left = expires_at.saturating_sub(now()).min(INVOICE_WINDOW_SECS);
+        if left > 0 && self.quote_deadline(&key).is_none() {
+            self.start_quote_for(key, left);
+        }
+    }
+
     /// The order's quote deadline while it is still open.
     fn quote_deadline(&self, key: &[u8; 32]) -> Option<tokio::time::Instant> {
         let deadline = self.quotes().get(key).copied()?;
@@ -643,6 +653,16 @@ pub struct GiftCardSecret {
     claim_host: Option<String>,
     /// What a cashier scans, when the provider gives it.
     barcode: Option<GiftBarcode>,
+    /// Other values the provider sent with the card, labelled.
+    extras: Vec<GiftCardField>,
+}
+
+/// A labelled value a provider sent with a delivered card that has no field
+/// of its own, shown rather than dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct GiftCardField {
+    pub label: String,
+    pub value: String,
 }
 
 /// A barcode symbology a provider names for a card.
@@ -655,6 +675,8 @@ pub enum BarcodeFormat {
     Qr,
     Pdf417,
     Aztec,
+    /// A symbology this app cannot draw: its content is still shown.
+    Other,
 }
 
 /// A card's barcode: the renderer draws it from the content.
@@ -681,7 +703,8 @@ where
 }
 
 impl GiftBarcode {
-    /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content.
+    /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content;
+    /// a type this app does not know still carries the content.
     pub(crate) fn new(kind: &str, content: &str) -> Option<Self> {
         let kind: String = kind.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
         let format = match kind.as_str() {
@@ -691,7 +714,7 @@ impl GiftBarcode {
             "qr" | "qrcode" => BarcodeFormat::Qr,
             "pdf417" => BarcodeFormat::Pdf417,
             "aztec" => BarcodeFormat::Aztec,
-            _ => return None,
+            _ => BarcodeFormat::Other,
         };
         let content = content.trim();
         if content.is_empty() || content.chars().count() > 512 || content.chars().any(char::is_control) {
@@ -789,6 +812,23 @@ pub struct CtxOrderDetails {
     redeem_url: Option<String>,
     /// What a cashier scans, once fulfilled and when CTX gives it.
     barcode: Option<GiftBarcode>,
+    /// Other values CTX sent with the fulfilled card, labelled.
+    extras: Vec<GiftCardField>,
+    /// Why an unpaid order inside its quote window has no pay step, read
+    /// from CTX's answer just now.
+    invoice_problem: Option<CtxInvoiceProblem>,
+}
+
+/// What CTX's latest answer for an unpaid order lacked for the wallet to pay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CtxInvoiceProblem {
+    /// No Dash payment URL in the answer.
+    NoInvoice,
+    /// A Dash payment URL for another address or amount than the one shown.
+    Changed,
+    /// A payment URL this wallet does not pay.
+    Unreadable,
 }
 
 // --- Bitrefill types ---
@@ -882,6 +922,12 @@ pub struct BitrefillCardSecret {
     pub pin: Option<String>,
     pub claim_host: Option<String>,
     pub instructions: Option<String>,
+    /// What a cashier scans, when Bitrefill gives it.
+    pub barcode: Option<GiftBarcode>,
+    /// The card's expiry as Bitrefill wrote it.
+    pub expires: Option<String>,
+    /// Every other value Bitrefill sent with the card, labelled.
+    pub extras: Vec<GiftCardField>,
 }
 
 #[derive(Serialize, TS)]
@@ -1155,6 +1201,9 @@ impl<'a> Context<'a> {
                         .and_then(claim_url)
                         .and_then(|url| url.domain().map(str::to_owned)),
                     barcode: c.barcode_link.as_deref().and_then(GiftBarcode::from_piggy_link),
+                    extras: (c.answer.into_iter())
+                        .map(|value| GiftCardField { label: "Answer".to_owned(), value })
+                        .collect(),
                 })
                 .collect()
         } else {
