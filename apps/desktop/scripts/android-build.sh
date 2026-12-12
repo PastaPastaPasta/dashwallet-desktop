@@ -51,6 +51,9 @@ cd "$desktop"
 pnpm install --frozen-lockfile
 args=(android build --apk "${targets[@]}")
 [ "$profile" = debug ] && args+=(--debug)
+# A release library ships without its symbol table: 218 MB -> 157 MB on x86_64 (the Gradle
+# release type keeps symbols, and Cargo's release profile is shared with the desktop).
+[ "$profile" = release ] && export CARGO_PROFILE_RELEASE_STRIP=symbols
 node scripts/tauri.mjs "${args[@]}"
 
 find "$repo/rust/crates/dw-app/gen/android/app/build/outputs/apk" -name '*.apk' -newer "$desktop/package.json" -print
