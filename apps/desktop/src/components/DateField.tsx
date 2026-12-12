@@ -54,6 +54,14 @@ export function inRange(d: Day, min?: string, max?: string): boolean {
   return (!min || t >= min) && (!max || t <= max);
 }
 
+/** The nearest day inside min and max ("YYYY-MM-DD"; a bound that is no date counts as none). */
+export function clampDay(d: Day, min?: string, max?: string): Day {
+  const lo = min ? parseDay(min) : null;
+  const hi = max ? parseDay(max) : null;
+  const t = dayText(d);
+  return lo && t < dayText(lo) ? lo : hi && t > dayText(hi) ? hi : d;
+}
+
 /** The 42 days of a month's grid, starting on the week's first day (1 Monday … 7 Sunday). */
 export function monthGrid(year: number, month: number, firstDay: number): Day[] {
   const first = { year, month, day: 1 };
@@ -180,9 +188,8 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
   const now = today();
   const minDay = min ? parseDay(min) : null;
   const maxDay = max ? parseDay(max) : null;
-  /** The nearest day inside min and max. */
-  const clamp = (d: Day) => (minDay && dayText(d) < dayText(minDay) ? minDay : maxDay && dayText(d) > dayText(maxDay) ? maxDay : d);
-  const [cursor, setCursor] = useState<Day>(() => value ?? clamp(now));
+  const clamp = (d: Day) => clampDay(d, min, max);
+  const [cursor, setCursor] = useState<Day>(() => clamp(value ?? now));
   const [view, setView] = useState<View>("days");
   const grid = useRef<HTMLDivElement>(null);
   /** A key moved the day: focus follows it (a header button keeps its own focus). */
@@ -210,7 +217,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
   const [seenValue, setSeenValue] = useState(valueText);
   if (seenValue !== valueText) {
     setSeenValue(valueText);
-    if (value) setCursor(value);
+    if (value) setCursor(clamp(value));
   }
 
   const onKey = (e: KeyboardEvent) => {
@@ -251,7 +258,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
             type="button"
             className="date-sheet-title"
             data-testid={`${testId}-title`}
-            aria-label={`${heading}, ${t("components.datePicker.choose")}`}
+            aria-label={view === "days" ? `${heading}, ${t("components.datePicker.choose")}` : undefined}
             onClick={() => {
               device.haptic("selection");
               setView(view === "days" ? "years" : "days");

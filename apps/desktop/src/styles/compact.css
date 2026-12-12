@@ -1708,7 +1708,9 @@
   text-align: center;
 }
 
+/* Empty, the status line takes no room: the list stays where it was. */
 [data-layout="compact"] .choice-empty:empty {
+  position: absolute;
   margin: 0;
 }
 

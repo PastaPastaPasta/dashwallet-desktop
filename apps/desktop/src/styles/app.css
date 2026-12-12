@@ -5010,8 +5010,6 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
-/* The card's width, not its longest line: a refusal under the picker wraps there and leaves the
- * switch where it was (row 74). */
 /* The switching sheet: a spinner under its title while the network opens. */
 .network-switching {
   display: grid;
@@ -5019,6 +5017,8 @@ select.verbatim,
   min-height: 64px;
 }
 
+/* The card's width, not its longest line: a refusal under the picker wraps there and leaves the
+ * switch where it was (row 74). */
 .settings-card > .network-picker {
   align-self: stretch;
 }

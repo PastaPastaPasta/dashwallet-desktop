@@ -81,12 +81,9 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   return (
     <SettingsCard title={C.title} testId="identities-page">
       <div className="identities-actions">
-        {/* A phone offers Refresh all only when there is something to refresh. */}
-        {(!compact || (page.kind !== "none" && page.kind !== "failed")) && (
-          <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
-            {C.refreshAll}
-          </ActionOnPhone>
-        )}
+        <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
+          {C.refreshAll}
+        </ActionOnPhone>
         <ActionOnPhone icon="search" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
           {C.findMine}
         </ActionOnPhone>
