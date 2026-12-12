@@ -79,6 +79,11 @@ dw-uri = { workspace = true }
 dw-vault = { workspace = true }
 dw-walletconnect = { workspace = true }
 getrandom = "=0.2.17"
+# The app PIN's seal (src/pin_unlock.rs): the vault's own Argon2id and AES-GCM versions.
+argon2 = { version = "=0.5.3", features = ["zeroize"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+# The boot clock the PIN's waits run on (src/pin_unlock.rs).
+libc = "0.2"
 hex = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

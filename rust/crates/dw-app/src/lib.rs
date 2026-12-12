@@ -25,6 +25,9 @@ mod ipc_tests;
 pub mod launch;
 #[cfg(test)]
 mod masternodes_tests;
+pub mod pin_unlock;
+#[cfg(test)]
+mod pin_unlock_tests;
 #[cfg(target_os = "linux")]
 mod portal;
 pub mod settings;

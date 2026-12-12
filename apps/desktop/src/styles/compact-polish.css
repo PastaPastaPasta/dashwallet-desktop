@@ -207,8 +207,8 @@
 /* ------------------------------------------------------------------ Transfer */
 
 /* From and To are one grouped card of two rows in Send's From pattern (the end's name at the
-   start, the balance and its amount at the end, a chevron), the swap button on the line between
-   them. Cancel is the sheet's close and back, as on the review. */
+   start, the balance and its amount at the end, the dropdown's mark); the swap and the menus are in
+   compact-money.css. Cancel is the sheet's close and back, as on the review. */
 [data-layout="compact"] .transfer-ends {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
@@ -235,34 +235,6 @@
   text-align: end;
 }
 
-[data-layout="compact"] .transfer-end + .transfer-swap + .transfer-end {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-[data-layout="compact"] .transfer-end::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: 0;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  border-block-start: 2px solid var(--dw-role-text-tertiary);
-  border-inline-end: 2px solid var(--dw-role-text-tertiary);
-  transform: translateY(-50%) rotate(45deg);
-}
-
-[data-layout="compact"][dir="rtl"] .transfer-end::after {
-  transform: translateY(-50%) rotate(-45deg);
-}
-
-[data-layout="compact"] .transfer-end[aria-expanded="true"]::after {
-  transform: translateY(-75%) rotate(135deg);
-}
-
-[data-layout="compact"][dir="rtl"] .transfer-end[aria-expanded="true"]::after {
-  transform: translateY(-75%) rotate(-135deg);
-}
-
 [data-layout="compact"] .transfer-end-label {
   position: absolute;
   inset-inline-start: 0;
@@ -273,10 +245,6 @@
   line-height: var(--dw-type-body-line);
   text-align: start;
   transform: translateY(-50%);
-}
-
-[data-layout="compact"] .transfer-end[aria-expanded="true"] > .transfer-end-label {
-  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .transfer-end > .transfer-end-balance {
@@ -291,32 +259,6 @@
 
 [data-layout="compact"] .transfer-end > .field-hint {
   font-size: var(--dw-type-footnote-size);
-}
-
-[data-layout="compact"] .transfer-swap {
-  position: absolute;
-  inset-inline-start: calc(6.5em - 36px - var(--dw-space-s));
-  top: 50%;
-  z-index: var(--z-raised);
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--dw-role-separator);
-  background: var(--dw-role-card);
-  color: var(--dw-role-text-link);
-  transform: translateY(-50%);
-}
-
-/* The swap's press reaches 44 pt around its 36 pt circle. */
-[data-layout="compact"] .transfer-swap::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
-}
-
-[data-layout="compact"] .transfer-picker-item {
-  min-height: var(--compact-tap);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-card);
 }
 
 [data-layout="compact"] [data-testid="transfer-sheet"] .sheet-actions > .dash-button-tintedGray[data-testid="transfer-cancel"] {

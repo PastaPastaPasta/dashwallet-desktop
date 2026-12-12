@@ -650,11 +650,14 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
               <li key={r.id}>
                 <button type="button" className="request-row" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
                   <span className="request-row-text">
-                    <span className="request-row-title">{r.label ? <bdi>{r.label}</bdi> : t("receive.list.untitled")}</span>
-                    <span className="request-row-note">
-                      {day(r)}
-                      {r.message && <> · <bdi>{r.message}</bdi></>}
-                    </span>
+                    <span className="request-row-title">{r.label ? <bdi>{r.label}</bdi> : day(r)}</span>
+                    {(r.label || r.message) && (
+                      <span className="request-row-note">
+                        {r.label && day(r)}
+                        {r.label && r.message && " · "}
+                        {r.message && <bdi>{r.message}</bdi>}
+                      </span>
+                    )}
                   </span>
                   <span className="request-row-amount">
                     {r.amount === null ? (

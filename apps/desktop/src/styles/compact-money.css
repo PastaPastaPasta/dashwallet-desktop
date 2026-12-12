@@ -75,6 +75,17 @@
   gap: var(--dw-space-m);
 }
 
+/* Send's options open at their full height: a note or Advanced opening shows below its button and
+   moves nothing above it (the sheet does not grow under the finger). */
+[data-layout="compact"] .sheet[data-testid="pay-options-fold-sheet"] {
+  height: 100%;
+}
+
+[data-layout="compact"] .fold-sheet .inline-field > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* ------------------------------------------------------------------ Send: recipient */
 
 /* The named sources (Contacts, Address Book, Myself) and the desktop's three scan sources give way to
@@ -1718,6 +1729,70 @@
   text-align: center;
 }
 
+/* ------------------------------------------------------------------ Transfer's From and To */
+
+/* Two rows of one card; the swap a round button centred on the line between them, taking no
+   height of its own. A row pressed darkens while held (a hover never sticks on a touch). */
+[data-layout="compact"] .transfer-ends > .transfer-end-menu-to {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .transfer-end:hover:not(:disabled) {
+  background: transparent;
+}
+
+[data-layout="compact"] .transfer-end:active:not(:disabled) {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .transfer-end-chevron {
+  inset-inline-end: 0;
+}
+
+[data-layout="compact"] .transfer-swap {
+  position: relative;
+  z-index: var(--z-raised);
+  justify-self: center;
+  width: 36px;
+  height: 36px;
+  margin-block: -18px;
+  border: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .transfer-swap:hover:not(:disabled) {
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .transfer-swap:active:not(:disabled) {
+  background: var(--ph-tint-button-pressed);
+}
+
+/* From's menu opens over the line the swap sits on: the swap steps out of sight rather than show
+   half a button under it. */
+[data-layout="compact"] .transfer-ends:has(> .transfer-end-menu-from[data-open]) > .transfer-swap {
+  visibility: hidden;
+}
+
+/* The swap's press reaches 44 pt around its 36 pt circle. */
+[data-layout="compact"] .transfer-swap::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+/* The menus open under the value they change, at the row's end; what of Mixed moves is the row's
+   description for a screen reader, not a third line. */
+[data-layout="compact"] .transfer-ends .dropdown-menu {
+  inset-inline: auto 0;
+  min-width: min(260px, 100%);
+}
+
+[data-layout="compact"] .transfer-end > .field-hint[id] {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ Transfer and a requested amount */
 
 /* The amount as on Send: the display large and centred (its label for a screen reader), Max at the
@@ -1999,4 +2074,31 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ dark surface levels */
+
+/* In dark, a transaction's sheet and Transfer's are the sheet surface and their groups one step up
+   (the shell's three levels); in light they stay the canvas with white groups. */
+[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+  background: var(--ph-surface-sheet);
+}
+
+[data-layout="compact"][data-theme="dark"] :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+  background: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+    background: var(--ph-surface-sheet);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+    background: var(--ph-surface-raised);
+  }
+}
+
+/* Scan: with the camera off, the way back to it is the one line; the crossed-out camera says the rest. */
+[data-layout="compact"] .scan-middle [data-testid$="-denied"] .camera-scan-message-title {
+  display: none;
 }
