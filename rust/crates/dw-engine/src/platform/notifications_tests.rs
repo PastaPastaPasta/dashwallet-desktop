@@ -940,6 +940,7 @@ mod vectors {
                         contact,
                         reference,
                         read_at,
+                        at: None,
                         unless_any: &[],
                     },
                 )

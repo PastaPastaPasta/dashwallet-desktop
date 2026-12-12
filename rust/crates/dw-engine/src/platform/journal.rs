@@ -911,16 +911,24 @@ impl ChangesetTap {
             .then(|| self.catch_up_before(id))
             .flatten()
             .map(|s| s.saturating_mul(1000));
-        let history = |age: Age| match age {
+        let history = |kind: EventKind, age: Age| match age {
             Age::At(at) => before_ms.is_some_and(|before| at < before),
             Age::Shadowed => true,
-            Age::Unknown => false,
+            // A name with no time of its own, listed once a recovery began, is one the identity
+            // held already: every names pass raises the boundary to its start. A restore's old
+            // names are no longer "new" (closes DEC-114 (4)'s residual).
+            Age::Unknown => kind == EventKind::UsernameRegistered && before_ms.is_some(),
         };
         let kinds: Vec<EventKind> = events.iter().map(|e| e.kind).collect();
         let entries: Vec<JournalEntry> = events
             .into_iter()
             .map(|e| JournalEntry {
-                read_at: history(e.age).then_some(now),
+                read_at: history(e.kind, e.age).then_some(now),
+                // The event's own time where its source says, else the write's.
+                at: match e.age {
+                    Age::At(ms) => Some(ms / 1000),
+                    Age::Unknown | Age::Shadowed => None,
+                },
                 identity: e.identity,
                 kind: kind_name(e.kind),
                 contact: e.contact,
@@ -1001,7 +1009,7 @@ impl ChangesetTap {
                         kind,
                         &e.contact,
                         &e.reference,
-                        now,
+                        e.at.unwrap_or(now),
                         None,
                     ));
             }

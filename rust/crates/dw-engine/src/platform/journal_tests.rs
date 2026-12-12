@@ -959,8 +959,9 @@ fn replayed_changesets_journal_each_event_once() {
 
 /// Catch-up (DEC-125): a recovery phase moves the wallet's boundary to now,
 /// never back. Events Platform dates before it are stored read, later ones
-/// and undated ones are news; another wallet is not affected, and signals
-/// are never silenced.
+/// and undated ones are news, except an undated name, which a recovery
+/// lists only once the identity holds it; another wallet is not affected,
+/// and signals are never silenced.
 #[test]
 fn a_recovery_phase_moves_the_boundary_forward_only() {
     let h = Harness::new();
@@ -990,12 +991,12 @@ fn a_recovery_phase_moves_the_boundary_forward_only() {
                 &NEW_MS.to_string(),
                 true
             ),
-            // Undated: news (the declared residual).
+            // Undated, listed after a recovery began: held already, stored read.
             row(
                 EventKind::UsernameRegistered,
                 "",
                 &format!("alice@{NEW_MS}"),
-                false
+                true
             ),
             row(EventKind::UsernameRegistered, "", "dated", true),
             row(EventKind::PaymentReceived, &b58(BOB), "aa11", false),
@@ -1080,7 +1081,8 @@ fn history_arriving_after_the_restore_passes_is_stored_read() {
             ("new", Some(NEW_MS)),
             // Fetched now, created on Platform long ago.
             ("refreshed", Some(NEW_MS + 5)),
-            // An old stamp, but no row: no authoritative time.
+            // An old stamp, but no row: no authoritative time, yet listed
+            // after a recovery began, so held already: stored read.
             ("unrowed", Some(OLD_MS)),
         ],
     )]));
@@ -1096,7 +1098,7 @@ fn history_arriving_after_the_restore_passes_is_stored_read() {
             ("username_registered", true),
             ("username_registered", false),
             ("username_registered", true),
-            ("username_registered", false),
+            ("username_registered", true),
             ("request_accepted", false),
             ("request_received", false),
         ]
@@ -1675,4 +1677,27 @@ fn a_write_across_a_forget_leaves_no_row_news_or_count() {
     assert_eq!(h.journal().len(), 1, "the late write's row landed");
     assert!(h.news().is_empty());
     assert_eq!(h.unread(), None);
+}
+
+/// An event's time is its own where the source dates it (the request's
+/// `$createdAt`), not the write's: a restore that journals an old request
+/// shows when it came, not when the wallet found it. An undated one (a
+/// payment whose block time is not known yet) takes the write's time.
+#[test]
+fn an_event_keeps_its_own_time() {
+    let h = Harness::new();
+    let before = crate::events::unix_now();
+    h.feed(contacts(incoming(ME, BOB, NEW_MS)));
+    h.feed(payment(ME, "aa11", CAROL, PaymentDirection::Received));
+    let journal = h.journal();
+    let request = journal
+        .iter()
+        .find(|r| r.kind == kind_name(EventKind::RequestReceived))
+        .unwrap();
+    assert_eq!(request.at, NEW_MS / 1000);
+    let paid = journal
+        .iter()
+        .find(|r| r.kind == kind_name(EventKind::PaymentReceived))
+        .unwrap();
+    assert!(paid.at >= before);
 }
