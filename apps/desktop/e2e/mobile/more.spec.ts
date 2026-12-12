@@ -141,12 +141,23 @@ test("Backups shows no folder or path on a phone", async ({ page }) => {
 });
 
 test("CoinJoin leads with its status and pins Start above the tab bar", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&coinjoin=on");
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toBeVisible();
   const start = page.getByTestId("coinjoin-action");
   await expect(start).toBeVisible();
   await expect(page.locator(".action-bar").filter({ has: start })).toHaveCSS("position", "fixed");
+  await noSideways(page);
+});
+
+test("CoinJoin off is its title and one action, Open Settings", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "coinJoin");
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Open Settings");
+  await expect(page.getByTestId("coinjoin-mix-amount")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-more")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-explainer-open")).toHaveCount(0);
   await noSideways(page);
 });
 
