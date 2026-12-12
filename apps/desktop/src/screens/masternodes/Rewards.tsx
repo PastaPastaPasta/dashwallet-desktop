@@ -155,7 +155,8 @@ function RecordStatus({ record, history, shown, busy, update, historical = false
   const pending = record.state === "sent" || record.state === "signed" || record.state === "couldnt_confirm";
   const [confirm, setConfirm] = useState(false);
   const winner = history.find((item) => item.id === record.lateProofLink);
-  const settling = record.state === "done" && !["complete", "expired", "failed"].includes(record.documentStatus ?? "unknown");
+  const settling = record.state === "done" && record.documentStatus !== "complete" && record.documentStatus !== "failed";
+  const open = !historical && (pending || record.state === "refused");
   return (
     <div className="mg-notice mg-notice-info" data-testid={`mn-withdraw-${record.state}`}>
       <strong role="status">{t(`${P}.status.${record.state}`)}{record.documentStatus && ` · ${t(`${P}.document.${record.documentStatus}`)}`}</strong>
@@ -165,8 +166,8 @@ function RecordStatus({ record, history, shown, busy, update, historical = false
       {record.lateProofLink && <p>{record.lateProofLink === record.id ? t(`${P}.lateSelf`) : t(`${P}.lateProof`, {
         payment: winner ? `${shown.withUnit(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
       })}</p>}
-      {pending && !historical && <p>{t(`${P}.duplicate`)}</p>}
-      {(settling || (!historical && (pending || record.state === "refused"))) && (
+      {open && <p>{t(`${P}.duplicate`)}</p>}
+      {(settling || open) && (
         <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void update(() => backend.mnRecheckWithdrawal(record.id), historical ? "history" : undefined)}>{t(`${P}.recheck`)}</DashButton>
       )}
       {!historical && record.state === "couldnt_confirm" && <>

@@ -969,7 +969,7 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
         const balances = ctx.world.masternodes.credits;
         balances[record.proTxHash] = String(BigInt(balances[record.proTxHash]) - BigInt(record.credits));
         changed(ctx);
-      } else if (record.state === "done" && record.documentStatus === "queued") {
+      } else if (record.state === "done" && (record.documentStatus === "queued" || record.documentStatus === "expired")) {
         record.documentStatus = "complete";
         changed(ctx);
       }

@@ -212,13 +212,14 @@ for (const theme of THEMES) {
       const nodes = window.__dwFixture!.world.masternodes;
       const winner = { id: "ab".repeat(16), proTxHash: hash, credits: "15000000000", expectedDuffs: 14999000,
         key: "payout" as const, destination: nodes.rewardAddress, paidTo: nodes.rewardAddress, stateReason: null, lateProofLink: "ab".repeat(16) };
-      nodes.withdrawals.push({ ...winner, state: "done", documentStatus: "queued" },
+      nodes.withdrawals.push({ ...winner, state: "done", documentStatus: "expired" },
         { ...winner, id: "cd".repeat(16), credits: "10000000000", expectedDuffs: 9999000, state: "sibling_paid", documentStatus: null, paidTo: null });
     }, CLUB);
     await page.getByTestId("mn-withdraw-open").click();
     await page.getByText("Withdrawal history").click();
     await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999000");
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("confirmed this withdrawal");
+    await expect(page.getByTestId("mn-withdraw-done")).toContainText("waiting for Platform to sign again");
     await shot(page, "history", theme);
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("Payment complete");

@@ -1840,7 +1840,7 @@ export const masternodes = {
     release: "Mark as not received",
     keepChecking: "Keep checking",
     markWarning: "Check the destination wallet first. Marking this payment does not cancel it. A second withdrawal could pay twice.",
-    duplicate: "Do not send it again from another device.",
+    duplicate: "Checking may resend the same signed request. Don’t start another withdrawal from a different device.",
     redirected: "Platform paid a different address than the one shown before signing.",
     lateProof: "Platform confirmed a different attempt: {payment}.",
     lateSelf: "Platform confirmed this withdrawal after it was marked.",
@@ -1858,7 +1858,7 @@ export const masternodes = {
     },
     document: {
       queued: "Queued", pooled: "Pooled", broadcasted: "Broadcast to Core", complete: "Payment complete",
-      expired: "Expired", failed: "Payment failed", unknown: "Payment status unknown",
+      expired: "Expired — waiting for Platform to sign again", failed: "Payment failed", unknown: "Payment status unknown",
     },
     /** An evonode credit withdrawal whose identity data the wallet could not verify (H-09). */
     unverified: "DashPay Desktop can't check this masternode's details yet. Try again in a few minutes.",
