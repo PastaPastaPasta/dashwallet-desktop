@@ -129,7 +129,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
 function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
 }
 
 /** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
@@ -477,7 +477,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), shown.full)}
+          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), (duffs) => fieldAmount(shown, duffs))}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>

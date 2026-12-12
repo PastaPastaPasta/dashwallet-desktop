@@ -554,7 +554,7 @@ test.describe("Transfer quotes", () => {
   test("discreet mode: no amount shows in clear on any route, Max's fill and the whole balance included", async ({ page }) => {
     await open(page, "funded");
     await page.getByTestId("toolbar-discreet").click();
-    for (const route of ["coreToShielded", "coreToPlatform", "shieldedToCore", "platformToCore"] as const) {
+    for (const route of ["coreToShielded", "coreToPlatform", "shieldedToCore", "platformToShielded", "platformToCore"] as const) {
       await openTransfer(page, route);
       if (route === "platformToCore") await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about /);
       else {
