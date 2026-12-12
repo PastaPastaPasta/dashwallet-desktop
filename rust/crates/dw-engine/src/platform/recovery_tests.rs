@@ -889,7 +889,8 @@ fn boundary(engine: &Engine, s: &Arc<NetworkSession>, id: WalletId) -> Option<u6
 /// E0-06 / DEC-125: a restore's bring-up sets the boundary when it starts,
 /// and its names pass moves it to its own start. A name Platform dates
 /// before that is stored read; one with no marketplace row has no
-/// authoritative time and is news (the declared residual).
+/// authoritative time, and once the wallet has a boundary it is stored read
+/// too (an undated name is never news).
 #[test]
 fn a_restores_names_pass_stores_platform_dated_names_read() {
     let dir = dw_testutil::private_tempdir();
@@ -916,7 +917,7 @@ fn a_restores_names_pass_stores_platform_dated_names_read() {
         journal(&engine, &s, id),
         vec![
             ("username_registered".into(), at("alice"), true),
-            ("username_registered".into(), at("zed"), false),
+            ("username_registered".into(), at("zed"), true),
         ]
     );
     engine.block_on(engine.shutdown()).unwrap();

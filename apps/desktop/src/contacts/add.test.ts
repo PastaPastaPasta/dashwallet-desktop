@@ -14,6 +14,7 @@ import {
   claimLine,
   claimNote,
   currentRelation,
+  isDashPayCode,
   linkUsername,
   listedNow,
   eligibilityLine,
@@ -434,3 +435,13 @@ describe("AddContactModel", () => {
     expect(model.candidate).toBeNull();
   });
 });
+
+describe("a phone's search field tells a code from a name", () => {
+  it("takes a whole dashpay link or a contact code as a code, and anything else as a search", () => {
+    for (const code of ["  dashpay://user?id=abc&username=a  ", "DashPay://USER?id=x", "dashpay://invite?pk=1", "dash:?du=mallory&dapk=1700000000", "DASH:?dapk=1&du=a"])
+      expect(isDashPayCode(code), code).toBe(true);
+    for (const name of ["dashpay", "dashpay:", "dashpay://user", "dashpay://user?", "dash", "dash:", "mallory", "dash:?"])
+      expect(isDashPayCode(name), name).toBe(false);
+  });
+});
+

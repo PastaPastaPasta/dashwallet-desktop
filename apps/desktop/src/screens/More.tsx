@@ -31,7 +31,7 @@ export interface MoreProps {
   joined: boolean;
   explore: boolean;
   walletConnect: boolean;
-  masternodes: { shown: boolean; badge: number };
+  masternodes: { shown: boolean; badge: number; voting?: boolean };
   canLock: boolean;
   onLock: () => void;
   /** Unlocked for mixing only: More offers the full unlock the status bar offers on a desktop. */
@@ -91,6 +91,7 @@ const ICONS = {
   profile: "person",
   notifications: "bell",
   marketplace: "marketplace",
+  usernameVoting: "check",
   settings: "settings",
   security: "security",
   help: "help",
@@ -275,7 +276,13 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
     { id: "help", title: t("shell.mobile.more.help"), about: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
   ];
-  const usernames: Row[] = [{ id: "marketplace", title: t("routes.marketplace"), about: t("shell.mobile.more.hints.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") }];
+  const usernames: Row[] = [
+    { id: "marketplace", title: t("routes.marketplace"), about: t("shell.mobile.more.hints.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") },
+    // Only for a wallet holding a masternode's voting key: Masternodes ▸ Usernames, where it votes.
+    ...(masternodes.voting
+      ? [{ id: "usernameVoting", title: t("shell.mobile.more.usernameVoting"), about: t("shell.mobile.more.hints.usernameVoting"), icon: ICONS.usernameVoting, tone: "deep" as const, run: () => navigate("masternodes", { prefs: { ...ui.get().prefs, masternodesTab: "names" } }) }]
+      : []),
+  ];
   const status: Row[] = [
     ...(mixingOnly
       ? [{ id: "unlock", title: t("shell.status.unlockFully"), hint: t("shell.status.lock.unlockedMixingOnly"), icon: ICONS.lock, tone: "orange" as const, kind: "action" as const, run: () => ui.set({ dialog: "unlock" }) }]
