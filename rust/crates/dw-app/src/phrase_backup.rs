@@ -37,7 +37,9 @@ const VERSION: u8 = 1;
 /// Words asked by a check.
 const ASKED: usize = 4;
 const TICKET_LIFE: Duration = Duration::from_secs(2 * 60 * 60);
-const GENERATED_LIFE: Duration = Duration::from_secs(2 * 60 * 60);
+/// Generated phrases known by fingerprint for this process's life, the latest this many: a phrase
+/// imported long after it was generated is still "Later", never mistaken for a typed restore.
+const GENERATED_KEPT: usize = 32;
 
 /// A wallet's recovery phrase, as far as backing it up goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -179,6 +181,11 @@ pub fn migrate(dir: &Path, wallets: &[String], later: &[String]) -> Result<Facts
     })
 }
 
+/// No earlier list will be taken for `dir` (its vault is new): see [`migrate`].
+pub fn mark_migrated(dir: &Path) -> Result<(), String> {
+    update(dir, |f| f.migrated = true).map(drop)
+}
+
 /// Drops `wallet`'s fact (the wallet was removed).
 pub fn forget(dir: &Path, wallet: &str) -> Result<(), String> {
     update(dir, |f| {
@@ -224,7 +231,6 @@ struct Ticket {
 struct Generated {
     fingerprint: [u8; 32],
     passed: bool,
-    expires: Instant,
 }
 
 static TICKETS: Mutex<Vec<Ticket>> = Mutex::new(Vec::new());
@@ -320,12 +326,12 @@ pub fn for_reveal(dir: &Path, wallet: &str, phrase: &str) -> Result<PhraseCheck,
 /// Remembers a phrase `generateMnemonic` handed out, by its fingerprint only.
 pub fn note_generated(phrase: &str) {
     let mut generated = GENERATED.lock().unwrap_or_else(|p| p.into_inner());
-    let now = Instant::now();
-    generated.retain(|g| g.expires > now);
+    if generated.len() >= GENERATED_KEPT {
+        generated.remove(0);
+    }
     generated.push(Generated {
         fingerprint: fingerprint(phrase),
         passed: false,
-        expires: now + GENERATED_LIFE,
     });
 }
 
@@ -334,9 +340,7 @@ pub fn for_generated(phrase: &str) -> Result<PhraseCheck, AppError> {
     let print = fingerprint(phrase);
     let known = {
         let generated = GENERATED.lock().unwrap_or_else(|p| p.into_inner());
-        generated
-            .iter()
-            .any(|g| g.fingerprint == print && g.expires > Instant::now())
+        generated.iter().any(|g| g.fingerprint == print)
     };
     if !known {
         return Err(AppError::invalid_argument(

@@ -987,6 +987,8 @@ export const HANDLERS: Handlers = {
     world.phone.keyLost = false;
     world.passphrase = DEVICE_SECRET;
     world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+    // dw-app: a vault made here has no earlier list to take.
+    world.phraseBackupsMigrated = true;
     setLock(ctx, "unlocked");
     return world.lock;
   },
@@ -1039,6 +1041,7 @@ export const HANDLERS: Handlers = {
       world.phone.pin = isPinCredential(passphrase);
     }
     world.lock = { ...world.lock, encrypted: passphrase !== null, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+    world.phraseBackupsMigrated = true;
     setLock(ctx, passphrase === null ? "noKeys" : "unlocked");
     return world.lock;
   },

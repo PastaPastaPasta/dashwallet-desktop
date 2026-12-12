@@ -1417,10 +1417,8 @@ impl DeviceUnlock {
                 }
             }
             let items = StoreItems::new(&*store, &label, &dir).map_err(pin_store_error)?;
-            let record = pin_unlock::current_record(&items, &*clock)
-                .map_err(pin_error)?
-                .under(cap);
-            let now = clock.now().map_err(pin_store_error)?;
+            let (record, now) = pin_unlock::record_now(&items, &*clock).map_err(pin_error)?;
+            let record = record.under(cap);
             let destroyed = cap == Cap::Destroys && record.failures >= pin_unlock::PIN_MAX_ATTEMPTS;
             let wait = record.wait_secs(now);
             let left = record.attempts_left();

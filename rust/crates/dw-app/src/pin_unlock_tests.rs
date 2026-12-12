@@ -630,6 +630,49 @@ fn an_unreadable_boot_clock_waits_on_the_process_clock_and_never_skips_or_freeze
     );
 }
 
+/// A boot clock that moves on by a millisecond at every read.
+struct TickingClock(Mutex<u64>);
+
+impl BootClock for TickingClock {
+    fn now(&self) -> Result<BootInstant, DeviceStoreError> {
+        let mut ms = self.0.lock().unwrap();
+        *ms += 1;
+        Ok(BootInstant::boot(*ms))
+    }
+}
+
+#[test]
+fn a_restarted_wait_is_reckoned_at_the_reading_it_was_anchored_to() {
+    let clock = TickingClock(Mutex::new(50_000_000));
+    // A record on another clock: anchored and restarted, never skipped by a later reading.
+    let items = MemItems::sealed(PIN);
+    items
+        .write_record(
+            &AttemptRecord {
+                failures: 4,
+                last: Some(BootInstant {
+                    clock: [0x91; 16],
+                    since_boot_ms: 5,
+                }),
+            }
+            .encode(),
+        )
+        .unwrap();
+    let wait = dw_vault::throttle_wait_secs(4);
+    assert_eq!(
+        pin_unlock::attempt(&items, &clock, PIN, LABEL, Cap::Destroys).err(),
+        Some(PinRefusal::Wait { secs: wait })
+    );
+    // A record gone while the seal exists (a restored backup): its tampered wait, in full.
+    let items = MemItems::sealed(PIN);
+    *items.record.borrow_mut() = None;
+    let tampered = dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3);
+    assert_eq!(
+        pin_unlock::attempt(&items, &clock, PIN, LABEL, Cap::Destroys).err(),
+        Some(PinRefusal::Wait { secs: tampered })
+    );
+}
+
 #[test]
 fn the_system_boot_clock_always_answers_for_pin_waits() {
     use pin_unlock::SystemBootClock;
@@ -667,13 +710,15 @@ fn pin_wallet_backed_up(
     assert_eq!(status["state"], "unlocked", "{status}");
     let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
     let wallet = created["walletId"].as_str().unwrap();
-    let later = if backed_up {
-        json!([])
-    } else {
-        json!([wallet])
-    };
-    let facts = demo.ok("adopt_phrase_backups", json!({ "later": later }));
+    let mnemonic = created["mnemonic"].as_str().unwrap();
+    // A vault made here takes no earlier list: its new wallet waits for its check.
+    let facts = demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    assert_eq!(facts, json!([{ "walletId": wallet, "state": "pending" }]));
+    if backed_up {
+        back_up(&demo, wallet, mnemonic);
+    }
     let state = if backed_up { "verified" } else { "pending" };
+    let facts = demo.ok("phrase_backups", json!({}));
     assert_eq!(facts, json!([{ "walletId": wallet, "state": state }]));
     demo.ok("lock", json!({}));
     (
@@ -681,6 +726,30 @@ fn pin_wallet_backed_up(
         created["walletId"].as_str().unwrap().to_owned(),
         created["mnemonic"].as_str().unwrap().to_owned(),
     )
+}
+
+/// Shows `wallet`'s phrase with the PIN and answers its check: the only way, with a restore, that
+/// a phrase counts as backed up.
+fn back_up(demo: &Demo, wallet: &str, mnemonic: &str) {
+    let grant = demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "revealSecret" }, "walletId": wallet, "credential": { "kind": "pin", "pin": PIN } }),
+    );
+    let revealed = demo.ok(
+        "reveal_mnemonic",
+        json!({ "walletId": wallet, "grantId": grant["id"] }),
+    );
+    let words: Vec<&str> = mnemonic.split(' ').collect();
+    let answers: Vec<&str> = revealed["check"]["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| words[p.as_u64().unwrap() as usize])
+        .collect();
+    demo.ok(
+        "confirm_phrase_backup",
+        json!({ "ticket": revealed["check"]["ticket"], "words": answers }),
+    );
 }
 
 fn unlock_pin(demo: &Demo, pin: &str) -> Result<Value, Value> {

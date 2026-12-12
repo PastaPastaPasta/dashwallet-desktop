@@ -272,7 +272,10 @@ impl AttemptRecord {
         let since_boot_ms = u64::from_be_bytes(bytes[22..30].try_into().ok()?);
         let last = match bytes[5] {
             0 => None,
-            1 if bytes[0] == 1 => Some(BootInstant::boot(since_boot_ms)),
+            // A version-1 "no boot clock" stand-in counted from its process's start: not the boot clock.
+            1 if bytes[0] == 1 && bytes[6..22] != [0xFC; 16] => {
+                Some(BootInstant::boot(since_boot_ms))
+            }
             1 => Some(BootInstant {
                 clock: bytes[6..22].try_into().ok()?,
                 since_boot_ms,
@@ -431,15 +434,27 @@ fn lost_seal(items: &dyn PinItems, why: String) -> PinRefusal {
 /// The most failures a record holds under [`Cap::Waits`]: the longest wait.
 const WAITS_CAP: u32 = PIN_MAX_ATTEMPTS - 1;
 
-/// The record as it stands: a missing or damaged one reads as tampering
-/// while the seal exists, and as destroyed once the seal is gone too. The
-/// tampered record is written back, so its wait runs from the first time it
-/// was seen rather than from every read.
-pub fn current_record(
+/// One reader-writer of attempt records at a time: an attempt and a status
+/// read that anchors or rebuilds a record never overwrite each other.
+static RECORDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The record as it stands at `now`, for a status read, and `now` itself:
+/// the clock is read once, so the wait is reckoned at the reading the
+/// record was anchored to.
+pub fn record_now(
     items: &dyn PinItems,
     clock: &dyn BootClock,
-) -> Result<AttemptRecord, PinRefusal> {
+) -> Result<(AttemptRecord, BootInstant), PinRefusal> {
+    let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
+    Ok((current_record(items, now)?, now))
+}
+
+/// The record as it stands at `now`: a missing or damaged one reads as
+/// tampering while the seal exists, and as destroyed once the seal is gone
+/// too. The tampered record is written back, so its wait runs from the first
+/// time it was seen rather than from every read; so is one anchored to `now`.
+fn current_record(items: &dyn PinItems, now: BootInstant) -> Result<AttemptRecord, PinRefusal> {
     match items.read_record() {
         Ok(Some(bytes)) => {
             if let Some(record) = AttemptRecord::decode(&bytes) {
@@ -496,8 +511,9 @@ pub fn attempt(
     label: &str,
     cap: Cap,
 ) -> Result<DeviceSecret, PinRefusal> {
+    let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
-    let record = current_record(items, clock)?.under(cap);
+    let record = current_record(items, now)?.under(cap);
     if cap == Cap::Destroys && record.failures >= PIN_MAX_ATTEMPTS {
         let _ = items.destroy();
         return Err(PinRefusal::Destroyed);

@@ -91,22 +91,26 @@ export function usePhraseBackupMigration(wallets: WalletSummary[] | undefined) {
   const client = useQueryClient();
   const facts = usePhraseBackups();
   useEffect(() => {
-    if (migrationTried || !facts || !wallets) return;
-    if (!wallets.some((w) => holdsPhrase(w) && !facts.has(w.walletId))) return;
-    migrationTried = true;
-    void adoptLegacy(b).finally(() => client.invalidateQueries({ queryKey: keys.phraseBackups }));
+    const run = migratePhraseBackups(b, facts, wallets);
+    if (run) void run.finally(() => client.invalidateQueries({ queryKey: keys.phraseBackups }));
   }, [b, client, facts, wallets]);
 }
 
 let migrationTried = false;
 
-async function adoptLegacy(b: Pick<Backend, "adoptPhraseBackups">) {
-  try {
-    await b.adoptPhraseBackups([...legacyNotBackedUp()]);
-    localStorage.removeItem(LEGACY_KEY);
-  } catch {
-    // dw-app keeps every such wallet pending meanwhile; the next run tries again.
-  }
+/** The migration's one step: hands over the earlier list when a wallet holding its phrase has no
+ * record, at most once per run. The list stays: each network's record takes it once, on its own.
+ * Returns the call when one was made. */
+export function migratePhraseBackups(
+  b: Pick<Backend, "adoptPhraseBackups">,
+  facts: ReadonlyMap<string, PhraseBackup> | undefined,
+  wallets: WalletSummary[] | undefined,
+): Promise<unknown> | null {
+  if (migrationTried || !facts || !wallets) return null;
+  if (!wallets.some((w) => holdsPhrase(w) && !facts.has(w.walletId))) return null;
+  migrationTried = true;
+  // A failure leaves every such wallet pending in dw-app; the next run tries again.
+  return b.adoptPhraseBackups([...legacyNotBackedUp()]).catch(() => undefined);
 }
 
 /** Whether `wallet`'s phrase still waits to be backed up (Security's entry, Home's row). */

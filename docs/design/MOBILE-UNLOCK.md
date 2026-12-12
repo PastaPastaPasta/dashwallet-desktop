@@ -455,8 +455,10 @@ applies).
 (`pin_unlock::reading`). Readings then come from this process's monotonic clock under a random tag of
 this process. A reading on one clock counts no time toward a failure recorded on another; the first
 read that finds the record on another clock moves its last failure to now (`anchored`), so the wait
-restarts once, in full, and then counts down on the clock that reads. `clock_gettime` on these clocks
-does not fail in practice; if it failed for good, a wait would run only while the app stays open.
+restarts once, in full, and then counts down on the clock that reads. The clock is read once per
+attempt or status read, and one lock serialises every read-modify-write of a record. `clock_gettime`
+on these clocks does not fail in practice; if it failed for good, a wait would run only while the app
+stays open and the phone awake (the process clock stops in sleep).
 
 **The store's errors are not a wrong PIN** (the contract the native lanes keep):
 
@@ -483,13 +485,16 @@ up: `phrase-backup.json` in the network's data directory (owner-only, written wh
 - a restore from the phrase (`import_wallet` of a phrase this app did not generate,
   `recover_with_*`).
 
-A generated phrase imported before its check is `pending` ("Later"). Wallets made before dw-app kept
-the fact get theirs once: the renderer hands over its earlier "Later" list (`adoptPhraseBackups`,
-`usePhraseBackupMigration`), each wallet with secrets and no record becomes `pending` if listed and
-`verified` otherwise, and the file is marked migrated. From then on a wallet with no record (a
-failed write, a wallet from a backup file or `create_wallet`) reads as `pending`; nothing the
-renderer sends can make it `verified`. A vault holding a wallet with secrets but no phrase (a
-wallet.dat or key import) therefore keeps the waits, never the cap: the safe side. The renderer
+A generated phrase imported before its check is `pending` ("Later"); generated phrases are known for
+the process's life (the latest 32), so one imported hours later is never mistaken for a restore.
+Wallets made before dw-app kept the fact get theirs once per network: the renderer hands over its
+earlier "Later" list (`adoptPhraseBackups`, `usePhraseBackupMigration`; the list itself stays for the
+other network), each wallet with secrets and no record becomes `pending` if listed and `verified`
+otherwise, and the file is marked migrated. A vault this build creates is marked migrated at once: it
+has no earlier wallets. From then on a wallet with no record (a failed write, a wallet from a backup
+file or `create_wallet`) reads as `pending`; nothing the renderer sends can make it `verified`. A
+wallet with secrets but no phrase (a wallet.dat or key import) added since therefore keeps the waits,
+never the cap: the safe side. The renderer
 keeps no fact of its own, only Home's row state: the row for a `pending` wallet that holds funds can only
 be put off for a day; an empty wallet's can be dismissed until it holds funds. Watch-only wallets
 have none.
@@ -523,7 +528,7 @@ have none.
 | Biometric lockout (5 wrong tries) | The prompt offers the screen lock | That is `BiometricPrompt` with `DEVICE_CREDENTIAL`. Permanent lockout also falls back to the screen lock |
 | Prompt cancelled | The wallet stays locked, and no attempt is counted | Cancelling is not a failed credential |
 | No secure lock screen at onboarding | Onboarding offers only a passphrase and says why | The phone's prompt would protect nothing |
-| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's shell sends the `presence` event (iOS from its plugin, telling a system prompt from leaving; Android from the window's Suspended/Resumed), keeps that clock and locks before it says `front`. It measures time away on the boot clock, never the wall clock (`shell/away.rs`; no boot id: a reboot ends the process that holds the reading): it locks when the boot-clock gap reached the choice, the boot clock ran back or can't be read, or the wall clock was set back more than 5 s; Android's timer checks the same before it lets a covered window go. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s: the shell locks one second into the background and the renderer when the page is hidden | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
+| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's shell sends the `presence` event (iOS from its plugin, telling a system prompt from leaving; Android from the window's Suspended/Resumed), keeps that clock and locks before it says `front`. It measures time away on the boot clock, never the wall clock (`shell/away.rs`; no boot id: a reboot ends the process that holds the reading): it locks when the boot-clock gap reached the choice, the boot clock ran back or can't be read, or the wall clock was set back more than 5 s; Android's timer checks the same before it lets a covered window go. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s: the shell locks one second into the background (without a shell, the renderer when the page is hidden) | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
 
 ### Recovery phrase
 

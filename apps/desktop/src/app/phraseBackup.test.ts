@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PhraseBackup, WalletSummary } from "../api/generated/types";
-import { forgetPhraseBackup, phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, resetPhraseBackupCache } from "./phraseBackup";
+import { forgetPhraseBackup, migratePhraseBackups, phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, resetPhraseBackupCache } from "./phraseBackup";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const A = "a1".repeat(32);
@@ -100,5 +100,46 @@ describe("Home's backup row", () => {
     putOffPhraseBackupRow(A, true, NOW);
     expect(rowFor(A)).toEqual({ snoozedUntil: NOW + DAY });
     expect(rowFor(B)).toEqual({ dismissedEmpty: true });
+  });
+});
+
+describe("the earlier renderer's Later list", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    resetPhraseBackupCache();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetPhraseBackupCache();
+  });
+  const summaries = (...ids: string[]) => ids.map((id) => wallet(id) as WalletSummary);
+
+  it("goes to dw-app once per run, only while a wallet with its phrase has no record, and stays for the other network", async () => {
+    localStorage.setItem("dashwallet.phrase-not-backed-up", JSON.stringify([B]));
+    const adoptPhraseBackups = vi.fn(async () => []);
+    // Every wallet has its record: nothing to hand over.
+    expect(migratePhraseBackups({ adoptPhraseBackups }, facts([[A, "verified"]]), summaries(A))).toBeNull();
+    // Not read yet: nothing either.
+    expect(migratePhraseBackups({ adoptPhraseBackups }, undefined, summaries(A, B))).toBeNull();
+    const run = migratePhraseBackups({ adoptPhraseBackups }, facts([[A, "verified"]]), summaries(A, B));
+    expect(run).not.toBeNull();
+    await run;
+    expect(adoptPhraseBackups).toHaveBeenCalledWith([B]);
+    // Once per run; the list is kept for a network that has not taken it.
+    expect(migratePhraseBackups({ adoptPhraseBackups }, facts([[A, "verified"]]), summaries(A, B))).toBeNull();
+    expect(adoptPhraseBackups).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem("dashwallet.phrase-not-backed-up")!)).toEqual([B]);
+  });
+
+  it("a watch-only wallet asks nothing, and a refused call is tried again next run", async () => {
+    const adoptPhraseBackups = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    expect(migratePhraseBackups({ adoptPhraseBackups }, facts([]), [wallet(A, { watchOnly: true }) as WalletSummary])).toBeNull();
+    await migratePhraseBackups({ adoptPhraseBackups }, facts([]), summaries(A));
+    expect(adoptPhraseBackups).toHaveBeenCalledWith([]);
+    resetPhraseBackupCache();
+    await migratePhraseBackups({ adoptPhraseBackups }, facts([]), summaries(A));
+    expect(adoptPhraseBackups).toHaveBeenCalledTimes(2);
   });
 });

@@ -709,8 +709,16 @@ fn pin_only(purpose: &GrantPurpose) -> bool {
     )
 }
 
-/// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
-/// only while every wallet with secrets has its recovery phrase backed up.
+/// A vault this build created holds no wallet from before dw-app kept the
+/// backup fact: there is no earlier list to take, so none is ever taken and
+/// every wallet it gets is recorded by the path that adds it (or reads as
+/// pending).
+fn new_vault_phrase_backups(session: &NetworkSession) {
+    if let Err(e) = crate::phrase_backup::mark_migrated(session.data_dir()) {
+        tracing::warn!(error = %e, "the new vault's phrase backups were not marked migrated");
+    }
+}
+
 /// The fact in force for each wallet that has one or holds secrets.
 fn phrase_backup_entries(
     session: &NetworkSession,
@@ -728,6 +736,8 @@ fn phrase_backup_entries(
         .collect()
 }
 
+/// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
+/// only while every wallet with secrets has its recovery phrase backed up.
 fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     let status: LockStatus = session.vault().status().into();
     crate::phrase_backup::cap(
@@ -1508,6 +1518,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -1912,6 +1923,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2244,6 +2256,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
