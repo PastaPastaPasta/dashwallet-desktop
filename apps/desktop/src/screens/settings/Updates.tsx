@@ -4,7 +4,7 @@ import { DashButton, DashLogo } from "../../components/basics";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { channelLocked, installClosesApp, unavailableText, updatesModel, type UpdatesModel, type UpdatesView } from "../../settings/updates";
-import { useSavePrefs } from "./General";
+import { useSavePrefs } from "./savePrefs";
 import { Hint, Problem, SettingsCard } from "./parts";
 
 export function UpdatesCard() {

@@ -92,7 +92,8 @@ test.describe("Home shortcuts on a phone", () => {
     const errors = trackPageErrors(page);
     await openPhone(page);
     const ids = () => page.getByTestId("shortcut-card").locator(".shortcut-item").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-    expect(await ids()).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
+    // Home draws once its chunk is in (app/lazyScreens.ts).
+    await expect.poll(ids).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
     await expect(page.getByTestId("shortcut-edit")).toBeVisible();
     expect(await tapSize(page, "shortcut-edit")).toBeGreaterThanOrEqual(44);
 

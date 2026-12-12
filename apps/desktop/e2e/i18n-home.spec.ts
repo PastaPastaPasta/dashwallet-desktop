@@ -4,7 +4,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Home under the two pseudo-locales (./pseudo.ts): the balance hero in each
 // sync state, its breakdown and Core line, discreet mode, the shortcuts, the History header and its
-// loading, failed and hidden states, the protocol advisory banner, and the Unfinished transfers card
+// loading, failed and hidden states, the protocol advisory banner, and the transfers needing attention
 // and sheet. The history rows themselves are Activity's and stay out of these roots.
 
 /** Formatted Dash amounts ("0.50 tDASH", "30.19698287", "#.##"), and the sync line's empty state. */
@@ -113,11 +113,17 @@ export const STATES: Record<string, State> = {
       await page.getByTestId("protocol-advisory-error").waitFor();
     },
   },
-  "unfinished-card": { scenario: "recovery-restored-mixed", roots: ["unfinished-card"], go: (page) => page.getByTestId("unfinished-text").waitFor() },
+  "transfer-attention": { scenario: "recovery-restored-mixed", roots: ["transfer-attention"], go: (page) => page.getByTestId("restored-checking").waitFor() },
+  "pending-sheet": {
+    scenario: "recovery-restored-mixed",
+    roots: ["balance-info-sheet"],
+    go: (page) => page.getByTestId("breakdown-shielded").click().then(() => page.getByTestId("pending-shielded").waitFor()),
+  },
   "unfinished-sheet": {
     scenario: "recovery-restored-mixed",
     roots: ["unfinished-sheet"],
     go: async (page) => {
+      await page.getByTestId("breakdown-shielded").click();
       await page.getByTestId("unfinished-details").click();
       await expect(page.getByTestId("unfinished-row")).toHaveCount(3);
     },
@@ -238,8 +244,8 @@ test.describe("amounts keep their order under ar-XB", () => {
 
     const note = page.getByRole("tooltip");
     await expect(note).toContainText(/·.*·/);
-    const pendingStart = await span(note, /demrifnocnU|Unconfirmed/);
-    const pendingEnd = await span(note, /ecnalab|balance/);
+    const pendingStart = await span(note, /dedulcnI|Included/);
+    const pendingEnd = await span(note, /smrifnoc|confirms/);
     const immature = await span(note, /2\.00/);
     const immatureWord = await span(note, /erutammi|immature/);
     const locked = await span(note, /10\.00/);
@@ -259,8 +265,9 @@ test.describe("amounts keep their order under ar-XB", () => {
   });
 
 
-  test("an Unfinished transfers row's amount comes before its unit", async ({ page }) => {
+  test("a pending transfers row's amount comes before its unit", async ({ page }) => {
     await openHome(page, "recovery-restored-mixed", "light", "ar-XB");
+    await page.getByTestId("breakdown-shielded").click();
     await page.getByTestId("unfinished-details").click();
     const amount = page.getByTestId("unfinished-row-amount").first();
     await expect(amount).toContainText(/\p{Nd}/u);

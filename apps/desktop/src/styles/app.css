@@ -6539,6 +6539,59 @@ button.bell-row-open:focus-visible {
   flex: 1 1 auto;
 }
 
+/* Home's lines for transfers that need the user: one line each, its action at the end. */
+.transfer-attention {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+}
+
+.transfer-attention-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  color: var(--dw-role-text-primary);
+}
+
+.transfer-attention-text {
+  min-width: 0;
+}
+
+.transfer-attention-line > .dash-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A balance's sheet: what is on its way to it, Finish at the row's end. */
+.pending-transfers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin-block-start: var(--dw-space-m);
+}
+
+.pending-transfer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin: 0;
+}
+
+.pending-transfer-row > .dash-button,
+.pending-transfer-actions > .dash-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pending-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dw-space-xs);
+}
+
 /* A pool card's head (CardHead.tsx): the title is the button that opens Transfer from the pool, and
    its hit area, hover and focus ring cover the whole head, title and text. */
 

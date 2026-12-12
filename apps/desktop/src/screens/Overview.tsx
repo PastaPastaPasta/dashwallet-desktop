@@ -6,14 +6,14 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
-import { mark } from "../app/startup";
+import { launchReady, mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
-import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
@@ -27,7 +27,7 @@ import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
@@ -50,7 +50,7 @@ import { HistoryGapNotice } from "./HistoryGapNotice";
 import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
-import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
+import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
 import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
@@ -77,7 +77,7 @@ const POOL_INFO = {
 const POOL_ICON: Record<Pool, VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -99,11 +99,15 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
         if (e.key === "Escape") setDismissed(true);
       }}
       data-dismissed={dismissed || undefined}
+      data-syncing={syncing || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
       <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
-      <span className="breakdown-title">{title}</span>
+      <span className="breakdown-title">
+        {title}
+        {syncing && <VectorIcon name="sync" size={13} className="compact-only breakdown-sync" />}
+      </span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
           <span aria-hidden="true">{amount === null ? "—" : "…"}</span>
@@ -202,7 +206,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
     if (press.current) clearTimeout(press.current.timer);
   };
   const quiet = useQuietPools(walletId);
-  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
+  // What is on its way to Shielded or Platform: its row's caption, and a quiet row shows for it.
+  const { amounts: pendingTo, present: transferTo } = usePendingAmounts(walletId);
+  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
   const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
@@ -277,6 +283,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const transferPending = pendingAmount > 0;
+            if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
               <Fragment key={row.pool}>
                 {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
@@ -289,6 +298,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
+                  syncing={row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
@@ -308,6 +318,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             </p>
           )}
           {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {(infoPool === "shielded" || infoPool === "platform") && <PendingTransfersPart walletId={walletId} network={network} pool={infoPool} onFinishing={() => setInfoPool(null)} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
@@ -555,7 +566,9 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   useEffect(() => {
     if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
-  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
+  const fundsRead = usePendingPlatformFunds(walletId);
+  const pendingFunds = useMemo(() => pendingFundTxids(fundsRead.data, fundsRead.isError), [fundsRead.data, fundsRead.isError]);
+  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
   const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
@@ -604,6 +617,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     if (room < 1) target.scrollBy(delta);
   };
 
+  useEffect(launchReady, []);
   // Cold start (U5): the first frame that shows the balance and history (`mark` is idempotent).
   useEffect(() => {
     if (!balance.isPending && !recent.isPending) mark("first-paint");
@@ -699,7 +713,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
-        <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <TransferAttention walletId={walletId} network={network} />
         <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
         <BackupReminder walletId={walletId} />

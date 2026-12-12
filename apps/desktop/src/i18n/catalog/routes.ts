@@ -8,7 +8,8 @@ export const routes = {
   activity: "Activity",
   coinJoin: "CoinJoin",
   swap: "Swap",
-  explore: "Explore",
+  /** Stores, gift cards, ATMs and Buy Dash: the sidebar, More and the page title. */
+  explore: "Spend & buy",
   marketplace: "Username marketplace",
   walletConnect: "WalletConnect",
   masternodes: "Masternodes",

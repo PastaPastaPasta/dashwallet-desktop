@@ -1,7 +1,4 @@
 <resources>
     <string name="app_name">"DashPay"</string>
     <string name="main_activity_title">"DashPay"</string>
-    <string name="shortcut_receive">Receive</string>
-    <string name="shortcut_send">Send</string>
-    <string name="shortcut_scan">Scan</string>
 </resources>

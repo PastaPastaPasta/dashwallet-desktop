@@ -47,8 +47,7 @@ for (const theme of THEMES) {
     await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
     await expect(books.locator("img:not(.gift-provider-logo)")).toHaveCount(0);
-    const calls = await page.evaluate(() => window.__dwFixture!.calls);
-    expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(2);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "gift_card_logo").length)).toBe(2);
     const noStock = page.getByText("This merchant has no gift cards in stock right now.");
     await groceries.click();
     await expect(page.getByTestId("gift-fixed-chips").locator("button")).toHaveText(["$25", "$50", "$100"]);

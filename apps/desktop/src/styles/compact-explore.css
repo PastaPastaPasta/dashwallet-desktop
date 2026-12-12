@@ -1,7 +1,7 @@
-/* Explore on a phone (the compact layout): touch-sized controls, full-width cards, and the merchant
+/* Spend & buy on a phone (the compact layout): touch-sized controls, full-width cards, and the merchant
    sheet's action pinned to the sheet's foot. Every rule is scoped to the compact layout. */
 
-/* Explore's four tabs share the width at 360 pt instead of scrolling out of sight. */
+/* Spend & buy's four tabs share the width at 360 pt instead of scrolling out of sight. */
 [data-layout="compact"] .page-explore .page-column > .tabs {
   width: 100%;
 }

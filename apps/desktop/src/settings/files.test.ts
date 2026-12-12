@@ -5,6 +5,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend } from "../api/tauri";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, type ScenarioName } from "../fixture/scenarios";
 import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fixture/settings";
@@ -171,6 +172,18 @@ describe("import a wallet file (D21)", () => {
       refusal: FilesText.otherNetwork("a network this version does not know"),
       summary: "A DashPay Desktop backup of 2 wallets.",
     });
+  });
+
+  it("names the app as a phone does on a phone", () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo(iphone, "") });
+    try {
+      expect(importPlan({ kind: "dwBackup", network: null, walletCount: 1, createdAt: 0, formatVersion: 9 }, "testnet").summary).toBe("A DashPay backup of 1 wallet.");
+      expect(FilesText.unknownFile).toBe("DashPay does not recognise this file. It reads DashPay backups, dumpwallet files and wallet.dat files.");
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
   });
 });
 

@@ -128,7 +128,11 @@ export const home = {
     payContact: "Pay contact",
     requestAmount: "Request",
     swap: "Swap",
-    explore: "Explore",
+    /** Saved as `explore`: Spend & buy's Gift cards tab. */
+    explore: "Gift cards",
+    stores: "Stores",
+    atms: "ATMs",
+    buyDash: "Buy Dash",
     coinJoin: "CoinJoin",
     shielded: "Shielded",
     walletConnect: "WalletConnect",
@@ -145,7 +149,10 @@ export const home = {
       payContact: "Pay someone in your contacts",
       requestAmount: "Ask for a set amount with a QR code",
       swap: "Swap Dash and other coins",
-      explore: "Gift cards and places to spend Dash",
+      explore: "Buy gift cards with Dash",
+      stores: "Places that take Dash",
+      atms: "Buy or sell Dash for cash",
+      buyDash: "Buy Dash with a card or bank",
       coinJoin: "Mix coins for more privacy",
       shielded: "Move Dash into your Shielded balance",
       backup: "Back up your recovery phrase",
@@ -207,7 +214,7 @@ export const home = {
     seeAllShort: "See all",
     bip39Restored: "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   },
-  /** The Unfinished transfers sheet: a lock's transaction ID, copied. */
+  /** The pending transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },
   /** The banner when the network has upgraded past this version (a security notice). */
   advisory: {

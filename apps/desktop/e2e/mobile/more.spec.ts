@@ -14,7 +14,8 @@ async function noSideways(page: Page) {
 test("More rows are titles, a line only where the title would mislead; search finds a row by what it is for", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
-  await expect(page.getByTestId("more-explore")).toContainText("Buy gift cards with Dash");
+  await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
+  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
   await expect(page.getByTestId("more-advanced-toggle").locator(".more-row-hint")).toHaveCount(0);
   await page.getByTestId("more-advanced-toggle").tap();
@@ -22,6 +23,8 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt").locator(".more-row-hint")).toHaveCount(0);
   await page.goBack();
+  await page.getByTestId("more-search").fill("ATM");
+  await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");
   await page.getByTestId("more-search").fill("privacy");
   await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
   await noSideways(page);

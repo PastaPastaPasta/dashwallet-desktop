@@ -36,7 +36,7 @@ test.describe("item 2: Move waits for Activity's check", () => {
     await expect(page.getByTestId("platform-move-why")).toHaveCount(0);
     await openTransfer(page, "platformToCore");
     expect(await page.getByTestId("transfer-continue").isDisabled()).toBe(true);
-    expect(await page.getByTestId("transfer-unavailable").textContent()).toContain("Checking for an unfinished move");
+    expect(await page.getByTestId("transfer-unavailable").textContent()).toContain("Checking for a pending move");
     await page.getByTestId("transfer-cancel").click();
     await page.evaluate(`window.__dwFixture.release("platform_activity")`);
     expect(await platformMoveWhy(page)).toContain("This transfer is already in progress.");
@@ -49,18 +49,18 @@ test.describe("item 2: Move waits for Activity's check", () => {
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
-    // The retry is an action: Unfinished transfers offers it, with no Platform card.
-    const card = page.getByTestId("unfinished-card");
-    await expect(card.getByTestId("platform-move-why")).toContainText("Could not check for an unfinished move.");
-    await expect(card.getByTestId("platform-move-check-again")).toBeVisible();
+    // The retry is an action: Home's line offers it, with no Platform card.
+    const card = page.getByTestId("transfer-attention");
+    await expect(card.getByTestId("platform-move-why")).toContainText("Couldn't check for a pending move.");
+    await expect(card.getByTestId("platform-move-why-action")).toBeVisible();
     await expect(page.getByTestId("platform-card")).toHaveCount(0);
     const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_activity").length);
     const before = await reads();
-    await card.getByTestId("platform-move-check-again").click();
+    await card.getByTestId("platform-move-why-action").click();
     await expect.poll(reads).toBeGreaterThan(before);
     await openTransfer(page, "platformToCore");
     // The form's new Activity observer can start another read after the first one failed.
-    await expect(page.getByTestId("transfer-unavailable")).toContainText("Could not check for an unfinished move.");
+    await expect(page.getByTestId("transfer-unavailable")).toContainText("Couldn't check for a pending move.");
     await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   });
 
@@ -85,7 +85,7 @@ test.describe("item 2: Move waits for Activity's check", () => {
 test.describe("item 3: movable and dust, the fee actually taken", () => {
   /** Home has no pool card and says nothing of the dust: Transfer from Platform does. */
   const noPoolCards = async (page: Page) => {
-    for (const id of ["platform-card", "shielded-card", "platform-card-dust", "unfinished-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    for (const id of ["platform-card", "shielded-card", "platform-card-dust", "transfer-attention"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(page.getByTestId("page-home")).not.toContainText("cannot be moved");
   };
 
@@ -190,17 +190,15 @@ test.describe("item 8: closing a wallet that cannot close says why", () => {
 });
 
 test.describe("item 9: a lock that may already be applied is 'Checking'", () => {
-  test("the card says Checking with the contract's words and offers Check again, and Add is not blocked", async ({ page }) => {
+  test("Home's one line says it can't confirm it and offers Check again, and Add is not blocked", async ({ page }) => {
     await open(page, "shielded-checking");
     const shielded = page.getByTestId("breakdown-shielded");
     await expect(shielded.locator(".amount-number")).toHaveText("1.25");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
-    const row = page.getByTestId("shielded-checking");
-    await expect(row).toContainText("Checking");
-    await expect(row).toContainText("This may already be in Shielded. Choose Check again to confirm it. If not, Check again tries to add it.");
-    await expect(page.getByTestId("shielded-finish")).toHaveText("Check again");
-    await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
+    const row = page.getByTestId("pending-checking");
+    await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Shielded/);
+    await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
     // It blocks no new shield.
     await openTransfer(page, "coreToShielded");
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
@@ -215,11 +213,11 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
 
   test("Check again reads the same lock and clears it once it is proved", async ({ page }) => {
     await open(page, "shielded-checking");
-    await page.getByTestId("shielded-finish").click();
+    await page.getByTestId("pending-checking-action").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
-    await expect(page.getByTestId("shielded-checking")).toHaveCount(0);
+    await expect(page.getByTestId("pending-checking")).toHaveCount(0);
   });
 });
 

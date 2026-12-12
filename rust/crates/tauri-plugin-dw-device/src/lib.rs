@@ -71,6 +71,16 @@ pub enum Theme {
     Dark,
 }
 
+/// A launcher shortcut (Android's dynamic shortcuts, iOS's home-screen
+/// quick actions): its title in the user's language, and the link it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LauncherShortcut {
+    /// Stable id; also the icon's name (`ic_shortcut_<id>` on Android).
+    pub id: String,
+    pub title: String,
+    pub url: String,
+}
+
 /// A file for the share sheet.
 #[derive(Debug, Clone)]
 pub struct ShareFile {
@@ -149,10 +159,75 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// The ids of the notifications tapped before [`Self::on_notification_tap`]
+    /// listened (the one that launched the app), once (Android). On iOS none:
+    /// the call puts the plugin's tap handling in place, and every tap from
+    /// then on reaches the listener.
+    pub fn launch_notifications(&self) -> Result<Vec<i32>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            ids: Vec<i32>,
+        }
+        self.call::<Reply>("launchNotification", ()).map(|r| r.ids)
+    }
+
+    /// Calls `tapped` with the id of each of the app's notifications tapped
+    /// while it runs. tauri-plugin-notification's own event does not carry
+    /// the notification on Android, and its iOS side crashes on one an
+    /// earlier process posted (`NotificationTaps` in DevicePlugin.swift).
+    /// `tapped` runs on the platform's main
+    /// thread: it must not wait for anything that needs that thread (a
+    /// plugin call, a path lookup).
+    #[cfg(mobile)]
+    pub fn on_notification_tap(&self, tapped: impl Fn(i32) + Send + Sync + 'static) -> Result<()> {
+        use tauri::ipc::{Channel, InvokeResponseBody};
+        #[derive(Serialize)]
+        struct Listener {
+            event: &'static str,
+            handler: Channel<serde_json::Value>,
+        }
+        #[derive(Deserialize)]
+        struct Tap {
+            id: i32,
+        }
+        let handler = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(json) = body
+                && let Ok(tap) = serde_json::from_str::<Tap>(&json)
+            {
+                tapped(tap.id);
+            }
+            Ok(())
+        });
+        self.handle.run_mobile_plugin::<()>(
+            "registerListener",
+            Listener {
+                event: "notificationTap",
+                handler,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Replaces the app's launcher shortcuts.
+    pub fn set_shortcuts(&self, shortcuts: &[LauncherShortcut]) -> Result<()> {
+        self.call::<serde_json::Value>(
+            "setShortcuts",
+            serde_json::json!({ "shortcuts": shortcuts }),
+        )
+        .map(drop)
+    }
+
     /// The system bars' icons: light (`true`, for a dark app) or dark.
     pub fn set_status_bar(&self, light_icons: bool) -> Result<()> {
         let style = if light_icons { "light" } else { "dark" };
         self.call::<serde_json::Value>("setStatusBar", serde_json::json!({ "style": style }))
+            .map(drop)
+    }
+
+    /// iOS: lifts the copy of the launch screen the plugin keeps over the
+    /// window while the renderer starts (`DevicePlugin.launchDone`).
+    pub fn launch_done(&self) -> Result<()> {
+        self.call::<serde_json::Value>("launchDone", serde_json::json!({}))
             .map(drop)
     }
 

@@ -468,8 +468,10 @@
   border-radius: 12px;
 }
 
+/* Transfer stays inside the wallet: a tint, where Send's tile is solid. */
 [data-layout="compact"] .money-action-icon.is-transfer {
-  background: var(--dw-role-hero);
+  background: var(--ph-tint-button);
+  color: var(--ph-tint-button-text);
 }
 
 [data-layout="compact"] .money-action-title {
@@ -1603,4 +1605,86 @@
   width: 44px;
   height: 44px;
   font-size: var(--ph-callout-size);
+}
+
+/* ------------------------------------------------------------------ the money sheet's products */
+
+/* Under the four ways to move Dash, a quieter row of where to spend and buy it: tinted tiles with
+   their names, one column per product. */
+[data-layout="compact"] [data-testid="money-sheet"] .money-products {
+  display: grid;
+  grid-template-columns: repeat(var(--products), minmax(0, 1fr));
+  margin: var(--dw-space-m) 0 0;
+  padding: var(--dw-space-s) var(--dw-space-xxs);
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+  list-style: none;
+}
+
+[data-layout="compact"] .money-product {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  width: 100%;
+  min-height: 76px;
+  padding: var(--dw-space-xs) 0;
+  border: 0;
+  border-radius: var(--ph-radius-field);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .money-product:active {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .money-product-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--ph-caption-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-caption-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A balance still syncing says so with a small turning glyph beside its name, not a sentence. */
+[data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing] .breakdown-subtitle {
+  display: none;
+}
+
+[data-layout="compact"] .breakdown-sync {
+  margin-inline-start: var(--dw-space-xs);
+  vertical-align: -1px;
+  opacity: 0.85;
+  animation: ph-sync-turn 1.6s linear infinite;
+}
+
+@keyframes ph-sync-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .breakdown-sync {
+    animation: none;
+  }
+}
+
+/* One notice at a time above History: something that needs the user puts the join offer away. */
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
+  padding-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-overview .transfer-attention {
+  margin-bottom: 0;
+  padding-block: var(--dw-space-s);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }

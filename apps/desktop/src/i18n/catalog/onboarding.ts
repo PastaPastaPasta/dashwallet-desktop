@@ -281,27 +281,14 @@ export const onboarding = {
       wrong_passphrase: "The passphrase does not open this wallet.dat.",
     },
   },
-  /** Home's card and sheet for transfers funded on Core and not yet added on Platform. */
+  /** A balance's sheet and Home's line for transfers a restore found funded on Core and not yet added on Platform. */
   unfinished: {
-    title: "Unfinished transfers",
-    oneToPlatformAddress: "{amount} was funded on Core to add to your Platform address, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.",
-    oneToShielded: "{amount} was funded on Core for Shielded, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.",
-    /** Two or more: the card says "one" for a single transfer. */
-    severalMixed: "{count} transfers ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-    severalToPlatformAddress: "{count} transfers to your Platform address ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-    severalToShielded: "{count} transfers to Shielded ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
     running: "Finishing…",
-    /** "Check again" in these lines names the `checkAgain` button: keep the two the same. Transfers the
-     * wallet's own check with the network didn't settle. */
-    unchecked: {
-      one: "{count} transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.",
-      other: "{count} transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.",
+    /** Transfers the wallet's own check with the network didn't settle; `checkAgain` is the line's button. */
+    uncheckedLine: {
+      one: "{count} transfer couldn't be checked",
+      other: "{count} transfers couldn't be checked",
     },
-    /** While the wallet checks transfers a restore found with the network, on its own. */
-    verifying: "Checking transfers from before the restore with the network…",
-    /** A finish Platform confirmed: the transfer's own amount, which Platform's fee comes out of. */
-    addedShielded: "Your {amount} transfer was added to Shielded, less Platform's fee.",
-    addedPlatformAddress: "Your {amount} transfer was added to your Platform address, less Platform's fee.",
     finish: "Finish",
     finishAll: "Finish all",
     checkAgain: "Check again",
@@ -310,12 +297,9 @@ export const onboarding = {
     dismiss: "Dismiss",
     /** A transfer to Shielded Platform refused after a penalty, with a value left that can be moved. */
     recover: "Recover",
-    recoverOne: "{amount} is left on a transfer to Shielded that Platform refused. You can recover it to your Platform balance, minus Platform's fee.",
-    /** Two or more: the card says "one" for a single transfer. */
-    recoverSeveral: "{count} transfers to Shielded that Platform refused have {total} left. You can recover each to your Platform balance, minus Platform's fee.",
-    /** Mainnet, where this version does not recover: no Recover button anywhere. */
-    recoverOffOne: "{amount} is left on a transfer to Shielded that Platform refused. It's still yours. Recovery is unavailable on this network.",
-    recoverOffSeveral: "{count} transfers to Shielded that Platform refused have {total} left. They're still yours. Recovery is unavailable on this network.",
+    /** Home's line for what is left on refused transfers to Shielded. */
+    leftOne: "{amount} left on a refused transfer",
+    leftSeveral: "{count} refused transfers have {total} left",
     recoverConfirm: {
       title: "Recover leftover value",
       body: "Move the {amount} left on this transfer to your Platform balance? Platform's fee comes out of this amount.",
@@ -323,10 +307,7 @@ export const onboarding = {
       cancel: "Cancel",
     },
     sheet: {
-      title: "Unfinished transfers",
-      introShielded: "These transfers were funded on Core before the restore, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-      introOther: "These transfers were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-      footer: "Nothing more is paid: finishing only adds money that's already locked.",
+      pendingTitle: "Pending transfers",
       close: "Close",
       kind: {
         shielded: "Shielded",
