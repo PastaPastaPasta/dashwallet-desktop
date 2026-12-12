@@ -3,12 +3,17 @@
 // onboarding unlock step. Each keeps the typed text only in its fields and clears them after
 // every submit.
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
-import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceProtected, useDeviceProtectedUnknown, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { isPinWallet, pinCredential } from "../app/pin";
+import { device as host } from "../app/device";
+import { ui } from "../app/ui";
 import { DashButton } from "./basics";
+import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
 
 /** Four bars and the strength's name. */
 export function StrengthMeter({ strength }: { strength: Strength }) {
@@ -104,14 +109,131 @@ export function NewPassphraseForm({
   );
 }
 
+/** What a credential prompt's submit says back: `false` refused (a PIN pad shakes), `true` taken. */
+type CredentialSubmit = (credential: string) => void | boolean | Promise<unknown>;
+
+/** The phone's biometric as the pad's key and the confirm button name it. */
+export function useBiometricKey(onPress: () => void): PinBiometricKey {
+  const t = useT();
+  const method = biometricMethod();
+  return { label: t(`lock.method.${method}`), kind: method === "faceId" || method === "face" ? "face" : "fingerprint", onPress };
+}
+
+/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
+export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () => void }) {
+  const t = useT();
+  return (
+    <div className="secret-form" data-testid={`${testId}-form`} data-pin>
+      <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
+        {t("onboarding.failure.app.pin_destroyed")}
+      </p>
+      <DashButton
+        variant="filledBlue"
+        size="large"
+        fill
+        data-testid={`${testId}-restore`}
+        onClick={() => {
+          onRestore?.();
+          ui.set({ forgotPassphrase: true });
+        }}
+      >
+        {t("lock.device.restore")}
+      </DashButton>
+    </div>
+  );
+}
+
+/** A PIN wallet's credential (briefs/pin-unlock.md): its biometric when it is on and `pinOnly` is
+ * not set, with the pad once the prompt is cancelled or fails; else the pad. A wait is a countdown
+ * and the pad stays put; the digits never leave the pad but as the credential marker. */
+export function PinPrompt({
+  testId,
+  error,
+  busy = false,
+  disabled = false,
+  pinOnly = false,
+  biometricLabel,
+  onSubmit,
+}: {
+  testId: string;
+  error: string | null;
+  busy?: boolean;
+  disabled?: boolean;
+  /** The operation needs the PIN itself (the recovery phrase, wipe, keys, a new PIN or biometric). */
+  pinOnly?: boolean;
+  /** The biometric button's words ("Confirm with Face ID", "Send with Face ID"). */
+  biometricLabel?: string;
+  onSubmit: CredentialSubmit;
+}) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const status = useDeviceUnlock();
+  const bio = !pinOnly && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
+  const [padShown, setPadShown] = useState(!bio);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  // The PIN's wait, and whether it is gone, are the phone's (`pinWaitSecs`, `keyLost`).
+  const settle = () => void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+  /** `true` when the prompt is gone (the credential was taken), checked once React has drawn. */
+  const taken = async (result: unknown) => {
+    if (typeof result === "boolean") return result;
+    await new Promise((r) => window.setTimeout(r, 30));
+    return !mounted.current;
+  };
+  const submitPin = async (pin: string) => {
+    const result = await onSubmit(pinCredential(pin));
+    settle();
+    return taken(result);
+  };
+  const submitBiometric = async () => {
+    if (busy || disabled) return;
+    const result = await onSubmit(BIOMETRIC_CREDENTIAL);
+    if (!(await taken(result)) && mounted.current) setPadShown(true);
+  };
+  const key = useBiometricKey(() => void submitBiometric());
+  const waitSecs = status?.pinWaitSecs ?? null;
+  const retryAt = useMemo(() => (waitSecs ? Date.now() + waitSecs * 1000 : null), [waitSecs]);
+  const countdown = useCountdown(retryAt);
+  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
+  if (status?.keyLost) return <PinGone testId={testId} />;
+  if (!padShown)
+    return (
+      <div className="secret-form" data-testid={`${testId}-form`} data-pin>
+        <p className="form-problem" role="alert" data-testid={`${testId}-error`}>
+          {error}
+        </p>
+        <DashButton variant="filledBlue" size="large" fill disabled={busy || disabled} data-testid={`${testId}-biometric`} data-autofocus={!disabled || undefined} onClick={() => void submitBiometric()}>
+          {busy ? t("components.passphrase.checking") : (biometricLabel ?? t("lock.device.confirmWith", { method: key.label }))}
+        </DashButton>
+      </div>
+    );
+  return (
+    <div className="secret-form" data-testid={`${testId}-form`} data-pin>
+      <PinPadView
+        title={t("lock.pin.enter")}
+        testId={`${testId}-pin`}
+        entry={entry}
+        disabled={disabled || busy || countdown !== null}
+        biometric={bio ? key : null}
+        status={error}
+        countdown={countdown}
+      />
+    </div>
+  );
+}
+
 /** One passphrase field and its submit button. `disabled`: no attempt is accepted now (a wait).
  * On a device-protected wallet (docs/design/MOBILE-UNLOCK.md) a button instead, which submits the
- * device marker: the engine then shows the phone's own prompt. */
+ * device marker: the engine then shows the phone's own prompt. On a PIN wallet, `PinPrompt`. */
 export function PassphrasePrompt({
   testId,
   error,
   busy = false,
   disabled = false,
+  pinOnly = false,
   submitLabel,
   onSubmit,
 }: {
@@ -119,14 +241,17 @@ export function PassphrasePrompt({
   error: string | null;
   busy?: boolean;
   disabled?: boolean;
+  /** On a PIN wallet the operation needs the PIN itself, not the biometric. */
+  pinOnly?: boolean;
   submitLabel: string;
-  onSubmit: (passphrase: string) => void | Promise<unknown>;
+  onSubmit: CredentialSubmit;
 }) {
   const t = useT();
   const id = useId();
   const [text, setText] = useState("");
   const device = useDeviceProtected();
   const unknown = useDeviceProtectedUnknown();
+  const pin = isPinWallet(useDeviceUnlock());
   const method = useUnlockMethodName();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -136,6 +261,7 @@ export function PassphrasePrompt({
     void onSubmit(passphrase);
   };
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
+  if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} onSubmit={onSubmit} />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
@@ -164,8 +290,9 @@ export function PassphrasePrompt({
           type="password"
           autoComplete="current-password"
           data-testid={`${testId}-field`}
-          // A disabled field cannot take focus: the sheet's first enabled control does.
-          data-autofocus={!disabled || undefined}
+          // A disabled field cannot take focus: the sheet's first enabled control does. A phone's field
+          // waits for a tap (iOS takes no keys into a field a script focused).
+          data-autofocus={(!disabled && !host.info.mobile) || undefined}
           value={text}
           disabled={disabled}
           aria-invalid={error ? true : undefined}

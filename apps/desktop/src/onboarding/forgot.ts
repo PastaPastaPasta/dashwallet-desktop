@@ -4,7 +4,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
-import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { DEVICE_CREDENTIAL, isPinCredential, pinCredential } from "../app/deviceUnlock";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
@@ -42,7 +42,8 @@ export const ForgotText = {
 const listedNames = (names: string[]) => listed(names.map((n) => show(n, { locale: undefined, isolate: t.language.dir === "rtl" })));
 
 /** `listWallets`: the wallets' ids and names, all a locked window may read of them. */
-type Api = Pick<Backend, "lockStatus" | "checkMnemonic" | "recoverWithMnemonic"> & { listWallets(): Promise<{ walletId: string; name: string }[]> };
+type Api = Pick<Backend, "lockStatus" | "checkMnemonic" | "recoverWithMnemonic"> &
+  Partial<Pick<Backend, "setPinBiometric">> & { listWallets(): Promise<{ walletId: string; name: string }[]> };
 
 /** A wallet's name, or its id's first digits when the window has no summary for it. */
 const nameOf = (walletId: string, names: Map<string, string>) => names.get(walletId) ?? t("onboarding.forgot.unnamedWallet", { id: walletId.slice(0, 8) });
@@ -137,11 +138,21 @@ export class ForgotPassphraseModel extends Model {
     await this.#recover(phrase, this.walletId, DEVICE_CREDENTIAL);
   }
 
-  async #recover(phrase: string, walletId: string, passphrase: string) {
+  /** On a phone whose build makes PIN wallets: the restored wallet opens with a new app PIN (set
+   * twice by the screen), and with the phone's biometric when `biometric` (its prompt shows). */
+  async usePin(pin: string, biometric: boolean) {
+    const phrase = this.entry.phrase;
+    if (this.step !== "newPassphrase" || !phrase || !this.walletId) return;
+    await this.#recover(phrase, this.walletId, pinCredential(pin), biometric);
+  }
+
+  async #recover(phrase: string, walletId: string, passphrase: string, biometric = false) {
     this.error = null;
     this.#go("working");
     try {
       const result = await this.api.recoverWithMnemonic(walletId, phrase, this.#bip39, passphrase);
+      // Turned down or failed, the PIN alone opens it; Security turns the biometric on later.
+      if (biometric && isPinCredential(passphrase)) await this.api.setPinBiometric?.(passphrase, true).catch(() => undefined);
       this.#dropSecrets();
       this.walletsWithoutSecrets = result.walletsWithoutSecrets.map((id) => nameOf(id, this.#names));
       this.#go("done");

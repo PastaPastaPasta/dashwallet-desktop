@@ -87,10 +87,10 @@ export interface FixtureOptions {
   openRefused?: StoreScreenName;
   /** `notPrivate=<reason>`: `open_network` refuses the data root as one others can change (a fresh world only). */
   notPrivate?: NotPrivateReason;
-  /** `deviceLock=1`: the phone's lock protects the vault, not a typed passphrase (a fresh world only). */
-  deviceLock?: boolean;
   /** `capture=unavailable`: the shell cannot keep a shown secret out of screenshots (iOS, Linux). */
   captureUnavailable?: boolean;
+  /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today. */
+  pinUnsupported?: boolean;
   /** `storageInUse=retry|restart`: `open_network` finds the data still held, once or until a restart
    * (a fresh world only). */
   storageInUse?: "retry" | "restart";
@@ -172,6 +172,8 @@ export interface FixtureHandle {
   /** The renderer's clock (`Backend.now`). A test may move it; the handlers keep FIXTURE_NOW. */
   now: Date;
   readonly locale: string;
+  /** `pin=unsupported`: the build makes no PIN wallets, as the app's until its PIN commands land. */
+  readonly pinSupported: boolean;
 }
 
 const notImplemented = (call: string): AppError => ({
@@ -306,7 +308,6 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
-  if (!carried && opts.deviceLock) world.deviceLock = world.phoneLock = true;
   if (opts.captureUnavailable) world.captureUnavailable = true;
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
@@ -461,10 +462,11 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     },
     now: FIXTURE_NOW,
     locale: "en-US",
+    pinSupported: !opts.pinUnsupported,
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&deviceLock=1&capture=unavailable&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -531,8 +533,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const phone: PhoneOptions | undefined = os && {
     os,
     lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
-    wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "device",
+    wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
+    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(8, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {
@@ -552,8 +555,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     delayMs: Number.isFinite(delay) && delay > 0 ? delay : undefined,
     openRefused,
     notPrivate,
-    deviceLock: p.get("deviceLock") === "1" || undefined,
     captureUnavailable,
+    pinUnsupported: oneOf(p, "pin", ["unsupported"] as const) === "unsupported" || undefined,
     storageInUse,
     openRestore,
     openRetry,

@@ -348,6 +348,7 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
       ) : model.encrypted ? (
         <PassphrasePrompt
           testId={`mn-key-${k.index}-passphrase`}
+          pinOnly
           error={model.lock.message}
           busy={model.lock.working || model.step === "working"}
           disabled={model.lock.blocked}

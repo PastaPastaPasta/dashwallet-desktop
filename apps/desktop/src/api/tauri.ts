@@ -55,7 +55,15 @@ export class IpcBackend implements Backend {
     private readonly clock: () => Date = () => new Date(),
     /** The fixture's fixed locale; the system's (`undefined`) otherwise. */
     private readonly baseLocale: string | undefined = undefined,
+    /** Only the fixture build makes PIN wallets until the native lane's PIN commands land. */
+    readonly pinSupported: boolean = kind === "fixture",
   ) {}
+
+  /** A PIN flow: `app.pin_unavailable` in the app until the native lane's PIN commands land; the
+   * fixture build's phone takes the PIN marker in its passphrase commands (src/fixture/phone.ts). */
+  #pin<T>(fixture: () => Promise<T>): Promise<T> {
+    return this.kind === "fixture" && this.pinSupported ? fixture() : pinNotYet();
+  }
 
   /** The base locale, or the language chosen in Settings when it is not the system's (MP-14). */
   get locale(): string | undefined {
@@ -76,7 +84,7 @@ export class IpcBackend implements Backend {
   // system prompt. It is never sent as a passphrase.
   unlock = (passphrase: string) =>
     isPinCredential(passphrase)
-      ? pinNotYet()
+      ? this.#pin(() => cmd.unlock(passphrase))
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
@@ -84,7 +92,7 @@ export class IpcBackend implements Backend {
         : cmd.unlock(passphrase);
   unlockMixingOnly = (passphrase: string) =>
     isPinCredential(passphrase)
-      ? pinNotYet()
+      ? this.#pin(() => cmd.unlockMixingOnly(passphrase))
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
@@ -95,11 +103,22 @@ export class IpcBackend implements Backend {
   lastLockReport = () => cmd.lastLockReport();
   leases = () => cmd.leases();
   createVault = (passphrase: string | null) =>
-    isPinCredential(passphrase) ? pinNotYet() : isDeviceCredential(passphrase) ? cmd.createVaultWithDevice(devicePrompt("create")) : cmd.createVault(passphrase);
+    isPinCredential(passphrase) ? this.#pin(() => cmd.createVault(passphrase)) : isDeviceCredential(passphrase) ? cmd.createVaultWithDevice(devicePrompt("create")) : cmd.createVault(passphrase);
   deviceUnlockStatus = () => orAbsent(cmd.deviceUnlockStatus());
   enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
   removeBiometricUnlock = () => cmd.removeBiometricUnlock();
-  setPinBiometric = (_pin: string, _on: boolean): Promise<DeviceUnlockStatus> => pinNotYet();
+  setPinBiometric = (pin: string, on: boolean): Promise<DeviceUnlockStatus> =>
+    this.#pin(async () => {
+      // Both ways take the PIN itself, under its counter.
+      const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
+      if (on)
+        return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll")).catch(async (e: unknown) => {
+          await cmd.revokeGrant(grant.id).catch(() => null);
+          throw e;
+        });
+      await cmd.revokeGrant(grant.id).catch(() => null);
+      return cmd.removeBiometricUnlock();
+    });
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
@@ -112,7 +131,7 @@ export class IpcBackend implements Backend {
   revealMnemonic = cmd.revealMnemonic;
   recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
     isPinCredential(newPassphrase)
-      ? pinNotYet()
+      ? this.#pin(() => cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase))
       : isDeviceCredential(newPassphrase)
         ? cmd.recoverWithDevice(walletId, mnemonic, bip39Passphrase, devicePrompt("create"))
         : cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase);
@@ -299,7 +318,7 @@ export class IpcBackend implements Backend {
   // PIN (docs/design/MOBILE-UNLOCK.md, "App PIN").
   changePassphrase = (oldPassphrase: string, newPassphrase: string) =>
     isPinCredential(oldPassphrase) || isPinCredential(newPassphrase)
-      ? pinNotYet()
+      ? this.#pin(() => (isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase)))
       : isDeviceCredential(oldPassphrase)
         ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase"))
         : cmd.changePassphrase(oldPassphrase, newPassphrase);

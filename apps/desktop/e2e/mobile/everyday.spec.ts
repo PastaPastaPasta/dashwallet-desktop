@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, type World } from "../../src/fixture/scenarios";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openActivity, openPhone, settle } from "./phone";
+import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tapPin } from "./phone";
 
 // Everyday use on a phone: Home's shortcuts (long press and the visible Edit button), the tax
 // category row and filter, the export sheet, and Scan to pay from the lock screen.
@@ -211,17 +211,16 @@ test.describe("Scan to pay reads the code", () => {
     expect(errors).toEqual([]);
   });
 
-  test("on a device-protected wallet the phone's prompt unlocks onto Pay filled in", async ({ page }) => {
+  test("on a PIN wallet the PIN unlocks onto Pay filled in", async ({ page }) => {
     await stubCamera(page);
     await lockFromMore(page, "&prompt=cancel");
-    await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
     await page.getByTestId("lock-scan-pay").tap();
     await expect(page.getByTestId("lock-scan-camera-sheet-view")).toHaveAttribute("data-state", "live");
     await page.evaluate((a) => window.__camera!.show([`dash:${a}?amount=0.25`]), ADDRESS);
     await expect(page.getByTestId("lock-scan-ready")).toHaveText("Payment ready. Unlock to review it.", { timeout: FRAME_WAIT });
     await expect(page.getByTestId("lock-field")).toHaveCount(0);
-    await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
-    await page.getByTestId("lock-device").tap();
+    await tapPin(page, "lock-pin");
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");

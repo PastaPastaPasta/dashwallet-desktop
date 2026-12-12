@@ -22,6 +22,8 @@ import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptMod
 import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
+import { isPinWallet } from "../../app/pin";
+import { PinChangeSheet, type PinChange } from "./PinSheets";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):
  * the vault's own biometric key, kept by the phone behind a strong biometric. The passphrase is
@@ -32,9 +34,14 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   const id = useId();
   const queryClient = useQueryClient();
   const status = useDeviceUnlock();
-  const available = (device.info.capabilities.biometrics || status?.biometrics === true) && !!b.enrollBiometricUnlock && !!b.removeBiometricUnlock;
+  // A PIN wallet's biometric item goes on and off with the PIN itself (`setPinBiometric`).
+  const pin = isPinWallet(status);
+  const hasBiometric = device.info.capabilities.biometrics || status?.biometrics === true;
+  const available = hasBiometric && (pin ? !!b.setPinBiometric : !!b.enrollBiometricUnlock && !!b.removeBiometricUnlock);
   const on = status === null ? null : status.biometricUnlock;
   const [asking, setAsking] = useState(false);
+  /** What the PIN sheet sets the biometric to. */
+  const [target, setTarget] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The passphrase check counts as an attempt, as every vault passphrase prompt does (D12).
@@ -47,7 +54,24 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     queryClient.setQueriesData({ queryKey: ["deviceUnlock"] }, next);
     void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
   };
-  const turnOn = async (passphrase: string) => {
+  const setWithPin = async (credential: string) => {
+    if (!available || !b.setPinBiometric) return false;
+    setProblem(null);
+    let next: DeviceUnlockStatus | null = null;
+    const ok = await lock.attempt(credential, async (c) => {
+      next = await b.setPinBiometric!(c, target);
+    });
+    if (next) settled(next);
+    else void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    if (ok && mounted.current) {
+      device.haptic("success");
+      setAsking(false);
+    }
+    // Only a refused PIN shakes the pad; a cancelled or failed system prompt after the right one does not.
+    return ok || !PIN_REFUSALS.has(lock.code ?? "");
+  };
+  const turnOn = async (passphrase: string): Promise<boolean | void> => {
+    if (pin) return setWithPin(passphrase);
     if (!available) return;
     setProblem(null);
     let grant: string | null = null;
@@ -83,10 +107,11 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
       setBusy(false);
     }
   };
-  const title = biometricLabel(t);
+  // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
+  const title = pin ? biometricName(t) : biometricLabel(t);
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
-  const hint = t("settings.security.biometric.hint");
+  const hint = pin ? null : t("settings.security.biometric.hint");
   return (
     <>
       <label className="checkbox-row" data-testid="settings-biometric-row">
@@ -96,23 +121,25 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           data-testid="settings-biometric-unlock"
           checked={on === true}
           disabled={busy || on === null}
-          aria-describedby={`${id}-hint`}
+          aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => {
-            if (!e.target.checked) return void turnOff();
+            if (!e.target.checked && !pin) return void turnOff();
             setProblem(null);
+            setTarget(e.target.checked);
             setAsking(true);
             void lock.load();
           }}
         />
         {title}
       </label>
-      <Hint id={`${id}-hint`}>{hint}</Hint>
+      {hint && <Hint id={`${id}-hint`}>{hint}</Hint>}
       <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
       {asking && (
         <Sheet title={title} width="small" testId="settings-biometric-sheet" closable={!busy && !lock.working} onClose={() => setAsking(false)}>
-          <p className="sheet-text">{t("settings.security.biometric.confirm")}</p>
+          {!pin && <p className="sheet-text">{t("settings.security.biometric.confirm")}</p>}
           <PassphrasePrompt
             testId="settings-biometric-passphrase"
+            pinOnly
             error={lock.message ?? problem}
             busy={busy || lock.working}
             disabled={lock.blocked}
@@ -133,6 +160,7 @@ function useProtectionLine(encrypted: boolean): string {
   if (!encrypted) return t("settings.security.protectedBy.nothing");
   // Until the phone answers, only what the vault says.
   if (!status) return SecurityText.encrypted;
+  if (isPinWallet(status)) return status.biometricUnlock ? t("settings.security.protectedBy.pinAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.pin");
   if (status.protected) {
     const kind = unlockMethod(status);
     return kind === "passcode" || kind === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
@@ -140,12 +168,15 @@ function useProtectionLine(encrypted: boolean): string {
   return status.biometricUnlock ? t("settings.security.protectedBy.passphraseAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.passphrase");
 }
 
-type SecuritySheet = "encrypt" | "change" | "wipe" | null;
+type SecuritySheet = "encrypt" | "change" | "wipe" | "change-pin" | Exclude<PinChange, "change"> | null;
 
 /** The wipe sheet's flow when the vault locked with it open: Settings unmounts with the other pages
  * when the lock screen replaces them, and the sheet opens again with it once unlocked, the shell
  * held meanwhile (D33, D38). */
 let wipeAcrossLock: WipeModel | null = null;
+
+/** What a refused PIN answers: the pad shakes for these only. */
+const PIN_REFUSALS = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
 export function SecurityTab(_props: { walletId?: string | null }) {
   const t = useT();
@@ -158,7 +189,11 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   const status = lock.data;
   const encrypted = status?.encrypted === true;
   const canForget = encrypted && (status?.walletsWithSecrets.length ?? 0) > 0;
-  const deviceLock = useDeviceProtected();
+  // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
+  const pinWallet = isPinWallet(useDeviceUnlock());
+  // Moving to a PIN needs a build that makes PIN wallets (the native lane's commands).
+  const pinSupported = useBackend().pinSupported === true;
+  const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
@@ -187,7 +222,12 @@ export function SecurityTab(_props: { walletId?: string | null }) {
               {t("settings.security.encrypt")}
             </DashButton>
           )}
-          {encrypted && (
+          {encrypted && pinWallet && (
+            <DashButton variant="tintedBlue" data-testid="settings-change-pin" onClick={() => setSheet("change-pin")}>
+              {t("settings.security.pin.change")}
+            </DashButton>
+          )}
+          {encrypted && !pinWallet && (
             <DashButton variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </DashButton>
@@ -195,12 +235,25 @@ export function SecurityTab(_props: { walletId?: string | null }) {
           <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
             {t("settings.security.showPhrase")}
           </DashButton>
-          {canForget && !deviceLock && (
+          {canForget && !deviceLock && !pinWallet && (
             <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
               {t("settings.security.forgot")}
             </DashButton>
           )}
         </div>
+        {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
+        {mobile && encrypted && (pinWallet || pinSupported) && (
+          <details className="settings-advanced" data-testid="settings-protection-advanced">
+            <summary>{t("onboarding.advanced")}</summary>
+            <DashButton
+              variant="tintedGray"
+              data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
+              onClick={() => setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase")}
+            >
+              {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
+            </DashButton>
+          </details>
+        )}
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}
@@ -240,7 +293,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
         {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
         <Problem text={problem} testId="settings-security-not-saved" />
       </SettingsCard>
-      <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} />
+      <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} pinWallet={pinWallet} />
       <SettingsCard title={t("settings.security.privacy")} testId="settings-privacy">
         <label className="checkbox-row">
           <input
@@ -279,15 +332,25 @@ export function SecurityTab(_props: { walletId?: string | null }) {
         />
       )}
       {sheet === "wipe" && <WipeSheet onClose={() => setSheet(null)} />}
+      {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
+        <PinChangeSheet
+          mode={sheet === "change-pin" ? "change" : sheet}
+          onClose={(done) => {
+            const was = sheet;
+            setSheet(null);
+            if (done) setNotice(was === "change-pin" ? t("settings.security.pin.changed") : was === "toPassphrase" ? t("settings.security.pin.passphraseSet") : t("settings.security.pin.isSet"));
+          }}
+        />
+      )}
     </>
   );
 }
 
-function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean; known: boolean; deviceLock: boolean }) {
+function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypted: boolean; known: boolean; deviceLock: boolean; pinWallet: boolean }) {
   const t = useT();
   // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
   const method = useUnlockMethodName();
-  const requireLabel = deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
+  const requireLabel = pinWallet ? t("settings.security.pin.confirmEvery") : deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
   const backend = useBackend();
   const id = useId();
   const [model] = useState(() => new PaymentAuthModel(backend));
@@ -366,10 +429,17 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
           onClose={() => model.cancel()}
         >
           <p className="sheet-text">
-            {model.pending ? (deviceLock ? t("settings.security.turnOnDeviceText", { method }) : t("settings.security.turnOnText")) : t("settings.security.turnOffText")}
+            {model.pending
+              ? pinWallet
+                ? t("settings.security.pin.turnOnText")
+                : deviceLock
+                  ? t("settings.security.turnOnDeviceText", { method })
+                  : t("settings.security.turnOnText")
+              : t("settings.security.turnOffText")}
           </p>
           <PassphrasePrompt
             testId="settings-payment-auth-passphrase"
+            pinOnly
             error={model.lock.message ?? model.error}
             busy={model.busy}
             disabled={model.lock.blocked}
@@ -385,6 +455,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
           </p>
           <PassphrasePrompt
             testId="settings-spend-limit-passphrase"
+            pinOnly
             error={limit.lock.message ?? limit.error}
             busy={limit.busy}
             disabled={limit.lock.blocked}
@@ -574,6 +645,7 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
         (model.encrypted ? (
           <PassphrasePrompt
             testId="settings-wipe-passphrase"
+            pinOnly
             error={model.lock.message ?? model.error}
             busy={model.busy}
             disabled={model.lock.blocked}

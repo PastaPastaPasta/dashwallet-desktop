@@ -6,6 +6,8 @@ import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { device } from "../app/device";
+import { NewPin } from "../components/PinPad";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
 import { Bip39Field, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
@@ -25,6 +27,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
         checkMnemonic: (phrase) => backend.checkMnemonic(phrase),
         recoverWithMnemonic: (...args) => backend.recoverWithMnemonic(...args),
         listWallets: () => walletNamesForRecovery(backend),
+        setPinBiometric: backend.setPinBiometric && ((pin, on) => backend.setPinBiometric!(pin, on)),
       }),
   );
   useModel(model);
@@ -82,7 +85,11 @@ function ForgotStep({
 }) {
   const t = useT();
   // A phone with a screen lock may protect the restored wallet with it (docs/design/MOBILE-UNLOCK.md).
-  const phoneLock = useDeviceUnlock()?.available === true;
+  const unlock = useDeviceUnlock();
+  const phoneLock = unlock?.available === true;
+  const pinSupported = useBackend().pinSupported === true && device.info.mobile;
+  const biometrics = unlock?.biometrics === true || device.info.capabilities.biometrics;
+  const [usePassphrase, setUsePassphrase] = useState(false);
   switch (model.step) {
     case "loading":
     case "working":
@@ -155,9 +162,25 @@ function ForgotStep({
         </>
       );
     case "newPassphrase":
+      // A phone whose build makes PIN wallets restores to a new PIN, a passphrase under Advanced.
+      if (pinSupported && !usePassphrase)
+        return (
+          <>
+            <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} />
+            <details className="onboarding-advanced" data-testid="forgot-pin-advanced">
+              <summary>{t("onboarding.advanced")}</summary>
+              <DashButton variant="tintedGray" data-testid="forgot-use-passphrase" onClick={() => setUsePassphrase(true)}>
+                {t("onboarding.device.usePassphrase")}
+              </DashButton>
+            </details>
+            <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
+              {t("onboarding.back")}
+            </DashButton>
+          </>
+        );
       return (
         <>
-          {phoneLock && (
+          {phoneLock && !pinSupported && (
             <>
               <DashButton variant="filledBlue" size="large" fill data-testid="forgot-device-lock" onClick={() => void model.useDeviceLock()}>
                 {t("onboarding.device.use")}

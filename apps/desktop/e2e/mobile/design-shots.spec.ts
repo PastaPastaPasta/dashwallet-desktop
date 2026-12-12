@@ -183,7 +183,7 @@ const SHOTS: Shot[] = [
     scenario: "no-wallet",
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
-      await p.getByTestId("onboarding-device-lock").waitFor();
+      await p.getByTestId("onboarding-pin-keys").waitFor();
     },
   },
   {
@@ -232,7 +232,7 @@ const SHOTS: Shot[] = [
   },
   { name: "42-home-pending", scenario: "home-pending-shield", go: home },
   { name: "43-home-attention", scenario: "home-pending-failed", go: async (p) => void (await home(p), await p.getByTestId("transfer-attention").waitFor()) },
-  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-error").filter({ hasText: /./ }).waitFor()) },
+  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-pin-keys").waitFor()) },
 ];
 
 /** A phone's status bar and home indicator over the framed shots (the shell draws none in a

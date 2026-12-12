@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
+import "./styles/pin.css";
 import "./styles/compact.css";
 import "./styles/compact-core.css";
 import "./styles/compact-datalist.css";
@@ -106,7 +107,7 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     const { installFixture, fixtureOptionsFromUrl } = await import("./fixture");
     const fixture = installFixture(fixtureOptionsFromUrl(location.search));
     window.__dwFixture = fixture;
-    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale, fixture.pinSupported);
     // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the
     // world's own (fixture/phone.ts).
     return { backend: guardWhileLocked(backend), fixturePassphrase: fixture.world.passphrase };

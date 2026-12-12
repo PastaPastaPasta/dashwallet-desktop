@@ -40,7 +40,7 @@ const STATES: State[] = [
   { name: "lock-device", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-screen").waitFor(), await p.waitForTimeout(800)) },
   { name: "lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-screen").waitFor()) },
   { name: "welcome", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-welcome").waitFor()) },
-  { name: "protect", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-create").tap(), await p.getByTestId("onboarding-device-lock").waitFor()) },
+  { name: "protect", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-create").tap(), await p.getByTestId("onboarding-pin-keys").waitFor()) },
   { name: "phrase", scenario: "no-wallet", go: toPhrase },
   {
     name: "verify",
