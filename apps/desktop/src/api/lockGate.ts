@@ -33,7 +33,7 @@ let kept: Set<unknown> | undefined;
 
 export const keptWhileLocked = (key: QueryKey): boolean => {
   if (key[0] === keys.receiveAddress("_")[0]) return key.length === 3 && key[2] === keys.receiveAddress("_")[2];
-  return (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0]])).has(key[0]);
+  return (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0], keys.deviceUnlock[0]])).has(key[0]);
 };
 
 /** Removes every query the lock screen does not read. A read still under way is cancelled with

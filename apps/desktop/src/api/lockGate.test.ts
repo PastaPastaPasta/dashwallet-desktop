@@ -35,7 +35,7 @@ afterEach(() => resetWalletGate());
 describe("forgetWalletContent", () => {
   it("keeps the lock screen's reads and the network, and drops everything else", () => {
     const client = new QueryClient();
-    const kept = [keys.network, keys.lockStatus, keys.lastLockReport, [...keys.lockReconcile, { flows: [] }], keys.lockDrain, keys.upgradeNotice, keys.receiveAddress("w")];
+    const kept = [keys.network, keys.lockStatus, keys.lastLockReport, [...keys.lockReconcile, { flows: [] }], keys.lockDrain, keys.upgradeNotice, keys.receiveAddress("w"), [...keys.deviceUnlock, "locked", true, 1]];
     const dropped = [
       keys.wallets,
       keys.balance("w"),
