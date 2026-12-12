@@ -8,9 +8,9 @@ import { checkArea, PSEUDO } from "./pseudo";
 // Onboarding, Forgot passphrase, Show Recovery Phrase and the first-run notice under the two
 // pseudo-locales (./pseudo.ts), reached as e2e/onboarding.spec.ts reaches them.
 
-/** The fixture's data: its second wallet's name and the phrase typed with an unknown word. */
+/** The fixture's data: its second wallet's name and the phrases typed into the restore field. */
 const TYPED = "enjoy congxx layer";
-const DATA = [/^Savings$/, new RegExp(`^${TYPED}$`)];
+const DATA = [/^Savings$/, new RegExp(`^${TYPED}$`), new RegExp(`^${SECOND_PHRASE}$`)];
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
 
