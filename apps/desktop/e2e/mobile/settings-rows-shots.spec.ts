@@ -27,6 +27,7 @@ const open = (tab: string, row: string, sheet: string) => async (p: Page) => {
 async function giftCards(p: Page) {
   await fromMore(p, "settings-advanced");
   let toggle = p.getByTestId("settings-gift-cards-bitrefill");
+  await toggle.or(p.getByTestId("identities-page")).first().waitFor();
   if (!(await toggle.isVisible())) {
     await p.getByTestId("compact-back").tap();
     await fromMore(p, "settings-general");
