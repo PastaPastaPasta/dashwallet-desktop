@@ -986,7 +986,7 @@ export function SellFlow({
   const maxRequest = useRef(0);
   useLayoutEffect(() => () => {
     maxRequest.current += 1;
-  }, [walletId, assetId, amountText, step, spendable]);
+  }, [walletId, assetId, step, spendable]);
   useLayoutEffect(() => {
     resetMaxResult();
   }, [resetMaxResult, spendable]);
