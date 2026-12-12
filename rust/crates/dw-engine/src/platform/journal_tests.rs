@@ -959,9 +959,9 @@ fn replayed_changesets_journal_each_event_once() {
 
 /// Catch-up (DEC-125): a recovery phase moves the wallet's boundary to now,
 /// never back. Events Platform dates before it are stored read, later ones
-/// and undated ones are news, except an undated name, which a recovery
-/// lists only once the identity holds it; another wallet is not affected,
-/// and signals are never silenced.
+/// and undated ones are news, except an undated name, never news once the
+/// wallet has a boundary; another wallet is not affected, and signals are
+/// never silenced.
 #[test]
 fn a_recovery_phase_moves_the_boundary_forward_only() {
     let h = Harness::new();
@@ -991,7 +991,7 @@ fn a_recovery_phase_moves_the_boundary_forward_only() {
                 &NEW_MS.to_string(),
                 true
             ),
-            // Undated, listed after a recovery began: held already, stored read.
+            // Undated, with a boundary: stored read.
             row(
                 EventKind::UsernameRegistered,
                 "",
@@ -1081,8 +1081,8 @@ fn history_arriving_after_the_restore_passes_is_stored_read() {
             ("new", Some(NEW_MS)),
             // Fetched now, created on Platform long ago.
             ("refreshed", Some(NEW_MS + 5)),
-            // An old stamp, but no row: no authoritative time, yet listed
-            // after a recovery began, so held already: stored read.
+            // An old stamp, but no row: no authoritative time; with a
+            // boundary, stored read.
             ("unrowed", Some(OLD_MS)),
         ],
     )]));
@@ -1700,4 +1700,29 @@ fn an_event_keeps_its_own_time() {
         .find(|r| r.kind == kind_name(EventKind::PaymentReceived))
         .unwrap();
     assert!(paid.at >= before);
+}
+
+/// The wallet's own registration on a warm start: the boundary is the first
+/// bring-up's, and the new name has no marketplace row yet. It is stored
+/// read (the registration flow and the profile announce it), while a request
+/// that arrives at the same time is news.
+#[test]
+fn an_own_undated_name_after_the_first_bring_up_is_stored_read() {
+    let h = Harness::new();
+    h.tap.note_first_bring_up(W);
+    let later_ms = (crate::events::unix_now() + 3_600) * 1_000;
+    h.feed(identities(vec![identity(ME, Some(0), &[("fresh", None)])]));
+    h.feed(contacts(incoming(ME, BOB, later_ms)));
+    assert_eq!(
+        h.rows(),
+        vec![
+            row(EventKind::UsernameRegistered, "", "fresh", true),
+            row(
+                EventKind::RequestReceived,
+                &b58(BOB),
+                &later_ms.to_string(),
+                false
+            ),
+        ]
+    );
 }

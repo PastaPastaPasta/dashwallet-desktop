@@ -18,8 +18,12 @@
 //!   predates the boundary is stored read: a request's `$createdAt`, a
 //!   payment's confirmed block time, a name's marketplace row time, the last
 //!   two read from the persister ([`Times`]). Local fetch or observation
-//!   times are never ages. Everything else is news; an old event with no
-//!   authoritative time may show unread once (declared residual, cosmetic).
+//!   times are never ages. Everything else is news, except a username with no
+//!   authoritative time once the wallet has a boundary (every wallet after its
+//!   first bring-up here): stored read, whether a restore listed it or the
+//!   wallet registered it (the registration says so itself). Another old
+//!   event with no authoritative time may show unread once (declared
+//!   residual, cosmetic).
 //! - Trust is not the tap's: provenance is positive (DEC-125,
 //!   `super::provenance`), so nothing here has to be written for a fetched
 //!   entity to count as unverified.
@@ -140,7 +144,8 @@ fn b58(id: &Identifier) -> String {
 pub(crate) enum Age {
     /// The source's authoritative time, UNIX ms.
     At(u64),
-    /// No authoritative time: news.
+    /// No authoritative time: news, except a username once the wallet has a
+    /// boundary (`journal`).
     Unknown,
     /// The companion of an event that notifies (a won contest's username):
     /// stored read whatever its time.
@@ -914,9 +919,10 @@ impl ChangesetTap {
         let history = |kind: EventKind, age: Age| match age {
             Age::At(at) => before_ms.is_some_and(|before| at < before),
             Age::Shadowed => true,
-            // A name with no time of its own, listed once a recovery began, is one the identity
-            // held already: every names pass raises the boundary to its start. A restore's old
-            // names are no longer "new" (closes DEC-114 (4)'s residual).
+            // A username with no time of its own is never news once the wallet has a boundary
+            // (set at its first bring-up here): a restore's old names (every names pass raises
+            // the boundary to its start) and the wallet's own registration, which its flow and
+            // the profile already announce. Closes DEC-114 (4)'s residual.
             Age::Unknown => kind == EventKind::UsernameRegistered && before_ms.is_some(),
         };
         let kinds: Vec<EventKind> = events.iter().map(|e| e.kind).collect();
