@@ -1,7 +1,6 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
@@ -33,12 +32,13 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
 }
 
 /** When a PIN wallet's wait (`pinWaitSecs`) ends, in ms since the epoch, timed from the status read
- * that reported it: every read (each refusal re-reads it) starts it afresh. `null`: no wait. */
+ * that reported it: every read (each refusal re-reads it) starts it afresh. `null`: no wait, or
+ * one an older read reported that is over by now. */
 export function usePinWaitUntil(enabled = true): number | null {
   const query = useDeviceUnlockQuery(enabled);
   const secs = query.data?.pin ? (query.data.pinWaitSecs ?? 0) : 0;
-  const readAt = query.dataUpdatedAt;
-  return useMemo(() => (secs > 0 ? readAt + secs * 1000 : null), [secs, readAt]);
+  const end = secs > 0 ? query.dataUpdatedAt + secs * 1000 : null;
+  return end !== null && end > Date.now() ? end : null;
 }
 
 /** The engine has not yet answered for the vault's current state. */

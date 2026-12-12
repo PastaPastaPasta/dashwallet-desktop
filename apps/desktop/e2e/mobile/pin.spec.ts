@@ -463,7 +463,7 @@ test.describe("credential prompts", () => {
   });
 });
 
-/** An open wallet one wrong PIN from losing it: seven failures and no wait. */
+/** An open wallet one wrong PIN from losing it: nine failures and no wait. */
 async function lastAttempt(page: Page, extra = "") {
   await openPhone(page, "funded", "light", `&unlock=pin-nobio&pinFailed=9${extra}`);
   await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
