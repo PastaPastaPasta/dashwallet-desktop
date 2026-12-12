@@ -304,24 +304,23 @@ test("an amount typed from 0 (0, 0., 0.0) is on its way to 0.01, not refused", a
 // Settings ▸ Spend unconfirmed funds is off.
 
 /** Leaves the wallet only `duffs` of Dash still confirming (neither mined nor InstantSend-locked),
- * as an unshield a minute old; `spendUnconfirmed` sets the setting before Send reads it. */
-async function allConfirming(page: Page, duffs: number, spendUnconfirmed = true) {
-  await page.evaluate(({ duffs, spendUnconfirmed }) => {
+ * as an unshield a minute old. */
+async function allConfirming(page: Page, duffs: number) {
+  await page.evaluate((duffs) => {
     const fixture = window.__dwFixture!;
-    fixture.world.settings.spendUnconfirmedChange = spendUnconfirmed;
     const wallet = fixture.world.wallets[0];
     const coin = wallet.coins[0]!;
     wallet.coins = [{ ...coin, outpoint: { ...coin.outpoint, vout: 7 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false }];
     const balances = { ...wallet.summary.balances!, confirmed: 0, unconfirmed: duffs, total: duffs, coinjoin: 0 };
     wallet.summary = { ...wallet.summary, balances };
     fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
-  }, { duffs, spendUnconfirmed });
+  }, duffs);
 }
 
 async function sendAllConfirming(page: Page, spendUnconfirmed: boolean) {
   await phoneApis(page);
-  await openPhone(page, "funded");
-  await allConfirming(page, 28_196_545, spendUnconfirmed);
+  await openPhone(page, "funded", "light", spendUnconfirmed ? "" : "&spendUnconfirmed=off");
+  await allConfirming(page, 28_196_545);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
