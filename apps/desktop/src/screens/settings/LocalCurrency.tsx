@@ -9,6 +9,7 @@ import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { FoldOnPhone, PhoneRowIcon, SheetSearch } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
+import { device, type DeviceOs } from "../../app/device";
 import { InfoTip } from "../../components/InfoTip";
 import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
@@ -91,10 +92,10 @@ export function LocalCurrencyCard() {
 }
 
 /** A currency's flag from its country's letters ("USD" → 🇺🇸, the euro's EU flag); none for a code
- * whose letters name no region. */
-export function currencyFlag(code: string): string | null {
-  const region = code === "EUR" ? "EU" : code.slice(0, 2).toUpperCase();
-  if (code.startsWith("X") || !/^[A-Z]{2}$/.test(region)) return null;
+ * whose letters name no flag, or on Windows, which draws flags as letters. */
+export function currencyFlag(code: string, os: DeviceOs): string | null {
+  const region = code === "EUR" ? "EU" : code.slice(0, 2);
+  if (os === "windows" || code.startsWith("X") || region === "AN" || !/^[A-Z]{2}$/.test(region)) return null;
   if (region !== "EU") {
     try {
       const name = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(region);
@@ -122,43 +123,40 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
     return (
       <div className="currency-picker" data-testid="settings-currency-picker">
         <SheetSearch value={search} onChange={setSearch} testId="settings-currency-search" />
-        {local.length === 0 ? (
-          <p className="choice-empty">{t("settings.currency.emptyList")}</p>
-        ) : listed.length === 0 ? (
-          <p className="choice-empty">{t("components.choices.noMatch")}</p>
-        ) : (
-          <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
-            {listed.map((r) => {
-              const flag = currencyFlag(r.code);
-              const on = r.code === chosen;
-              return (
-                <button
-                  key={r.code}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  className="choice-option currency-choice"
-                  data-testid={`settings-currency-${r.code}`}
-                  data-autofocus={on || undefined}
-                  disabled={busy}
-                  onClick={() => onPick(r.code)}
-                >
-                  <span className={flag ? "currency-flag" : "currency-flag is-blank"} aria-hidden="true">
-                    {flag ?? r.code.slice(0, 1)}
-                  </span>
-                  <span className="currency-choice-text">
-                    <span className="currency-choice-name">{r.name === r.code ? r.code : r.name}</span>
-                    <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
-                  </span>
-                  <span className="currency-choice-code">{r.code}</span>
-                  <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M4.5 10.5 8 14l7.5-8" />
-                  </svg>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <p className="choice-empty" role="status">
+          {local.length === 0 ? t("settings.currency.emptyList") : listed.length === 0 ? t("components.choices.noMatch") : ""}
+        </p>
+        <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
+          {listed.map((r) => {
+            const flag = currencyFlag(r.code, device.info.os);
+            const on = r.code === chosen;
+            return (
+              <button
+                key={r.code}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className="choice-option currency-choice"
+                data-testid={`settings-currency-${r.code}`}
+                data-autofocus={on || undefined}
+                disabled={busy}
+                onClick={() => onPick(r.code)}
+              >
+                <span className={flag ? "currency-flag" : "currency-flag is-blank"} aria-hidden="true">
+                  {flag ?? r.code.slice(0, 1)}
+                </span>
+                <span className="currency-choice-text">
+                  <span className="currency-choice-name">{r.name === r.code ? r.code : r.name}</span>
+                  <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
+                </span>
+                <span className="currency-choice-code">{r.code}</span>
+                <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M4.5 10.5 8 14l7.5-8" />
+                </svg>
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   }

@@ -232,6 +232,40 @@ test("a date opens a calendar over the page: days after the last allowed are off
   await expect(field).toContainText("2015");
 });
 
+test("a date sheet opens on today when the latest day allowed is today; an arrow past it moves nothing, focus included", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from-date").tap();
+  await page.getByTestId("repair-rescan-day").tap();
+  const sheet = page.getByTestId("repair-rescan-day-sheet");
+  const now = new Date();
+  const text = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const day = sheet.getByTestId(`repair-rescan-day-day-${text}`);
+  await expect(day).toHaveAttribute("aria-current", "date");
+  await day.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(day).toBeFocused();
+  const prev = sheet.getByTestId("repair-rescan-day-prev");
+  await prev.focus();
+  await page.keyboard.press("Enter");
+  await expect(prev).toBeFocused();
+  await expect(sheet.locator(".date-day[tabindex='0']")).toBeEnabled();
+});
+
+test("the currency sheet keeps its height while a search matches nothing", async ({ page }) => {
+  await openPhone(page, "fiat");
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-currency-fold").tap();
+  const sheet = page.getByTestId("settings-currency-fold-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const before = await sheet.boundingBox();
+  await page.getByTestId("settings-currency-search").fill("zzz");
+  await expect(sheet.getByRole("status")).toHaveText("No match");
+  await settle(page);
+  expect(await sheet.boundingBox()).toEqual(before);
+});
+
 for (const [query, row, lands] of [
   ["xpub", "more-find-xpub", "settings-wallets"],
   ["extended public", "more-find-xpub", "settings-wallets"],
@@ -245,3 +279,16 @@ for (const [query, row, lands] of [
     await page.getByTestId("more-results").getByTestId(row).tap();
     await expect(page.getByTestId(lands).first()).toBeVisible();
   });
+
+test("More's search leaves the masternode keys out while Show Masternodes is Off", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-show-masternodes-row").tap();
+  await page.getByTestId("settings-show-masternodes-off").tap();
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("more-list-settings").waitFor();
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("more-search").fill("masternode keys");
+  await expect(page.getByTestId("more-results").or(page.getByTestId("more-no-results")).first()).toBeVisible();
+  await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
+});

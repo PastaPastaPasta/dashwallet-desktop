@@ -1157,9 +1157,3 @@
 [data-layout="compact"] .page-settings .settings-card[data-testid="settings-network"] > .settings-card-title {
   display: none;
 }
-
-[data-layout="compact"] .sheet[data-testid="network-switching"] .network-switching {
-  display: grid;
-  place-items: center;
-  min-height: 64px;
-}

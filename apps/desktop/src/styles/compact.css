@@ -1708,6 +1708,10 @@
   text-align: center;
 }
 
+[data-layout="compact"] .choice-empty:empty {
+  margin: 0;
+}
+
 /* The list scrolls with the sheet, not inside a box of its own. */
 [data-layout="compact"] .choice-list.sheet-fill {
   flex: none;

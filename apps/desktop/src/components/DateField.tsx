@@ -89,6 +89,8 @@ export function DateField({
   max,
   placeholder,
   labelledBy,
+  describedBy,
+  invalid = false,
   disabled = false,
 }: {
   /** The sheet's title, and the field's name when no visible label names it. */
@@ -102,6 +104,9 @@ export function DateField({
   placeholder?: string;
   /** The id of the visible label beside it. */
   labelledBy?: string;
+  /** The id of an error or note about the date. */
+  describedBy?: string;
+  invalid?: boolean;
   disabled?: boolean;
 }) {
   const compact = useCompact();
@@ -119,6 +124,8 @@ export function DateField({
         disabled={disabled}
         aria-labelledby={labelledBy}
         aria-label={labelledBy ? undefined : label}
+        aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         onChange={(e) => onChange(e.target.value)}
       />
     );
@@ -134,6 +141,8 @@ export function DateField({
         aria-haspopup="dialog"
         aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
         aria-label={labelledBy ? undefined : `${label}, ${shown}`}
+        aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         disabled={disabled}
         onClick={() => {
           device.haptic("selection");
@@ -169,8 +178,11 @@ type View = "days" | "years" | "months";
 function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: { title: string; value: Day | null; min?: string; max?: string; locale: string | undefined; testId: string; onPick: (d: Day) => void; onClose: () => void }) {
   const t = useT();
   const now = today();
-  const start = value ?? (max && dayText(now) > max ? parseDay(max)! : min && dayText(now) < min ? parseDay(min)! : now);
-  const [cursor, setCursor] = useState<Day>(start);
+  const minDay = min ? parseDay(min) : null;
+  const maxDay = max ? parseDay(max) : null;
+  /** The nearest day inside min and max. */
+  const clamp = (d: Day) => (minDay && dayText(d) < dayText(minDay) ? minDay : maxDay && dayText(d) > dayText(maxDay) ? maxDay : d);
+  const [cursor, setCursor] = useState<Day>(() => value ?? clamp(now));
   const [view, setView] = useState<View>("days");
   const grid = useRef<HTMLDivElement>(null);
   /** A key moved the day: focus follows it (a header button keeps its own focus). */
@@ -181,10 +193,9 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
   const monthTitle = fmt({ month: "long", year: "numeric" }).format(utc({ ...cursor, day: 1 }));
   const fullDate = fmt({ dateStyle: "full" });
   const weekdays = days.slice(0, 7).map((d) => fmt({ weekday: "narrow" }).format(utc(d)));
-  const minDay = min ? parseDay(min) : null;
-  const maxDay = max ? parseDay(max) : null;
   const yearPage = Math.floor(cursor.year / 12) * 12;
   const monthOpen = (year: number, month: number) => (!minDay || year * 12 + month >= minDay.year * 12 + minDay.month) && (!maxDay || year * 12 + month <= maxDay.year * 12 + maxDay.month);
+  const heading = view === "days" ? monthTitle : view === "months" ? String(cursor.year) : `${yearPage} – ${yearPage + 11}`;
   const yearOpen = (year: number) => (!minDay || year >= minDay.year) && (!maxDay || year <= maxDay.year);
 
   // The day that has focus moves with the arrow keys; the grid follows it across months.
@@ -194,14 +205,19 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
     grid.current?.querySelector<HTMLElement>(`[data-day="${dayText(cursor)}"]`)?.focus({ preventScroll: true });
   }, [cursor, view]);
 
-  const move = (to: Day) => {
-    if (!inRange(to, min, max)) return;
-    setCursor(to);
-  };
+  // A date chosen elsewhere while the sheet is open: the grid shows its month.
+  const valueText = value ? dayText(value) : "";
+  const [seenValue, setSeenValue] = useState(valueText);
+  if (seenValue !== valueText) {
+    setSeenValue(valueText);
+    if (value) setCursor(value);
+  }
+
   const onKey = (e: KeyboardEvent) => {
+    const back = getComputedStyle(e.currentTarget).direction === "rtl" ? 1 : -1;
     const step: Record<string, () => Day> = {
-      ArrowLeft: () => addDays(cursor, -1),
-      ArrowRight: () => addDays(cursor, 1),
+      ArrowLeft: () => addDays(cursor, back),
+      ArrowRight: () => addDays(cursor, -back),
       ArrowUp: () => addDays(cursor, -7),
       ArrowDown: () => addDays(cursor, 7),
       PageUp: () => addMonths(cursor, -1),
@@ -210,14 +226,16 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
     const go = step[e.key];
     if (!go) return;
     e.preventDefault();
+    const to = go();
+    if (!inRange(to, min, max)) return;
     keyed.current = true;
-    move(go());
+    setCursor(to);
   };
   const page = (by: number) => {
     device.haptic("selection");
-    if (view === "days") setCursor(addMonths({ ...cursor, day: 1 }, by));
-    else if (view === "months") setCursor({ ...cursor, year: cursor.year + by, day: 1 });
-    else setCursor({ ...cursor, year: cursor.year + by * 12, day: 1 });
+    if (view === "days") setCursor(clamp(addMonths({ ...cursor, day: 1 }, by)));
+    else if (view === "months") setCursor(clamp({ ...cursor, year: cursor.year + by, day: 1 }));
+    else setCursor(clamp({ ...cursor, year: cursor.year + by * 12, day: 1 }));
   };
   const canPage = (by: number) =>
     view === "days" ? monthOpen(addMonths({ ...cursor, day: 1 }, by).year, addMonths({ ...cursor, day: 1 }, by).month) : view === "months" ? yearOpen(cursor.year + by) : Array.from({ length: 12 }, (_, i) => yearPage + by * 12 + i).some(yearOpen);
@@ -233,13 +251,13 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
             type="button"
             className="date-sheet-title"
             data-testid={`${testId}-title`}
-            aria-label={t("components.datePicker.choose")}
+            aria-label={`${heading}, ${t("components.datePicker.choose")}`}
             onClick={() => {
               device.haptic("selection");
               setView(view === "days" ? "years" : "days");
             }}
           >
-            <span aria-live="polite">{view === "days" ? monthTitle : view === "months" ? String(cursor.year) : `${yearPage} – ${yearPage + 11}`}</span>
+            <span aria-live="polite">{heading}</span>
             <DropdownChevron />
           </button>
           <button type="button" className="date-sheet-step is-next" data-testid={`${testId}-next`} aria-label={t(`components.datePicker.next.${view}`)} disabled={!canPage(1)} onClick={() => page(1)}>
@@ -299,7 +317,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
                 disabled={!yearOpen(year)}
                 onClick={() => {
                   device.haptic("selection");
-                  setCursor({ ...cursor, year, day: 1 });
+                  setCursor(clamp({ ...cursor, year, day: 1 }));
                   setView("months");
                 }}
               >
@@ -320,7 +338,7 @@ function DateSheet({ title, value, min, max, locale, testId, onPick, onClose }: 
                 disabled={!monthOpen(cursor.year, month)}
                 onClick={() => {
                   device.haptic("selection");
-                  setCursor({ year: cursor.year, month, day: 1 });
+                  setCursor(clamp({ year: cursor.year, month, day: 1 }));
                   setView("days");
                 }}
               >

@@ -188,11 +188,15 @@ export function ChoiceSheet<T>({
   const q = query.trim().toLocaleLowerCase();
   const chosen = choices.filter((c) => Object.is(c.value, current));
   const listed = searchable ? [...chosen, ...choices.filter((c) => !Object.is(c.value, current))] : choices;
-  const shown = q ? listed.filter((c) => c.label.toLocaleLowerCase().includes(q) || String(c.value).toLocaleLowerCase().includes(q)) : listed;
+  const shown = q ? listed.filter((c) => c.label.toLocaleLowerCase().includes(q) || (typeof c.value === "string" && c.value.toLocaleLowerCase().includes(q))) : listed;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
       {searchable && <SheetSearch value={query} onChange={setQuery} testId={`${testId}-search`} />}
-      {shown.length === 0 && <p className="choice-empty">{t("components.choices.noMatch")}</p>}
+      {searchable && (
+        <p className="choice-empty" role="status">
+          {shown.length === 0 ? t("components.choices.noMatch") : ""}
+        </p>
+      )}
       <div className={searchable ? "choice-list sheet-fill" : "choice-list"} role="radiogroup" aria-label={title}>
         {shown.map((c) => {
           const on = Object.is(c.value, current);

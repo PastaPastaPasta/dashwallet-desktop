@@ -10,7 +10,7 @@ import { useId, useState } from "react";
 import type { ChosenNetwork, NetworkChoiceView } from "../api/generated/types";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
-import { NETWORK_CHOICES, NetworkText } from "../network/choice";
+import { NETWORK_CHOICES, networkName, NetworkText } from "../network/choice";
 import { bootAgain, hasPendingLocks, switchOutcome, trackNetworkSwitch } from "../network/switch";
 import { useT } from "../i18n";
 import { ChoiceOnPhone } from "./adaptive";
@@ -102,6 +102,8 @@ export function useNetworkPicker() {
   return {
     /** The network the control shows pressed; `null` while it is read, or when dw-app has no such command. */
     choice: current,
+    /** The network this window runs, regtest and devnet too. */
+    running: view && !firstRun ? view.active.kind : null,
     /** No network is open yet: a wallet waits for the choice. */
     firstRun,
     available: view !== null,
@@ -176,7 +178,7 @@ export function NetworkPicker({ state, testId, row = false }: { state: NetworkPi
           choices={NETWORK_CHOICES.map((c) => ({ value: c.choice, label: c.label, testId: `${testId}-${c.choice}` }))}
           current={choice}
           onPick={(c) => c && state.choose(c)}
-          value={choice === null ? "" : undefined}
+          value={choice === null ? (state.running ? networkName(state.running) : "") : undefined}
           disabled={!available || switching !== null}
           icon="globe"
           tone="green"
