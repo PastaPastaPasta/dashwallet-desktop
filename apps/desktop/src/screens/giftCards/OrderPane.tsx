@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillOrder, CtxOrder, GiftBarcode, GiftOrder, NetworkInfo } from "../../api/generated/types";
+import type { BitrefillOrder, CtxOrder, GiftBarcode, GiftCardField, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
@@ -217,6 +217,7 @@ function VoucherCard({
   claimHost,
   onOpenClaim,
   barcode,
+  extras = [],
 }: {
   code: string | null;
   codeLabel: string;
@@ -225,6 +226,7 @@ function VoucherCard({
   claimHost: string | null;
   onOpenClaim?: () => void;
   barcode?: GiftBarcode | null;
+  extras?: GiftCardField[];
 }) {
   const t = useT();
   return (
@@ -260,6 +262,17 @@ function VoucherCard({
             </CopyDashButton>
           </div>
         )}
+        {extras.map((field, i) => (
+          <div key={i} className="gift-pin-block" data-testid="gift-extra-field">
+            <div className="gift-pin-info">
+              <span className="gift-code-label">{field.label}</span>
+              <code className="gift-pin-value gift-extra-value">{field.value}</code>
+            </div>
+            <CopyDashButton text={field.value} variant="tintedGray" size="small">
+              {t("giftCards.copyField", { label: field.label })}
+            </CopyDashButton>
+          </div>
+        ))}
         {claimHost && onOpenClaim && (
           <DashButton
             variant={code ? "tintedGray" : "filledBlue"}
@@ -612,7 +625,7 @@ function PiggyOrderPane({
             </DashButton>
           )}
           {details.status === "complete" &&
-            (details.cards.some((c) => c.code || c.pin || c.claimHost) ? (
+            (details.cards.some((c) => c.code || c.pin || c.claimHost || c.barcode || c.extras.length > 0) ? (
               details.cards.map((card, i) => (
                 <VoucherCard
                   key={i}
@@ -623,6 +636,7 @@ function PiggyOrderPane({
                   claimHost={card.claimHost}
                   onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
                   barcode={card.barcode}
+                  extras={card.extras}
                 />
               ))
             ) : (
@@ -809,7 +823,20 @@ function CtxOrderPane({
             !hadRecentSend &&
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">
-                <p className="field-hint">{t("giftCards.ctx.invoicePending")}</p>
+                <p className="field-hint">
+                  {details.invoiceProblem === "changed"
+                    ? t("giftCards.ctx.invoiceChanged")
+                    : details.invoiceProblem === "unreadable"
+                      ? t("giftCards.ctx.invoiceUnreadable")
+                      : details.invoiceProblem === "noInvoice"
+                        ? t("giftCards.ctx.invoiceMissing")
+                        : t("giftCards.ctx.invoicePending")}
+                </p>
+                {details.invoiceProblem !== null && matchedMerchant && (
+                  <DashButton variant="tintedBlue" size="small" data-testid="ctx-new-price" onClick={() => onBuyAgain(matchedMerchant.key)}>
+                    {t("giftCards.ctx.newPrice")}
+                  </DashButton>
+                )}
               </div>
             )}
           {!inGraceWindow && details.order.status === "paid" && (
@@ -841,7 +868,7 @@ function CtxOrderPane({
             </DashButton>
           )}
           {details.order.status === "fulfilled" &&
-            (details.cardNumber || details.cardPin || details.redeemUrl ? (
+            (details.cardNumber || details.cardPin || details.redeemUrl || details.barcode || details.extras.length > 0 ? (
               <VoucherCard
                 code={details.cardNumber}
                 codeLabel={t("giftCards.ctx.cardNumber")}
@@ -850,6 +877,7 @@ function CtxOrderPane({
                 claimHost={details.redeemUrl}
                 onOpenClaim={details.redeemUrl ? () => openClaim(details.redeemUrl!) : undefined}
                 barcode={details.barcode}
+                extras={details.extras}
               />
             ) : (
               <div className="gift-state-card">
@@ -1078,10 +1106,10 @@ function BitrefillOrderPane({
             </DashButton>
           )}
           {details.order.status === "complete" &&
-            (details.cards.some((c) => c.code || c.pin || c.claimHost || c.instructions) ? (
+            (details.cards.some((c) => c.code || c.pin || c.claimHost || c.instructions || c.barcode || c.expires || c.extras.length > 0) ? (
               details.cards.map((card, i) => (
                 <div key={`${orderId}-${i}`} className="gift-bitrefill-card">
-                  {(card.code || card.pin || card.claimHost) && (
+                  {(card.code || card.pin || card.claimHost || card.barcode || card.expires || card.extras.length > 0) && (
                     <VoucherCard
                       code={card.code}
                       codeLabel={t("giftCards.claimCode")}
@@ -1089,6 +1117,8 @@ function BitrefillOrderPane({
                       pinLabel={t("giftCards.pin")}
                       claimHost={card.claimHost}
                       onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
+                      barcode={card.barcode}
+                      extras={card.expires ? [{ label: t("giftCards.expires"), value: card.expires }, ...card.extras] : card.extras}
                     />
                   )}
                   {card.instructions && (

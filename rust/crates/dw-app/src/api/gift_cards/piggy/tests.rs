@@ -1061,7 +1061,7 @@ fn barcode_links_are_read_not_fetched() {
     assert!(matches!(GiftBarcode::new("QR_CODE", "x"), Some(GiftBarcode { format: BarcodeFormat::Qr, .. })));
     assert!(GiftBarcode::from_piggy_link("https://evil.example/index.php?route=tool/barcode&type=code-128&text=1").is_none());
     assert!(GiftBarcode::from_piggy_link("https://piggy.cards/index.php?route=other&type=code-128&text=1").is_none());
-    assert!(GiftBarcode::new("ean13", "1").is_none());
+    assert!(matches!(GiftBarcode::new("ean13", "1"), Some(GiftBarcode { format: BarcodeFormat::Other, ref content }) if content == "1"));
     assert!(GiftBarcode::new("code128", " ").is_none());
     let order: OrderData = serde_json::from_str(
         r#"{"orderId":"1","status":"complete","cards":[{"name":"Bean","claimCode":"1","barcodelink":"https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=1"}]}"#,

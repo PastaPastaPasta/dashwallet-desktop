@@ -563,6 +563,11 @@
   user-select: all;
 }
 
+.gift-extra-value {
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
 .gift-state-card {
   display: flex;
   flex-direction: column;

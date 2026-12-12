@@ -8,14 +8,16 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dashcore::hashes::sha256;
 use reqwest::{Client, StatusCode, Url, header};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
-use super::{BitrefillMerchant, BitrefillMerchantDetails, BitrefillPackage, fail, logo};
+use super::{
+    BitrefillMerchant, BitrefillMerchantDetails, BitrefillPackage, GiftBarcode, GiftCardField, fail,
+    logo,
+};
 use crate::error::AppError;
 
 const PRODUCTION: &str = "https://api.bitrefill.com/";
@@ -116,15 +118,16 @@ pub(in crate::api) struct BuyResponse {
     pub payment_link: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub(in crate::api) struct InvoiceOrderCard {
-    pub order_id: String,
-    pub status: String,
     pub code: Option<String>,
     pub pin: Option<String>,
     pub claim_link: Option<String>,
     pub instructions: Option<String>,
+    pub barcode: Option<GiftBarcode>,
+    pub expires: Option<String>,
+    /// Every other value the order's redemption block carried, labelled.
+    pub extras: Vec<GiftCardField>,
 }
 
 #[derive(Debug, Clone)]
@@ -1302,58 +1305,33 @@ fn parse_invoice_status(
     let mut cards = Vec::new();
     if let Some(orders) = root.get("orders").and_then(Value::as_array) {
         for o in orders {
-            let oid = o
-                .get("id")
-                .or_else(|| o.get("order_id"))
-                .and_then(json_str_or_int)
-                .unwrap_or_default();
-            let ostatus = o
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            let ri = o.get("redemption_info");
-            let raw_code = ri.and_then(|r| r.get("code")).and_then(json_str_or_int);
-            let raw_pin = ri.and_then(|r| r.get("pin")).and_then(json_str_or_int);
-            // Bitrefill puts single-field gift card claim codes (e.g. Amazon) into `pin`
-            // with `code` absent; promote single-field `pin` to `code` so the UI shows it
-            // as the primary gift card code rather than a secondary PIN.
-            let (code, pin) = match (raw_code, raw_pin) {
-                (Some(c), p) => (Some(c), p),
-                (None, Some(p)) => (Some(p), None),
-                (None, None) => (None, None),
-            };
-            let direct_link = ri
-                .and_then(|r| r.get("link"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
+            let o = &unfold_keys(o);
             let fallback_access_link = o
                 .get("access_link")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            // When the claim code is already present, suppress Bitrefill's generic order
-            // receipt link (`access_link` / bitrefill.com) so users aren't pushed off-app.
-            let claim_link = match direct_link {
-                Some(link) if code.is_none() || !is_bitrefill_host(link) => Some(link.to_owned()),
-                _ if code.is_none() => fallback_access_link.map(str::to_owned),
-                _ => None,
-            };
-            let instructions = ri
-                .and_then(|r| r.get("instructions"))
-                .and_then(Value::as_str)
-                .map(strip_html_to_text)
-                .filter(|s| !s.is_empty());
-            cards.push(InvoiceOrderCard {
-                order_id: oid,
-                status: ostatus,
-                code,
-                pin,
-                claim_link,
-                instructions,
-            });
+            for r in read_redemptions(o.get("redemption_info")) {
+                let code = r.code;
+                // When the claim code is already present, suppress Bitrefill's generic order
+                // receipt link (`access_link` / bitrefill.com) so users aren't pushed off-app.
+                let claim_link = match r.link.as_deref() {
+                    Some(link) if code.is_none() || !is_bitrefill_host(link) => {
+                        Some(link.to_owned())
+                    }
+                    _ if code.is_none() => fallback_access_link.map(str::to_owned),
+                    _ => None,
+                };
+                cards.push(InvoiceOrderCard {
+                    code,
+                    pin: r.pin,
+                    claim_link,
+                    instructions: r.instructions,
+                    barcode: r.barcode,
+                    expires: r.expires,
+                    extras: r.extras,
+                });
+            }
         }
     }
 
@@ -1365,6 +1343,270 @@ fn parse_invoice_status(
         face_minor,
         cards,
     })
+}
+
+/// One delivered card's redemption data, read so that no value Bitrefill sent
+/// is dropped: the known fields go to their place, everything else to
+/// labelled rows.
+#[derive(Default)]
+struct Redemption {
+    code: Option<String>,
+    pin: Option<String>,
+    link: Option<String>,
+    instructions: Option<String>,
+    barcode: Option<GiftBarcode>,
+    expires: Option<String>,
+    extras: Vec<GiftCardField>,
+}
+
+/// `redemption_info` keys Bitrefill documents; any other key is still shown,
+/// and its name is logged.
+const DOCUMENTED_REDEMPTION_KEYS: &[&str] = &[
+    "code",
+    "pin",
+    "link",
+    "instructions",
+    "barcode_format",
+    "barcode_value",
+    "expiration_date",
+    "extra_fields",
+    "other",
+];
+const MAX_EXTRA_ROWS: usize = 64;
+const MAX_EXTRA_DEPTH: usize = 4;
+
+/// One card per `redemption_info` object (an array holds several), or none
+/// when the order carries no redemption block.
+fn read_redemptions(ri: Option<&Value>) -> Vec<Redemption> {
+    match ri {
+        None | Some(Value::Null) => vec![Redemption::default()],
+        Some(Value::Array(items)) if !items.is_empty() => {
+            items.iter().map(|item| read_redemption(Some(item))).collect()
+        }
+        other => vec![read_redemption(other)],
+    }
+}
+
+fn read_redemption(ri: Option<&Value>) -> Redemption {
+    let mut out = Redemption::default();
+    let map = match ri {
+        Some(Value::Object(map)) => map,
+        Some(Value::String(text)) => {
+            out.instructions = Some(strip_html_to_text(text)).filter(|s| !s.is_empty());
+            return out;
+        }
+        Some(other) => {
+            let _ = collect_extras(other, &mut vec!["redemption_info"], &mut out.extras, 0);
+            return out;
+        }
+        None => return out,
+    };
+    let extra = map.get("extra_fields").and_then(Value::as_object);
+    let mut used_extra: Vec<&str> = Vec::new();
+    let mut from_extra = |key: &'static str| {
+        let found = extra.and_then(|e| e.get(key)).and_then(scalar_text);
+        if found.is_some() {
+            used_extra.push(key);
+        }
+        found
+    };
+    let raw_code = map.get("code").and_then(scalar_text).or_else(|| from_extra("code"));
+    let raw_pin = map.get("pin").and_then(scalar_text).or_else(|| from_extra("pin"));
+    // Bitrefill puts single-field gift card claim codes (e.g. Amazon) into `pin`
+    // with `code` absent; promote single-field `pin` to `code` so the UI shows it
+    // as the primary gift card code rather than a secondary PIN. A `code` that is
+    // present but not a plain value (several codes) keeps the PIN a PIN.
+    let code_sent = map.contains_key("code") || extra.is_some_and(|e| e.contains_key("code"));
+    (out.code, out.pin) = match (raw_code, raw_pin) {
+        (Some(c), p) => (Some(c), p),
+        (None, p) if !code_sent => (p, None),
+        (None, p) => (None, p),
+    };
+    out.link = map.get("link").and_then(scalar_text);
+    out.instructions = match map.get("instructions") {
+        Some(Value::String(text)) => Some(strip_html_to_text(text)),
+        Some(v) => scalar_text(v),
+        None => None,
+    }
+    .filter(|s| !s.is_empty());
+    out.expires = map.get("expiration_date").and_then(scalar_text);
+    let format = map.get("barcode_format").and_then(scalar_text);
+    // A key counts as placed only when its value was read into a field;
+    // anything else (an array of codes, a list of steps) becomes rows.
+    let mut placed: Vec<&str> = [
+        ("code", map.get("code").and_then(scalar_text).is_some()),
+        ("pin", map.get("pin").and_then(scalar_text).is_some()),
+        ("link", out.link.is_some()),
+        ("instructions", out.instructions.is_some()),
+        ("expiration_date", out.expires.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, read)| read.then_some(key))
+    .collect();
+    if let Some(value) = map.get("barcode_value").and_then(scalar_text) {
+        out.barcode = GiftBarcode::new(format.as_deref().unwrap_or(""), &value);
+        if out.barcode.is_some() {
+            placed.extend(["barcode_value", "barcode_format"]);
+        }
+    }
+    let mut complete = true;
+    for (key, value) in map {
+        let key = key.as_str();
+        if placed.contains(&key) {
+            continue;
+        }
+        if key == "extra_fields"
+            && let Value::Object(fields) = value
+        {
+            for (k, v) in fields {
+                if !used_extra.contains(&k.as_str()) {
+                    complete &= collect_extras(v, &mut vec![k.as_str()], &mut out.extras, 0);
+                }
+            }
+            continue;
+        }
+        complete &= collect_extras(value, &mut vec![key], &mut out.extras, 0);
+    }
+    if !complete {
+        tracing::warn!(
+            rows = out.extras.len(),
+            "Bitrefill redemption fields past the display limit"
+        );
+    }
+    let unknown: Vec<&str> = map
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !DOCUMENTED_REDEMPTION_KEYS.contains(k))
+        .collect();
+    if !unknown.is_empty() {
+        tracing::warn!(fields = ?unknown, "Bitrefill sent undocumented redemption fields; shown as labelled rows");
+    }
+    out
+}
+
+/// Expands TOON's folded keys (`redemption_info.pin: …`, which an encoder
+/// may write for a single-key object) back into nested objects, so a folded
+/// field is read where it belongs. A dotted key that would collide with a
+/// non-object value is kept as it came.
+fn unfold_keys(v: &Value) -> Value {
+    let Value::Object(map) = v else {
+        return v.clone();
+    };
+    let mut out = Map::new();
+    let mut folded = Vec::new();
+    for (key, value) in map {
+        let value = unfold_keys(value);
+        match key.split_once('.') {
+            Some((head, rest)) if !head.is_empty() && !rest.is_empty() => {
+                folded.push((key.clone(), head.to_owned(), rest.to_owned(), value));
+            }
+            _ => {
+                out.insert(key.clone(), value);
+            }
+        }
+    }
+    for (key, head, rest, value) in folded {
+        let inner = unfold_keys(&Value::Object(Map::from_iter([(rest, value.clone())])));
+        match out.get_mut(&head) {
+            None => {
+                out.insert(head, inner);
+            }
+            Some(Value::Object(existing)) => {
+                if let Value::Object(inner) = inner {
+                    for (k, v) in inner {
+                        existing.entry(k).or_insert(v);
+                    }
+                }
+            }
+            Some(_) => {
+                out.insert(key, value);
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// A scalar as display text: strings trimmed, numbers and booleans as written.
+fn scalar_text(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.trim().to_owned()).filter(|t| !t.is_empty()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// Adds `value` as labelled rows; false when the display limits cut some.
+#[must_use]
+fn collect_extras<'a>(
+    value: &'a Value,
+    path: &mut Vec<&'a str>,
+    out: &mut Vec<GiftCardField>,
+    depth: usize,
+) -> bool {
+    if out.len() >= MAX_EXTRA_ROWS || depth > MAX_EXTRA_DEPTH {
+        return false;
+    }
+    match value {
+        Value::Object(map) => {
+            let mut complete = true;
+            for (k, v) in map {
+                path.push(k.as_str());
+                complete &= collect_extras(v, path, out, depth + 1);
+                path.pop();
+            }
+            complete
+        }
+        Value::Array(items) => {
+            let mut complete = true;
+            for item in items {
+                complete &= collect_extras(item, path, out, depth + 1);
+            }
+            complete
+        }
+        scalar => {
+            if let Some(value) = scalar_text(scalar) {
+                out.push(GiftCardField {
+                    label: field_label(path),
+                    value,
+                });
+            }
+            true
+        }
+    }
+}
+
+/// `security_code` → "Security code"; a nested key joins its parents.
+fn field_label(path: &[&str]) -> String {
+    let words: Vec<String> = path
+        .iter()
+        .map(|key| {
+            let mut word = String::new();
+            let mut prev_lower = false;
+            for ch in key.trim().chars() {
+                if matches!(ch, '_' | '-' | '.' | ' ') {
+                    if !word.is_empty() && !word.ends_with(' ') {
+                        word.push(' ');
+                    }
+                    prev_lower = false;
+                    continue;
+                }
+                if ch.is_uppercase() && prev_lower {
+                    word.push(' ');
+                }
+                prev_lower = ch.is_lowercase() || ch.is_ascii_digit();
+                word.extend(ch.to_lowercase());
+            }
+            word.trim().to_owned()
+        })
+        .filter(|w| !w.is_empty())
+        .collect();
+    let joined = words.join(" · ");
+    let mut chars = joined.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "Detail".to_owned(),
+    }
 }
 
 fn parse_invoice_list(v: &Value) -> Vec<InvoiceSummary> {
@@ -2130,7 +2372,6 @@ payment_methods:
         assert_eq!(val["links"][0].as_str(), Some("https://redeem.example.com/abc"));
         let status = parse_invoice_status(&val, dashcore::Network::Mainnet).unwrap();
         assert_eq!(status.cards.len(), 1);
-        assert_eq!(status.cards[0].order_id, "98765");
         assert_eq!(status.cards[0].code.as_deref(), Some("42E7"));
         assert_eq!(status.cards[0].pin.as_deref(), Some("0123"));
 
@@ -2374,5 +2615,180 @@ payment_methods:
         // Malformed JSON never falls through to TOON.
         assert!(toon::parse("{\"broken\": ").is_err());
         assert!(toon::parse("[1, 2").is_err());
+    }
+
+    /// Delivered `get-invoice-by-id` bodies in the TOON form the MCP endpoint
+    /// returns, one per documented `redemption_info` shape.
+    mod delivered {
+        pub const CODE_AND_PIN: &str = "invoice_id: inv-a\ninvoice_status: complete\norders[1]:\n  - id: ord-a\n    status: delivered\n    redemption_info:\n      code: \"6000123412341234\"\n      pin: \"0482\"\n";
+        pub const CODE_PIN_BARCODE: &str = "invoice_id: inv-b\ninvoice_status: complete\norders[1]:\n  - id: ord-b\n    status: delivered\n    product:\n      name: Dunkin' Donuts US\n      value: 5\n      currency: USD\n    redemption_info:\n      code: \"6000123412341234\"\n      pin: \"0482\"\n      instructions: \"Cashier, please scan QR Code.\\nOr key in the card number and PIN.\"\n      barcode_format: QR_CODE\n      barcode_value: \"6000123412341234\"\n      expiration_date: \"2031-12-31T23:59:59.000Z\"\n    access_link: \"https://www.bitrefill.com/order/b\"\n";
+        pub const PIN_IN_EXTRA_FIELDS: &str = "invoice_id: inv-c\ninvoice_status: complete\norders[1]:\n  - id: ord-c\n    status: delivered\n    redemption_info:\n      code: \"6000123412341234\"\n      instructions: \"Cashier, please scan QR Code.\"\n      barcode_format: QRCODE\n      barcode_value: \"6000123412341234;0482\"\n      extra_fields:\n        pin: \"0482\"\n        security_code: \"771\"\n      other: \"Balance: 5.00 USD\"\n";
+        pub const PIN_ONLY: &str = "invoice_id: inv-d\ninvoice_status: complete\norders[1]:\n  - id: ord-d\n    status: delivered\n    access_link: \"https://www.bitrefill.com/order/d\"\n    redemption_info:\n      pin: 3E4G-6X8X5P-K4A8\n";
+        pub const BARCODE_ONLY: &str = "invoice_id: inv-e\ninvoice_status: complete\norders[1]:\n  - id: ord-e\n    status: delivered\n    access_link: \"https://www.bitrefill.com/order/e\"\n    redemption_info:\n      barcode_format: CODE128\n      barcode_value: \"98081562014412\"\n";
+        pub const TWO_CARDS: &str = "invoice_id: inv-f\ninvoice_status: complete\norders[2]:\n  - id: ord-f1\n    status: delivered\n    redemption_info:\n      code: \"1111222233334444\"\n      pin: \"0001\"\n  - id: ord-f2\n    status: delivered\n    redemption_info:\n      code: \"5555666677778888\"\n      extra_fields:\n        pin: \"0002\"\n      barcode_format: PDF_417\n      barcode_value: \"5555666677778888\"\n";
+        pub const UNQUOTED_NUMERIC: &str = "invoice_id: inv-g\ninvoice_status: complete\norders[1]:\n  - id: ord-g\n    status: delivered\n    redemption_info:\n      code: 6000123412341234\n      pin: 0482\n";
+        pub const CODE_IN_EXTRA_FIELDS: &str = "invoice_id: inv-h\ninvoice_status: complete\norders[1]:\n  - id: ord-h\n    status: delivered\n    redemption_info:\n      link: \"https://merchant.example/redeem\"\n      extra_fields:\n        code: TESTCODE-77\n        pin: \"0099\"\n";
+        pub const UNKNOWN_BARCODE_FORMAT: &str = "invoice_id: inv-i\ninvoice_status: complete\norders[1]:\n  - id: ord-i\n    status: delivered\n    redemption_info:\n      code: \"4000111122223333\"\n      barcode_format: EAN_13\n      barcode_value: \"4006381333931\"\n";
+        pub const FOLDED_KEYS: &str = "invoice_id: inv-k\ninvoice_status: complete\norders[2]:\n  - id: ord-k\n    status: delivered\n    redemption_info:\n      code: \"6000123412341234\"\n      extra_fields.pin: \"0482\"\n  - id: ord-l\n    status: delivered\n    redemption_info.pin: \"7710\"\n";
+        pub const ARRAY_VALUES: &str = "invoice_id: inv-m\ninvoice_status: complete\norders[1]:\n  - id: ord-m\n    status: delivered\n    redemption_info:\n      code[2]: XCODE-1,XCODE-2\n      pin: \"0101\"\n      instructions[2]: Step one,Step two\n";
+        pub const STRING_REDEMPTION: &str = "invoice_id: inv-j\ninvoice_status: complete\norders[1]:\n  - id: ord-j\n    status: delivered\n    redemption_info: \"Your code is QQ-1234-ZZ. PIN 5521.\"\n";
+    }
+
+    fn delivered_cards(body: &str) -> Vec<InvoiceOrderCard> {
+        let val = toon::parse(body).unwrap();
+        let data = parse_invoice_status(&val, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(data.status, "complete");
+        data.cards
+    }
+
+    /// Every redemption value the provider sent is somewhere in what the
+    /// wallet keeps for the card.
+    #[test]
+    fn delivered_bitrefill_cards_keep_every_redemption_value() {
+        let cases: &[(&str, &str, &[&str])] = &[
+            ("code + PIN", delivered::CODE_AND_PIN, &["6000123412341234", "0482"]),
+            ("code + PIN + barcode + expiry", delivered::CODE_PIN_BARCODE, &["6000123412341234", "0482", "2031-12-31"]),
+            ("PIN in extra_fields", delivered::PIN_IN_EXTRA_FIELDS, &["6000123412341234", "0482", "6000123412341234;0482", "771", "Balance: 5.00 USD"]),
+            ("PIN only", delivered::PIN_ONLY, &["3E4G-6X8X5P-K4A8"]),
+            ("barcode only", delivered::BARCODE_ONLY, &["98081562014412"]),
+            ("two cards", delivered::TWO_CARDS, &["1111222233334444", "0001", "5555666677778888", "0002"]),
+            ("unquoted numerics", delivered::UNQUOTED_NUMERIC, &["6000123412341234", "0482"]),
+            ("code in extra_fields", delivered::CODE_IN_EXTRA_FIELDS, &["TESTCODE-77", "0099", "https://merchant.example/redeem"]),
+            ("unknown barcode format", delivered::UNKNOWN_BARCODE_FORMAT, &["4000111122223333", "4006381333931"]),
+            ("string redemption_info", delivered::STRING_REDEMPTION, &["QQ-1234-ZZ", "5521"]),
+            ("folded keys", delivered::FOLDED_KEYS, &["6000123412341234", "0482", "7710"]),
+            ("array values", delivered::ARRAY_VALUES, &["XCODE-1", "XCODE-2", "0101", "Step one", "Step two"]),
+        ];
+        let mut lost = Vec::new();
+        for (name, body, values) in cases {
+            let kept = format!("{:?}", delivered_cards(body));
+            for v in *values {
+                if !kept.contains(v) {
+                    lost.push(format!("{name}: {v}"));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "redemption values lost: {lost:#?}");
+    }
+
+    fn field(label: &str, value: &str) -> GiftCardField {
+        GiftCardField { label: label.into(), value: value.into() }
+    }
+
+    /// Rows in a stable order: map order depends on serde_json features.
+    fn sorted(mut rows: Vec<GiftCardField>) -> Vec<GiftCardField> {
+        rows.sort_by(|a, b| (&a.label, &a.value).cmp(&(&b.label, &b.value)));
+        rows
+    }
+
+    #[test]
+    fn delivered_bitrefill_cards_put_each_value_in_its_place() {
+        let card = &delivered_cards(delivered::CODE_PIN_BARCODE)[0];
+        assert_eq!(card.code.as_deref(), Some("6000123412341234"));
+        assert_eq!(card.pin.as_deref(), Some("0482"));
+        assert_eq!(card.barcode, GiftBarcode::new("qr", "6000123412341234"));
+        assert_eq!(card.expires.as_deref(), Some("2031-12-31T23:59:59.000Z"));
+        assert_eq!(
+            card.instructions.as_deref(),
+            Some("Cashier, please scan QR Code.\nOr key in the card number and PIN.")
+        );
+        assert_eq!(card.claim_link, None, "the bitrefill.com receipt is not offered beside a code");
+        assert!(card.extras.is_empty(), "{:?}", card.extras);
+
+        let card = &delivered_cards(delivered::PIN_IN_EXTRA_FIELDS)[0];
+        assert_eq!(card.code.as_deref(), Some("6000123412341234"));
+        assert_eq!(card.pin.as_deref(), Some("0482"), "a PIN in extra_fields is the PIN");
+        assert_eq!(card.barcode, GiftBarcode::new("qr", "6000123412341234;0482"));
+        assert_eq!(sorted(card.extras.clone()), vec![field("Other", "Balance: 5.00 USD"), field("Security code", "771")]);
+
+        let card = &delivered_cards(delivered::PIN_ONLY)[0];
+        assert_eq!(card.code.as_deref(), Some("3E4G-6X8X5P-K4A8"));
+        assert_eq!(card.pin, None);
+        assert_eq!(card.claim_link, None);
+
+        let card = &delivered_cards(delivered::BARCODE_ONLY)[0];
+        assert_eq!((card.code.as_deref(), card.pin.as_deref()), (None, None));
+        assert_eq!(card.barcode, GiftBarcode::new("code128", "98081562014412"));
+        assert_eq!(card.claim_link.as_deref(), Some("https://www.bitrefill.com/order/e"));
+
+        let cards = delivered_cards(delivered::TWO_CARDS);
+        assert_eq!(cards.len(), 2);
+        assert_eq!((cards[0].code.as_deref(), cards[0].pin.as_deref()), (Some("1111222233334444"), Some("0001")));
+        assert_eq!((cards[1].code.as_deref(), cards[1].pin.as_deref()), (Some("5555666677778888"), Some("0002")));
+        assert_eq!(cards[1].barcode, GiftBarcode::new("pdf417", "5555666677778888"));
+
+        let card = &delivered_cards(delivered::UNQUOTED_NUMERIC)[0];
+        assert_eq!((card.code.as_deref(), card.pin.as_deref()), (Some("6000123412341234"), Some("0482")));
+
+        let card = &delivered_cards(delivered::CODE_IN_EXTRA_FIELDS)[0];
+        assert_eq!((card.code.as_deref(), card.pin.as_deref()), (Some("TESTCODE-77"), Some("0099")));
+        assert_eq!(card.claim_link.as_deref(), Some("https://merchant.example/redeem"));
+        assert!(card.extras.is_empty(), "{:?}", card.extras);
+
+        let card = &delivered_cards(delivered::UNKNOWN_BARCODE_FORMAT)[0];
+        let barcode = card.barcode.clone().expect("an unknown symbology keeps its content");
+        assert_eq!(barcode, GiftBarcode::new("ean_13", "4006381333931").unwrap());
+        assert!(matches!(barcode.format, super::super::BarcodeFormat::Other));
+
+        let cards = delivered_cards(delivered::FOLDED_KEYS);
+        assert_eq!((cards[0].code.as_deref(), cards[0].pin.as_deref()), (Some("6000123412341234"), Some("0482")));
+        assert_eq!(cards[1].code.as_deref(), Some("7710"), "a lone folded PIN is the code, as unfolded");
+
+        let card = &delivered_cards(delivered::ARRAY_VALUES)[0];
+        assert_eq!((card.code.as_deref(), card.pin.as_deref()), (None, Some("0101")));
+        assert_eq!(card.instructions, None);
+        assert_eq!(
+            sorted(card.extras.clone()),
+            vec![
+                field("Code", "XCODE-1"),
+                field("Code", "XCODE-2"),
+                field("Instructions", "Step one"),
+                field("Instructions", "Step two"),
+            ]
+        );
+
+        let card = &delivered_cards(delivered::STRING_REDEMPTION)[0];
+        assert_eq!(card.instructions.as_deref(), Some("Your code is QQ-1234-ZZ. PIN 5521."));
+    }
+
+    #[test]
+    fn undocumented_and_undrawable_redemption_values_become_labelled_rows() {
+        let val = json!({
+            "invoice_status": "complete",
+            "orders": [{
+                "id": "ord-x",
+                "status": "delivered",
+                "redemption_info": {
+                    "code": "C-1",
+                    "pin": "P-1",
+                    "serialNumber": 7_700_123,
+                    "barcode_value": "bad\u{7}value",
+                    "barcode_format": "QR_CODE",
+                    "extra_fields": { "code": "C-2", "card": { "cvv": "123" }, "tags": ["a", "b"] }
+                }
+            }, {
+                "id": "ord-y",
+                "status": "delivered",
+                "redemption_info": [{ "code": "A-1" }, { "code": "A-2", "pin": "0007" }]
+            }]
+        });
+        let cards = parse_invoice_status(&val, dashcore::Network::Mainnet).unwrap().cards;
+        assert_eq!(cards.len(), 3);
+        assert_eq!((cards[0].code.as_deref(), cards[0].pin.as_deref()), (Some("C-1"), Some("P-1")));
+        assert_eq!(cards[0].barcode, None);
+        assert_eq!(
+            sorted(cards[0].extras.clone()),
+            vec![
+                field("Barcode format", "QR_CODE"),
+                field("Barcode value", "bad\u{7}value"),
+                field("Card · cvv", "123"),
+                field("Code", "C-2"),
+                field("Serial number", "7700123"),
+                field("Tags", "a"),
+                field("Tags", "b"),
+            ]
+        );
+        assert_eq!(cards[1].code.as_deref(), Some("A-1"));
+        assert_eq!((cards[2].code.as_deref(), cards[2].pin.as_deref()), (Some("A-2"), Some("0007")));
     }
 }

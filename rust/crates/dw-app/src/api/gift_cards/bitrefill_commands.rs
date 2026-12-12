@@ -1420,15 +1420,29 @@ pub(super) async fn bitrefill_order_details(
     let cards = if matches!(status, BitrefillOrderStatus::Complete) {
         data.cards
             .into_iter()
-            .map(|c: InvoiceOrderCard| BitrefillCardSecret {
-                code: c.code,
-                pin: c.pin,
-                claim_host: c
-                    .claim_link
-                    .as_deref()
+            .map(|c: InvoiceOrderCard| {
+                let claim_host = (c.claim_link.as_deref())
                     .and_then(claim_url)
-                    .and_then(|u| u.domain().map(str::to_owned)),
-                instructions: c.instructions,
+                    .and_then(|u| u.domain().map(str::to_owned));
+                let mut extras = c.extras;
+                // A link the wallet does not open is still shown as text.
+                if claim_host.is_none()
+                    && let Some(link) = c.claim_link
+                {
+                    extras.push(super::GiftCardField {
+                        label: "Link".to_owned(),
+                        value: link,
+                    });
+                }
+                BitrefillCardSecret {
+                    code: c.code,
+                    pin: c.pin,
+                    claim_host,
+                    instructions: c.instructions,
+                    barcode: c.barcode,
+                    expires: c.expires,
+                    extras,
+                }
             })
             .collect()
     } else {
