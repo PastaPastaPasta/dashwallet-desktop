@@ -1,8 +1,7 @@
 // The recovery phrase on screen (IOS-003) and typed (IOS-007, U-02 D7, D18), with the BIP39
-// passphrase and the wallet choice of the flows that take one. The grid has no copy button; the
-// input is checked live and turns spell checking, autocorrect and autofill off.
+// passphrase and the wallet choice of the flows that take one.
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
 import type { WalletChoice } from "../onboarding/model";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
@@ -77,8 +76,6 @@ export function CaptureUnavailableNotice() {
   );
 }
 
-/** Copying a phrase puts it where clipboard managers keep it: the phrase's elements refuse it
- * (D18), and their text cannot be selected (`.phrase-grid`, `.verify-*` in app.css). */
 export const noCopy = (e: React.ClipboardEvent) => e.preventDefault();
 
 /** The words, numbered, in columns. */
@@ -95,6 +92,63 @@ export function PhraseGrid({ words, testId }: { words: string[]; testId: string 
         </li>
       ))}
     </ol>
+  );
+}
+
+export function PhraseCopy({ words }: { words: string[] }) {
+  const t = useT();
+  const warning = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [state, setState] = useState<"idle" | "confirm" | "writing" | "copied" | "failed">("idle");
+  const cancel = () => {
+    setState("idle");
+    trigger.current?.focus();
+  };
+  const copy = async () => {
+    setState("writing");
+    trigger.current?.focus();
+    try {
+      await navigator.clipboard.writeText(words.join(" "));
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <div
+      className="onboarding-actions"
+      onKeyDown={(event) => {
+        if (state !== "confirm" || event.key !== "Escape") return;
+        event.stopPropagation();
+        cancel();
+      }}
+    >
+      <DashButton
+        ref={trigger}
+        variant="tintedGray"
+        data-testid="phrase-copy"
+        aria-expanded={state === "confirm"}
+        aria-disabled={state === "writing"}
+        onClick={() => state !== "writing" && setState(state === "confirm" ? "idle" : "confirm")}
+      >
+        {t("components.phrase.copy")}
+      </DashButton>
+      {state === "confirm" && (
+        <>
+          <p className="sheet-warning" id={warning}>{t("components.phrase.copyWarning")}</p>
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" autoFocus aria-describedby={warning} onClick={cancel}>
+              {t("common.cancel")}
+            </DashButton>
+            <DashButton variant="filledBlue" data-testid="phrase-copy-confirm" aria-describedby={warning} onClick={copy}>
+              {t("components.phrase.copyAnyway")}
+            </DashButton>
+          </div>
+        </>
+      )}
+      {state === "copied" && <p className="form-ok" role="status">{t("components.phrase.copied")}</p>}
+      {state === "failed" && <p className="form-problem" role="alert">{t("components.copy.failed")}</p>}
+    </div>
   );
 }
 

@@ -125,7 +125,6 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
 
   await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
   await expect(page.getByTestId("onboarding-phrase-words").locator(".phrase-word")).toHaveText(CREATED_12.split(" "));
-  // No copy (D18): the words cannot be selected.
   await expect(page.getByTestId("onboarding-phrase-words")).toHaveCSS("user-select", "none");
   await expect.poll(() => secretShown(page)).toBe(true);
   // Nothing is stored yet.
@@ -135,6 +134,7 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await page.getByTestId("onboarding-phrase-continue").click();
 
   await expect(page.getByTestId("onboarding-verifyPhrase")).toBeVisible();
+  await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
   await expect(page.getByTestId("verify-slot")).toHaveCount(4);
   await expect(page.getByTestId("verify-chip")).toHaveCount(6);
   // The phrase grid is gone: the verify step shows only its chips.
@@ -154,6 +154,45 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await expect(page.getByTestId("hero")).toBeVisible();
   await expect(page.getByTestId("status-bar")).toContainText("Unlocked");
   expect(errors).toEqual([]);
+});
+
+test("create: copying needs confirmation and never counts as a backup", async ({ page, browserName }) => {
+  await open(page, "no-wallet");
+  await page.getByTestId("onboarding-create").click();
+  await choosePassphrase(page, "Fixture pass 42!");
+  const grid = page.getByTestId("onboarding-phrase-words");
+  for (const type of ["copy", "cut"]) {
+    expect(await grid.evaluate((el, type) => el.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true })), type)).toBe(false);
+  }
+  await page.getByTestId("create-bip39-passphrase").locator("summary").click();
+  await page.getByTestId("create-bip39-new").fill("Separate fixture passphrase");
+  await page.getByTestId("create-bip39-repeat").fill("Separate fixture passphrase");
+  await page.getByTestId("create-bip39-acknowledge").check();
+  await page.getByTestId("create-bip39-submit").click();
+  await expect(page.getByTestId("create-bip39-added")).toBeVisible();
+  if (browserName === "chromium") {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("before"));
+  }
+  const trigger = page.getByTestId("phrase-copy");
+  await trigger.click();
+  const confirm = page.getByTestId("phrase-copy-confirm");
+  await expect(confirm).toHaveAccessibleDescription(/clipboard history.*password manager.*Passphrases aren’t included/);
+  await expect.poll(() => secretShown(page)).toBe(true);
+  await axe(page);
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(trigger).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await trigger.click();
+  if (browserName === "chromium") expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("before");
+  await confirm.click();
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Copied. After pasting" })).toBeVisible();
+  if (browserName === "chromium") expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(CREATED_12);
+  await expect(page.getByTestId("onboarding-written-down")).not.toBeChecked();
+  await expect(page.getByTestId("onboarding-phrase-continue")).toBeDisabled();
 });
 
 test("create: 24 words under Advanced options, and without a passphrase", async ({ page }) => {
@@ -513,6 +552,7 @@ test("secret surfaces wait until the window is protected, and stay closed when i
   await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
   await command(page, { kind: "recoveryPhrase" });
   await expect(page.getByTestId("protection-failed")).toBeVisible();
+  await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
   await expect(page.getByTestId("recovery-passphrase-field")).toHaveCount(0);
   await axe(page);
   await page.evaluate(() => window.__dwFixture!.fail("shell_sync", null));
@@ -567,6 +607,42 @@ test("Forgot passphrase is hidden when the vault holds no wallet's secrets", asy
   await command(page, { kind: "lock" });
   await expect(page.getByTestId("lock-field")).toBeVisible();
   await expect(page.getByTestId("lock-forgot")).toHaveCount(0);
+});
+
+test("Show Recovery Phrase: copy only revealed words, warn on retry and never display clipboard errors", async ({ page }) => {
+  await open(page, "funded");
+  await command(page, { kind: "recoveryPhrase" });
+  const trigger = page.getByTestId("phrase-copy");
+  await expect(page.getByTestId("recovery-passphrase-field")).toBeVisible();
+  await expect(trigger).toHaveCount(0);
+  await page.getByTestId("recovery-passphrase-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  const writes = await page.evaluateHandle(() => {
+    const attempts: string[] = [];
+    navigator.clipboard.writeText = async (text) => {
+      attempts.push(text);
+      if (attempts.length === 1) throw Error(`clipboard refused: ${text}`);
+    };
+    return attempts;
+  });
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  expect(await writes.jsonValue()).toEqual([]);
+  await trigger.click();
+  const confirm = page.getByTestId("phrase-copy-confirm");
+  await expect.poll(() => secretShown(page)).toBe(true);
+  await confirm.click();
+  await expect(page.getByRole("alert")).toHaveText("Could not copy");
+  await expect(page.getByTestId("recovery-phrase")).not.toContainText("clipboard refused");
+  await expect(confirm).toHaveCount(0);
+  await trigger.click();
+  expect(await writes.jsonValue()).toEqual([MAIN_PHRASE]);
+  await confirm.click();
+  await expect(page.getByTestId("recovery-phrase")).toContainText("Copied. After pasting");
+  await page.getByTestId("recovery-done").click();
+  await expect(trigger).toHaveCount(0);
+  expect(await writes.jsonValue()).toEqual([MAIN_PHRASE, MAIN_PHRASE]);
 });
 
 test("Show Recovery Phrase: the passphrase, then the words; closing drops them (IOS-003/108)", async ({ page }) => {

@@ -7119,6 +7119,7 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
+  margin-bottom: calc(var(--dw-space-s) - var(--dw-layout-form-label-gap));
 }
 
 .pay-unit-segmented {
