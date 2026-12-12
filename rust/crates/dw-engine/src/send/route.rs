@@ -282,10 +282,7 @@ impl RouteAutoRuntime {
         let mut payments = self.payments.lock().unwrap();
         let key = (wallet, record.id.clone());
         let (recipient, amount, lease) = payments.get(&key)?;
-        if *recipient == record.recipient
-            && *amount == record.amount_duffs
-            && lease.state().is_some_and(|state| state.signs())
-        {
+        if *recipient == record.recipient && *amount == record.amount_duffs && lease.can_sign() {
             return Some(lease.clone());
         }
         payments.remove(&key);
