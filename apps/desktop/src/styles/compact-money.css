@@ -2011,6 +2011,8 @@
   justify-content: center;
   min-width: 0;
   max-width: 100%;
+  /* A whole number of characters wide (and a hair, for rounding), so the ellipsis ends flush against the tail. */
+  max-width: calc(round(down, 100%, 1ch) + 0.5px);
   font-family: var(--dw-font-mono);
   font-size: clamp(0.8125rem, calc(100cqi / (var(--address-chars) * 0.64)), var(--dw-type-callout-size));
   line-height: var(--dw-type-body-line);

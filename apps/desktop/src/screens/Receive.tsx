@@ -26,7 +26,6 @@ import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
-import { useQuietPools } from "../format/quietPools";
 import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
@@ -734,20 +733,18 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
   );
 }
 
+const RECEIVE_KINDS = ["dash", "shielded", "platform"] as const;
+
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<"dash" | "platform" | "shielded">("dash");
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
-  // A phone leaves out Platform while it holds nothing and the wallet has no identity (quietPools.ts).
-  const quiet = useQuietPools(walletId);
-  const kinds = (["dash", "platform", "shielded"] as const).filter((p) => p === "dash" || p === pool || !quiet[p]);
-  // One kind (a phone whose wallet uses only Dash) is the page itself: no choice to show. A phone
-  // waits for the reads that decide it, so the switch never shows and then goes.
-  const selector = kinds.length < 2 || !quiet.settled ? null : (
+  // Every kind is always offered, on a phone too: an empty balance is no reason to hide the way to fill it.
+  const selector = (
     <div className="segmented receive-selector" role="group" aria-label={t("receive.selector.label")}>
-      {kinds.map((p) => (
+      {RECEIVE_KINDS.map((p) => (
         <button
           type="button"
           key={p}

@@ -126,12 +126,9 @@ test("Share is the one primary and sends the payment link", async ({ page }) => 
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
-test("Dash alone needs no kind switch; a wallet that uses Shielded gets one", async ({ page }) => {
+test("A wallet that never used Shielded can still receive to it", async ({ page }) => {
   await openReceive(page);
-  await expect(page.locator(".receive-selector")).toHaveCount(0);
-  await page.goto("about:blank");
-  await openReceive(page, "fiat-testnet-dashpay");
-  await expect(page.getByTestId("shielded-receive-open")).toBeVisible();
+  await expect(page.getByTestId("shielded-receive-open")).toBeEnabled();
   await page.getByTestId("shielded-receive-open").tap();
   await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
   // No request on a Shielded address: its row is not offered.
@@ -204,4 +201,22 @@ test("Send: the picked recipient is a row with its kind; its clear button is a r
   await expect(page.getByTestId("pay-recipient-kind")).toHaveText("Dash address");
   await clear.tap();
   await expect(page.getByTestId("pay-recipient-chip")).toHaveCount(0);
+});
+
+test("An elided address ends flush against its tail: the line is a whole number of characters wide", async ({ page }) => {
+  await openReceive(page, "fiat-testnet");
+  await page.getByTestId("platform-receive-toggle").tap();
+  const line = page.locator(".page-receive .address-line").first();
+  await line.waitFor();
+  const { width, ch, elided } = await line.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;visibility:hidden;width:1ch";
+    el.appendChild(probe);
+    const ch = probe.getBoundingClientRect().width;
+    probe.remove();
+    const head = el.firstElementChild as HTMLElement;
+    return { width: el.getBoundingClientRect().width, ch, elided: head.scrollWidth > head.clientWidth };
+  });
+  expect(elided).toBe(true);
+  expect(Math.abs(width / ch - Math.round(width / ch))).toBeLessThan(0.1);
 });
