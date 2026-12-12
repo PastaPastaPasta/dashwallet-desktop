@@ -362,6 +362,28 @@ describe("the line above Home's balance", () => {
     });
 
     describe("a new block", () => {
+      it("holds from a target-only announcement through header advance without restarting the timer", () => {
+        const announced = at({ arrival: "syncing" });
+        expect(shown(announced)).toBe(HERO_SYNC.syncing);
+        expect(shown(at())).toBe("");
+        expect(shown(announced)).toBe("");
+        wait(HERO_NEW_BLOCK_HOLD_MS - 1);
+        expect(shown(behind(TIP + 1, TIP))).toBe("");
+        wait(1);
+        expect(shown(behind(TIP + 1, TIP))).toBe(HERO_SYNC.syncing);
+      });
+
+      it("ends an announcement hold when the network falls behind or the checkpoint rewinds", () => {
+        const announced = at({ arrival: "syncing" });
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP, TIP))).toBe(HERO_SYNC.syncing);
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP + 1, TIP + 1, { networkCaughtUp: true }))).toBe("");
+        expect(shown(behind(TIP + 1, TIP, { networkCaughtUp: true }))).toBe(HERO_SYNC.syncing);
+      });
+
       it("holds the line empty through one new block on a wallet seen at the tip", () => {
         expect(shown(at())).toBe("");
         expect(shown(behind(TIP + 1, TIP))).toBe("");

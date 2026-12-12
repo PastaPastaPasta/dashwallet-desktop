@@ -91,6 +91,38 @@ test("while syncing, Resume mixing says the mixer waits for the sync", async ({ 
   await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Starting…");
 });
 
+test("a block announced before its header keeps the CoinJoin tiles and Resume mixing in place", async ({ page }) => {
+  const errors = await open(page, "coinjoin-restarted");
+  await expect(tileResume(page)).toBeVisible();
+  const resume = await tileResume(page).elementHandle();
+  const tip = await page.evaluate(() => window.__dwFixture!.world.sync.tipHeight!);
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "wallet_scan_height").length);
+  for (const phase of ["headers", "filters", null] as const) {
+    const before = await reads();
+    await page.evaluate(({ phase, tip }) => {
+      const fixture = window.__dwFixture!;
+      const sync = fixture.world.sync;
+      fixture.world.wallets[0].scanHeight = phase === null ? tip + 1 : tip;
+      fixture.world.sync = {
+        ...sync,
+        tipHeight: phase === "headers" ? tip : tip + 1,
+        caughtUp: phase === null,
+        activePhase: phase,
+        phases: sync.phases.map((row) => {
+          const done = phase === null || (phase === "filters" && row.phase === "headers");
+          return { ...row, targetHeight: tip + 1, currentHeight: done ? tip + 1 : tip, done };
+        }),
+      };
+      fixture.emit({ kind: "sync", network: fixture.world.launch.network.dirName, status: fixture.world.sync });
+    }, { phase, tip });
+    await expect.poll(reads).toBeGreaterThan(before);
+    expect(await resume.evaluate((button) => button.isConnected)).toBe(true);
+    await expect(page.getByTestId("breakdown-mixed")).toContainText("0.200002");
+    await expect(page.getByTestId("hero-sync-line")).toHaveText("");
+  }
+  expect(errors).toEqual([]);
+});
+
 test("scanning past CoinJoin rounds does not offer Resume mixing until the wallet catches up", async ({ page }) => {
   const errors = await open(page, "coinjoin-restarted");
   const mixed = page.getByTestId("breakdown-mixed");
