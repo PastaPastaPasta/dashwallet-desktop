@@ -639,11 +639,12 @@ pub enum HardwareReason {
     Cancelled,
     Protocol,
     Mismatch,
+    PairingExpired,
     Unsupported,
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
-    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, Unsupported,
+    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).

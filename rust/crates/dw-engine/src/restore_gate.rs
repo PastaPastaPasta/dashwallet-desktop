@@ -833,7 +833,34 @@ impl NetworkSession {
         self.platform.enabled()
             && masternodes
             && platform
-            && (shielded || !crate::platform::shielded_pool::runs_sync(manager).await)
+            && (shielded || self.no_shielded_work(manager, Some(wallet)).await)
+    }
+
+    async fn no_shielded_work(
+        &self,
+        manager: &crate::session::Manager,
+        wallet: Option<WalletId>,
+    ) -> bool {
+        let Some(coordinator) = manager.shielded_coordinator().await else {
+            return true;
+        };
+        let wallets = match wallet {
+            Some(id) => vec![id.0],
+            None => manager.list_wallet_ids_blocking(),
+        };
+        if wallets.is_empty() {
+            return false;
+        }
+        for id in wallets {
+            if self.device_account_key(WalletId(id)).await.is_err() {
+                return false;
+            }
+        }
+        !coordinator
+            .registered_subwallets()
+            .await
+            .iter()
+            .any(|account| wallet.is_none_or(|id| id.0 == account.wallet_id))
     }
 
     /// Writes the Platform row of every wallet of the network's list that
@@ -1084,7 +1111,7 @@ impl NetworkSession {
             !self.platform.enabled() || (masternodes && gate.platform_pass.load(Ordering::SeqCst));
         let shielded = !self.platform.enabled()
             || gate.shielded_pass.load(Ordering::SeqCst)
-            || !crate::platform::shielded_pool::runs_sync(manager).await;
+            || self.no_shielded_work(manager, None).await;
         (core, platform && shielded)
     }
 

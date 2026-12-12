@@ -92,6 +92,7 @@ export interface FixtureFile {
 }
 
 export interface SettingsWorld {
+  trezorPairedAt?: number;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -373,8 +374,14 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       ctx.emit({ kind: "walletRemoved", network: network(world), walletId });
       return null;
     },
-    trezor_account: () => ({ xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() }),
+    trezor_account: (_, { world }) => {
+      world.settings.trezorPairedAt = Date.now();
+      return { xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() };
+    },
     import_trezor_account: ({ xpub }, ctx) => {
+      const paired = ctx.world.settings.trezorPairedAt;
+      delete ctx.world.settings.trezorPairedAt;
+      if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
       if (xpub !== fakeKey("tpub", "device")) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
       return register(ctx, walletIdOf(`xpub ${xpub}`), null, null);
     },

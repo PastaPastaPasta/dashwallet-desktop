@@ -352,7 +352,6 @@ export function StoreRefusalView({ refusal, problem, failedLink = null, restoreA
       problem={problem}
       failedLink={failedLink}
     >
-      {buttons.some((button) => button.action === "recover") && <p className="field-hint">{tr("storeUpgrade.recover.hardware")}</p>}
       <Buttons id={id} testId="store-refused" buttons={buttons} hint={hint} busy={busy} onAction={onAction} />
       {warn && (
         <p className="field-hint" data-testid="store-refused-issues-hint">

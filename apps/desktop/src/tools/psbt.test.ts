@@ -60,6 +60,18 @@ function psbt(lock: Partial<LockStatus> = { encrypted: false }, walletId: string
 }
 
 describe("PSBT (QT-076…079)", () => {
+  it("rechecks Trezor coins before authorization when a loaded payment goes stale", async () => {
+    const { m, byPsbt, api, vault } = psbt();
+    byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
+    await m.loadText(UNSIGNED);
+    expect(m.canSignOnDevice).toBe(true);
+    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    await m.sign(true);
+    expect(m.canSignOnDevice).toBe(false);
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.trezorSignPsbt).not.toHaveBeenCalled();
+  });
+
   it("keeps the unsigned payment on a device refusal and requires a fresh grant for retry", async () => {
     const { m, byPsbt, api } = psbt();
     byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
