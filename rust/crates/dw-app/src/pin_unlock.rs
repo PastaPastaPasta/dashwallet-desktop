@@ -288,6 +288,33 @@ impl AttemptRecord {
     }
 }
 
+/// Bytes of the install mark: random, kept in a file that backups leave out
+/// (docs/design/MOBILE-UNLOCK.md, "App PIN items (iOS)" 7a).
+pub const MARK_LEN: usize = 16;
+
+/// `record` as stored: followed by this install's mark, so a record that a
+/// restored backup brings back, with the mark it was written under, no
+/// longer matches.
+pub fn bind_record(record: &[u8], mark: &[u8; MARK_LEN]) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(record.len() + MARK_LEN));
+    out.extend_from_slice(record);
+    out.extend_from_slice(mark);
+    out
+}
+
+/// The record in `stored` when it was written under `mark`, or one from
+/// before the mark ([`RECORD_LEN`] bytes, bound at the next attempt). Any
+/// other mark or length is `None`, which reads as tampering.
+pub fn unbind_record<'a>(stored: &'a [u8], mark: &[u8; MARK_LEN]) -> Option<&'a [u8]> {
+    match stored.len() {
+        RECORD_LEN => Some(stored),
+        n if n == RECORD_LEN + MARK_LEN && stored[RECORD_LEN..] == mark[..] => {
+            Some(&stored[..RECORD_LEN])
+        }
+        _ => None,
+    }
+}
+
 /// The record a PIN slot falls back to when its own is missing or damaged
 /// while the seal exists: someone removed it, so only the last three
 /// attempts remain.
