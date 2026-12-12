@@ -52,6 +52,7 @@ import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
 import { useSendRouteQuote } from "../../api/queries";
 import type { SendRouteQuote } from "../../api/generated/types";
+import { NotKept } from "../../app/KeptPage";
 
 type PickedPayee = { payee: Payee; unverified: boolean };
 
@@ -656,6 +657,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
+      <NotKept when={sheets.inFlight} />
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;

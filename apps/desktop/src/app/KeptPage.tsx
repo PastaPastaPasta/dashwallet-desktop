@@ -33,10 +33,12 @@ interface Placement {
   sheets: Box;
   slot: RefObject<HTMLElement | null>;
   layer: RefObject<HTMLElement | null>;
+  /** Set as the shell renders, outside `Activity`, whose hidden content renders later. */
+  shown: RefObject<boolean>;
   onDrop: () => void;
 }
 
-function Attach({ page, sheets, slot, layer, onDrop }: Placement) {
+function Attach({ page, sheets, slot, layer, shown, onDrop }: Placement) {
   const drop = useRef(onDrop);
   drop.current = onDrop;
   // A layout effect of the portal's first child: the page is back in the document before its own
@@ -47,21 +49,28 @@ function Attach({ page, sheets, slot, layer, onDrop }: Placement) {
     page.restoreScroll();
     sheets.restoreScroll();
     return () => {
-      // A sheet open as the page goes (a link, a menu, a lock) holds a flow tied to the page being
-      // shown, such as a payment being sent: that page is not kept, and starts over when opened.
-      const modal = page.el.querySelector(MODAL) !== null || sheets.el.querySelector(MODAL) !== null;
+      // A sheet open as the page hides (a link, a menu), or a payment still being sent behind a
+      // closed one, holds a flow tied to the page being shown: that page is not kept, and starts
+      // over when opened. Read from the DOM, which the page's own cleanups leave as it was.
+      const holds = [page.el, sheets.el].some((box) => box.querySelector(NOT_KEPT) !== null);
       // A caret left in nodes taken out of the document aborts WebKitGTK's web process (sheet.tsx).
       dropSelectionIn(page.el, document.getSelection());
       dropSelectionIn(sheets.el, document.getSelection());
       page.el.remove();
       sheets.el.remove();
-      if (modal) drop.current();
+      if (holds && !shown.current) drop.current();
     };
   }, [page, sheets, slot, layer]);
   return null;
 }
 
-const MODAL = '[aria-modal="true"]';
+const NOT_KEPT = '[aria-modal="true"], [data-not-kept]';
+
+/** Marks the page it is in as not to be kept while `when` holds, such as while a payment is being
+ * sent: a form whose payment settles while it is hidden would miss the clearing it gets. */
+export function NotKept({ when }: { when: boolean }) {
+  return when ? <span hidden data-not-kept="" /> : null;
+}
 
 /** A hidden page renders again only once it shows: what the shell passes it meanwhile is not
  * wanted until then. */
@@ -73,12 +82,14 @@ const Held = memo(({ children }: { shown: boolean; children: ReactNode }) => chi
 export function KeptPage({ shown, slot, layer, onDrop, children }: { shown: boolean; slot: RefObject<HTMLElement | null>; layer: RefObject<HTMLElement | null>; onDrop: () => void; children: ReactNode }) {
   const [page] = useState(() => new Box("app-page"));
   const [sheets] = useState(() => new Box("app-page-sheets"));
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   return (
     <Activity mode={shown ? "visible" : "hidden"}>
       <SheetLayer.Provider value={sheets.el}>
         {createPortal(
           <>
-            <Attach page={page} sheets={sheets} slot={slot} layer={layer} onDrop={onDrop} />
+            <Attach page={page} sheets={sheets} slot={slot} layer={layer} shown={shownNow} onDrop={onDrop} />
             <Held shown={shown}>{children}</Held>
           </>,
           page.el,

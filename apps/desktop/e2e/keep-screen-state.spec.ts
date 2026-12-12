@@ -100,3 +100,25 @@ test("Home's See all opens the whole history, without the search left on Activit
   await page.getByTestId("history-header").getByRole("button").click();
   await expect(search).toHaveValue("");
 });
+
+for (const answer of ["sent", "unknown"] as const)
+  test(`a payment that settles (${answer}) while Send is hidden is not offered again`, async ({ page }) => {
+    await open(page);
+    if (answer === "unknown") await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    await reviewPayment(page);
+    const passphrase = page.getByTestId("pay-confirm-passphrase");
+    if (await passphrase.count()) await passphrase.fill("demo");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+    await page.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
+    // The payment goes on behind a closed sheet.
+    await page.getByTestId("pay-confirm").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("pay-sending")).toHaveCount(0);
+    await page.getByTestId("sidebar-receive").click();
+    await release.evaluate((resume) => resume());
+    await page.getByTestId("sidebar-pay").click();
+    if (answer === "unknown") await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  });

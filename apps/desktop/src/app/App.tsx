@@ -222,6 +222,12 @@ function WalletChrome({
     return <Transactions key={`${wallet.walletId}:${activityLinks}`} walletId={wallet.walletId} network={network} onOpen={open} />;
   };
   // Every page opened stays mounted, hidden, so leaving one and coming back finds it as it was.
+  // A page not kept starts over when opened; Pay as it did before pages were kept, with no payee,
+  // link or coins.
+  const dropPage = (r: Route) => {
+    setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }));
+    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null });
+  };
   // Another wallet's pages are not kept (U-03 D24).
   const keptFor = wallet?.walletId ?? null;
   const [kept, setKept] = useState<{ wallet: string | null; routes: Route[] }>({ wallet: keptFor, routes: [] });
@@ -311,7 +317,7 @@ function WalletChrome({
       <div className="sheet-layer" ref={layerSet} inert={layerInert} />
       {/* Pages render into their own boxes, which only the shown one has in the document. */}
       {pages.map((r) => (
-        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }))}>
+        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
           <ErrorBoundary
             scope={`screen:${r}`}
             resetKeys={[r === route, wallet?.walletId ?? null]}
