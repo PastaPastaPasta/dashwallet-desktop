@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { notePhraseBackedUp, notePhraseNotBackedUp, phraseNotBackedUp, resetPhraseBackupCache } from "./phraseBackup";
+import { dismissPhraseBackupRow, notePhraseBackedUp, notePhraseNotBackedUp, phraseNotBackedUp, resetPhraseBackupCache } from "./phraseBackup";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const A = "a1".repeat(32);
@@ -41,8 +41,19 @@ describe("a wallet's phrase not yet backed up", () => {
     expect(phraseNotBackedUp(B)).toBe(true);
   });
 
+  it("a dismissed Home row keeps the wallet not backed up (Security's entry), across a restart", () => {
+    notePhraseNotBackedUp(A);
+    dismissPhraseBackupRow(A);
+    resetPhraseBackupCache();
+    expect(phraseNotBackedUp(A)).toBe(true);
+    expect(JSON.parse(localStorage.getItem("dashwallet.phrase-backup-row-dismissed")!)).toEqual([A]);
+    notePhraseBackedUp(A);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("goes with the wallet when it is removed", () => {
     notePhraseNotBackedUp(A);
+    dismissPhraseBackupRow(A);
     forgetWalletLocalState(A);
     resetPhraseBackupCache();
     expect(phraseNotBackedUp(A)).toBe(false);

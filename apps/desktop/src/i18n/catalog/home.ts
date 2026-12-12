@@ -178,7 +178,6 @@ export const home = {
   },
   phraseBackup: {
     title: "Back up your wallet",
-    action: "Back up",
   },
   backupReminder: {
     title: "Back up your wallet",

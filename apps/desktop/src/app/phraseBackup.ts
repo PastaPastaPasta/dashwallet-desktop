@@ -1,67 +1,84 @@
 // Wallets made on a phone whose recovery phrase was not yet written down and checked (the create
 // flow's "Later"). The engine keeps no such fact (no `WalletSummary` field), so it is kept here per
 // wallet, beside the other per-wallet local state, until the phrase is verified or the wallet goes.
-// A flag is only ever set at creation and only cleared by a verified phrase or a removed wallet.
+// Home shows one quiet row the user may dismiss; Security keeps the entry until the phrase is checked.
 
 import { useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "dashwallet.phrase-not-backed-up";
-
 const listeners = new Set<() => void>();
-/** This page's copy: what the store holds, or what was set when the store refused a write. */
-let cache: ReadonlySet<string> | null = null;
 
-function read(): ReadonlySet<string> {
-  if (cache) return cache;
-  try {
-    const value = typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_KEY);
-    const parsed: unknown = value ? JSON.parse(value) : [];
-    cache = new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    cache = new Set();
-  }
-  return cache;
+/** One set of wallet ids in local storage, with this page's copy (kept when the store refuses a write). */
+function idSet(key: string) {
+  let cache: ReadonlySet<string> | null = null;
+  const read = (): ReadonlySet<string> => {
+    if (cache) return cache;
+    try {
+      const value = typeof localStorage === "undefined" ? null : localStorage.getItem(key);
+      const parsed: unknown = value ? JSON.parse(value) : [];
+      cache = new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      cache = new Set();
+    }
+    return cache;
+  };
+  const write = (next: ReadonlySet<string>) => {
+    cache = next;
+    try {
+      if (next.size > 0) localStorage.setItem(key, JSON.stringify([...next]));
+      else localStorage.removeItem(key);
+    } catch {
+      // A store that refuses writes: this page still remembers until it closes.
+    }
+    for (const l of listeners) l();
+  };
+  return {
+    key,
+    has: (id: string | null | undefined) => !!id && read().has(id),
+    add: (id: string) => {
+      if (!read().has(id)) write(new Set([...read(), id]));
+    },
+    remove: (id: string) => {
+      if (!read().has(id)) return;
+      const next = new Set(read());
+      next.delete(id);
+      write(next);
+    },
+    reset: () => void (cache = null),
+  };
 }
 
-function write(next: ReadonlySet<string>) {
-  cache = next;
-  try {
-    if (next.size > 0) localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // A store that refuses writes: this page still reminds until it closes.
-  }
-  for (const l of listeners) l();
-}
+const notBackedUp = idSet("dashwallet.phrase-not-backed-up");
+const rowDismissed = idSet("dashwallet.phrase-backup-row-dismissed");
 
-/** The new wallet's phrase was not backed up: Home and Security ask until it is verified. */
+/** The new wallet's phrase was not backed up: Home and Security offer the backup. */
 export function notePhraseNotBackedUp(walletId: string) {
-  const current = read();
-  if (current.has(walletId)) return;
-  write(new Set([...current, walletId]));
+  notBackedUp.add(walletId);
 }
 
 /** The phrase was written down and checked (or typed in full to recover the wallet). */
 export function notePhraseBackedUp(walletId: string) {
-  const current = read();
-  if (!current.has(walletId)) return;
-  const next = new Set(current);
-  next.delete(walletId);
-  write(next);
+  notBackedUp.remove(walletId);
+  rowDismissed.remove(walletId);
 }
 
 /** The wallet was removed or wiped. */
 export const forgetPhraseBackup = notePhraseBackedUp;
 
+/** Home's row was dismissed: Security still offers the backup. */
+export function dismissPhraseBackupRow(walletId: string) {
+  rowDismissed.add(walletId);
+}
+
 export function phraseNotBackedUp(walletId: string | null | undefined): boolean {
-  return !!walletId && read().has(walletId);
+  return notBackedUp.has(walletId);
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const onStorage = (e: StorageEvent) => {
-    if (e.key !== STORAGE_KEY && e.key !== null) return;
-    cache = null;
+    if (e.key !== null && e.key !== notBackedUp.key && e.key !== rowDismissed.key) return;
+    notBackedUp.reset();
+    rowDismissed.reset();
     listener();
   };
   window.addEventListener("storage", onStorage);
@@ -71,12 +88,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Whether `walletId`'s phrase still waits to be backed up, kept current. */
+/** Whether `walletId`'s phrase still waits to be backed up (Security's entry), kept current. */
 export function usePhraseNotBackedUp(walletId: string | null | undefined): boolean {
-  return useSyncExternalStore(subscribe, () => phraseNotBackedUp(walletId), () => false);
+  return useSyncExternalStore(subscribe, () => notBackedUp.has(walletId), () => false);
 }
 
-/** Tests: drop this page's copy. */
+/** Whether Home shows its backup row: not backed up, and the row not dismissed. */
+export function usePhraseBackupRow(walletId: string | null | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => notBackedUp.has(walletId) && !rowDismissed.has(walletId), () => false);
+}
+
+/** Tests: drop this page's copies. */
 export function resetPhraseBackupCache() {
-  cache = null;
+  notBackedUp.reset();
+  rowDismissed.reset();
 }

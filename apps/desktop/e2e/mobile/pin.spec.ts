@@ -251,11 +251,10 @@ test.describe("onboarding", () => {
     expect(c.taps).toBe(15);
     expect(await world<boolean>(page, "phone.pin")).toBe(true);
     expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
-    // One row on Home, no way to dismiss it; the same entry in Security.
+    // One quiet row on Home; the same entry in Security.
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Back up your wallet");
-    await expect(row.getByRole("button")).toHaveCount(1);
     await fromMore(page, "settings-security");
     await expect(page.getByTestId("settings-backup-phrase")).toHaveText("Back up your wallet");
     await expect(page.getByTestId("settings-security-recovery-phrase")).toHaveCount(0);
@@ -265,7 +264,6 @@ test.describe("onboarding", () => {
     await openPhone(page, "empty-activity", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toBeVisible();
-    await expect(row).not.toHaveAttribute("data-tone", "warning");
     await page.getByTestId("home-phrase-backup-action").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     const words = await page.getByTestId("recovery-words").locator(".phrase-word").allTextContents();
@@ -290,17 +288,19 @@ test.describe("onboarding", () => {
     await expect(page.getByTestId("settings-backup-phrase")).toHaveCount(0);
   });
 
-  test("closing the backup before its check leaves the row; with money in the wallet it is a warning", async ({ page }) => {
+  test("closing the backup before its check leaves the row; a dismissed row stays in Security", async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
-    await expect(row).toHaveAttribute("data-tone", "warning");
+    await expect(row).not.toHaveAttribute("data-tone", "warning");
     await page.getByTestId("home-phrase-backup-action").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await page.getByTestId("recovery-words").waitFor();
     await page.getByTestId("recovery-phrase").locator(".sheet-close").tap();
     await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
     await expect(row).toBeVisible();
-    // Security's entry is the same backup.
+    // Dismissed, the row goes and stays gone; Security's entry is the same backup.
+    await page.getByTestId("home-phrase-backup-dismiss").tap();
+    await expect(row).toHaveCount(0);
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-backup-phrase").tap();
     await expect(page.getByTestId("recovery-passphrase-pin-keys")).toBeVisible();
