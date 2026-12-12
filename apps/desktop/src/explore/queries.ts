@@ -106,6 +106,8 @@ export function useGiftCardNames(net: string, q: MerchantQuery, enabled: boolean
     },
     enabled,
     staleTime: 5 * 60_000,
+    // While a new search reads its names, the last ones stand in: the rows do not blink per key.
+    placeholderData: (prev) => prev,
   });
 }
 

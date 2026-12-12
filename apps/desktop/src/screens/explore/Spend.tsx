@@ -89,8 +89,8 @@ export function SpendTab({
       }, giftNames.data ?? null),
     [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, giftNames.data],
   );
-  // Until the names are in, a provider row may be a directory merchant on a later page: those rows
-  // and the count wait for them.
+  // Until the first names are in, a provider row may be a directory merchant on a later page: those
+  // rows and the count wait for them (a later search keeps the last names meanwhile).
   const namesPending = providerRows && giftNames.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
