@@ -5272,3 +5272,64 @@ fn shared_planner_skips_last_nonce_and_signs_penultimate_at_max() {
         "u32::MAX - 1 address must sign at u32::MAX"
     );
 }
+
+impl World {
+    /// `DashPay::incoming_transfers` over this wallet's stored records: the
+    /// id, the route and the duffs of each.
+    fn incoming(&self) -> Vec<(String, super::super::Pool, super::super::Pool, u64)> {
+        self.call(|_, s, wallet, id| async move {
+            let manager = s.manager().map_err(PlatformError::from)?;
+            super::super::incoming::read(&s, &manager, &wallet, id).await
+        })
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.id, t.from, t.to, t.duffs))
+        .collect()
+    }
+}
+
+/// Part 1 (incoming): a move to Core the engine settled done is on its way
+/// to Core, by its activity row's id and its quoted payout, read from the
+/// stored record, before and after a restart (the library's cache, empty
+/// here, no longer shows the credits either way).
+#[test]
+fn a_done_move_to_core_is_incoming_across_a_restart() {
+    use super::super::Pool;
+    let mut w = World::new();
+    w.net.fund(w.address(0), 3 * DASH);
+    let out = w.move_all(&w.f.grant(3 * DASH)).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    let duffs = out.expected_duffs.unwrap();
+    let want = vec![(out.id.clone(), Pool::Platform, Pool::Core, duffs)];
+    assert_eq!(w.incoming(), want);
+    w.reopen();
+    assert_eq!(w.incoming(), want);
+}
+
+/// Part 1 (incoming): a move whose process stopped after signing is
+/// pending: listed while the cache shows its inputs empty (overlap rather
+/// than a gap); once a higher proof shows its nonces unused it is `failed`
+/// by height, still in the Platform balance, and leaves the list; its
+/// retry that executes is listed in its place.
+#[test]
+fn a_move_proved_unexecuted_leaves_the_incoming_list() {
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let mut w = World::new();
+    let (a, b) = (w.address(0), w.address(1));
+    w.net.fund(a, 3 * DASH);
+    w.net.then(Act::StopsAfterSigning);
+    assert!(w.move_to(one, &w.to, &w.f.grant(2 * DASH)).is_err());
+    w.reopen();
+    let pending = w.incoming();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].0, w.moves()[0].id);
+    w.activity();
+    w.net.fund(b, 9 * DASH);
+    w.activity();
+    assert_eq!(w.moves()[0].state, PlatformActivityState::Failed);
+    assert!(w.incoming().is_empty());
+    let retry = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
+    assert_eq!(retry.state, PlatformActivityState::Done);
+    let ids: Vec<String> = w.incoming().into_iter().map(|t| t.0).collect();
+    assert_eq!(ids, vec![retry.id]);
+}

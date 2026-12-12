@@ -338,6 +338,8 @@ pub(crate) struct PlatformRuntime {
     pub(crate) registrations: Arc<super::registration_flow::Flows>,
     /// The quoted Platform sends not yet sent (`platform_moves::SendOps`).
     pub(crate) send_ops: super::platform_moves::SendOps,
+    /// When each move to Shielded was first read done (`incoming.rs`).
+    pub(crate) incoming: super::incoming::Handovers,
     /// A test's network for the invitation checks (DP5-02).
     #[cfg(test)]
     pub(crate) invitation_net: Mutex<Option<Arc<dyn super::invitation_check::InvitationNet>>>,
@@ -698,6 +700,7 @@ impl PlatformRuntime {
             avatars: Default::default(),
             registrations: Default::default(),
             send_ops: Default::default(),
+            incoming: Default::default(),
             #[cfg(test)]
             invitation_net: Mutex::new(None),
             contests: Default::default(),
@@ -1185,6 +1188,7 @@ impl PlatformRuntime {
         self.registrations.forget_wallet(*id);
         self.contests.forget(id);
         self.balances.forget(id);
+        self.incoming.forget(id);
         self.payments.forget(id);
         self.absence_expiries.forget(id);
     }
