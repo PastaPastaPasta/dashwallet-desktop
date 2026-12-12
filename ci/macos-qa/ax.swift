@@ -18,8 +18,10 @@
 //   ax frame PID REGEX                       the screen centre "x y" of the first match
 //   ax click X Y                             a left click at a screen point
 //   ax move PID X Y                          move the app's first window
+//   ax ocr PNG REGEX                         screen centre "x y" of text read in a full-screen capture
 //   ax probe PID                             what the app exposes: window count, focused window, menu bar
 import AppKit
+import Vision
 import ApplicationServices
 import Foundation
 
@@ -124,6 +126,19 @@ if a[1] == "click" {
     }
     print("clicked \(Int(point.x)) \(Int(point.y))")
     exit(0)
+}
+if a[1] == "ocr" {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    do { try VNImageRequestHandler(url: URL(fileURLWithPath: a[2])).perform([request]) } catch { die("ocr: \(error)") }
+    let screen = CGDisplayBounds(CGMainDisplayID()), r = re(a[3])
+    for item in request.results ?? [] {
+        guard let text = item.topCandidates(1).first?.string, matches(r, text) else { continue }
+        let b = item.boundingBox
+        print("\(Int(b.midX * screen.width)) \(Int((1 - b.midY) * screen.height))")
+        exit(0)
+    }
+    die("no text /\(a[3])/ on screen")
 }
 if a[1] == "syswindows" {
     let me = a.count > 2 ? Int(a[2]) ?? -1 : -1

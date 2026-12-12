@@ -219,8 +219,18 @@ update_install() {
     echo "the app's accessibility tree after the install (this tool trusted: $("$ax" trusted 2>&1)):"
     "$ax" probe "$pid"
     [[ -n "$at" ]] || return 1
+    # The sidebar button opens the Updates card; its Restart now button restarts. Found by OCR.
     echo "clicking Restart to update at $at"
     "$ax" click $at || return 1
+    sleep 2
+    local screen="$out/.screen.png" xy
+    screencapture -x "$screen"
+    xy=$("$ax" ocr "$screen" '^Restart now$') || return 1
+    echo "clicking Restart now at $xy"
+    "$ax" click $xy || return 1
+    sleep 1
+    "$ax" click $xy >/dev/null
+    rm -f "$screen"
   fi
   for _ in $(seq 60); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
   kill -0 "$old" 2>/dev/null && { echo "the app did not close to install"; return 1; }
