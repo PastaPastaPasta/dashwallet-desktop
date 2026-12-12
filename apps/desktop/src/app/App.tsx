@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
@@ -65,7 +65,8 @@ import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { UpdateRestartNotice } from "../screens/settings/Updates";
 import { useModel } from "../onboarding/model";
-import { navigate, ui, useUi } from "./ui";
+import { KeptPage } from "./KeptPage";
+import { navigate, ui, useUi, type Route } from "./ui";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
@@ -146,6 +147,7 @@ function WalletChrome({
   const { network } = launch;
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
+  const activityLinks = useUi((s) => s.activityLinks);
   const explore = useUi((s) =>
     s.prefs.giftCardsNetworks.includes(network.dirName)
     || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
@@ -181,38 +183,57 @@ function WalletChrome({
         <div className="page-column">{walletsError}</div>
       </main>
     ));
-  let content;
-  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "swap" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace" || route === "walletConnect") {
-    if (walletsBlocked) content = walletsBlocked;
-    else if (!wallet)
-      content = (
+  const walletRoute = (r: Route) => r === "home" || r === "activity" || r === "pay" || r === "receive" || r === "swap" || r === "contacts" || r === "notifications" || r === "joinDashPay" || r === "profile" || r === "coinJoin" || r === "masternodes" || r === "explore" || r === "marketplace" || r === "walletConnect";
+  const screen = (r: Route): ReactNode => {
+    if (r === "tools") return <ToolsPage wallet={wallet ?? null} wallets={wallets.data ?? []} network={network} noWallet={walletsLoading ?? walletsError} />;
+    if (r === "settings") return <SettingsPage network={network} activeWalletId={wallet?.walletId ?? null} />;
+    if (!walletRoute(r)) return null;
+    // What stands in for a wallet page belongs to the shown route only.
+    if (walletsBlocked || !wallet) {
+      if (r !== route) return null;
+      if (walletsBlocked) return walletsBlocked;
+      return (
         <main className="page" data-testid="page-no-wallet">
           <div className="page-column">
             <EmptyState testId="no-wallet" art={EMPTY.wallet.art} title={EMPTY.wallet.title} message={EMPTY.wallet.message} />
           </div>
         </main>
       );
+    }
     // Wallet pages start over for another wallet: no address, filter or form state of the last one
-    // survives a switch (U-03 D24). Pay keys its form inside (Routes.tsx).
-    else if (route === "home") content = <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
-    else if (route === "pay") content = <PayPage walletId={wallet.walletId} network={network} />;
-    else if (route === "receive") content = <ReceivePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "swap") content = <DexPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} />;
-    else if (route === "contacts") content = <ContactsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "notifications") content = <NotificationsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "joinDashPay") content = <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "profile") content = <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "explore") content = explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
-    else if (route === "marketplace") content = <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "walletConnect") content = walletConnect ? <WalletConnectPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
-    else if (route === "coinJoin") content = <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    // survives a switch (U-03 D24). Pay keys its form inside (Routes.tsx). An entry that opens a fresh
+    // Activity starts the whole page over, its scroll position too.
+    if (r === "home") return <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
+    if (r === "pay") return <PayPage walletId={wallet.walletId} network={network} />;
+    if (r === "receive") return <ReceivePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "swap") return <DexPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} />;
+    if (r === "contacts") return <ContactsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "notifications") return <NotificationsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "joinDashPay") return <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "profile") return <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "explore") return explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
+    if (r === "marketplace") return <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    if (r === "walletConnect") return walletConnect ? <WalletConnectPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
+    if (r === "coinJoin") return <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     // Hidden while Show Masternodes is Off, or Auto finds nothing (MG-00 D1, D2): the effect above
     // sends a link or a menu that opened it home. The page stays while Auto has no answer yet.
-    else if (route === "masternodes" && (masternodesItem.shown || !masternodesItem.settled)) content = <MasternodesPage key={wallet.walletId} wallet={wallet} network={network} />;
-    else if (route === "masternodes") content = <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
-    else content = <Transactions key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
-  } else if (route === "tools") content = <ToolsPage wallet={wallet ?? null} wallets={wallets.data ?? []} network={network} noWallet={walletsLoading ?? walletsError} />;
-  else if (route === "settings") content = <SettingsPage network={network} activeWalletId={wallet?.walletId ?? null} />;
+    if (r === "masternodes" && (masternodesItem.shown || !masternodesItem.settled)) return <MasternodesPage key={wallet.walletId} wallet={wallet} network={network} />;
+    if (r === "masternodes") return r === route ? <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} /> : null;
+    return <Transactions key={`${wallet.walletId}:${activityLinks}`} walletId={wallet.walletId} network={network} onOpen={open} />;
+  };
+  // Every page opened stays mounted, hidden, so leaving one and coming back finds it as it was.
+  // A page not kept starts over when opened; Pay as it did before pages were kept, with no payee,
+  // link or coins.
+  const dropPage = (r: Route) => {
+    setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }));
+    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null });
+  };
+  // Another wallet's pages are not kept (U-03 D24).
+  const keptFor = wallet?.walletId ?? null;
+  const [kept, setKept] = useState<{ wallet: string | null; routes: Route[] }>({ wallet: keptFor, routes: [] });
+  const sameWallet = kept.wallet === keptFor ? kept.routes : kept.routes.filter((r) => !walletRoute(r));
+  const pages = sameWallet.includes(route) ? sameWallet : [...sameWallet, route];
+  if (pages !== kept.routes || kept.wallet !== keptFor) setKept({ wallet: keptFor, routes: pages });
 
 
   // The bell's popover once the main identity is known; before that the bell opens its page.
@@ -248,6 +269,12 @@ function WalletChrome({
       : undefined;
   const joined = !sidebarJoins(dashpay.status);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const layerSet = useCallback((el: HTMLDivElement | null) => {
+    layerRef.current = el;
+    setLayer(el);
+  }, []);
+  const slot = useRef<HTMLDivElement | null>(null);
   return (
     <>
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
@@ -266,31 +293,7 @@ function WalletChrome({
           />
           <div className="app-body">
             <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
-            <ErrorBoundary
-              scope={`screen:${route}`}
-              resetKeys={[route, wallet?.walletId ?? null]}
-              fallback={({ error, componentStack, reset }) => (
-                <ScreenErrorFallback
-                  scope={`screen:${route}`}
-                  error={error}
-                  componentStack={componentStack}
-                  onReload={() => {
-                    resetScreenQueries(client, route, wallet?.walletId);
-                    reset();
-                  }}
-                  onGoHome={
-                    route === "home"
-                      ? undefined
-                      : () => {
-                          reset();
-                          navigate("home");
-                        }
-                  }
-                />
-              )}
-            >
-              {content}
-            </ErrorBoundary>
+            <div className="app-pages" ref={slot} />
             <StatusBar
               sync={sync.data}
               items={syncItems}
@@ -311,7 +314,37 @@ function WalletChrome({
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
-      <div className="sheet-layer" ref={setLayer} inert={layerInert} />
+      <div className="sheet-layer" ref={layerSet} inert={layerInert} />
+      {/* Pages render into their own boxes, which only the shown one has in the document. */}
+      {pages.map((r) => (
+        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
+          <ErrorBoundary
+            scope={`screen:${r}`}
+            resetKeys={[r === route, wallet?.walletId ?? null]}
+            fallback={({ error, componentStack, reset }) => (
+              <ScreenErrorFallback
+                scope={`screen:${r}`}
+                error={error}
+                componentStack={componentStack}
+                onReload={() => {
+                  resetScreenQueries(client, r, wallet?.walletId);
+                  reset();
+                }}
+                onGoHome={
+                  r === "home"
+                    ? undefined
+                    : () => {
+                        reset();
+                        navigate("home");
+                      }
+                }
+              />
+            )}
+          >
+            {screen(r)}
+          </ErrorBoundary>
+        </KeptPage>
+      ))}
       {sheet && (
         <SheetErrorBoundary
           scope={rowSource({ txid: detail! }) ? "sheet:sourceDetail" : "sheet:txDetail"}

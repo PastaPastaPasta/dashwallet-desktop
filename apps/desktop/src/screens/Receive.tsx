@@ -8,7 +8,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
 import type { AddressInfo, NetworkInfo, ReceiveRequest } from "../api/generated/types";
-import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed } from "../api/queries";
+import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed, useWallets } from "../api/queries";
+import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { AmountText, DashButton } from "../components/basics";
@@ -55,10 +56,37 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
   return username.data ?? last;
 }
 
+function VerifyAddress({ walletId, address }: { walletId: string; address: string }) {
+  const backend = useBackend();
+  const t = useT();
+  const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const verify = async () => {
+    setState("waiting");
+    setError(null);
+    try {
+      await backend.trezorVerifyAddress(walletId, address);
+      setState("verified");
+    } catch (failure) {
+      setState("idle");
+      setError(failureText(failure));
+    }
+  };
+  return (
+    <>
+      <DashButton variant="tintedBlue" data-testid="receive-verify" disabled={state === "waiting"} onClick={() => void verify()}>
+        {t(state === "waiting" ? "onboarding.hardware.waiting" : state === "verified" ? "onboarding.hardware.verified" : "onboarding.hardware.verify")}
+      </DashButton>
+      {error && <p role="alert" className="form-problem">{error}</p>}
+    </>
+  );
+}
+
 function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const t = useT();
   const b = useBackend();
   const current = useReceiveAddress(walletId);
+  const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
   // "New address" issues one (dash-qt getNewDestination); it is shown until the page closes.
   const [fresh, setFresh] = useState<AddressInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -139,6 +167,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
+            {watchOnly && (network.kind === "mainnet" || network.kind === "testnet") && (
+              <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} />
+            )}
           </div>
         </>
       )}

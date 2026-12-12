@@ -94,7 +94,7 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
   await expect(page.getByTestId("tx-list")).toBeVisible();
   await expect(page.getByTestId("sidebar-activity")).toHaveAttribute("aria-current", "page");
   // Focus is not left on the page's body: it lands on the page's title, as a menu leaves it.
-  await expect(page.locator(".app-body > main h1")).toBeFocused();
+  await expect(page.locator(".app-pages main h1")).toBeFocused();
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   expect((await rowTexts(page)).filter(Boolean)).toEqual(rows);
   expect(errors).toEqual([]);
@@ -583,7 +583,7 @@ test("Home after the unlock has its hidden title focused, with no ring", async (
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
   await expect(page.getByTestId("hero")).toBeVisible();
-  const title = page.locator(".app-body > main h1");
+  const title = page.locator(".app-pages main h1");
   await expect(title).toHaveText("Home");
   await expect(title).toBeFocused();
   expect(await title.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe("none");

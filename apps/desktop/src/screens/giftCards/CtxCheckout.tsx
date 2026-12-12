@@ -14,6 +14,7 @@ import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, QUERY_ROOT, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
+import { NotKept } from "../../app/KeptPage";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -107,6 +108,7 @@ export function CtxCheckout({
 
   return (
     <>
+      <NotKept when={sheets.inFlight} />
       {payable && (
         <div className="gift-checkout">
           <div className="gift-quote">

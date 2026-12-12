@@ -31,6 +31,42 @@ async function solve(model: OnboardingModel) {
   }
 }
 
+describe("hardware onboarding", () => {
+  it("drops the pending import if rechecking returns another account", async () => {
+    const device = {
+      trezorAccount: vi.fn().mockResolvedValueOnce({ xpub: "first", firstAddress: "address" }).mockResolvedValueOnce({ xpub: "other", firstAddress: "address" }),
+      importWatchOnly: vi.fn(),
+    };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    await model.connectHardware();
+    expect(model.account).toBeNull();
+    expect(model.failure).toContain("does not match");
+    await model.confirmHardware();
+    expect(device.importWatchOnly).not.toHaveBeenCalled();
+  });
+
+  it("waits for address confirmation and imports only the public account", async () => {
+    const world = unlockedWorld();
+    const device = {
+      trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
+      importWatchOnly: vi.fn(async () => NEXT_WALLET),
+    };
+    const model = new OnboardingModel(world, "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    expect(model.account?.firstAddress).toBe("address");
+    expect(device.importWatchOnly).not.toHaveBeenCalled();
+    await model.confirmHardware();
+    expect(device.importWatchOnly).toHaveBeenCalledWith("tpub", { name: "Trezor", birthHeight: 0, lookahead: null });
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(model.step).toBe("done");
+    expect(model.account).toBeNull();
+    expect(new OnboardingModel(world, "regtest", { device }).device).toBeUndefined();
+  });
+});
+
 describe("onboarding view model: create", () => {
   it("IOS002_createShowsAFreshPhraseAndStoresNothing", async () => {
     const world = unlockedWorld();

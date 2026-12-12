@@ -100,6 +100,7 @@ export class IpcBackend implements Backend {
   switchNetwork = (...a: Parameters<typeof cmd.switchNetwork>) => orUnavailable(cmd.switchNetwork(...a));
   shieldedStatus = (walletId: string) => orAbsent(cmd.shieldedStatus(walletId));
   shieldedSyncInfo = (walletId: string) => orAbsent(cmd.shieldedSyncInfo(walletId));
+  shieldedReceiveCheck = () => cmd.shieldedReceiveCheck();
   shieldedReceiveAddress = (...a: Parameters<typeof cmd.shieldedReceiveAddress>) => orUnavailable(cmd.shieldedReceiveAddress(...a));
   shieldQuote = (...a: Parameters<typeof cmd.shieldQuote>) => orUnavailable(cmd.shieldQuote(...a));
   shieldFromCore: Backend["shieldFromCore"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.shieldFromCore(walletId, amount, grant, progressId ?? null));
@@ -289,6 +290,10 @@ export class IpcBackend implements Backend {
   renameWallet = cmd.renameWallet;
   removeWallet = cmd.removeWallet;
   importWatchOnly = cmd.importWatchOnly;
+  trezorAccount = cmd.trezorAccount;
+  trezorVerifyAddress = cmd.trezorVerifyAddress;
+  trezorSignMessage = cmd.trezorSignMessage;
+  trezorSignPsbt = cmd.trezorSignPsbt;
   accountXpub = cmd.accountXpub;
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;

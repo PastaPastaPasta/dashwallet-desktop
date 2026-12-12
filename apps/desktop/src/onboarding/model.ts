@@ -64,6 +64,7 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = Object.defineProperty(messag
 
 export function failureText(e: unknown): string {
   if (!isAppError(e)) return t("onboarding.error.generic");
+  if (e.data?.kind === "hardware") return t(`onboarding.hardware.errors.${e.data.reason}`);
   if (e.code === "vault.throttled") return tryAgainIn(retryAfterSecs(e));
   if (e.code === "wallet" && /still opening/i.test(e.message)) return t("onboarding.error.walletOpening");
   return BY_CODE[e.code] ?? t("onboarding.error.withCode", { code: e.code });

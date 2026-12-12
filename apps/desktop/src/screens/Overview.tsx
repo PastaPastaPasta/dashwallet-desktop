@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { mark } from "../app/startup";
-import { navigate, openPayForm, ui, useUi } from "../app/ui";
+import { navigate, openActivity, openPayContact, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
@@ -400,7 +400,7 @@ function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: st
       contacts={frequent.data ?? []}
       testId="home-frequent"
       className="home-frequent card-l1"
-      onPick={(p) => navigate("pay", { payContact: { walletId, identity, contact: p.contact } })}
+      onPick={(p) => openPayContact({ walletId, identity, contact: p.contact })}
     />
   );
 }
@@ -562,7 +562,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" onClick={() => openActivity()}>
                 {tr("home.history.filter")}
               </DashButton>
             </span>
@@ -593,7 +593,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                 <>
                   <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
                   <div className="see-all" data-testid="see-all">
-                    <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
+                    <DashButton variant="tintedBlue" size="medium" onClick={() => openActivity()}>
                       {tr("home.history.seeAll")}
                     </DashButton>
                   </div>

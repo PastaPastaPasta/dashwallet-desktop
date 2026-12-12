@@ -1,6 +1,6 @@
 // Tools ▸ PSBT (QT-076…080): load a PSBT from a file (D2) or a pasted base64 text (D16), or the
 // one Pay's Create Unsigned made (D18); dash-qt's PSBT Operations lines and status; Sign under a
-// spend grant (D17), Broadcast, Copy and Save…. External signers wait on M6.
+// spend grant (D17), Broadcast, Copy and Save….
 
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
@@ -16,7 +16,7 @@ import { PsbtModel, SESSION_BROADCASTS } from "../../tools/psbt";
 import { useAcrossLock } from "../../app/acrossLock";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { NotYet, Outcome, ToolCard } from "./common";
+import { Outcome, ToolCard } from "./common";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
@@ -53,6 +53,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   };
 
   const { step } = model;
+  const device = model.analysis?.signability === "watchOnly" && (network.kind === "mainnet" || network.kind === "testnet");
   const busy = step === "loading" || step === "signing" || step === "broadcasting";
   return (
     <div className="tool-stack" data-testid="tools-psbt">
@@ -108,7 +109,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           </ul>
           {model.status && (
             <p className="placeholder-note" data-testid="psbt-status">
-              {model.status}
+              {device && model.analysis?.status === "needsSignatures" ? t("tools.psbt.hardware") : model.status}
             </p>
           )}
           {model.notice && (
@@ -117,8 +118,8 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             </p>
           )}
           <div className="tool-actions">
-            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={!model.canSign} onClick={() => void model.sign()}>
-              {step === "signing" ? t("tools.psbt.signing") : t("tools.psbt.signButton")}
+            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={device ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(device)}>
+              {device ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
             </DashButton>
             <DashButton variant="filledBlue" size="small" data-testid="psbt-broadcast" disabled={!model.canBroadcast} onClick={() => void model.broadcast()}>
               {step === "broadcasting" ? t("tools.psbt.broadcasting") : t("tools.psbt.broadcastButton")}
@@ -140,9 +141,6 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           <Outcome ok text={model.message} testId="psbt-message" reserved />
         </ToolCard>
       )}
-      <NotYet title={t("tools.psbt.externalSignerTitle")} testId="psbt-external-signer-not-yet">
-        {t("tools.psbt.externalSignerSoon")}
-      </NotYet>
     </div>
   );
 }

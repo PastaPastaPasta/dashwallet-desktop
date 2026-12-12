@@ -119,6 +119,41 @@ for (const pool of ["platform", "shielded"] as const) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`Shielded Receive polls for new notes only while showing the address (${theme})`, async ({ page }, info) => {
+    await page.clock.install();
+    const errors = await open(page, theme);
+    const scans = () => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "shielded_receive_check").length);
+    expect(await scans()).toBe(0);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shielded_receive_check"));
+    await pick(page, "shielded");
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `${theme}-receive-shielded.png`) });
+    await expect.poll(scans).toBe(1);
+    await page.clock.fastForward(12_000);
+    expect(await scans()).toBe(1);
+    await release.evaluate((resume) => resume());
+    await page.evaluate(() => window.__dwFixture!.fail("shielded_receive_check", "none"));
+    await page.clock.fastForward(5_000);
+    await expect.poll(scans).toBe(2);
+    await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.fail("shielded_receive_check", null));
+    await page.clock.fastForward(5_000);
+    await expect.poll(scans).toBe(3);
+    await pick(page, "platform");
+    await page.clock.fastForward(12_000);
+    expect(await scans()).toBe(3);
+    await pick(page, "shielded");
+    await expect.poll(scans).toBe(4);
+    await page.getByTestId("sidebar-home").click();
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await page.clock.fastForward(12_000);
+    expect(await scans()).toBe(4);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_sync");
+    expect(errors).toEqual([]);
+  });
+}
+
 // Receive in Shielded while the first scan runs shows the address with the scan's progress; while the
 // viewing key waits for a full unlock it says so with no address, and its Unlock binds the key.
 test("Shielded shows its address while the first scan runs", async ({ page }) => {
@@ -128,6 +163,7 @@ test("Shielded shows its address while the first scan runs", async ({ page }) =>
   await expect(page.getByTestId("shielded-receive-address")).toBeVisible();
   await expect(page.getByTestId("shielded-receive-scan")).toContainText("Syncing Shielded… 42.0%");
   await expect(page.getByTestId("shielded-receive-scan")).toContainText("You can receive now.");
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_receive_check");
 });
 
 test("Shielded waiting for an unlock says so and shows no address", async ({ page }) => {
@@ -137,6 +173,7 @@ test("Shielded waiting for an unlock says so and shows no address", async ({ pag
   await expect(page.getByTestId("shielded-receive-locked")).toContainText("Unlock the wallet to show your Shielded address.");
   await expect(page.getByTestId("shielded-receive-unlock")).toHaveText("Unlock");
   await expect(page.getByTestId("shielded-receive-address")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_receive_check");
 });
 
 test("Shielded unlocked for mixing only shows no address, and its Unlock fully shows it", async ({ page }) => {

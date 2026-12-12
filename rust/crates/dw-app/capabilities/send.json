@@ -24,6 +24,7 @@
     "allow-draft-create-unsigned",
     "allow-analyze-psbt",
     "allow-sign-psbt",
+    "allow-trezor-sign-psbt",
     "allow-broadcast-psbt",
     "allow-utxos",
     "allow-lock-outpoints",

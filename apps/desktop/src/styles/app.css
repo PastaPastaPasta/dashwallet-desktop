@@ -464,6 +464,13 @@ select.verbatim,
   min-height: 0;
 }
 
+/* The shown page's box (app/KeptPage.tsx): its page is the grid item. */
+.app-pages,
+.app-page,
+.app-page-sheets {
+  display: contents;
+}
+
 /* The sidebar's width, and where the content pane starts: overlays and toasts centre in the pane,
    so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen), or
    under onboarding, which covers it, the pane is the whole window. */

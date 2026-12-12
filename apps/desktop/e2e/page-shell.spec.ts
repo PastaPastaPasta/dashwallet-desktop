@@ -34,7 +34,7 @@ async function placement(page: Page, selector: string) {
   return page.locator(selector).first().evaluate((el) => {
     let scroller: Element | null = el.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    const area = (scroller ?? document.querySelector(".app-body > main")!) as HTMLElement;
+    const area = (scroller ?? document.querySelector(".app-pages main")!) as HTMLElement;
     const a = area.getBoundingClientRect();
     const b = el.getBoundingClientRect();
     const s = getComputedStyle(el);

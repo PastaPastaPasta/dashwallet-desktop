@@ -30,7 +30,7 @@ import { FoundUser } from "./FoundUser";
 import { MoreRecipient, type MoreRow } from "./MoreRecipients";
 import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
-import { HeldPlatformSend, PayFromPlatform } from "./PayFromPlatform";
+import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
@@ -52,6 +52,7 @@ import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
 import { useSendRouteQuote } from "../../api/queries";
 import type { SendRouteQuote } from "../../api/generated/types";
+import { NotKept } from "../../app/KeptPage";
 
 type PickedPayee = { payee: Payee; unverified: boolean };
 
@@ -456,6 +457,10 @@ export function Pay({
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
   const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
+  // The flow is shared with Transfer, which can take it over while Send is hidden: a send from
+  // Shielded under way (authorizing at its confirm, or past it) keeps Send from being kept (KeptPage),
+  // so the clearing above isn't missed.
+  const shieldedSending = sentKind === "send" && ((sentStep !== "form" && sentStep !== "confirm") || shieldedFlow.running);
   useEffect(() => {
     if (sentKind !== "send") return;
     if (sentStep === "running" || sentStep === "done") {
@@ -629,6 +634,8 @@ export function Pay({
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
+    // The payment is Swap's now: Send, kept, must not offer it again.
+    clearAll();
   };
 
   // A Shielded address has its balances first, as a Platform one: its amount and memo show only
@@ -661,6 +668,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
+      <NotKept when={sheets.inFlight || shieldedSending || platformSendMayLand(walletId)} />
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;
@@ -791,7 +799,7 @@ export function Pay({
             {amountUnderFrom && amountFields}
             {platformPay && (
               <section className="pay-section pay-amount-main">
-                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
+                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {routeSource && (

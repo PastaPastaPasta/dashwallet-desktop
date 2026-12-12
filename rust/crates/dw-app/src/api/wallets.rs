@@ -309,6 +309,13 @@ impl From<WalletLoadState> for WalletLoadStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TrezorAccount {
+    pub xpub: String,
+    pub first_address: String,
+}
+
 /// An account-level extended public key (IOS-111).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -451,6 +458,24 @@ commands! {
             .import_wallet(mnemonic, bip39_passphrase, options.into())
             .await?;
         Ok(id.to_string())
+    }
+
+    #[facade("NetworkSession::trezor_account")]
+    fn trezor_account(state) -> TrezorAccount {
+        let (xpub, first_address) = state.session().await?.trezor_account().await?;
+        Ok(TrezorAccount { xpub, first_address })
+    }
+
+    #[facade("NetworkSession::trezor_verify_address")]
+    fn trezor_verify_address(state, wallet_id: String, address: String) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.trezor_verify_address(id, address).await?)
+    }
+
+    #[facade("NetworkSession::trezor_sign_message")]
+    fn trezor_sign_message(state, wallet_id: String, address: String, message: String, grant_id: String) -> String {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.trezor_sign_message(id, address, message.into_bytes(), grant_id).await?)
     }
 
     /// Registers a watch-only wallet from a BIP44 account xpub (QT-114).
