@@ -148,6 +148,12 @@
   margin: 0;
 }
 
+/* A date field and a number field one height, so either can take the other's place. */
+[data-layout="compact"] .page-tools .repair-choices .form-field input {
+  box-sizing: border-box;
+  height: 48px;
+}
+
 /* The everyday repair is a full-width button; Reset chain data waits behind Advanced, in a sheet. */
 [data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions {
   flex-direction: column;
@@ -385,4 +391,10 @@
 /* Masternodes ▸ More: a menu floats over the page, as a dropdown's list does. */
 [data-layout="compact"] .page-masternodes .mg-menu {
   box-shadow: 0 8px 24px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 1px var(--dw-role-separator);
+}
+
+/* Repair ▸ Wallet start: the switch between a date and a block height is a small button, not a row. */
+[data-layout="compact"] .page-tools .repair-choices > [data-testid="repair-birth-by-height"] {
+  align-self: flex-start;
+  width: auto;
 }

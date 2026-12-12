@@ -79,7 +79,7 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
   await expect(keySheet.getByTestId("mn-key-secret-wif")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(keySheet.getByTestId("mn-key-secret-wif")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await keySheet.locator(".sheet-close").click();
   await expect(keySheet).toHaveCount(0);
   await sheet.getByTestId("mn-keys-role-operator").click();
   await sheet.getByTestId("mn-key-0-show").click();

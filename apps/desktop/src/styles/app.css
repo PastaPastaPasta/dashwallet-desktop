@@ -8550,6 +8550,11 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-caption1-size);
 }
 
+/* A field whose control is a SelectMenu: its label, control and help are boxes, a step apart. */
+.mg-field:has(> .select-menu) {
+  gap: var(--dw-space-s);
+}
+
 .mg-field-help {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-caption1-size);

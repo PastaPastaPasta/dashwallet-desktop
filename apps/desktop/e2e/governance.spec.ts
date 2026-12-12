@@ -41,7 +41,7 @@ for (const theme of THEMES) {
     const sheet = page.getByTestId("vote-sheet");
     await expect(sheet).toBeVisible();
     // The banned masternode is listed, disabled with its reason; the other two start checked.
-    await expect(sheet.getByTestId("vote-node-c3c3c3c3")).toContainText("PoSe banned");
+    await expect(sheet.getByTestId("vote-node-c3c3c3c3")).toContainText("Banned: can't vote");
     await expect(page.getByTestId("vote-privacy")).toBeVisible();
     await expect(page.getByTestId("vote-selection")).toHaveText("2 masternodes · weight 5 · no fee");
     await page.getByTestId("vote-outcome-yes").click();
