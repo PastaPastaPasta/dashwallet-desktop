@@ -223,6 +223,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 }
 
 const nav = typeof navigator === "undefined" ? undefined : navigator;
+let pasteQueue: Promise<unknown> = Promise.resolve();
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
 let bridge: DeviceBridge = fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))));
@@ -433,12 +434,26 @@ export const device = {
    * `false` where it can't show (the renderer's own button then reads the clipboard). */
   async placePaste(place: PastePlace | null): Promise<boolean> {
     if (!bridge.info.capabilities.pasteButton || !bridge.pasteButton) return false;
-    return bridge.pasteButton(place).catch(() => false);
+    const show = bridge.pasteButton;
+    // In the order asked: a removal never overtakes a placement, nor an old place a new one.
+    const run = pasteQueue.then(() => show(place)).catch(() => false);
+    pasteQueue = run;
+    return run;
   },
   /** Whether the clipboard holds text, without reading it; `null` where the shell can't tell. */
   async pasteHint(): Promise<boolean | null> {
     if (!bridge.pasteHint) return null;
     return bridge.pasteHint().catch(() => null);
+  },
+  /** The clipboard's text, trimmed: `""` when it holds none, `null` when it may not be read. */
+  async readClipboard(): Promise<string | null> {
+    if (!bridge.info.capabilities.pasteText && !bridge.info.capabilities.pasteButton) return null;
+    try {
+      const text = bridge.pasteText ? await bridge.pasteText() : await nav!.clipboard!.readText();
+      return text.trim();
+    } catch {
+      return null;
+    }
   },
   /** The clipboard's text, `null` when there is none or it may not be read. */
   async pasteText(): Promise<string | null> {

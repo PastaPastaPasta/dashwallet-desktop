@@ -7,7 +7,7 @@ import type { PasteMode, PastePlace } from "../api/generated/types";
 import { device } from "../app/device";
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type"> & {
-  /** The clipboard's text, trimmed; `null` when it held none or could not be read. */
+  /** The clipboard's text, trimmed: `""` when it held none, `null` when it could not be read. */
   onText(text: string | null): void;
   /** What the system button shows: its word, its icon, or both. */
   mode?: PasteMode;
@@ -16,7 +16,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste"
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
 let owner: symbol | null = null;
 
-/** `rgb()` / `rgba()` as `#rrggbbaa`; `undefined` for a transparent colour (the system's own then). */
+/** A computed CSS colour as eight hex digits with alpha (six when opaque); `undefined` for a transparent one (the system's own then). */
 export function cssHex(color: string): string | undefined {
   const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(color.trim());
   if (!m) return undefined;
@@ -26,17 +26,30 @@ export function cssHex(color: string): string | undefined {
   return `#${byte(+m[1])}${byte(+m[2])}${byte(+m[3])}${alpha < 1 ? byte(alpha * 255) : ""}`;
 }
 
-/** The button's box when it can be tapped: on screen, not under a sheet or the keyboard, not inert. */
-function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" | "width" | "height"> | null {
+/** The button's box in the web view's own coordinates (the visual viewport's: the page scrolled for the
+ * keyboard moves it) when it can be tapped: wholly on screen, not under a sheet or a header, not inert, not
+ * zoomed. */
+export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" | "width" | "height"> | null {
   if (!el.isConnected || el.disabled || el.closest("[inert]")) return null;
   const r = el.getBoundingClientRect();
   if (r.width === 0 || r.height === 0) return null;
   const view = window.visualViewport;
-  const bottom = view ? view.offsetTop + view.height : window.innerHeight;
-  if (r.top < 0 || r.left < 0 || r.bottom > bottom || r.right > window.innerWidth) return null;
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  if (!top || !el.contains(top)) return null;
-  return { x: r.left, y: r.top, width: r.width, height: r.height };
+  if (view && view.scale !== 1) return null;
+  const left = view?.offsetLeft ?? 0;
+  const top = view?.offsetTop ?? 0;
+  const width = view?.width ?? window.innerWidth;
+  const height = view?.height ?? window.innerHeight;
+  if (r.top < top || r.left < left || r.bottom > top + height || r.right > left + width) return null;
+  // Its centre and the middle of each edge are its own (a rounded corner hits its parent): nothing (a sheet, a
+  // sticky header) lies over any part of it.
+  const inset = 2;
+  const [midX, midY] = [r.left + r.width / 2, r.top + r.height / 2];
+  const points = [[midX, midY], [r.left + inset, midY], [r.right - inset, midY], [midX, r.top + inset], [midX, r.bottom - inset]];
+  for (const [x, y] of points) {
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || !el.contains(hit)) return null;
+  }
+  return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
 export function PasteButton({ onText, mode = "label", disabled, children, ...rest }: Props) {
@@ -57,9 +70,16 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
     const stop = b.onShellEvent((e) => {
       if (e.kind === "presence" && e.state === "front") hint();
     });
+    // A copy in the app, or one that arrives while it is in view (Universal Clipboard), offers Paste again.
+    document.addEventListener("copy", hint);
+    document.addEventListener("cut", hint);
+    window.addEventListener("focus", hint);
     return () => {
       live = false;
       void stop.then((f) => f());
+      document.removeEventListener("copy", hint);
+      document.removeEventListener("cut", hint);
+      window.removeEventListener("focus", hint);
     };
   }, [system, b]);
 
@@ -68,6 +88,8 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
     const me = Symbol("paste");
     let placed = "";
     let frame = 0;
+    // The system button could not show (before iOS 16): this button reads the clipboard itself from then on.
+    let unsupported = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
     // holds still (or for two seconds at most).
     let seen = "";
@@ -82,7 +104,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
         following++;
         frame = requestAnimationFrame(place);
       } else following = 0;
-      if (box === null) {
+      if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
         if (owner === me) owner = null;
         placed = "";
@@ -95,17 +117,21 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
       owner = me;
       placed = key;
       void device.placePaste(at).then((shown) => {
-        if (!shown && placed === key) placed = "";
+        if (shown || placed !== key) return;
+        placed = "";
+        unsupported = true;
+        if (owner === me) owner = null;
       });
     };
     const soon = () => {
       if (!frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
-      if (e.kind === "pasted" && owner === me) latest.current(e.text.trim() || null);
-      // The shell takes the button away when the app goes to the background: placed again in front.
+      if (e.kind === "pasted" && owner === me) latest.current(e.text.trim());
+      // The shell takes the button away when the app goes to the background (`away`, not `covered`): placed
+      // again in front.
       else if (e.kind === "presence") {
-        placed = "";
+        if (e.state === "away") placed = "";
         if (e.state === "front") soon();
       }
     });
@@ -142,7 +168,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
   }, [system, mode, off, b]);
 
   return (
-    <button {...rest} ref={ref} type="button" disabled={off} onClick={() => void device.pasteText().then((text) => latest.current(text))}>
+    <button {...rest} ref={ref} type="button" disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
       {children}
     </button>
   );

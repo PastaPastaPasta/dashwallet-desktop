@@ -236,7 +236,7 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
             className="dash-button dash-button-tintedBlue dash-button-small"
             data-testid="change-paste"
             disabled={!custom}
-            onText={(text) => text !== null && onChange({ ...advanced, changeAddress: text })}
+            onText={(text) => text && onChange({ ...advanced, changeAddress: text })}
           >
             {t("pay.coins.paste")}
           </PasteButton>

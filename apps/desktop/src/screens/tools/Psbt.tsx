@@ -59,7 +59,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   // A phone has no file manager: the PSBT comes from the clipboard and leaves through the share sheet.
   const { fileManager, pasteText, pasteButton, share } = device.info.capabilities;
   const paste = (text: string | null) => {
-    if (text === null) return;
+    if (!text) return;
     setPasted(text);
     void model.loadText(text);
   };

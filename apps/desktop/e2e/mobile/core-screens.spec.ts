@@ -261,6 +261,17 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   await expect(page.getByTestId("restore-continue")).toBeEnabled();
 });
 
+test("restore: Paste with an empty clipboard says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => "  ", writeText: async () => undefined }, configurable: true });
+  });
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-paste").tap();
+  await expect(page.getByTestId("restore-paste-empty")).toBeVisible();
+  await expect(page.getByTestId("restore-input")).toHaveValue("");
+});
+
 test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Security", async ({ page }) => {
   await openPhone(page);
   for (const go of [

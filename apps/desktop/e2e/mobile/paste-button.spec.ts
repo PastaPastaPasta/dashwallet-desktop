@@ -92,3 +92,12 @@ test("without the system button (Android), Paste reads the clipboard itself", as
   expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as { __dwPastePlaces?: unknown }).__dwPastePlaces)).toBeUndefined();
 });
+
+test("covered (not away), the system Paste stays placed, so a button gone meanwhile still takes it away", async ({ page }) => {
+  await openSend(page);
+  await over(page, "pay-paste");
+  await shell(page, { kind: "presence", state: "covered" });
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await expect(page.getByTestId("pay-paste")).toHaveCount(0);
+  await expect.poll(() => last(page)).toBeNull();
+});

@@ -45,7 +45,10 @@ export function ConnectAppSheet({
     void model.submit();
   };
   const paste = async (text: string | null) => {
-    const ok = await model.pasteClipboard(async () => text ?? "");
+    const ok = await model.pasteClipboard(async () => {
+      if (text === null) throw new Error("the clipboard could not be read");
+      return text;
+    });
     if (ok) inputRef.current?.focus();
   };
   const onDrop = (e: DragEvent<HTMLFormElement>) => {

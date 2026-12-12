@@ -239,7 +239,7 @@ export function RecipientField({
     }
   };
   const pasteIn = (pasted: string | null) => {
-    if (pasted === null) return;
+    if (!pasted) return;
     close();
     scanner.dismiss();
     if (/^(dash|pay):/i.test(pasted)) void scanner.codes([pasted]);

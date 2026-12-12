@@ -162,7 +162,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const live = state.kind === "live";
   const paste = (text: string | null) => {
     setProblem(null);
-    if (text === null) return setProblem(t("components.scanner.nothingToPaste"));
+    if (!text) return setProblem(t("components.scanner.nothingToPaste"));
     take.current([text]);
   };
   const image = async (picked: File | undefined) => {
