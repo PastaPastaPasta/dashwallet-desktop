@@ -26,7 +26,8 @@ test("IOS-074 accepts a request from the pane under a passphrase grant; the cont
   await expect(page.getByTestId("contacts-announcer")).toHaveText("heidi, Request received");
   await expect(page.getByTestId("contact-pay")).toHaveCount(0);
   await page.getByTestId("contact-accept").click();
-  await expect(page.getByTestId("contact-accept")).toHaveText("Accepting…");
+  await expect(page.getByTestId("contact-accept")).toHaveAttribute("data-phase", "accepting");
+  await expect(page.getByTestId("contact-accept")).toHaveAccessibleName("Accepting…");
   await expect(page.getByTestId("grant-sheet")).toContainText("authorize this Dash Platform operation");
   await authorize(page);
   await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
