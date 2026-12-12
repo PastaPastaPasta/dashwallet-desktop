@@ -1770,6 +1770,43 @@ fn identity_only_requires_explicit_wallet_funding_without_names_or_profile() {
 }
 
 #[test]
+fn identity_only_stops_before_funding_when_sync_discovers_an_identity() {
+    let fixture = fixture(false);
+    let lib = fixture.fake();
+    lib.ready.store(false, Ordering::SeqCst);
+    let grant = fixture.grant(COIN, 10 * COIN * 1000, Credential::None);
+    let draft = fixture
+        .engine
+        .block_on(registration::start(
+            &fixture.session,
+            fixture.wallet,
+            Arc::clone(&lib),
+            identity_only(),
+            grant,
+        ))
+        .unwrap()
+        .parse()
+        .unwrap();
+    eventually("the registration waits for sync", || {
+        fixture.status(&lib, draft).waiting == Some(RegistrationWait::Sync)
+    });
+    lib.w().identities.push((0, "restored-identity".into()));
+    lib.ready.store(true, Ordering::SeqCst);
+    fixture.settle(draft);
+
+    let row = fixture.row(draft);
+    assert_eq!(phase(&row), Phase::Draft);
+    assert_eq!(
+        row.error.as_deref(),
+        Some("invitation.already_has_identity")
+    );
+    assert!(!row.retryable);
+    assert_eq!(row.identity_index, None);
+    assert!(!fixture.status(&lib, draft).funds_committed);
+    assert_eq!(lib.counts(), (0, 0));
+}
+
+#[test]
 fn identity_only_resumes_after_creation_without_a_second_payment_or_name() {
     let f = fixture(false);
     let lib = f.fake();
