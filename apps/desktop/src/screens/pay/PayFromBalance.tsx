@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
+import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
@@ -291,6 +292,7 @@ export function BalancePaySheet({
   onRetry: () => void;
 }) {
   const t = useT();
+  const b = useBackend();
   const { amount, credit } = useMaskedAmounts(shown);
   const { step, outcome } = flow;
   // A prompt still open when the sheet goes (a lock) is cancelled: the flow is not left running.
@@ -298,7 +300,7 @@ export function BalancePaySheet({
   const close = () => onClose((step === "done" && outcome !== null && outcome.state !== "notSent") || step === "lost");
   const state = step === "lost" ? "pending" : outcome?.state;
   const text = state ? outcomeText(state, name) : null;
-  const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true) : null;
+  const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, shownSync(b)?.caughtUp !== true) : null;
   return (
     <>
       <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" closable={!flow.running && !retrying} onClose={close}>
