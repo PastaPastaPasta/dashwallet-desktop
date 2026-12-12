@@ -6,8 +6,9 @@
 use std::collections::HashSet;
 
 use platform_wallet::wallet::shielded::{
-    ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
-    ShieldedDirection as Direction, ShieldedNote,
+    ScanDeriveInput, ShieldedActivityEntry, ShieldedActivityKind as Kind,
+    ShieldedActivityStatus as Status, ShieldedDirection as Direction, ShieldedNote,
+    ShieldedOutgoingNote, compute_activity_id, derive_activity_from_scan_data,
 };
 
 use super::shielded_kept::{kept_withdrawal_rows, merge, read, sort_kept, to_keep, write};
@@ -129,6 +130,33 @@ fn scanned_receipt() -> ShieldedActivityEntry {
 
 fn ids(rows: &[ShieldedActivityEntry]) -> Vec<[u8; 32]> {
     rows.iter().map(|r| r.id).collect()
+}
+
+#[test]
+fn a_receipt_survives_a_restart_beside_a_kept_payment_in_the_same_scan() {
+    let incoming = note(9, 7_000, false);
+    let change = note(4, 3_000, false);
+    let own = vec![7; 43];
+    let input = ScanDeriveInput {
+        outgoing: vec![ShieldedOutgoingNote {
+            cmx: change.cmx,
+            recipient: own.clone(),
+            value: change.value,
+            memo: Vec::new(),
+            block_height: change.block_height,
+        }],
+        own_addresses: vec![own],
+        notes: vec![change, incoming.clone()],
+    };
+    let scan = derive_activity_from_scan_data(&input, &Default::default());
+    let rows = merge(scan.new_entries, recorded(), &HashSet::new());
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], recorded()[1]);
+    assert_eq!(rows[1], recorded()[0]);
+    assert_eq!(rows[2].kind, Kind::Received);
+    assert_eq!(rows[2].id, compute_activity_id(&[incoming.cmx]));
+    assert_eq!(rows[2].amount, incoming.value);
+    assert_eq!(rows[2].created_at_ms, 0);
 }
 
 #[test]
