@@ -572,11 +572,11 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onEdit={() => model.passphraseEdited()}
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
-        <p className="onboarding-note">{PassphraseText.warning}</p>
+        <p className="onboarding-note">{model.flow === "hardware" ? t("onboarding.hardware.recovery") : PassphraseText.warning}</p>
       </NewPassphraseForm>
       <details className="onboarding-advanced">
         <summary>{t("onboarding.advanced")}</summary>
-        <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
+        <p className="onboarding-note">{t(model.flow === "hardware" ? "onboarding.hardware.noPassphrase" : "onboarding.passphrase.noPassphrase")}</p>
         <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
           {t("onboarding.passphrase.skip")}
         </DashButton>

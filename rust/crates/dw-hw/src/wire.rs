@@ -9,6 +9,7 @@ use crate::{Error, Result, proto};
 pub(crate) trait Link {
     fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()>;
     fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]>;
+    fn begin_cancel(&mut self) {}
 }
 
 pub(crate) struct Usb<'scope> {
@@ -41,6 +42,10 @@ impl<'scope> Usb<'scope> {
 }
 
 impl Link for Usb<'_> {
+    fn begin_cancel(&mut self) {
+        self.cancelled = &|| false;
+    }
+
     fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()> {
         let transfer = self
             .writer
@@ -86,7 +91,7 @@ impl<LinkType: Link> Wire<LinkType> {
     pub fn new(link: LinkType) -> Self {
         Self {
             link,
-            deadline: Instant::now() + Duration::from_secs(180),
+            deadline: Instant::now() + Duration::from_secs(15 * 60),
             buttons: 0,
         }
     }
@@ -118,7 +123,9 @@ impl<LinkType: Link> Wire<LinkType> {
     }
 
     fn read(&mut self) -> Result<(u16, Vec<u8>)> {
-        let first = self.link.receive(self.remaining()?)?;
+        let first = self
+            .link
+            .receive(self.remaining()?.min(Duration::from_secs(180)))?;
         if &first[..3] != b"?##" {
             return Err(Error::Protocol);
         }
@@ -174,9 +181,15 @@ impl<LinkType: Link> Wire<LinkType> {
     }
 
     pub fn cancel(&mut self) {
-        self.deadline = Instant::now() + Duration::from_millis(250);
-        let _ = self.write(20, proto::Empty {});
-        let _ = self.read();
+        self.link.begin_cancel();
+        self.deadline = Instant::now() + Duration::from_secs(1);
+        if self.write(20, proto::Empty {}).is_ok() {
+            while let Ok((kind, _)) = self.read() {
+                if matches!(kind, 2 | 3) {
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -197,6 +210,16 @@ mod tests {
         fn receive(&mut self, _: Duration) -> Result<[u8; 64]> {
             self.0.pop_front().ok_or(Error::Transport)
         }
+    }
+
+    #[test]
+    fn cancellation_drains_the_reply_even_with_an_in_flight_prompt() {
+        let mut wire = Wire::new(Loopback::default());
+        wire.write(26, proto::Empty {}).unwrap();
+        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.cancel();
+        assert_eq!(wire.read().unwrap(), (20, vec![]));
+        assert!(wire.link.0.is_empty());
     }
 
     #[test]

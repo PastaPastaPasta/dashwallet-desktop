@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use dashcore::{Address, Network, PublicKey};
@@ -28,7 +28,7 @@ pub enum Error {
     Usb,
     #[error("The Trezor disconnected or timed out. Reconnect it and try again.")]
     Transport,
-    #[error("Use a backed-up Model T with current universal firmware and strict safety checks.")]
+    #[error("Use a backed-up Model T with universal firmware 2.9–2.13 and strict safety checks.")]
     Firmware,
     #[error("The Trezor declined the request. Check the device and Dash support.")]
     Refused,
@@ -183,7 +183,11 @@ fn usb<'scope, Value>(
     action: impl FnOnce(&mut Wire<Usb<'scope>>, &ExtendedPubKey) -> Result<Value>,
 ) -> Result<Value> {
     static ACTIVE: Mutex<()> = Mutex::new(());
-    let _guard = ACTIVE.try_lock().map_err(|_| Error::Busy)?;
+    let _guard = match ACTIVE.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(error)) => error.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err(Error::Busy),
+    };
     coin(network)?;
     session(Usb::open(cancelled)?, network, expected, action)
 }

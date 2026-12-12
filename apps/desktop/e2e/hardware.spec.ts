@@ -18,6 +18,9 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.world.wallets.length)).toBe(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("hardware-confirm").click();
+    await expect(page.getByText("Never enter its recovery words", { exact: false })).toBeVisible();
+    await page.getByText("Advanced options").click();
+    await expect(page.getByText("Spending still requires your Trezor.", { exact: false })).toBeVisible();
     await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-submit").click();
