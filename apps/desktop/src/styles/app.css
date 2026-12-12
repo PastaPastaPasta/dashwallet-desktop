@@ -2910,6 +2910,10 @@ select.verbatim,
   stroke-linejoin: round;
 }
 
+[dir="rtl"] .details-sheet-row-chevron {
+  transform: scaleX(-1);
+}
+
 .details-sheet-body {
   display: flex;
   flex-direction: column;

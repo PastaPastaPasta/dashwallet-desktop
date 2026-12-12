@@ -102,7 +102,7 @@ export function DetailsPanel({ summary, children, testId }: { summary: ReactNode
       <button ref={toggle} type="button" id={`${id}-toggle`} className="disclosure-toggle" aria-expanded={open} aria-controls={`${id}-panel`} data-testid={testId && `${testId}-toggle`} onClick={() => setOpen(!open)}>
         {summary}
       </button>
-      <div ref={panel} id={`${id}-panel`} className="details-panel" role="region" aria-labelledby={`${id}-toggle`} data-open={open || undefined} inert={!open} style={roomStyle(fit.room)} data-testid={testId && `${testId}-panel`}>
+      <div ref={panel} id={`${id}-panel`} className="details-panel" role="region" aria-labelledby={`${id}-toggle`} tabIndex={0} data-open={open || undefined} inert={!open} style={roomStyle(fit.room)} data-testid={testId && `${testId}-panel`}>
         <div ref={content} className="details-panel-content">{children}</div>
       </div>
     </div>
@@ -175,12 +175,14 @@ export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (du
   return phone ? <PhoneFeeLine line={line} duffs={duffs} short={phone} testId={testId} /> : <WindowFeeLine line={line} duffs={duffs} testId={testId} />;
 }
 
-/** A phone's figure for `duffs` of `bound`: short, with "≈" where it is an estimate or drops digits; a limit
- * exactly, as its label says "up to". */
-export function phoneFigure(duffs: number, bound: FeeBound, short: PhoneAmount, exact: (duffs: number) => string, approx: (amount: string) => string): string {
+/** A phone's figure for `duffs` of `bound`, never less than what leaves: short where that keeps every digit
+ * ("≈" before an estimate); an estimate whose exact figure is a tap away (`reachable`) short and with "≈";
+ * else exact. A limit is always exact, as its label says "up to". */
+export function phoneFigure(duffs: number, bound: FeeBound, short: PhoneAmount, exact: (duffs: number) => string, approx: (amount: string) => string, reachable = false): string {
   if (bound === "atMost") return exact(duffs);
   const s = short(duffs);
-  return bound === "about" || !s.exact ? approx(s.text) : s.text;
+  if (s.exact) return bound === "about" ? approx(s.text) : s.text;
+  return bound === "about" && reachable ? approx(s.text) : exact(duffs);
 }
 
 /** Every fee of `line` exactly, and their total: a phone's Fees sheet, and its result's Details. */
@@ -212,7 +214,7 @@ function PhoneFeeLine({ line, duffs, short, testId }: { line: FeeLineData; duffs
   const bound = line.bound ?? "exact";
   const many = line.parts.length > 1;
   const label = bound === "atMost" ? line.label : many ? t("transfer.review.rows.fees.exact") : t("transfer.review.rows.fee");
-  const value = phoneFigure(Number(line.total), bound, short, duffs, (amount) => t("transfer.review.approx", { amount }));
+  const value = phoneFigure(Number(line.total), bound, short, duffs, (amount) => t("transfer.review.approx", { amount }), many);
   return (
     <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`} data-phone="">
       <dt className="detail-label">{label}</dt>

@@ -1,5 +1,5 @@
-// A phone's short amount, for figures a sheet repeats in full a tap away: `Display.brief` with the unit,
-// and whether it dropped digits. `null` in a window, which shows every amount exactly.
+// A phone's short amount: `Display.brief` with the unit, and whether it dropped digits, so a caller shows
+// the exact figure where the short one would say less. `null` in a window, which shows every amount exactly.
 
 import { useContext, useMemo } from "react";
 import { LaunchContext } from "../app/launch";
@@ -17,7 +17,8 @@ export function usePhoneAmount(): PhoneAmount | null {
   const discreet = useUi((s) => s.discreet);
   return useMemo(() => {
     if (!compact || !network) return null;
-    const shown = display({ unit, decimalDigits }, network, true);
+    // The device's own rules, as the callers' figures: a narrow window shortens nothing.
+    const shown = display({ unit, decimalDigits }, network);
     return (duffs: number) => {
       if (discreet) return { text: shown.masked(), exact: true };
       const short = shown.brief(duffs);

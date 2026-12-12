@@ -87,7 +87,8 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
   const fees = page.getByTestId("shielded-quote-fees");
   await expect(fees.locator(".detail-label")).toHaveText("Fees");
   await expect(page.getByTestId("shielded-quote-fees-total")).toHaveText(/^≈ 0\.\d{1,4} tDASH$/);
-  await expect(page.getByTestId("shielded-quote-total")).toHaveText(/^≈ 0\.\d{2,4} tDASH$/);
+  // What leaves, exactly: a short figure would say less.
+  await expect(page.getByTestId("shielded-quote-total")).toHaveText(/^0\.\d{8} tDASH$/);
   await expect(page.getByTestId("shielded-quote-receive")).toHaveText("0.50 tDASH");
   // One line: every piece of the row on the same top.
   expect(new Set(await fees.locator(".detail-label, bdi").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top / 8))))).toHaveProperty("size", 1);
