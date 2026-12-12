@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftRs
 import Tauri
 import UIKit
@@ -31,6 +32,10 @@ struct ThemeArgs: Decodable {
 
 struct SecureArgs: Decodable {
   var on: Bool
+}
+
+struct OpenInAppArgs: Decodable {
+  var url: String
 }
 
 struct ShareArgs: Decodable {
@@ -581,6 +586,30 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
         invoke.resolve(["outcome": completed ? "shared" : "cancelled"])
       }
       root.present(sheet, animated: true)
+    }
+  }
+
+  /// A provider's page (Buy Dash) in Safari's in-app browser over the app: Done comes back to the
+  /// same screen. The app stays active under it, so it is neither "covered" nor "away".
+  @objc public func openInApp(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(OpenInAppArgs.self)
+    guard let url = URL(string: args.url), url.scheme?.lowercased() == "https" else {
+      invoke.reject("not an https link")
+      return
+    }
+    DispatchQueue.main.async {
+      guard var root = self.window()?.rootViewController else {
+        invoke.reject("no window")
+        return
+      }
+      while let top = root.presentedViewController { root = top }
+      let conf = SFSafariViewController.Configuration()
+      conf.entersReaderIfAvailable = false
+      let safari = SFSafariViewController(url: url, configuration: conf)
+      // The app's accent (--dw-role-accent), in light and dark.
+      safari.preferredControlTintColor = UIColor(red: 0, green: 0x6f / 255, blue: 0xc3 / 255, alpha: 1)
+      safari.dismissButtonStyle = .done
+      root.present(safari, animated: true) { invoke.resolve() }
     }
   }
 
