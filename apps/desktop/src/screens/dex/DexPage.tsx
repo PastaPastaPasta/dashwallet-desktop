@@ -292,6 +292,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
   const [prefillBanner, setPrefillBanner] = useState<DexPrefill | null>(null);
+  // Each hand-off from Pay starts Sell over: a kept Review must not pay the quote it pinned before.
+  const [handoffs, setHandoffs] = useState(0);
 
   const [buyAssetId, setBuyAssetId] = useState("BTC.BTC");
   const [buyAmount, setBuyAmount] = useState("");
@@ -328,6 +330,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
     setSellAddress(dexPrefill.address);
     setPrefillBanner(dexPrefill);
+    setHandoffs((n) => n + 1);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
   }, [dexPrefill, catalog.isLoading, assets, mode.kind, depositPending, unsettled, t]);
@@ -447,6 +450,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   if (mode.kind === "sell") {
     return (
       <SellFlow
+        key={handoffs}
         wallet={wallet}
         network={network}
         assets={assets}

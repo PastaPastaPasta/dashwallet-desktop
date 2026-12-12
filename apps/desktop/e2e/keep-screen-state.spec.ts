@@ -123,8 +123,11 @@ for (const answer of ["sent", "unknown"] as const)
     await expect(page.getByTestId("pay-amount")).toHaveValue("");
   });
 
-test("a send from Shielded that settles while Send is hidden, and Transfer takes the flow, is not offered again", async ({ page }) => {
+// "unknown" is toasted and drops the flow back to its form at once, so Transfer really takes it over.
+for (const answer of ["sent", "unknown"] as const)
+test(`a send from Shielded that settles (${answer}) while Send is hidden, Transfer opened meanwhile, is not offered again`, async ({ page }) => {
   await open(page);
+  if (answer === "unknown") await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
   const shieldedTo = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(shieldedTo);
@@ -144,4 +147,24 @@ test("a send from Shielded that settles while Send is hidden, and Transfer takes
   await page.getByTestId("sidebar-pay").click();
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("a hand-off from Send to a Swap left on Review starts Sell over with the new address and amount", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
+  await page.getByTestId("sidebar-pay").click();
+  const handedOff = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+  await page.getByTestId("pay-address").fill(handedOff);
+  await page.getByTestId("pay-amount").fill("0.5");
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-prefill-banner")).toBeVisible();
+  await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText(handedOff);
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.5 DASH");
 });
