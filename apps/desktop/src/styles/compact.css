@@ -41,6 +41,12 @@
   display: none;
 }
 
+/* No double-tap zoom anywhere, the page's root included (a phone app also fixes its viewport's
+   scale: app/device.ts). */
+[data-layout="compact"]:root {
+  touch-action: manipulation;
+}
+
 [data-layout="compact"] body {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
@@ -58,8 +64,8 @@
   -webkit-touch-callout: default;
 }
 
-/* Fields at 16 px or more: a smaller font makes iOS zoom the page on focus, and pinch zoom stays
-   allowed (index.html), so nothing else stops it. The floor outranks the regular layout's own field
+/* Fields at 16 px or more: a smaller font makes iOS zoom the page on focus (a narrow window in a
+   browser has no fixed scale to stop it). The floor outranks the regular layout's own field
    sizes (a 13 px mono field, the console's 15 px); a phone rule that styles a field larger (an
    amount) is more specific and keeps its size. */
 [data-layout="compact"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {

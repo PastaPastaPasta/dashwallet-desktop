@@ -33,9 +33,10 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("wc-proposal-url")).toHaveText("https://testnet-dapp.fixture.invalid");
     await expect(page.getByTestId("wc-proposal-verify")).toHaveText("Domain not verified");
     await expect(page.getByTestId("wc-proposal-unverified-note")).toBeVisible();
-    await expect(page.getByTestId("wc-proposal-chains")).toContainText("dashevo:dash-testnet-51");
-    await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_getIdentities");
-    await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_appConnect");
+    await expect(page.getByTestId("wc-proposal-chains").locator('[title="dashevo:dash-testnet-51"]')).toHaveCount(1);
+    await expect(page.getByTestId("wc-proposal-methods").locator('[title="dashevo_getIdentities"]')).toHaveCount(1);
+    await expect(page.getByTestId("wc-proposal-methods").locator('[title="dashevo_appConnect"]')).toHaveCount(1);
+    await expect(page.getByTestId("wc-proposal-methods")).not.toContainText("dashevo_");
 
     // Approve -> session appears in active sessions list.
     await page.getByTestId("wc-proposal-approve").click();

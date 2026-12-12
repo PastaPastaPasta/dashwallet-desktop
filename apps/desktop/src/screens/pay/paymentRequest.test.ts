@@ -8,6 +8,7 @@ import { BackendContext, keys } from "../../api/queries";
 import { useDisplay } from "../../format/display";
 import { flatten } from "../../i18n/core";
 import { en } from "../../i18n/en";
+import { AddressLine } from "../../components/AddressLine";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { confirmedOf, failureText as sendFailureText, type Sending } from "./model";
 import { ackNote, countdown, expiryText, failureText, paymentRequestRefused, requestErrorText, requestLive, secondsLeft, type RequestFacts } from "./paymentRequest";
@@ -225,8 +226,9 @@ describe("payment request confirm sheet", () => {
       expect(t).toContain("Example Shop Ltd");
       expect(t).toContain("Order A-1042");
       expect(t).toContain("in 15:00");
-      expect(html).toContain(`<span class="address-full">${A}</span>`);
-      expect(html).toContain(`<span class="address-full">${B}</span>`);
+      const line = (address: string) => renderToStaticMarkup(createElement(AddressLine, { address }));
+      expect(html).toContain(`<span class="address-full">${line(A)}</span>`);
+      expect(html).toContain(`<span class="address-full">${line(B)}</span>`);
       expect(html).not.toContain('data-testid="pay-confirm-unsigned"');
       expect(html).not.toContain('data-testid="pay-confirm-request-expired"');
     } finally {

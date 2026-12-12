@@ -59,20 +59,20 @@ const STATES: Record<string, State> = {
     },
   },
   "page-mixing-details": {
-    roots: ["page-coinJoin"],
+    roots: ["page-coinJoin", "coinjoin-details"],
     open: async (page, theme, lang) => {
       await openCoinJoin(page, "coinjoin-mixing", theme, lang);
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "mixing");
-      await page.getByTestId("coinjoin-details").locator("summary").click();
+      await page.getByTestId("coinjoin-details-open").click();
       await expect(page.getByTestId("coinjoin-sessions").locator("tbody tr")).toHaveCount(1);
     },
   },
   "page-empty": {
-    roots: ["page-coinJoin"],
+    roots: ["page-coinJoin", "coinjoin-details"],
     open: async (page, theme, lang) => {
       await openCoinJoin(page, "empty", theme, lang);
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "tooLittle");
-      await page.getByTestId("coinjoin-details").locator("summary").click();
+      await page.getByTestId("coinjoin-details-open").click();
       await expect(page.getByTestId("coinjoin-sessions")).toBeVisible();
     },
   },
@@ -321,7 +321,7 @@ async function lefts(page: Page, root: string | Locator, re: RegExp): Promise<[n
 test.describe("numbers keep their order under ar-XB", () => {
   async function openDetails(page: Page) {
     await openCoinJoin(page, "coinjoin-mixing", "light", "ar-XB");
-    await page.getByTestId("coinjoin-details").locator("summary").click();
+    await page.getByTestId("coinjoin-details-open").click();
   }
 
   test("the session details' amount comes before its unit", async ({ page }) => {

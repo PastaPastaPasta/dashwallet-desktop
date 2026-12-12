@@ -26,7 +26,6 @@ import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
-import { useQuietPools } from "../format/quietPools";
 import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
@@ -186,18 +185,13 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
               title={t("receive.dash.title")}
               text={uri.data ?? shown.address}
               primary
-              fallback={
-                <CopyDashButton variant="filledBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
-                  {t("receive.dash.copyLink")}
-                </CopyDashButton>
-              }
             />
           </div>
         </>
       ) : (
         <>
           <p className="address-full" data-testid="receive-address">
-            {shown.address}
+            <AddressLine address={shown.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-address" text={shown.address}>
@@ -339,18 +333,13 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
               title={t("receive.platform.title")}
               text={address.data.address}
               primary
-              fallback={
-                <CopyDashButton variant="filledBlue" data-testid="platform-receive-copy-primary" text={address.data.address}>
-                  {t("receive.copyAddress")}
-                </CopyDashButton>
-              }
             />
           </div>
         </>
       ) : (
         <>
           <p className="address-full" data-testid="platform-receive-address">
-            {address.data.address}
+            <AddressLine address={address.data.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="platform-receive-copy" text={address.data.address}>
@@ -406,6 +395,12 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
     enabled: checked !== "",
     staleTime: Infinity,
   });
+  // While a typed amount is still being read, its other currency keeps the last one read (never a
+  // flash of zero between keys).
+  const lastDuffs = useRef<number | null | undefined>(undefined);
+  if (amt === "") lastDuffs.current = undefined;
+  else if (checked === amt && !parsed.isPending) lastDuffs.current = parsed.data;
+  const readDuffs = amt === "" ? undefined : checked === amt && !parsed.isPending ? parsed.data : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
   const amountError =
@@ -474,7 +469,7 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
           />
           <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
         </span>
-        <FiatSecondary entry={fiat} duffs={checked !== "" ? parsed.data : undefined} testId="request-amount-other" />
+        <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
         {amountError && (
           <span id={`${id}-amount-error`} className="field-error">
             {amountError}
@@ -546,10 +541,10 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       </CompactOnly>
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
-          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />
+          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} line />
         </DetailRow>
         <DetailRow label={t("receive.sheet.address")} testId="request-address">
-          <CopyValue value={request.address} action={t("receive.copyAddress")} />
+          <CopyValue value={request.address} action={t("receive.copyAddress")} line />
         </DetailRow>
         {request.amount !== null && (
           <DetailRow label={t("receive.sheet.amount")} testId="request-amount-value">
@@ -734,20 +729,18 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
   );
 }
 
+const RECEIVE_KINDS = ["dash", "shielded", "platform"] as const;
+
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<"dash" | "platform" | "shielded">("dash");
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
-  // A phone leaves out Platform while it holds nothing and the wallet has no identity (quietPools.ts).
-  const quiet = useQuietPools(walletId);
-  const kinds = (["dash", "platform", "shielded"] as const).filter((p) => p === "dash" || p === pool || !quiet[p]);
-  // One kind (a phone whose wallet uses only Dash) is the page itself: no choice to show. A phone
-  // waits for the reads that decide it, so the switch never shows and then goes.
-  const selector = kinds.length < 2 || !quiet.settled ? null : (
+  // Every kind is always offered, on a phone too: an empty balance is no reason to hide the way to fill it.
+  const selector = (
     <div className="segmented receive-selector" role="group" aria-label={t("receive.selector.label")}>
-      {kinds.map((p) => (
+      {RECEIVE_KINDS.map((p) => (
         <button
           type="button"
           key={p}
@@ -783,11 +776,6 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
             title={t("receive.shielded.title")}
             text={shieldedAddress}
             primary
-            fallback={
-              <CopyDashButton variant="filledBlue" data-testid="shielded-receive-copy-primary" text={shieldedAddress}>
-                {t("receive.copyAddress")}
-              </CopyDashButton>
-            }
           />
         </div>
         <div className="receive-shielded-rest">{shieldedContent.after}</div>

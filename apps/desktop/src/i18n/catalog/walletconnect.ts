@@ -44,9 +44,7 @@ export const walletconnect = {
   noMethods: "Read-only (no methods)",
   proposal: {
     title: "Connection request",
-    descriptionFallback: "This app wants to connect to your testnet wallet.",
     urlLabel: "Website",
-    iconLabel: "Icon URL",
     verifyLabel: "Verification",
     chains: "Networks",
     methods: "It asks to",

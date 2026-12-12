@@ -189,7 +189,8 @@ select.verbatim,
 .tool-field.verbatim,
 .search-field input.verbatim,
 .mg-field input.verbatim,
-.mg-field select.verbatim {
+.mg-field select.verbatim,
+.select-menu.verbatim :is(.select-trigger-value, .dropdown-option) {
   font-variant-ligatures: no-contextual;
 }
 
@@ -1658,6 +1659,12 @@ select.verbatim,
   color: var(--dw-c-button-filled-blue-content-disabled);
 }
 
+/* Send in its first moment (ConfirmSheet's ARM_MS): it takes no press yet but looks ready. */
+[data-testid="pay-confirm-send"].dash-button.dash-button-filledBlue[data-arming]:disabled:not(.dash-button-plainBlue) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
 .dash-button-tintedBlue {
   background: var(--dw-c-button-tinted-blue-background);
   /* As plainBlue: blue text takes the AA link colour (UX-SPEC §2.1a). */
@@ -2444,13 +2451,33 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* The one busy mark: a ring whose colour runs from nothing to full round the circle, with a round
+   head. Its size is the box; `--spinner-stroke` is the ring's width. */
 .spinner {
+  --spinner-stroke: 2px;
+  --spinner-color: var(--dw-role-text-link);
+  --spinner-ring: radial-gradient(farthest-side, transparent calc(100% - var(--spinner-stroke) - 0.5px), var(--spinner-color) calc(100% - var(--spinner-stroke)));
+  position: relative;
+  display: inline-block;
+  flex: none;
   width: var(--dw-space-l);
   height: var(--dw-space-l);
-  border: 2px solid var(--dw-role-progress-track);
-  border-top-color: var(--dw-role-accent);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  background: conic-gradient(from 0deg, transparent 8%, var(--spinner-color) 96%);
+  -webkit-mask: var(--spinner-ring);
+  mask: var(--spinner-ring);
+  animation: spin 0.9s linear infinite;
+}
+
+.spinner::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(50% - var(--spinner-stroke) / 2);
+  width: var(--spinner-stroke);
+  height: var(--spinner-stroke);
+  border-radius: 50%;
+  background: var(--spinner-color);
 }
 
 @keyframes spin {
@@ -2853,6 +2880,42 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+/* Details that open as their own sheet (components/DetailsSheet.tsx): a row with a chevron. */
+.details-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  padding: var(--dw-space-m) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.details-sheet-row-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.details-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
 .io-list {
   margin: 0;
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
@@ -3041,6 +3104,69 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+/* An address, a txid or a link on one line (components/AddressLine.tsx), in a window as on a phone:
+   whole when it fits, else its middle elided; its text (and what it copies) is always the whole. */
+.address-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  /* A whole number of characters wide (and a hair, for rounding), so the ellipsis ends flush against the tail. */
+  max-width: calc(round(down, 100%, 1ch) + 0.5px);
+  vertical-align: top;
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address-line-tail {
+  flex: none;
+}
+
+.address-full:has(> .address-line),
+.copy-value.copy-value-line {
+  display: flex;
+  min-width: 0;
+}
+
+/* A saved address among Send's suggestions: its name over the address, one line each. */
+.pay-saved-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pay-saved-text > .address-line {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.copy-value.copy-value-line > .address-line {
+  flex: 0 1 auto;
+}
+
+:is([data-testid="receive-address"], [data-testid="platform-receive-address"]):has(> .address-line),
+.withdraw-to > .copy-value.copy-value-line {
+  justify-content: center;
+}
+
+/* An address line never sizes its block past the card: it is elided instead. */
+:is(.address-full, .withdraw-to):has(.address-line) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.copy-value.copy-value-line {
+  max-width: 100%;
 }
 
 /* ------------------------------------------------------------------ pay (§4.7) */
@@ -3298,6 +3424,65 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+/* Coin control's choices keep their room: "Selected coins" carries its count and Choose coins on its
+   own row (out of sight until chosen), and the fee's and the change's fields are always in place,
+   off until their choice is made, the rate's problem in a line kept for it. */
+.coin-choice-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  min-height: 32px;
+}
+
+.coin-choice-chosen {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.coin-choice-chosen[data-hidden] {
+  visibility: hidden;
+}
+
+.field-error-slot {
+  min-height: calc(2 * var(--dw-type-footnote-line));
+}
+
+.fee-fields-detail:has(:disabled),
+.change-choice-field:has(input:disabled) {
+  opacity: 0.55;
+}
+
+.change-choice-field {
+  flex-direction: row;
+  align-items: center;
+}
+
+.change-choice-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coins-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.fee-sheet-line {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  min-height: var(--dw-type-footnote-line);
+  text-align: center;
+}
+
 .pay-footer {
   display: flex;
   align-items: center;
@@ -3511,10 +3696,19 @@ select.verbatim,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* A balance is one line in any engine: it shrinks a little to fit its card rather than wrap, so a
+   card's height never depends on its balance (or on one still unread). */
+.pay-from-row {
+  container: pay-from-card / inline-size;
+}
+
 .pay-from-balance {
   grid-column: 2;
+  overflow: hidden;
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
+  font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.595)));
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
@@ -6743,7 +6937,22 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
-.transfer-end-menu .dropdown-option-body {
+.transfer-end-menu .dropdown-option-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+}
+
+.dropdown-option[aria-disabled="true"] .dropdown-option-icon {
+  opacity: 0.5;
+}
+
+.dropdown-option-body {
   gap: var(--dw-space-xxs);
 }
 
@@ -7308,30 +7517,20 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-/* Session details: a folded section of the card, hairlines across the card's width above and below
-   it (as Pay's are), its label, rows and table on the edge of the card's other rows. */
-.coinjoin-more > .coinjoin-details {
-  align-self: stretch;
-  margin-inline: calc(-1 * var(--dw-layout-card-padding));
-  padding-inline: var(--dw-layout-card-padding);
-  border-block: 1px solid var(--dw-role-separator);
-  border-radius: 0;
+.coinjoin-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
 }
 
-.coinjoin-more > .coinjoin-details > summary {
+/* Session details' sheet: its rows and table on the sheet's own edges; the table's cells wrap
+   rather than scroll. */
+.coinjoin-details .coinjoin-details-list,
+.coinjoin-details .coinjoin-sessions {
   padding-inline: 0;
 }
 
-.coinjoin-more .coinjoin-details-list {
-  padding-inline: 0;
-}
-
-/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
-.coinjoin-more .coinjoin-sessions {
-  padding-inline: 0;
-}
-
-.coinjoin-more .coinjoin-sessions :is(th, td) {
+.coinjoin-details .coinjoin-sessions :is(th, td) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -7382,10 +7581,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-}
-
-.coinjoin-details {
-  margin-bottom: var(--dw-space-l);
 }
 
 .coinjoin-details-list {
@@ -8605,7 +8800,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-field input,
-.mg-field select {
+.mg-field select,
+.mg-field .select-trigger {
   padding: var(--dw-space-s) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-text-field);
@@ -8619,6 +8815,11 @@ details[open]:not(.row-menu) > summary::before,
 .mg-field input.mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-caption1-size);
+}
+
+/* A field whose control is a SelectMenu: its label, control and help are boxes, a step apart. */
+.mg-field:has(> .select-menu) {
+  gap: var(--dw-space-s);
 }
 
 .mg-field-help {
@@ -8783,11 +8984,18 @@ details[open]:not(.row-menu) > summary::before,
   grid-template-columns: 20px minmax(0, 1fr) 64px 160px;
 }
 
-/* The masternode list's height line keeps its place while its read is out, failed or unsynced:
- * nothing below it moves when the read answers. */
-.mg-list-height {
-  min-height: var(--dw-type-footnote-line);
-  margin-bottom: var(--dw-space-s);
+/* A phone's keypad keys, the amount keypad's and the PIN pad's: one look per OS, here only. Both
+   are flat, as the OS keypads are (iOS: borderless digits; Android: plain digits on the sheet),
+   with a press that tints the key; Android's press is a full round tint. */
+:root {
+  --keypad-key-radius: var(--dw-radius-standard);
+  --keypad-key-size: 28px;
+  --keypad-key-pressed: var(--dw-role-neutral-tint);
+}
+
+[data-os="android"] {
+  --keypad-key-radius: var(--dw-radius-capsule);
+  --keypad-key-size: var(--dw-type-title2-size);
 }
 
 /* A dropdown (components/Dropdown.tsx): its list drawn over what is under the trigger, never
@@ -8898,10 +9106,53 @@ details[open]:not(.row-menu) > summary::before,
   display: none;
 }
 
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field with the chosen value and the
+   dropdown's mark. */
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-xs);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: start;
+  cursor: default;
+}
+
+.select-trigger:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+.select-trigger[aria-invalid="true"] {
+  border-color: var(--dw-role-danger);
+}
+
+.select-trigger-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select .select-trigger {
+  width: auto;
+}
+
 /* A "More" button's menu (mg-00.css's .mg-menu, with real menu items). */
 .mg-menu-anchor {
   position: relative;
   display: inline-flex;
+  min-width: auto;
 }
 
 .mg-menu {
@@ -9435,12 +9686,6 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-footnote-weight);
 }
 
-.mg-json {
-  margin: var(--dw-space-s) 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 .mg-create-credential {
   max-width: 320px;
 }
@@ -9568,29 +9813,6 @@ details[open]:not(.row-menu) > summary::before,
 .mg-empty p {
   max-width: 520px;
   margin: 0;
-  color: var(--dw-role-text-secondary);
-}
-
-.mg-empty-points {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--dw-space-l);
-  max-width: 680px;
-  margin: var(--dw-space-s) 0;
-  padding: 0;
-  list-style: none;
-  text-align: left;
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-.mg-empty-points strong {
-  display: block;
-  margin-bottom: var(--dw-space-xxxs);
-  font-weight: var(--dw-type-footnote-medium-weight);
-}
-
-.mg-empty-points span {
   color: var(--dw-role-text-secondary);
 }
 

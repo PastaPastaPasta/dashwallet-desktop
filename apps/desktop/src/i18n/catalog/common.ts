@@ -8,6 +8,8 @@ export const common = {
   /** A phone's row that opens what a screen keeps out of its default view (an ID, dates). */
   details: "Details",
   save: "Save",
+  /** A page still loading its code: said to screen readers only (components/PageSkeleton.tsx). */
+  loading: "Loading…",
   /** The ⓘ beside a sentence that opens who sees what (InfoTip): its label and its sheet's title. */
   privacy: "Privacy",
   /** "a, b and c": the last two items of a list. */

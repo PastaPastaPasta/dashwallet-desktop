@@ -23,8 +23,8 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   );
   await expect(page.getByTestId("connect-app-id")).toHaveText(APP_ID);
   await expect(page.getByTestId("connect-returns-to")).toHaveText("Returns you to yappr.example");
-  await expect(page.getByTestId("connect-identity")).toHaveValue(/.+/);
-  await expect(page.getByTestId("connect-identity").locator("option")).toHaveText(["alice"]);
+  await expect(page.getByTestId("connect-identity")).toHaveAttribute("data-value", /.+/);
+  await expect(page.getByTestId("connect-identity")).toHaveText("alice");
   const rows = page.getByTestId("connect-binding");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("A key for “post” documents");

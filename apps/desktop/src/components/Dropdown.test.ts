@@ -46,4 +46,16 @@ describe("Dropdown", () => {
     expect(open).toMatch(/aria-selected="true"[^>]*data-testid="opt-a"[^>]*><span class="dropdown-check"><svg/);
     expect(open).toMatch(/aria-selected="false" aria-disabled="true"[^>]*data-testid="opt-b"/);
   });
+
+  it("as a menu of actions: menu roles, nothing chosen, no check", () => {
+    const menu = (open: boolean) =>
+      renderToStaticMarkup(createElement(Dropdown<string | null>, { open, onOpenChange: () => {}, value: null, options, onPick: () => {}, label: "More", trigger: "More", testId: "menu", role: "menu" }));
+    expect(menu(false)).toContain('aria-haspopup="menu"');
+    const open = menu(true);
+    expect(open).toMatch(/role="menu" aria-label="More"/);
+    expect(open).toMatch(/role="menuitem"[^>]*data-testid="opt-a"/);
+    expect(open).not.toContain("aria-selected");
+    expect(open).not.toContain("dropdown-check");
+    expect(open).toMatch(/role="menuitem"[^>]*aria-disabled="true"[^>]*data-testid="opt-b"/);
+  });
 });

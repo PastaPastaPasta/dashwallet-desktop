@@ -2,7 +2,7 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
-import { useEffect, useId, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
@@ -66,9 +66,14 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                 }}
               />
               <span className="pay-from-name">{r.label}</span>
-              {r.balance !== null && (
-                <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`}>
+              {r.balance !== null ? (
+                <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`} style={{ "--balance-chars": r.balance.length } as CSSProperties}>
                   <bdi dir="ltr">{r.balance}</bdi>
+                </span>
+              ) : (
+                // The balance's line stays while it is unread (coins still to choose): the card keeps its height.
+                <span className="pay-from-balance" aria-hidden="true">
+                  {"\u00a0"}
                 </span>
               )}
               {!picked && r.reason !== null && (

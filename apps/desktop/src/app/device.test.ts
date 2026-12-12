@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
+import { documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, phoneViewport, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -131,6 +131,20 @@ describe("documentTitle", () => {
     expect(documentTitle(webDeviceInfo(IPHONE, ""))).toBe("DashPay");
     expect(documentTitle(webDeviceInfo(ANDROID, ""))).toBe("DashPay");
     expect(documentTitle(webDeviceInfo(MAC, ""))).toBeNull();
+  });
+});
+
+describe("phoneViewport", () => {
+  it("fixes the scale, so a double tap or a pinch zooms nothing, and keeps the rest", () => {
+    expect(phoneViewport("width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content")).toBe(
+      "width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content, minimum-scale=1, maximum-scale=1, user-scalable=no",
+    );
+  });
+
+  it("replaces a scale limit already there, and is stable when applied twice", () => {
+    const once = phoneViewport("width=device-width, maximum-scale=5, user-scalable=yes");
+    expect(once).toBe("width=device-width, minimum-scale=1, maximum-scale=1, user-scalable=no");
+    expect(phoneViewport(once)).toBe(once);
   });
 });
 

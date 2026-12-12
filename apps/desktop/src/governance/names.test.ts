@@ -244,7 +244,7 @@ describe("the vote sheet's voters", () => {
     const n = names();
     const rows = nameVoterRows(n.voters, A11CE, null, n.votesAllowed);
     expect(rows.map((r) => [r.name, r.eligible, r.sub, r.present])).toEqual([
-      ["Masternode a1a1a1a1", true, "key in this wallet · voting key 1 · 3 votes left", "Alice (8ZtW…R97P)"],
+      ["Masternode a1a1a1a1", true, "voting key 1 · 3 votes left", "Alice (8ZtW…R97P)"],
       ["Evonode b2b2b2b2", false, "No votes left: it used its 5 votes on this name", "Lock"],
       ["Masternode c3c3c3c3", true, "key you added · PoSe banned, still votes on names · 5 votes left", "None"],
     ]);
@@ -262,7 +262,7 @@ describe("the vote sheet's voters", () => {
     // At 4 of 5 it may still vote, and the sheet says it is its last.
     n.voters[0].current[0].votesUsed = 4;
     const rows = nameVoterRows(n.voters, A11CE, ABSTAIN, n.votesAllowed);
-    expect(rows[0]).toMatchObject({ eligible: true, sub: "key in this wallet · voting key 1 · One vote left" });
+    expect(rows[0]).toMatchObject({ eligible: true, sub: "voting key 1 · One vote left" });
     expect(lastVoteNotice(pickedVoters(rows, new Set([VOTER_A, VOTER_C])))).toBe("This is the last vote Masternode a1a1a1a1 has on this name: after it, its choice can't change.");
     expect(lastVoteNotice(pickedVoters(rows, new Set([VOTER_C])))).toBeNull();
   });
@@ -390,8 +390,8 @@ describe("counts and weights", () => {
       "1 of 1 vote counted",
       "Lock on a11ce · weight 1,234 of 1,234",
       "weight 1,234 · Platform counted it",
-      "Each masternode has 5 votes per username: its first vote and 4 changes. Votes sent from another wallet aren't counted.",
-      "Each masternode has 1 votes per username: its first vote and 0 changes. Votes sent from another wallet aren't counted.",
+      "Each masternode has 5 votes per username. Votes sent from another wallet aren't counted.",
+      "Each masternode has 1 vote per username. Votes sent from another wallet aren't counted.",
     ]);
   });
 

@@ -76,6 +76,7 @@ describe("the stacking scale", () => {
       ['[data-layout="compact"] .wallet-menu-scrim', ["var(--z-menu)"]],
       ['[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions', ["var(--z-popover)"]],
       ['[data-layout="compact"][data-os="ios"] .tab-bar', ["var(--z-sticky)"]],
+      ['[data-layout="compact"][data-os="ios"] .tab-bar-scrim', ["var(--z-sticky)"]],
     ]);
   });
 });

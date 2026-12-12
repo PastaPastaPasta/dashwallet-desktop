@@ -182,10 +182,10 @@ test("self-run evonode with an entered Platform node ID: the intro names only th
   await page.getByTestId("reg-runner-self").click();
   await next(page);
   await next(page);
-  await expect(step(page, "operator")).toContainText("(operator keypair 3, Platform node keypair 1)");
+  await expect(step(page, "operator")).toContainText("After registering, copy both secrets to your server.");
   await page.getByTestId("reg-node-enter").click();
-  await expect(step(page, "operator")).toContainText("The operator key comes from this wallet's masternode keys (keypair 3)");
-  await expect(step(page, "operator")).not.toContainText("Platform node keypair");
+  await expect(step(page, "operator")).toContainText("After registering, copy its secret to your server.");
+  await expect(step(page, "operator")).not.toContainText("both secrets");
   expect(errors).toEqual([]);
 });
 
@@ -199,7 +199,7 @@ test("self-run evonode: the wallet's operator key and Platform node, to Review",
   await next(page);
   await expect(step(page, "operator")).toContainText("Your server's details");
   // The list's masternodes use operator keypairs 1 and 2: the next unused one is the third.
-  await expect(step(page, "operator")).toContainText("come from this wallet (operator keypair 3, Platform node keypair 1)");
+  await expect(step(page, "operator")).toContainText("After registering, copy both secrets to your server.");
   await expect(page.getByTestId("reg-operator-wallet-key")).toHaveText(keyInfo("operator", 2).publicKeyHex.slice(0, 8));
   await expect(page.getByTestId("reg-node-wallet")).toHaveText(keyInfo("platform_node", 0).platformNodeId!);
   await expect(page.getByTestId("reg-operator-key")).toHaveCount(0);
@@ -432,7 +432,6 @@ test("step 3 refuses a private, local or example address and says why, before an
   await next(page);
   await expect(step(page, "operator")).toBeVisible();
   await expect(page.getByTestId("reg-service")).toHaveAttribute("placeholder", "IP address:19999");
-  await expect(page.getByTestId("reg-step-operator")).toContainText("Your server's public IPv4 address and port, as address:port. Testnet uses port 19999.");
   const from = await page.evaluate(() => window.__dwFixture!.calls.length);
   for (const [service, text] of [
     ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],

@@ -9,9 +9,13 @@ import { ConfirmSheet } from "../screens/pay/ConfirmSheet";
 import type { Advanced, Confirmed, Sending } from "../screens/pay/model";
 import type { DraftApi, DraftSpec } from "../screens/pay/useDraft";
 import { ReceivePage } from "../screens/Receive";
-import { TxDetailSheet } from "../screens/TxDetailSheet";
+import { TxTechnical } from "../screens/TxDetailSheet";
 import * as copyModule from "./copy";
+import { AddressLine } from "./AddressLine";
 import { CopyValue, Identifier, middleTruncate } from "./detail";
+
+/** An address on one line (AddressLine): its text and its title are the whole address. */
+const line = (address: string) => renderToStaticMarkup(createElement(AddressLine, { address }));
 import { copyWithToast } from "./toast";
 
 vi.mock("../payments/received", async (original) => ({
@@ -80,7 +84,7 @@ describe("Identifier and CopyValue middle truncation", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(TXID);
   });
 
-  it("keeps the Pay confirm recipient and change addresses whole (never truncated)", () => {
+  it("keeps the Pay confirm recipient and change addresses whole on one line (the middle elided only by the style)", () => {
     const confirmed: Confirmed = {
       recipient: { address: RECIPIENT_ADDRESS, amount: 100_000_000, subtractFeeFromAmount: false, label: null, message: null },
       more: [],
@@ -137,19 +141,24 @@ describe("Identifier and CopyValue middle truncation", () => {
       },
     );
 
-    expect(html).toContain(`<span class="address-full">${RECIPIENT_ADDRESS}</span>`);
-    expect(html).toContain(`<span class="address-full">${CHANGE_ADDRESS}</span>`);
+    // Send takes no press in its first moment (QT-059), with no number on it.
+    const send = html.match(/<button[^>]*data-testid="pay-confirm-send"[^>]*>[^]*?<\/button>/)?.[0] ?? "";
+    expect(send).toContain('disabled=""');
+    expect(send).not.toMatch(/\(\d\)/);
+    expect(html).toContain(`<span class="address-full">${line(RECIPIENT_ADDRESS)}</span>`);
+    expect(html).toContain(`<span class="address-full">${line(CHANGE_ADDRESS)}</span>`);
+    expect(line(RECIPIENT_ADDRESS)).toContain(`title="${RECIPIENT_ADDRESS}"`);
     expect(html).not.toContain(middleTruncate(RECIPIENT_ADDRESS));
     expect(html).not.toContain(middleTruncate(CHANGE_ADDRESS));
     expect(html).not.toContain('class="identifier');
   });
 
-  it("keeps the Receive screen address whole (never truncated)", () => {
+  it("keeps the Receive screen address whole on one line (the middle elided only by the style)", () => {
     const html = renderWithProviders(createElement(ReceivePage, { walletId: "w1", network: NETWORK }), (client) => {
       client.setQueryData(keys.receiveAddress("w1"), { address: RECEIVE_ADDRESS, path: "m/44'/1'/0'/0/0", index: 0 });
     });
 
-    expect(html).toContain(`<p class="address-full" data-testid="receive-address">${RECEIVE_ADDRESS}</p>`);
+    expect(html).toContain(`<p class="address-full" data-testid="receive-address">${line(RECEIVE_ADDRESS)}</p>`);
     expect(html).not.toContain(middleTruncate(RECEIVE_ADDRESS));
     expect(html).not.toContain('class="identifier');
   });
@@ -200,7 +209,8 @@ describe("Identifier and CopyValue middle truncation", () => {
       rawHex: "00".repeat(32),
     };
 
-    const html = renderWithProviders(createElement(TxDetailSheet, { walletId: "w1", txid: TXID, network: NETWORK }), (client) => {
+    // The sheet's Details open as their own sheet: what that sheet holds.
+    const html = renderWithProviders(createElement(TxTechnical, { d: details, walletId: "w1", network: NETWORK }), (client) => {
       client.setQueryData(keys.txDetail("w1", TXID), details);
     });
 

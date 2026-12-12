@@ -102,6 +102,7 @@ const STATES: State[] = [
       await page.getByTestId("coin-choice-selected").check();
       await page.getByTestId("coin-table").locator("input[type=checkbox]").first().check();
       await page.getByTestId("coin-summary").waitFor();
+      await page.getByTestId("coins-done").click();
       await page.getByTestId("fee-custom").check();
       await page.getByTestId("fee-rate").fill("abc");
       await page.getByTestId("change-custom").check();

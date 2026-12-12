@@ -801,9 +801,9 @@ button.explore-row:hover {
 }
 
 .explore-setup-spinner {
+  --spinner-stroke: 3px;
   width: 28px;
   height: 28px;
-  border-width: 3px;
 }
 
 .explore-progress {

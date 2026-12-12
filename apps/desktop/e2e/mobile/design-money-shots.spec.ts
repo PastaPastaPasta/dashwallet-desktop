@@ -143,6 +143,8 @@ const SHOTS: Shot[] = [
       await p.getByTestId("request-amount").tap();
       await expect(p.getByTestId("amount-keypad")).toBeVisible();
       await key(p, "1.5");
+      // The other currency once the amount is read.
+      if (!BEFORE) await expect(p.getByTestId("request-amount-other")).toBeVisible();
     },
   },
   {
@@ -222,6 +224,50 @@ const SHOTS: Shot[] = [
       await openSend(p, theme, frame);
       await p.getByTestId("pay-options-fold").tap();
       await p.getByTestId("pay-options-fold-sheet").waitFor();
+    },
+  },
+  {
+    name: "27a-advanced",
+    go: async (p, theme, frame) => {
+      await openSend(p, theme, frame);
+      await p.getByTestId("pay-address").fill(ADDRESS);
+      await p.getByTestId("pay-options-fold").tap();
+      await p.getByTestId("pay-more-options-toggle").tap();
+      if (!BEFORE) await p.getByTestId("fee-row").waitFor();
+      await settle(p);
+    },
+  },
+  {
+    name: "27b-fee-sheet",
+    go: async (p, theme, frame) => {
+      await openSend(p, theme, frame);
+      await p.getByTestId("pay-address").fill(ADDRESS);
+      await p.getByTestId("pay-options-fold").tap();
+      await p.getByTestId("pay-more-options-toggle").tap();
+      if (BEFORE) {
+        await p.getByTestId("fee-custom").check();
+        return;
+      }
+      await p.getByTestId("fee-row").tap();
+      await p.getByTestId("fee-custom").check();
+      await p.getByTestId("fee-rate").fill("0.0001");
+      await p.waitForTimeout(600);
+    },
+  },
+  {
+    name: "27c-coins-sheet",
+    go: async (p, theme, frame) => {
+      await openSend(p, theme, frame);
+      await p.getByTestId("pay-address").fill(ADDRESS);
+      await p.getByTestId("pay-options-fold").tap();
+      await p.getByTestId("pay-more-options-toggle").tap();
+      if (BEFORE) await p.getByTestId("coin-choice-selected").check();
+      else {
+        await p.getByTestId("coin-choice-row").tap();
+        await p.getByTestId("coin-choice-selected").tap();
+      }
+      await p.getByTestId("coin-table").locator("input[type=checkbox]").first().check();
+      await p.waitForTimeout(500);
     },
   },
   {
