@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors, transferSourceNotOffered } from "./helpers";
 import { callsOf } from "./transfer";
 
 // The Platform addresses' funds paths on mainnet. This version has them on (the engine's flag
@@ -147,11 +147,9 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
     });
 
-    test("an empty balance gets the plain line", async ({ page }) => {
+    test("an empty balance is not offered as the source", async ({ page }) => {
       const errors = await open(page, "platform-empty", theme, true);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-mainnet-off")).toHaveText(OFF);
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
+      await transferSourceNotOffered(page, "platform");
       await shot(page, `${theme}-transfer-off`);
       await done(page, errors);
     });

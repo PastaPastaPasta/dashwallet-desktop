@@ -9,11 +9,6 @@ export const transfer = {
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
   pools: { core: "Dash", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
-  destinationDescription: {
-    mixing: "Mix Dash with CoinJoin.",
-    shielded: "Hold Dash for private payments.",
-    platform: "Hold Dash on Platform to top up your DashPay balance.",
-  },
   unknownBalance: "—",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {

@@ -299,7 +299,8 @@ for (const theme of THEMES) {
     for (const from of OWN) {
       await page.getByTestId("transfer-from").click();
       const fromItem = page.getByTestId(`transfer-picker-${from}`);
-      if ((await fromItem.count()) === 0) {
+      // An empty balance is listed but not offered as the source.
+      if ((await fromItem.count()) === 0 || (await fromItem.getAttribute("aria-disabled")) === "true") {
         await page.getByTestId("transfer-from").click();
         continue;
       }
