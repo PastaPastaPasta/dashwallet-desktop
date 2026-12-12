@@ -23,7 +23,7 @@ export type PoolReading = number | "absent" | "loading" | "failed";
 export interface HomeBalance {
   /** The hero: Core plus the pools whose balance is known, in duffs. */
   total: number;
-  pools: { core: number; mixing: number | "absent"; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
+  pools: { core: number; mixing: PoolReading; mixed: PoolReading; shielded: PoolReading; platform: PoolReading };
 }
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
@@ -33,7 +33,7 @@ export const HERO_SYNC = messageTable("home.sync", ["syncing", "stopped", "notSt
 /** How long, from this wallet's Home mounting, its first scan-height read may be out before the
  * hero says the balance may change. */
 export const HERO_FIRST_READ_QUIET_MS = 2_000;
-/** How long, from a tip change seen on a wallet that was at the tip, its scan may trail by up to
+/** How long, from a new block announced to a wallet that was at the tip, its scan may trail by up to
  * `HERO_NEW_BLOCK_BLOCKS` with the hero saying nothing. */
 export const HERO_NEW_BLOCK_HOLD_MS = 30_000;
 export const HERO_NEW_BLOCK_BLOCKS = 2;
@@ -85,8 +85,8 @@ const atTip = (r: HeroReading): boolean => {
 
 export const newHeroWatch = (walletId: string, now: number = Date.now()): HeroWatch => ({ walletId, mountedAt: now, settled: null, hold: null });
 
-/** The watch after `r`. A hold starts only on a forward tip change seen after the wallet was at the
- * tip, and ends at once on anything that is not the scan catching up with that block. */
+/** A settled wallet may see a new target before the header tip advances. With no gap, hold only
+ * while the status bar still considers the network caught up. */
 export function watchHero(prev: HeroWatch, r: HeroReading, now: number = Date.now()): HeroWatch {
   if (prev.walletId !== r.walletId) return watchHero(newHeroWatch(r.walletId, now), r, now);
   const tip = knownTip(r.tip);
@@ -94,13 +94,13 @@ export function watchHero(prev: HeroWatch, r: HeroReading, now: number = Date.no
   if (atTip(r)) return { ...prev, settled: { tip: tip!, height: height! }, hold: null };
   const ended = { ...prev, settled: null, hold: null };
   if (!r.running || r.readFailed || r.scanPending || tip === null || height === null || height > tip) return ended;
-  if (tip - height > HERO_NEW_BLOCK_BLOCKS) return ended;
+  if (tip - height > HERO_NEW_BLOCK_BLOCKS || (tip === height && !r.networkCaughtUp)) return ended;
   const hold = prev.hold;
   if (hold) {
     if (tip < hold.tip || height < hold.height || now - hold.since >= HERO_NEW_BLOCK_HOLD_MS) return ended;
-    return { ...prev, hold: { ...hold, tip } };
+    return { ...prev, hold: { ...hold, tip, height } };
   }
-  if (prev.settled && tip > prev.settled.tip && height >= prev.settled.height) return { ...prev, hold: { since: now, tip, height } };
+  if (prev.settled && tip >= prev.settled.tip && height >= prev.settled.height) return { ...prev, hold: { since: now, tip, height } };
   return ended;
 }
 
@@ -113,7 +113,7 @@ export function heroQuiet(w: HeroWatch, r: HeroReading, now: number = Date.now()
   const height = r.scanHeight ?? null;
   if (!w.hold || tip === null || height === null) return false;
   const gap = tip - height;
-  return gap >= 1 && gap <= HERO_NEW_BLOCK_BLOCKS && now - w.hold.since < HERO_NEW_BLOCK_HOLD_MS;
+  return gap >= 0 && gap <= HERO_NEW_BLOCK_BLOCKS && now - w.hold.since < HERO_NEW_BLOCK_HOLD_MS;
 }
 
 /** When the quiet of `w` runs out (ms), for a timer to read again; `null` if nothing is waiting. */
@@ -163,8 +163,17 @@ export function homeCoreExcludedPending(core: Balances): number {
   return Math.max(0, core.withheld) + restoreHeld;
 }
 
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
+function homeCorePools(core: Balances, status?: CoinJoinStatus, hero?: HeroSync): Pick<HomeBalance["pools"], "core" | "mixing" | "mixed"> {
+  const scanning = core.catchingUp || (hero?.running && !hero.atTip && (!hero.quiet || hero.arrival === "starting"));
+  if (!scanning) return corePools(core, status);
+  if (!status || (status.state === "idle" && !status.stopReason)) return { core: core.confirmed, mixing: "absent", mixed: "absent" };
   const split = corePools(core, status);
+  const partial = (amount: number | "absent") => amount === "absent" || amount === 0 ? "loading" : amount;
+  return { core: split.core, mixing: partial(split.mixing), mixed: partial(split.mixed) };
+}
+
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, hero?: HeroSync): HomeBalance {
+  const split = homeCorePools(core, status, hero);
   const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }

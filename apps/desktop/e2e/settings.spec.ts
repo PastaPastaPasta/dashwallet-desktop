@@ -84,6 +84,8 @@ test.describe("General", () => {
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
   });
 
   test("QT075_dustProtectionKeepsItsThresholdInRange", async ({ page }) => {
