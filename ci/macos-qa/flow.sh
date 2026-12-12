@@ -181,19 +181,16 @@ auto_lock() {
 updates() {
   settings_tab About || return 1
   "$ax" wait "$pid" '^Updates$' 30 || return 1
-  "$ax" press "$pid" '^Check for updates$' 30 AXButton || return 1
   local r
-  r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|This release candidate does not update itself|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|DashPay Desktop is running from the disk image)' 90) || return 1
-  echo "first check: $r"
-  if [[ "$r" == "This release candidate does not update itself"* ]]; then
-    "$ax" press "$pid" '^Get release candidates$' 30 || return 1
+  if r=$("$ax" wait "$pid" '^This release candidate does not update itself' 5 2>/dev/null); then
+    echo "before opting in: $r"
+    "$ax" press "$pid" '^Get release candidates$' 30 AXCheckBox || return 1
     sleep 2
-    "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
-    r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information)' 90) || return 1
-    echo "with release candidates on: $r"
   fi
+  "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
+  r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
   [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
-  echo "update check: $r"
+  echo "update check with release candidates on: $r"
 }
 restore_wallet() {
   home || true
@@ -220,13 +217,8 @@ synced_balance() {
   local t0=$SECONDS
   "$ax" wait "$pid" '^(Up to date|Synced)$' "$sync_s" || { echo "not up to date after ${sync_s}s"; return 1; }
   local b
-  for _ in $(seq 120); do
-    b=$("$ax" texts "$pid" '^[0-9]+([.,][0-9]+)?( DASH)?$' | grep -v -E '^0([.,]0+)?( DASH)?$' | head -n 3 | tr '\n' ' ')
-    [[ -n "$b" ]] && break
-    sleep 2
-  done
-  [[ -n "$b" ]] || { echo "up to date but no non-zero amount shown"; return 1; }
-  echo "up to date after $((SECONDS - t0)) s; amounts shown: $b"
+  b=$("$ax" wait "$pid" '^(0[.,]0*[1-9]|[1-9])[0-9]*([.,][0-9]+)? t?DASH' 300) || { echo "up to date but no non-zero balance shown"; return 1; }
+  echo "up to date after $((SECONDS - t0)) s; balance $b"
 }
 receive() {
   "$ax" press "$pid" '^Receive$' 30 || return 1
