@@ -402,11 +402,12 @@
   opacity: 1;
 }
 
-[data-layout="compact"] .amount-unit .glyph {
+[data-layout="compact"] .amount-display .amount-unit .glyph {
   margin: 0;
 }
 
-[data-layout="compact"] .amount-unit {
+/* The display's unit only: AmountText's own "tDASH" (.amount > .amount-unit) keeps its space and size. */
+[data-layout="compact"] .amount-display .amount-unit {
   display: inline-flex;
   align-items: center;
   font-size: 0.58em;
@@ -2143,4 +2144,9 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The chosen coins' summary on a phone: two columns, so an exact amount has room. */
+[data-layout="compact"] [data-testid="coins-sheet"] .coin-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
