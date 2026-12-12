@@ -91,9 +91,20 @@ for (const theme of THEMES) {
     await oneLine(page, "gift-redeem-pin");
     await expect(page.getByRole("button", { name: "Refresh order" })).toHaveCount(0);
     await shot(page, theme, "01-piggy-card");
+    const bright = () => page.evaluate(() => (window as { __dwScreenBright?: boolean[] }).__dwScreenBright ?? []);
     await code.tap();
     await expect(page.getByTestId("gift-cashier-sheet").getByTestId("gift-barcode-bars")).toBeVisible();
+    // The till's view asks the phone for a bright screen kept on, and gives it back on close.
+    await expect.poll(async () => (await bright()).at(-1)).toBe(true);
     await shot(page, theme, "02-piggy-cashier");
+    await page.getByTestId("gift-cashier-sheet").getByRole("button", { name: "Close" }).first().tap();
+    await expect.poll(async () => (await bright()).at(-1)).toBe(false);
+    // Closed and opened again at once, it ends bright.
+    await code.tap();
+    await page.getByTestId("gift-cashier-sheet").getByRole("button", { name: "Close" }).first().tap();
+    await code.tap();
+    await expect(page.getByTestId("gift-cashier-sheet")).toBeVisible();
+    await expect.poll(async () => (await bright()).at(-1)).toBe(true);
     await page.getByTestId("gift-cashier-sheet").getByRole("button", { name: "Close" }).first().tap();
     await page.getByTestId("gift-order-details").tap();
     await expect(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-id")).toBeVisible();

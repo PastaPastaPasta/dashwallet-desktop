@@ -5,21 +5,21 @@
 // card starts from the merchant; My gift cards sits beside the filters.
 
 import { useDeferredValue, useMemo, useState } from "react";
-import type { MerchantScope, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { ExploreSort, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
 import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
-import { useCachedLogos, useMerchants, useTerritories } from "../../explore/queries";
+import { useCachedLogos, useGiftCardNames, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
-import { MerchantDetailView, type GiftActions } from "./MerchantDetail";
+import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
 import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastScope: MerchantScope = "nearby";
@@ -32,27 +32,27 @@ export function SpendTab({
   wallet,
   network,
   onMyCards,
-  initialText = "",
+  everything = false,
 }: {
   net: string;
   wallet: WalletSummary;
   network: NetworkInfo;
   onMyCards: () => void;
-  initialText?: string;
+  /** Opens on every merchant (All, any payment, anywhere), whatever was chosen last. */
+  everything?: boolean;
 }) {
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  // A search handed over ("Find in Stores") looks everywhere, whatever the last scope and payment.
-  const [scope, setScopeState] = useState<MerchantScope>(() => (initialText ? (lastScope = "all") : lastScope));
-  const [filters, setFiltersState] = useState<SpendFilters>(() => (initialText ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
-  const [text, setText] = useState(initialText);
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : lastScope));
+  const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
+  const [text, setText] = useState("");
   const query = useDeferredValue(text);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [buying, setBuying] = useState<UnifiedMerchant | null>(null);
+  const [buying, setBuying] = useState<{ merchant: UnifiedMerchant; place: MerchantSummary | null } | null>(null);
   // Each start of a purchase is a fresh one, even for the merchant already open.
   const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
@@ -73,6 +73,10 @@ export function SpendTab({
   const q = merchantQuery(query, scope, filters, at, unit, 0);
   const list = useMerchants(net, q, !needsPlace);
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  // Provider merchants join only All and Online, unfiltered by Dash or a region: there the
+  // directory's gift card names, read up front, keep the count and the rows from moving.
+  const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && filters.payment !== "dash" && !filters.territory;
+  const giftNames = useGiftCardNames(net, q, !needsPlace && providerRows);
   const merged = useMemo(
     () =>
       mergeStoreRows(items, !list.hasNextPage, catalog.merchants, {
@@ -82,11 +86,14 @@ export function SpendTab({
         sort: filters.sort,
         located: at !== null,
         territory: scope === "nearby" ? null : filters.territory,
-      }),
-    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory],
+      }, giftNames.data ?? null),
+    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, giftNames.data],
   );
-  const rows = needsPlace ? [] : merged.rows;
-  const total = (list.data?.pages[0]?.total ?? 0) + merged.placed;
+  // Until the first names are in, a provider row may be a directory merchant on a later page: those
+  // rows and the count wait for them (a later search keeps the last names meanwhile).
+  const namesPending = providerRows && giftNames.isPending;
+  const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
+  const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? (rows[0]?.key ?? null) : null);
@@ -104,39 +111,35 @@ export function SpendTab({
       }),
     [located, logos],
   );
-  const buy = (m: UnifiedMerchant) => {
+  const buy = (m: UnifiedMerchant, place: MerchantSummary | null = null) => {
     if (!split) setChosen(null);
-    setBuying(m);
+    setBuying({ merchant: m, place });
     setBuyRun((n) => n + 1);
   };
+  // A merchant with a live gift card offer opens its purchase, its places under it: a known
+  // merchant's card is two taps from the search. Any other opens its card. A pin opens the same.
   const open = (row: StoreRow) => {
-    // A merchant sold only as a gift card, with a live offer, opens its purchase (its sellers and
-    // savings are there): a known merchant's card is two taps from the search. Its pin on the map
-    // still opens its card, with its locations.
-    if (row.gift && row.directory?.payment !== "dash") {
-      setChosen(row.key);
-      buy(row.gift);
-      return;
-    }
-    setBuying(null);
     setChosen(row.key);
+    if (row.gift) buy(row.gift, row.directory);
+    else setBuying(null);
   };
-  // A pin opens the merchant's card, whatever it sells.
   const pinned = (key: string) => {
+    const row = rows.find((r) => r.key === key);
+    if (row) return open(row);
     setBuying(null);
     setChosen(key);
   };
-  useSubPage(!split && buying !== null, buying?.name ?? "", () => setBuying(null));
+  useSubPage(!split && buying !== null, buying?.merchant.name ?? "", () => setBuying(null));
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
     piggySignIn: catalog.piggySupported && !catalog.piggySignedIn ? () => setAccountsOpen(true) : null,
-    onBuy: buy,
+    onBuy: (m) => buy(m, row?.directory ?? null),
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
     <MapBox points={points} center={at} selected={selected} onSelect={pinned} testId="explore-map" />
   );
-  const counted = needsPlace || list.isPending ? null : t("explore.list.results", { count: total });
+  const counted = needsPlace || list.isPending || namesPending ? null : t("explore.list.results", { count: total });
 
   const header = (
     <div className="explore-controls">
@@ -218,6 +221,7 @@ export function SpendTab({
               selected={split && r.key === selected}
               onOpen={() => open(r)}
               distance={distance(r.directory?.nearest?.distanceKm)}
+              sort={filters.sort}
             />
           ))}
         </ul>
@@ -229,13 +233,24 @@ export function SpendTab({
       </>
     );
 
-  const findStore = (name: string) => {
+  // "Choose another store": back to every merchant.
+  const otherStore = () => {
     setBuying(null);
-    setText(name);
+    setText("");
     setScope("all");
     setFilters({ ...filters, payment: "any", territory: null });
   };
-  const buyPane = buying && <GiftBuyPane key={buyRun} wallet={wallet} network={network} merchant={buying} onClose={() => setBuying(null)} onFindStore={findStore} />;
+  const buyPane = buying && (
+    <GiftBuyPane
+      key={buyRun}
+      wallet={wallet}
+      network={network}
+      merchant={buying.merchant}
+      onClose={() => setBuying(null)}
+      onOtherStore={otherStore}
+      details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} />}
+    />
+  );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
   return (
@@ -271,8 +286,9 @@ export function SpendTab({
   );
 }
 
-function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: {
+function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, sort }: {
   net: string;
+  sort: ExploreSort;
   row: StoreRow;
   wallet: WalletSummary;
   catalog: ReturnType<typeof useGiftCatalog>;
@@ -294,7 +310,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
         <span className="explore-row-text">
           <span className="explore-row-title">{row.name}</span>
           <span className="explore-row-sub">{line}</span>
-          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
+          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row, sort)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}

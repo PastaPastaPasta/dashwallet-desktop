@@ -88,7 +88,7 @@ test("search, scope and filters narrow the list, and a PiggyCards merchant offer
   await expect(page.getByTestId("gift-accounts-drawer").getByTestId("piggy-account-panel")).toBeVisible();
 });
 
-test("one list: a provider's merchant joins Stores, a directory merchant gets the live offer, and buying starts from its card", async ({ page }) => {
+test("one list: a provider's merchant joins Stores, a directory merchant gets the live offer, and its row and its pin both open its purchase", async ({ page }) => {
   await openExplore(page);
   await download(page);
   await page.getByTestId("explore-scope-all").click();
@@ -108,19 +108,14 @@ test("one list: a provider's merchant joins Stores, a directory merchant gets th
   await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
   await expect(page.getByTestId("explore-merchants")).toBeVisible();
   await page.getByTestId("gift-back").click();
-  // Its pin opens its card: the sellers side by side, the best first, and Buy.
+  // Its pin opens the same purchase, with where it is under it.
   await near(page, "10012", "New York, New York");
   await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
   await pin(page, "Hudson Market").click();
-  const card = page.getByTestId("explore-detail-pane");
-  await expect(card.getByTestId("explore-detail-name")).toHaveText("Hudson Market");
-  const sellers = card.getByTestId("explore-seller");
-  await expect(sellers).toHaveCount(3);
-  await expect(sellers.first().getByRole("img", { name: "CTX" })).toBeVisible();
-  await expect(sellers.first()).toContainText("Best");
-  await expect(sellers.filter({ hasText: "PiggyCards" })).toContainText("Save 3%");
-  await card.getByTestId("explore-buy-gift-card").click();
-  await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
+  const buying = page.getByTestId("gift-purchase-pane");
+  await expect(buying).toContainText("Hudson Market");
+  await expect(buying.getByTestId("gift-merchant-places").getByTestId("explore-locations")).toContainText("250 W 57th St");
+  await page.getByTestId("gift-back").click();
   // Pay with Dash leaves the gift-card-only merchants out.
   await page.getByTestId("explore-filters").click();
   await page.getByTestId("explore-filter-payment").getByRole("button", { name: "Pay with Dash" }).click();
@@ -196,9 +191,12 @@ test("Buy Dash copies the receiving address before opening a provider in the bro
   await expect(page.getByText(/Your Dash address is copied/)).toBeVisible();
 });
 
-test("testnet's Buy Dash offers the faucet", async ({ page }) => {
+test("testnet's Buy Dash offers the faucet, and no swap (it runs on mainnet only)", async ({ page }) => {
   await openExplore(page, "dark", "testnet");
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Buy Dash" }).click();
+  await expect(page.getByTestId("explore-buy-swap")).toHaveCount(0);
+  // Each provider shows its own mark.
+  await expect(page.getByTestId("explore-buy-providers").locator("img.is-provider-logo")).toHaveCount(4);
   await page.getByTestId("explore-buy-faucet").getByRole("button").click();
   await expect.poll(async () => (await calls(page)).filter((c) => c === "explore_open_buy").length).toBe(1);
 });

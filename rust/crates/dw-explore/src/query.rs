@@ -432,7 +432,8 @@ impl Store {
         match q.payment {
             PaymentFilter::Any => {}
             PaymentFilter::Dash => sql.clauses.push("m.paymentMethod = 'dash'".into()),
-            PaymentFilter::GiftCard => sql.clauses.push("m.paymentMethod = 'gift card'".into()),
+            // Every merchant not paid in Dash is sold by gift card, as its summary reads.
+            PaymentFilter::GiftCard => sql.clauses.push("m.paymentMethod IS NOT 'dash'".into()),
         }
         if let Some(t) = q
             .territory
