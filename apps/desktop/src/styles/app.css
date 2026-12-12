@@ -533,6 +533,20 @@ select.verbatim,
   padding-top: var(--dw-space-sm);
 }
 
+.sidebar-update {
+  margin-bottom: var(--dw-space-xs);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-update .sidebar-icon {
+  flex: none;
+}
+
+.sidebar.is-collapsed .sidebar-update .dash-button {
+  padding-inline: 0;
+  min-height: 36px;
+}
+
 .sidebar-item {
   display: flex;
   align-items: center;

@@ -9,6 +9,8 @@ import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
+import { useModel } from "../onboarding/model";
+import { updatesModel } from "../settings/updates";
 import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
@@ -174,10 +176,30 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
           {items.map(item)}
         </ul>
         <ul role="list" className="sidebar-list sidebar-foot">
+          <UpdateShortcut collapsed={collapsed} onPointerEnter={enableTooltip} />
           {item(SETTINGS)}
         </ul>
       </div>
     </nav>
+  );
+}
+
+function UpdateShortcut({ collapsed, onPointerEnter }: { collapsed: boolean; onPointerEnter: () => void }) {
+  const t = useT();
+  const { kind } = useModel(updatesModel(useBackend())).view;
+  if (kind !== "found" && kind !== "downloaded" && kind !== "installed") return null;
+  const restart = kind === "installed";
+  const label = t(restart ? "shell.sidebar.restartToUpdate" : "shell.sidebar.updateAvailable");
+  return (
+    <li className="sidebar-entry sidebar-update" onPointerEnter={onPointerEnter}>
+      <DashButton variant="filledBlue" size="small" data-testid="sidebar-update" onClick={() => navigate("settings", { settingsTab: "about", focusUpdates: true })}>
+        <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
+          {restart ? <path d="M3 8a7 7 0 1 1 1 6M3 3v5h5" /> : <path d="M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />}
+        </svg>
+        <span className={collapsed ? "sr-only" : undefined}>{label}</span>
+      </DashButton>
+      {collapsed && <SidebarTooltip>{label}</SidebarTooltip>}
+    </li>
   );
 }
 
