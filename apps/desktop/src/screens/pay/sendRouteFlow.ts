@@ -187,6 +187,14 @@ export class SendRouteFlow extends Model {
     return this.run("dismiss", v.id, () => this.api.sendRouteDismiss(this.walletId, v.id));
   }
 
+  /** The route whose sheet is open (Home, Activity), `null` for none. */
+  shown: string | null = null;
+
+  show(id: string | null) {
+    this.shown = id;
+    this.changed();
+  }
+
   /** Drops a shown refusal. */
   clearError() {
     if (this.error === null) return;

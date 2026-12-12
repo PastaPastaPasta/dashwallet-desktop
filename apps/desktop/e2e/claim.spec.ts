@@ -146,8 +146,7 @@ test("contested invitation offers an instant username by default and pays for bo
 
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
-  await expect(page.getByTestId("registration-pay")).toBeDisabled();
-  await page.getByTestId("registration-accept").check();
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
   const row = await lastRow(page);
@@ -170,7 +169,6 @@ test("a contested invitation with insufficient funding for both names cannot sta
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm")).toContainText("This invitation does not cover this username.");
-  await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });

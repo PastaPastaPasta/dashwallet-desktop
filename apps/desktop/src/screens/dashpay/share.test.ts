@@ -32,7 +32,7 @@ const header = (main: IdentitySummary, contest: string | null = null) =>
 describe("Share username on My Profile (PRODUCT #12)", () => {
   it("shows the button beside Edit Profile when the identity has a username", () => {
     const html = header(identity({ names: ["alice"], mainName: "alice" }));
-    expect(html).toMatch(/data-testid="profile-share"[^>]*>Share Username</);
+    expect(html).toMatch(/data-testid="profile-share"[^>]*>Share</);
     expect(html).toContain('data-testid="profile-edit"');
     // The sheet waits for the button.
     expect(html).not.toContain("profile-share-sheet");

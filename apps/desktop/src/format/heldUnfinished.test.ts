@@ -15,16 +15,16 @@ describe("Home's held line", () => {
   });
 
   it("gives the held amount when every held coin's value is known", () => {
-    expect(heldLine({ ...core, heldUnfinished: 1.5 * COIN }, fmt)).toBe("1.50 held by an unfinished payment");
+    expect(heldLine({ ...core, heldUnfinished: 1.5 * COIN }, fmt)).toBe("1.50 held by a stopped payment");
   });
 
   it("says at least, summing only the known values, when some are unknown", () => {
-    expect(heldLine({ ...core, heldUnfinished: 1.5 * COIN, heldUnvalued: 2 }, fmt)).toBe("At least 1.50 held by an unfinished payment");
+    expect(heldLine({ ...core, heldUnfinished: 1.5 * COIN, heldUnvalued: 2 }, fmt)).toBe("At least 1.50 held by a stopped payment");
   });
 
   it("counts the coins when no held coin's value is known, never hiding the line", () => {
-    expect(heldLine({ ...core, heldUnvalued: 1 }, fmt)).toBe("A coin held by an unfinished payment");
-    expect(heldLine({ ...core, heldUnvalued: 3 }, fmt)).toBe("3 coins held by an unfinished payment");
+    expect(heldLine({ ...core, heldUnvalued: 1 }, fmt)).toBe("A coin held by a stopped payment");
+    expect(heldLine({ ...core, heldUnvalued: 3 }, fmt)).toBe("3 coins held by a stopped payment");
   });
 });
 

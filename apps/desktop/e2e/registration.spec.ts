@@ -345,8 +345,7 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await chooseName(page, "alice");
   await expect(page.getByTestId("registration-fee")).toHaveText("0.2500226 tDASH");
   await expect(page.getByTestId("registration-cost")).toContainText("The network votes on this username for 1 hour 30 minutes");
-  await expect(page.getByTestId("registration-pay")).toBeDisabled();
-  await page.getByTestId("registration-accept").check();
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
   await complete(page, await draftOf(page));
@@ -790,7 +789,6 @@ test.describe("the instant username beside a contested one", () => {
     await page.getByTestId("registration-next").click();
     await expect(page.getByTestId("registration-confirm-instant")).toHaveText("You chose @alice2 as an instant username. It can't be changed once it's registered.");
     await expect(page.getByTestId("registration-fee")).toHaveText("0.2500226 tDASH");
-    await page.getByTestId("registration-accept").check();
     await page.getByTestId("registration-pay").click();
     await authorize(page);
     expect(await startRequests(page)).toEqual([["alice", "alice2"]]);
@@ -807,7 +805,6 @@ test.describe("the instant username beside a contested one", () => {
     await page.getByTestId("instant-offer-decline").click();
     await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
     await expect(page.getByTestId("registration-confirm-instant")).toHaveCount(0);
-    await page.getByTestId("registration-accept").check();
     await page.getByTestId("registration-pay").click();
     await authorize(page);
     expect(await startRequests(page)).toEqual([["alice", null]]);
@@ -819,7 +816,6 @@ test.describe("the instant username beside a contested one", () => {
     await page.getByTestId("instant-offer-create").click();
     await expect(page.getByTestId("registration-instant-check")).toHaveText("Username available");
     await page.getByTestId("registration-next").click();
-    await page.getByTestId("registration-accept").check();
     await page.getByTestId("registration-pay").click();
     await authorize(page);
     await complete(page, await draftOf(page));

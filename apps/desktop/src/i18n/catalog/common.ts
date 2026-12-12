@@ -5,6 +5,8 @@ export const common = {
   fundsConfirming: "{amount} is still confirming. Try again in a few minutes.",
   noSpendable: "No spendable Dash is available.",
   cancel: "Cancel",
+  /** A phone's row that opens what a screen keeps out of its default view (an ID, dates). */
+  details: "Details",
   save: "Save",
   /** A page still loading its code: said to screen readers only (components/PageSkeleton.tsx). */
   loading: "Loading…",
