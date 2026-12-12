@@ -1779,4 +1779,14 @@ async fn wait_synced_needs_spv_and_ends_at_sync() {
     ));
     assert!(started.elapsed() < Duration::from_secs(3));
     stop.await.unwrap();
+
+    // SPV's run loop ended on its own: two readings in a row end the wait.
+    r.trust.note_spv_running(true);
+    r.spv.stopped_readings.store(usize::MAX, Ordering::SeqCst);
+    let started = Instant::now();
+    assert!(matches!(
+        r.trust.wait_synced(Duration::from_secs(10)).await,
+        Err(crate::EngineError::SpvNotRunning)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(4));
 }

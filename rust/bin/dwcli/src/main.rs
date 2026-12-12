@@ -398,10 +398,20 @@ const PLATFORM_STATUS_SPV_START: Duration = Duration::from_secs(60);
 /// `platform-status`: SPV runs for the check (the engine waits for its
 /// masternode sync) and is stopped after it, whatever the check's outcome.
 fn platform_status(engine: &Engine, session: &Arc<NetworkSession>) -> Result<(), EngineError> {
-    let fetched = pay::ensure_spv_running(engine, session, PLATFORM_STATUS_SPV_START)
-        .map_err(EngineError::Spv)
-        .and_then(|()| engine.block_on(session.platform_status()));
-    let stopped = teardown::stop_spv(session, false);
+    // The developer toggle (debug builds) takes keys from the trusted service.
+    let spv = !session.trusted_quorums_only()?;
+    let fetched = if spv {
+        pay::ensure_spv_running(engine, session, PLATFORM_STATUS_SPV_START)
+            .map_err(EngineError::Spv)
+    } else {
+        Ok(())
+    }
+    .and_then(|()| engine.block_on(session.platform_status()));
+    let stopped = if spv {
+        teardown::stop_spv(session, false)
+    } else {
+        Ok(())
+    };
     let s = fetched?;
     stopped?;
     println!(

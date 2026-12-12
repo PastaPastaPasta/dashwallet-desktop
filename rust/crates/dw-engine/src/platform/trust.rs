@@ -354,6 +354,11 @@ impl TrustProvider {
         self.note_masternodes_synced();
     }
 
+    /// SPV runs, as the session last said.
+    pub(crate) fn spv_running(&self) -> bool {
+        self.spv_running.load(Ordering::SeqCst)
+    }
+
     /// SPV started or stopped. A run's synced list height and masternode
     /// sync are its own.
     pub(crate) fn note_spv_running(&self, running: bool) {
@@ -381,8 +386,11 @@ impl TrustProvider {
     pub(crate) async fn wait_synced(&self, limit: Duration) -> Result<(), crate::EngineError> {
         let mut synced = self.subscribe_synced();
         let deadline = tokio::time::Instant::now() + limit;
+        let mut stopped_polls = 0;
         loop {
-            if !self.spv_running.load(Ordering::SeqCst) {
+            let ended = self.attached.get().is_some_and(|a| !a.spv.running());
+            stopped_polls = if ended { stopped_polls + 1 } else { 0 };
+            if !self.spv_running() || stopped_polls >= STOPPED_POLLS {
                 return Err(crate::EngineError::SpvNotRunning);
             }
             if *synced.borrow_and_update() {

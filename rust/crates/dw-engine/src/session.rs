@@ -728,8 +728,9 @@ impl NetworkSession {
             tokio::task::spawn_blocking(move || crate::governance::sync::load_enabled(&db)).await?
         };
 
-        // Built only when a trusted-only session asks it for a key: a strict
-        // session never resolves or contacts the trusted service.
+        // Its HTTP provider is built only for the trusted-only toggle (and the
+        // degraded mode, tests only): a strict session never resolves or
+        // contacts the trusted service.
         let context = Arc::new(LazyTrustedContext::new(
             network.core_network(),
             network.devnet_name().map(str::to_string),

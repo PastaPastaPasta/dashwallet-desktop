@@ -44,6 +44,13 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             if this.trust.requires_spv() {
+                if this.trust.spv_running() && !this.spv_config()?.enable_masternodes {
+                    return Err(EngineError::Spv(
+                        "SPV keeps no masternode list on this network, so no proof verifies \
+                         (on regtest, set DWD_REGTEST_MASTERNODES=1)"
+                            .into(),
+                    ));
+                }
                 this.trust.wait_synced(MASTERNODE_SYNC_WAIT).await?;
             }
             let sdk = this.manager()?.sdk_arc();

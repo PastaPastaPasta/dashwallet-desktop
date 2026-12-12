@@ -799,6 +799,25 @@ fn platform_status_needs_spv() {
     let refused = engine.block_on(s.platform_status()).unwrap_err();
     assert!(matches!(refused, EngineError::SpvNotRunning), "{refused:?}");
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
+
+    // Plain regtest: SPV keeps no masternode list, so it refuses at once
+    // rather than waiting for a sync that never comes.
+    if std::env::var_os("DWD_REGTEST_MASTERNODES").is_none() {
+        engine.block_on(s.start_spv()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while s.spv_state().unwrap() != dw_engine::SpvState::Running {
+            assert!(std::time::Instant::now() < deadline, "SPV did not start");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let started = std::time::Instant::now();
+        let refused = engine.block_on(s.platform_status()).unwrap_err();
+        assert!(
+            matches!(&refused, EngineError::Spv(m) if m.contains("masternode list")),
+            "{refused:?}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        engine.block_on(s.stop_spv()).unwrap();
+    }
     drop(s);
     engine.block_on(engine.shutdown()).unwrap();
 }
