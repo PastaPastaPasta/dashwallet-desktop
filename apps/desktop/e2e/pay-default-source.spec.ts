@@ -10,6 +10,19 @@ const fx = (page: Page, script: string) => page.evaluate(`(() => { const f = win
 const radio = (page: Page, name: RegExp) => page.getByTestId("pay-from").getByRole("radio", { name });
 const NOTE = "Selected because Mixed has funds that can pay this recipient.";
 
+/** The Dash wallet's one coin still confirming goes too, so the wallet is empty: with Spend
+ * unconfirmed funds on (owner ruling 2026-12-12) a normal payment would spend it. */
+async function emptyDashWallet(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    wallet.coins = wallet.coins.filter((c) => c.confirmations > 0 || c.instantLocked);
+    const b = wallet.summary.balances!;
+    wallet.summary = { ...wallet.summary, balances: { ...b, total: b.total - b.unconfirmed, unconfirmed: 0 } };
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, balances: wallet.summary.balances });
+  });
+}
+
 /** Every coin the mixer fully mixed goes, and the wallet hears of it. */
 const emptyMixed = (page: Page) =>
   fx(page, `wallet.coins = wallet.coins.filter((c) => !c.coinjoinDenominated);
@@ -19,6 +32,8 @@ const emptyMixed = (page: Page) =>
 test("an empty Dash wallet starts on the funded Mixed source and says so; the note goes when Mixed runs out, the choice stays", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await emptyDashWallet(page);
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 tDASH");
   await expect(radio(page, /Mixed/)).toBeChecked();

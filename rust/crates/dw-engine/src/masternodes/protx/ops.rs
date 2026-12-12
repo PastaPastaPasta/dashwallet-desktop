@@ -134,6 +134,7 @@ pub(crate) fn error_code(e: &EngineError) -> String {
         F::OutpointUnavailable(_) => "outpoint_unavailable",
         F::AbsurdFee { .. } => "absurd_fee",
         F::TxTooLarge => "tx_too_large",
+        F::TooLongMempoolChain => "too_long_mempool_chain",
         F::InvalidChangeAddress => "invalid_change_address",
         F::WatchOnly => "watch_only",
         F::Restored => "restored",

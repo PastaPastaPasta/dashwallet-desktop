@@ -41,9 +41,11 @@ async function coins(): Promise<Utxo[]> {
   return cmd.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null });
 }
 
-/** The coins the engine's selection takes besides the withheld one. */
+/** The coins the engine's selection takes besides the withheld one: with Spend unconfirmed funds on
+ * (owner ruling 2026-12-12) a free unconfirmed coin too, never a withheld one. */
 async function others(): Promise<Utxo[]> {
-  return (await coins()).filter((u) => u.spendable && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
+  const freeUnconfirmed = (u: Utxo) => u.confirmations === 0 && !u.instantLocked && u.excluded === null && !u.pendingUnproven;
+  return (await coins()).filter((u) => (u.spendable || freeUnconfirmed(u)) && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
 }
 
 /** What the wallet can spend besides the withheld coin. */
