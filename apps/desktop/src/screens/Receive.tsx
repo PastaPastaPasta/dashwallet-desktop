@@ -519,7 +519,8 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
               <label className="sr-only" htmlFor={`${id}-message`}>
                 {t("receive.request.note")}
               </label>
-              <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
+              <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" aria-describedby={`${id}-message-hint`} onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
+              <p className="field-hint" id={`${id}-message-hint`} data-testid="request-message-hint">{t("receive.request.noteHint")}</p>
             </div>
             {hasUsername && (
               <label className="checkbox-row">
@@ -601,7 +602,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
         </DetailRow>
         {request.amount !== null && (
           <DetailRow label={t("receive.sheet.amount")} testId="request-amount-value">
-            <AmountText text={shown.full(request.amount)} unitName={shown.name} glyph={false} />
+            <AmountText text={shown.exact(request.amount)} unitName={shown.name} glyph={false} />
           </DetailRow>
         )}
         {request.label && (

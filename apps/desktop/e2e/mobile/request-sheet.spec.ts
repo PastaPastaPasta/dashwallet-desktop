@@ -47,6 +47,7 @@ test("the note is one row and its own sheet, and the request carries it", async 
   await page.getByTestId("request-note").tap();
   const note = page.getByTestId("request-note-sheet");
   await expect(note.getByTestId("request-message")).toBeFocused();
+  await expect(note.getByTestId("request-message")).toHaveAccessibleDescription("The payer sees this.");
   await expect(note.getByTestId("request-include-username")).toHaveCount(0);
   await note.getByTestId("request-message").fill("Coffee");
   await note.getByTestId("request-note-done").tap();
