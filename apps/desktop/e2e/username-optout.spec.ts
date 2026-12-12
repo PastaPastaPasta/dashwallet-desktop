@@ -4,7 +4,7 @@ import type { ShellCommand } from "../src/api/generated/types";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// DP3-03b: Settings ▸ General ▸ Privacy, "Include my username in payment requests" (default off),
+// DP3-03b: Settings ▸ General ▸ Privacy, "Username in Receive codes and requests" (default off),
 // and the Receive QR and requests with and without `user=`, on the fixture backend
 // (src/fixture/send.ts). The engine's rules are dw-engine's tests (users_tests, e1_offline).
 

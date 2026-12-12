@@ -76,7 +76,6 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
         <span className="explore-empty-icon" aria-hidden="true">
           <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
         </span>
-        <h3>{t("explore.location.title")}</h3>
         <DashButton variant="filledBlue" data-testid="explore-set-place" onClick={() => setPlaceOpen(true)}>
           {t("explore.location.choose")}
         </DashButton>
