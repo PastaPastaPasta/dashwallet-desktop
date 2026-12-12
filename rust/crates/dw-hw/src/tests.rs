@@ -83,6 +83,15 @@ fn emulator() {
 }
 
 #[test]
+fn message_display_limits() {
+    assert_eq!(validate_message(b"Dash fixture\nLine 2"), Ok(()));
+    assert_eq!(validate_message(&[b'a'; 1024]), Ok(()));
+    for text in [b"".as_slice(), &[b'a'; 1025], b"a\0b", b"\x7f", b"\xff"] {
+        assert_eq!(validate_message(text), Err(Error::Unsupported));
+    }
+}
+
+#[test]
 fn account_scope() {
     let drkp = "drkpS19nGNyoAxn6yWnv98rRYwdr3EUnXB1m7KETGH4P1Dts6M3YMPxL9kuCzGrnCyKcsFipEVnUH2Sx1LGhURnJUh4QbSZWsxMXVNj1sQBX4DB";
     let main = parse_account(drkp, Network::Mainnet).unwrap();

@@ -242,6 +242,18 @@ pub fn verify_address(
     })
 }
 
+pub fn validate_message(text: &[u8]) -> Result<()> {
+    if text.is_empty()
+        || text.len() > 1024
+        || !text
+            .iter()
+            .all(|byte| byte.is_ascii_graphic() || matches!(byte, b' ' | b'\n'))
+    {
+        return Err(Error::Unsupported);
+    }
+    Ok(())
+}
+
 fn message(
     device: &mut Wire<impl Link>,
     key: &ExtendedPubKey,
@@ -252,14 +264,6 @@ fn message(
     let (address_n, public) = derive(key, path)?;
     if Address::p2pkh(&public, key.network) != *address {
         return Err(Error::Mismatch);
-    }
-    if text.is_empty()
-        || text.len() > 1024
-        || !text
-            .iter()
-            .all(|byte| byte.is_ascii_graphic() || matches!(byte, b' ' | b'\n'))
-    {
-        return Err(Error::Unsupported);
     }
     let signed: proto::MessageSignature = device.call(
         38,
@@ -286,6 +290,7 @@ pub fn sign_message(
     text: &[u8],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<String> {
+    validate_message(text)?;
     usb(key.network, Some(key), cancelled, |device, key| {
         message(device, key, path, address, text)
     })

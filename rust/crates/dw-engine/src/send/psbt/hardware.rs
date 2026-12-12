@@ -113,8 +113,11 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let key = this.hardware_key(id).await?;
-            let (address, path) = this.hardware_address(id, address).await?;
             let epoch = this.vault.epoch();
+            this.vault
+                .check_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
+            dw_hw::validate_message(&message)?;
+            let (address, path) = this.hardware_address(id, address).await?;
             this.vault
                 .redeem_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             let signature = this
@@ -144,7 +147,7 @@ impl NetworkSession {
                     && coin.utxo.outpoint == input.previous_output
                     && coin.utxo.value() == spent.value
                     && coin.utxo.address.script_pubkey() == spent.script_pubkey
-                    && coin.chosen_selectable(snapshot.height)
+                    && coin.utxo.is_spendable(snapshot.height)
             }) {
                 return Err(
                     super::super::SendFailure::OutpointUnavailable(input.previous_output).into(),
