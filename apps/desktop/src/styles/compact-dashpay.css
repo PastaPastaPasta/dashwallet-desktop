@@ -1661,7 +1661,13 @@
   font-size: inherit;
 }
 
-/* My QR's link: one line under the code, beside its copy icon. */
+/* My QR's link: one line under the code, beside its copy icon, never wider than the pane. */
+[data-layout="compact"] .add-contact-my-qr:has(.address-line),
+[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
 [data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
   display: flex;
   align-items: center;
