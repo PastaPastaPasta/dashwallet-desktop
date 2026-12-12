@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, protectWallet } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet, pickDate } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -314,6 +314,19 @@ test("restore on a phone: a word not in the list is underlined and named under t
   await expect(page.getByTestId("restore-count")).toHaveText("12 of 12");
   await expect(page.getByTestId("restore-marks")).toHaveCount(0);
   await expect(page.getByTestId("restore-continue")).toBeEnabled();
+});
+
+test("restore on a phone: the creation date is the app's own date control, not the browser's", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "", "android");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-advanced").tap();
+  await page.getByTestId("restore-scan-date").tap();
+  const sheet = page.getByTestId("restore-advanced-sheet");
+  await expect(sheet.locator('input[type="date"]')).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await pickDate(page, "restore-date", "2024-03-15");
+  await expect(page.getByTestId("restore-date")).toHaveAttribute("data-value", "2024-03-15");
+  await expect(page.getByTestId("restore-scan-start")).toContainText("The scan starts at block");
 });
 
 test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {

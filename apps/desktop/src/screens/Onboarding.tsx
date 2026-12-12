@@ -29,6 +29,7 @@ import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
 import { useStatusBarOver } from "../app/statusBar";
+import { DateField, dayText } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
@@ -1002,6 +1003,12 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
   );
 }
 
+/** Today on this device's calendar, as a date field's value. */
+function localToday(): string {
+  const now = new Date();
+  return dayText({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
+}
+
 /** The restore's options: the BIP39 passphrase, Dash Core compatibility and where the scan starts. */
 function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingModel; autoFocus?: boolean }) {
   const t = useT();
@@ -1009,6 +1016,7 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
   const [dateTouched, setDateTouched] = useState(false);
+  const compact = useCompact();
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <>
@@ -1043,18 +1051,20 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
           {t("onboarding.options.date")}
         </label>
         {scan === "date" && (
-          <input
-            type="date"
-            className="scan-input"
-            aria-label={t("onboarding.options.dateLabel")}
-            data-testid="restore-date"
-            value={model.scanDate}
-            onChange={(e) => {
-              setDateTouched(true);
-              model.setScanDate(e.target.value);
-            }}
-            onBlur={() => setDateTouched(true)}
-          />
+          // A computer's field counts as touched once left; a phone's opens a sheet, so only a pick does.
+          <span className="scan-date" onBlur={compact ? undefined : () => setDateTouched(true)}>
+            <DateField
+              label={t("onboarding.options.dateLabel")}
+              placeholder={t("onboarding.options.dateLabel")}
+              testId="restore-date"
+              value={model.scanDate}
+              max={localToday()}
+              onChange={(day) => {
+                setDateTouched(true);
+                model.setScanDate(day);
+              }}
+            />
+          </span>
         )}
         <label className="check-row">
           <input type="radio" name={`${id}-scan`} data-testid="restore-scan-height" checked={scan === "height"} onChange={() => model.setScanStart("height")} />
@@ -1073,9 +1083,12 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
           />
         )}
         {datePending ? (
-          <p className="form-hint" data-testid="restore-date-hint">
-            {t("onboarding.options.datePick")}
-          </p>
+          // A phone's field says it in its own placeholder.
+          !compact && (
+            <p className="form-hint" data-testid="restore-date-hint">
+              {t("onboarding.options.datePick")}
+            </p>
+          )
         ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}

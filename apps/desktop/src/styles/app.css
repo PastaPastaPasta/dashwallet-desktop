@@ -4944,7 +4944,12 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
-.scan-input {
+.scan-date {
+  display: contents;
+}
+
+.scan-input,
+.scan-date > input {
   margin-inline-start: calc(16px + var(--dw-space-s)); /* under the radio's label */
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, settle } from "./phone";
+import { backUpNow, fromMore, openActivity, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
@@ -93,6 +93,19 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
     await expect(page.getByTestId("lock-error")).toBeVisible();
     await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
+  });
+
+  test("after an unlock the user is where they were: the same tab, the same open sheet", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await openActivity(page);
+    await page.locator("button.tx-row[data-txid]").first().tap();
+    await page.getByTestId("tx-detail").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-screen").waitFor();
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("tx-list")).toBeVisible();
+    await expect(page.getByTestId("tx-detail")).toBeVisible();
+    await expect(page.getByTestId("tab-activity")).toHaveAttribute("aria-current", /page|true/);
   });
 
   test("Delete takes back a digit; a hardware keyboard types and deletes too", async ({ page }) => {
@@ -287,7 +300,8 @@ test.describe("onboarding", () => {
     // 1 Create + 6 + 6 + Use Face ID + Later (and one Face ID glance); official iOS: 4 + 8 digits.
     expect(c.taps).toBe(15);
     expect(await world<boolean>(page, "phone.pin")).toBe(true);
-    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
+    // Face ID is turned on once the wallet is added.
+    await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
     // One quiet row on Home; the same entry in Security.
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toHaveCount(1);
