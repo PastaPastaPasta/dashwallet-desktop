@@ -84,30 +84,21 @@ export function initials(name: string): string {
 }
 
 export interface RowChip {
-  id: "settingUp" | "unavailable" | "unverified";
+  id: "settingUp" | "unavailable";
   text: string;
   tone: Tone;
   /** What the chip means, for its tooltip. */
   detail: string;
 }
 
-/** A row's chips (D7): the payment channel when it is not ready, and trust. */
-export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel" | "unverified">): RowChip[] {
+/** A row's chips (D7): the payment channel when it is not ready. */
+export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel">): RowChip[] {
   const chips: RowChip[] = [];
   if (c.relation === "contact" && c.channel === "setupPending")
     chips.push({ id: "settingUp", text: t("contacts.chips.settingUp"), tone: "info", detail: t("contacts.chips.settingUpDetail") });
   if (c.relation === "contact" && c.channel === "broken")
     chips.push({ id: "unavailable", text: t("contacts.chips.unavailable"), tone: "danger", detail: t("contacts.chips.unavailableDetail") });
-  if (c.unverified)
-    chips.push({ id: "unverified", text: t("contacts.chips.unverified"), tone: "warning", detail: t("contacts.chips.unverifiedDetail") });
   return chips;
-}
-
-/** Beside Accept or Send Contact Request when the other side's profile is not verified yet
- * (H-09): the action stays on, and a payment to them waits until their data is checked. */
-export function unverifiedWarning(action: "accept" | "send", unverified: boolean): string | null {
-  if (!unverified) return null;
-  return action === "accept" ? t("contacts.unverifiedAccept") : t("contacts.unverifiedSend");
 }
 
 const RELATIONS: Readonly<Record<UserRelation, string>> = messageTable("contacts.relation", ["contact", "pendingOutgoing", "pendingIncoming", "ignored", "stranger", "isSelf"]);

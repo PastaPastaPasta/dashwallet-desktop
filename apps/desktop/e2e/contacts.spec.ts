@@ -40,7 +40,7 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
   const request = row(page, "BL-162");
   await request.click();
   await expect(page.getByTestId("contact-detail")).toBeVisible();
-  await expect(request.getByTestId("contact-chip-unverified")).toBeVisible();
+  await expect(request.locator(".chip")).toHaveCount(0);
   await expect(request.locator(".contact-row-note")).toHaveText("Request received");
   for (const part of [".contact-row-name", ".contact-row-username"]) {
     const cut = await request.locator(part).evaluate((el) => el.scrollWidth > el.clientWidth);
@@ -64,7 +64,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
   await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
-  await expect(row(page, "Erin").getByTestId("contact-chip-unverified")).toHaveCount(0);
+  await expect(row(page, "Erin").locator(".chip")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");
   await expect(row(page, "Bob Builder").locator(".contact-avatar")).toHaveText("BB");
 
@@ -154,7 +154,7 @@ test("IOS-072 searches the network from two characters: three new usernames, Sho
   await expect(network.getByRole("heading")).toHaveText("Others on DashPay");
   await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo"]);
   await expect(network.getByTestId("network-row").locator(".contact-row-username")).toHaveText(["@mallory", "@marta"]);
-  await expect(network.getByTestId("network-row").nth(2).locator(".chip")).toHaveText("Unverified");
+  await expect(network.getByTestId("network-row").locator(".chip")).toHaveCount(0);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
   await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
   await expect(network.getByRole("button", { name: /^Add contact / })).toHaveText(["Add contact", "Add contact", "Add contact"]);
@@ -417,7 +417,7 @@ test("selecting a row shows it in the detail slot; a search that filters it out 
   // DP2-09 fills the rest of the slot: Carol's payments are still being set up; a payment
   // finishes that (DP3-06 D15).
   await expect(page.getByTestId("contact-pay")).toBeEnabled();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up. Your payment finishes the setup.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up.");
 
   await search(page).fill("grace");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
@@ -647,15 +647,6 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
   },
   // Each chip tone on a selected row's tint.
   "selected-info": { scenario: "dashpay-registered", go: (page) => row(page, "Carol").click() },
-  "selected-warning": {
-    scenario: "dashpay-contact-unchecked",
-    go: async (page) => {
-      const erin = row(page, "Erin");
-      await expect(erin.getByTestId("contact-chip-unverified")).toHaveText("Unverified");
-      await erin.click();
-      await expect(page.getByTestId("contact-detail").getByText("Unverified", { exact: true })).toBeVisible();
-    },
-  },
   // DP2-09: a request's pane with its row actions, a contact's details and activity, the banner.
   "pane-request": { scenario: "dashpay-registered", go: (page) => row(page, "heidi").click() },
   "pane-contact": {

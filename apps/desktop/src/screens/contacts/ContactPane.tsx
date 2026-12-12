@@ -16,7 +16,7 @@ import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
 import { navigate, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
-import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle, unverifiedWarning } from "../../contacts/model";
+import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle } from "../../contacts/model";
 import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, paneActions, type DetailsForm } from "../../contacts/pane";
 import { useContactActivity, useContactDetail } from "../../contacts/queries";
 import { useT } from "../../i18n";
@@ -182,11 +182,9 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
   const pay = () => navigate("pay", { payContact: { walletId: pane.walletId, identity: pane.identity, contact: c.contact } });
   let buttons;
   let note: string | null = null;
-  let warning: string | null = null;
   switch (offer.kind) {
     case "request":
       note = offer.acceptBlocked;
-      warning = unverifiedWarning("accept", c.unverified);
       buttons = (
         <>
           <DashButton
@@ -234,12 +232,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
   }
   return (
     <div className="contact-pane-actions" data-testid="contact-pane-actions" ref={area}>
-      <div className={c.unverified ? "contact-pane-message is-unverified" : "contact-pane-message"}>
-        {warning && (
-          <p className="sheet-warning" role="note" data-testid="contact-pane-unverified">
-            {warning}
-          </p>
-        )}
+      <div className="contact-pane-message">
         {note && (
           <p className="placeholder-note" data-testid="contact-pane-note">
             {note}

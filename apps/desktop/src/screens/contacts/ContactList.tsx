@@ -225,7 +225,6 @@ export function NetworkResults({
                 trailing={
                   <>
                     {h.relation !== "stranger" && <span className="contact-row-note">{relationTitle(h.relation)}</span>}
-                    {h.unverified && <Chip tone="warning">{t("contacts.unverified")}</Chip>}
                   </>
                 }
                 data-testid="network-row"

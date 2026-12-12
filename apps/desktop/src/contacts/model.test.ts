@@ -16,7 +16,6 @@ import {
   networkSearchState,
   relationTitle,
   rowChips,
-  unverifiedWarning,
   rowNote,
   setupHint,
   shortId,
@@ -123,22 +122,16 @@ describe("Contacts view model", () => {
     expect(networkSearchState({ ...idle, typed: "zqx", asked: "zqx", failed: true, noneFor: "zq" })).toBe("error");
   });
 
-  it("IOS-072 marks the channel and trust on rows; requests and pending say which way they go", () => {
+  it("IOS-072 marks the channel on rows, never the data's trust; requests and pending say which way they go", () => {
     expect(rowChips(summary(1, { channel: "setupPending" })).map((c) => c.text)).toEqual(["Setting up"]);
-    expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable", "Unverified"]);
+    expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable"]);
+    expect(rowChips(summary(1, { unverified: true }))).toEqual([]);
     // A request has no channel yet.
     expect(rowChips(summary(1, { relation: "pendingIncoming", channel: "notEstablished" }))).toEqual([]);
     expect(rowNote({ relation: "pendingIncoming" })).toBe("Request received");
     expect(rowNote({ relation: "pendingOutgoing" })).toBe("Request sent");
     expect(rowNote({ relation: "ignored" })).toBe("Ignored");
     expect(rowNote({ relation: "contact" })).toBeNull();
-  });
-
-  it("warns beside Accept and Send Contact Request for a profile not yet verified, and only then (H-09)", () => {
-    expect(unverifiedWarning("accept", true)).toBe("This profile can't be checked yet. You can still accept; payments wait until it's checked.");
-    expect(unverifiedWarning("send", true)).toBe("This profile can't be checked yet. You can still send the request; payments wait until it's checked.");
-    expect(unverifiedWarning("accept", false)).toBeNull();
-    expect(unverifiedWarning("send", false)).toBeNull();
   });
 
   it("AND-090 offers Android's four orders, by name first", () => {

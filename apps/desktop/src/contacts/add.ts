@@ -30,8 +30,6 @@ export interface Candidate {
   username: string | null;
   displayName: string | null;
   relation: UserRelation;
-  /** Verified only through the trusted fallback. */
-  unverified: boolean;
   /** The auto-accept claim the request answers (D7); its id is no secret. */
   claim: { scan: string; expiresAt: number } | null;
   source: CandidateSource;
@@ -46,7 +44,7 @@ let reads = 0;
 export const nextRead = () => ++reads;
 
 /** A search hit's fields the card reads, with its `nextRead` number (`networkSearchQuery`). */
-export type HitFields = Pick<UserHit, "identity" | "username" | "displayName" | "relation" | "unverified"> & { readSeq: number };
+export type HitFields = Pick<UserHit, "identity" | "username" | "displayName" | "relation"> & { readSeq: number };
 
 export function candidateOfHit(hit: HitFields): Candidate {
   return { ...hitFields(hit), claim: null, source: "search", readSeq: hit.readSeq };
@@ -57,12 +55,11 @@ export function candidateOfScan(info: ScannedContactInfo, source: CandidateSourc
   return { ...hitFields(info), claim, source, readSeq };
 }
 
-const hitFields = (h: Pick<UserHit, "identity" | "displayName" | "relation" | "unverified"> & { username: string | null }) => ({
+const hitFields = (h: Pick<UserHit, "identity" | "displayName" | "relation"> & { username: string | null }) => ({
   identity: h.identity,
   username: h.username,
   displayName: h.displayName,
   relation: h.relation,
-  unverified: h.unverified,
 });
 
 /** The card's name: the display name, else `@username`, else the identity. */

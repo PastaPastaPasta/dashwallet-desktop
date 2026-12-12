@@ -5,7 +5,7 @@ import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, Glyph, VisuallyHidden } from "../../components/basics";
+import { DashButton, Glyph, VisuallyHidden } from "../../components/basics";
 import { CrossIcon, RoundIconButton } from "../../components/RoundIconButton";
 import { CompactOnly } from "../../components/adaptive";
 import { middleTruncate } from "../../components/detail";
@@ -26,7 +26,7 @@ import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
 
-type PickedPayee = { payee: Payee; unverified: boolean };
+type PickedPayee = { payee: Payee };
 
 type Props = {
   walletId: string;
@@ -70,7 +70,6 @@ export function RecipientField({
   const listbox = useRef<HTMLDivElement>(null);
   const selectedUser = contact ?? (found && {
     payee: payeeOf({ contact: found.identity, alias: null, displayName: found.displayName, username: found.username }),
-    unverified: found.unverified,
   });
   const close = () => {
     setPopup(null);
@@ -142,22 +141,21 @@ export function RecipientField({
   const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
-  const optionRows: { key: string; payee: Payee; unverified: boolean; reason: string | null; group: string; pick: () => void; address?: string }[] = [
-    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), unverified: c.unverified, reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c), unverified: c.unverified }) })),
+  const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
+    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
     ...options.map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;
-        return { key: payee.contact, payee, unverified: payee.unverified, reason: payee.reason, group: o.group, pick: () => onContact({ payee, unverified: payee.unverified }) };
+        return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
       }
       const { hit } = o;
       const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
-      return { key: hit.identity, payee, unverified: hit.unverified, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
+      return { key: hit.identity, payee, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
     ...(browsing ? [] : saved).map((e) => ({
       key: `saved-${e.address}`,
       payee: { contact: "", letters: initials(e.label), name: e.label, sub: shortAddress(e.address) },
       address: e.address,
-      unverified: false,
       reason: null,
       group: "saved",
       pick: () => onSaved(e.address, e.label),
@@ -252,7 +250,6 @@ export function RecipientField({
     }
   };
   const title = t("pay.toAddress.payTo");
-  const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const groupLabels = {
     recent: t("pay.recipient.recent"),
@@ -304,7 +301,6 @@ export function RecipientField({
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
               <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
-              {warning && <Chip tone="warning">{warning}</Chip>}
             </span>
           ) : (
             <input
@@ -445,7 +441,6 @@ export function RecipientField({
                             {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
                           </span>
                         )}
-                        {row.unverified && <Chip tone="warning">{t("pay.contact.unverified")}</Chip>}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}
                       </div>
                     ))}

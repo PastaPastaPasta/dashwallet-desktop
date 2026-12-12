@@ -5,13 +5,12 @@ import { PAYEE } from "./wallet";
 
 // H-09: contacts whose data is not verified yet, on the fixture backend. A payment to one waits
 // in prepare ("Checking contact…"); while the contacts are still being re-checked it gives way to
-// a notice with Try again, and when the data doesn't match it is refused; Accept and Send Contact
-// Request warn and stay on; the row keeps "Unverified".
+// a notice with Try again, and when the data doesn't match it is refused. Accept and Send Contact
+// Request stay on, and nothing labels a profile as unverified: the wallet uses the proper keys.
 
-const UPDATING = "This contact is still being checked, so nothing was sent. Try again in a moment.";
+const UPDATING = "The wallet is still syncing, so nothing was sent. Try again in a moment.";
 const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
-const ACCEPT = "This profile can't be checked yet. You can still accept; payments wait until it's checked.";
-const SEND = "This profile can't be checked yet. You can still send the request; payments wait until it's checked.";
+const TRUST_WORDS = /verified|can't be checked/i;
 
 async function open(page: Page, scenario: string, theme: Theme = "light", extra = "") {
   const errors = trackPageErrors(page);
@@ -25,7 +24,11 @@ const navigate = (page: Page, route: string) => page.evaluate((r) => window.__dw
 async function reviewErin(page: Page) {
   await navigate(page, "pay");
   await page.getByTestId("pay-contacts").click();
-  await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Erin" }) }).click();
+  const erin = page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Erin" }) });
+  await expect(erin.locator(".chip")).toHaveCount(0);
+  await erin.click();
+  await expect(page.getByTestId("pay-recipient-chip").locator(".chip")).toHaveCount(0);
+  await expect(page.getByTestId("pay-recipient-chip")).not.toContainText(TRUST_WORDS);
   await page.getByTestId("pay-amount").fill("0.01");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
@@ -41,7 +44,7 @@ async function openContacts(page: Page) {
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 
 for (const theme of THEMES) {
-  test(`H-09 a contact payment waits on "Checking contact…", then the form says the contacts are still updating, with Try again (${theme})`, async ({ page }) => {
+  test(`H-09 a contact payment waits on "Checking contact…", then the form says the wallet is still syncing, with Try again (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-contact-unchecked", theme, "&hold=draft_prepare");
     await reviewErin(page);
     await page.getByTestId("pay-confirm-send").click();
@@ -111,58 +114,51 @@ test("H-09 a payment to an address reads Sending… while it is prepared, not Ch
 });
 
 for (const theme of THEMES) {
-  test(`H-09 Accept warns on an unverified profile and stays on; the row keeps Unverified (${theme})`, async ({ page }) => {
+  test(`H-09 Accept on a not-yet-verified profile stays on, with no trust label on the row or pane (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-unverified-request", theme);
     await openContacts(page);
-    await expect(row(page, "Grace Hopper").locator(".chip-warning")).toHaveText("Unverified");
+    await expect(row(page, "Grace Hopper").locator(".chip")).toHaveCount(0);
     await row(page, "Grace Hopper").click();
-    await expect(page.getByTestId("contact-pane-unverified")).toHaveText(ACCEPT);
     await expect(page.getByTestId("contact-accept")).toBeEnabled();
+    await expect(page.getByTestId("contact-detail")).not.toContainText(TRUST_WORDS);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    // A verified requester gets no warning.
-    await row(page, "heidi").click();
-    await expect(page.getByTestId("contact-accept")).toBeVisible();
-    await expect(page.getByTestId("contact-pane-unverified")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
-  test(`H-09 the bell marks an unverified request and keeps its one-tap Accept (${theme})`, async ({ page }) => {
+  test(`H-09 the bell keeps a not-yet-verified request's one-tap Accept, unlabelled (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-unverified-request", theme);
     await page.getByTestId("toolbar-bell").click();
     const grace = page.getByTestId("bell-request").filter({ hasText: "Grace Hopper" });
-    await expect(grace.locator(".chip-warning")).toHaveText("Unverified");
-    await expect(page.getByTestId("bell-request").filter({ hasText: "heidi" }).locator(".chip-warning")).toHaveCount(0);
+    await expect(grace.locator(".chip")).toHaveCount(0);
+    await expect(grace).not.toContainText(TRUST_WORDS);
     await expect(grace.getByRole("button", { name: /Accept/ })).toBeEnabled();
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 
-  test(`H-09 Send Contact Request warns on an unverified profile and stays on (${theme})`, async ({ page }) => {
+  test(`H-09 Send Contact Request to a not-yet-verified profile stays on, unlabelled (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-registered", theme);
     await openContacts(page);
     await page.getByTestId("contacts-add").click();
     const field = page.getByRole("searchbox", { name: "Search username" });
     await field.fill("mat");
     await page.getByTestId("add-contact-hit").filter({ has: page.locator(".contact-row-name", { hasText: "mateo" }) }).click();
-    await expect(page.getByTestId("add-contact-unverified")).toHaveText(SEND);
     await expect(page.getByTestId("add-contact-send")).toBeEnabled();
+    await expect(page.getByTestId("add-contact")).not.toContainText(TRUST_WORDS);
+    await expect(page.getByTestId("add-contact").locator(".chip")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await field.fill("mar");
-    await page.getByTestId("add-contact-hit").filter({ has: page.locator(".contact-row-name", { hasText: "Marta" }) }).click();
-    await expect(page.getByTestId("add-contact-send")).toBeVisible();
-    await expect(page.getByTestId("add-contact-unverified")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }
 
-test("H-09 Pay's found user warns before Send Contact Request to an unverified profile", async ({ page }) => {
+test("H-09 Pay's found user offers Send Contact Request to a not-yet-verified profile, unlabelled", async ({ page }) => {
   await open(page, "dashpay-registered");
   await navigate(page, "pay");
   await page.getByTestId("pay-contacts").click();
   await page.getByTestId("pay-address").fill("mateo");
   await page.getByTestId("network-row").filter({ has: page.locator(".contact-row-name", { hasText: "mateo" }) }).click();
-  await expect(page.getByTestId("pay-found-unverified")).toHaveText(SEND);
   await expect(page.getByTestId("pay-found-send")).toBeEnabled();
+  await expect(page.getByTestId("pay-found")).not.toContainText(TRUST_WORDS);
 });
 
 test("H-09 Tools ▸ Information says what the trusted-only setting means for contact payments", async ({ page }) => {

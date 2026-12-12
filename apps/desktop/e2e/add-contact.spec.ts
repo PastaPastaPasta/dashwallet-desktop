@@ -85,8 +85,8 @@ test("IOS-073 finds a user by username and sends a contact request under a passp
   expect(await boxes()).toEqual(searchLayout);
   await expect(page.getByTestId("add-contact-name")).toBeFocused();
   await expect(page.getByTestId("add-contact-username")).toHaveText("@mallory");
-  await expect(page.getByTestId("add-contact-verified")).toContainText("Verified on the Dash network");
-  await expect(page.getByTestId("add-contact-verified")).toContainText("Found by username search");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("Found by username search");
+  await expect(page.getByTestId("add-contact-candidate").locator(".chip")).toHaveCount(0);
   await fontsReady(page);
   const send = page.getByTestId("add-contact-send");
   const show = page.getByTestId("add-contact-show");
@@ -223,7 +223,7 @@ test("IOS-073 a dashpay: link opens Add Contact verified; a link that does not v
   await expect(page.getByTestId("contacts-add")).toHaveAttribute("aria-expanded", "true");
   // Platform's spelling, not the link's.
   await expect(page.getByTestId("add-contact-username")).toHaveText("@mallory");
-  await expect(page.getByTestId("add-contact-verified")).toContainText("From a link");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a link");
   await expect(page.getByTestId("add-contact-send")).toBeVisible();
 
   // The username is someone else's.
@@ -280,7 +280,7 @@ test("IOS-043 a pasted link or code is verified; text that is not one, or does n
   await expect(page.getByTestId("add-contact-paste")).toHaveValue("");
   await paste(page, { text: LINK(IDENTITY.mallory, "mallory") });
   await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
-  await expect(page.getByTestId("add-contact-verified")).toContainText("From a QR code");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a QR code");
   // A typed link goes on Enter, and the field is cleared.
   await page.getByTestId("add-contact-paste").fill(LINK(IDENTITY.marta, "marta"));
   await page.getByTestId("add-contact-paste").press("Enter");
