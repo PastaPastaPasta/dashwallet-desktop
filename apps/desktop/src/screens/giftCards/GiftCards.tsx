@@ -29,6 +29,7 @@ import {
 import { OrderPane } from "./OrderPane";
 import { PurchasePane } from "./PurchasePane";
 import "./giftCards.css";
+import { SelectMenu } from "../../components/SelectMenu";
 
 type Tab = "shop" | "orders";
 type SortBy = "discount" | "name";
@@ -442,22 +443,17 @@ function UnifiedGiftCards({
 
         <div className="gift-toolbar-controls">
           {tab === "shop" && bitrefillSupported && (
-            <select
-              aria-label={t("giftCards.countryLabel")}
+            <SelectMenu
+              label={t("giftCards.countryLabel")}
               className="gift-country-select"
               value={country}
-              data-testid="gift-country-select"
-              onChange={(e) => {
-                setCountry(e.target.value);
+              testId="gift-country-select"
+              options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` }))}
+              onChange={(code) => {
+                setCountry(code);
                 setSelectedKey(null);
               }}
-            >
-              {SUPPORTED_COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name} ({c.currency})
-                </option>
-              ))}
-            </select>
+            />
           )}
 
           {tab === "shop" && (

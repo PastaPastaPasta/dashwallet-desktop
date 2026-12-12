@@ -20,7 +20,7 @@ const tools = (tab: string, ready: string) => async (p: Page) => {
   await p.getByTestId(ready).first().waitFor();
 };
 const turnOn = async (p: Page, id: string) => {
-  await fromMore(p, "settings-general");
+  await fromMore(p, "settings-advanced");
   await p.getByTestId(id).check();
   await p.getByTestId("compact-back").tap();
 };
@@ -58,7 +58,8 @@ async function giftSignIn(p: Page) {
   await fromMore(p, "explore");
   await p.getByLabel("First name").fill("Fixture");
   await p.getByLabel("Last name").fill("Buyer");
-  await p.getByLabel("US state").selectOption("CA");
+  await p.getByTestId("gift-state").tap();
+  await p.getByTestId("gift-state-CA").tap();
   await p.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await p.getByLabel("I accept the PiggyCards terms and conditions").check();
   await p.getByRole("button", { name: "Send email code" }).tap();

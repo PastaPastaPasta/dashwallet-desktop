@@ -11,6 +11,7 @@ import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ActionOnPhone, ChoiceOnPhone } from "../../components/adaptive";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { ProtectionPending, ProtectionText } from "../../components/phrase";
@@ -40,6 +41,7 @@ function useKeptSheet<M>(sheet: NonNullable<BackupsSheet>, make: () => M, holds:
 const KEEP_CHOICES = Array.from({ length: 11 }, (_, i) => i);
 
 export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
+  const t = useT();
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
   const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
@@ -56,6 +58,15 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
         ) : (
           <>
             {own.length > 1 && (
+              <ChoiceOnPhone
+                title={t("settings.backups.wallet")}
+                icon="wallet"
+                tone="green"
+                choices={own.map((w) => ({ value: w.walletId, label: walletDisplayName(w), testId: `settings-backup-wallet-${w.walletId.slice(0, 8)}` }))}
+                current={chosen?.walletId ?? ""}
+                onPick={(walletId) => setSelection({ activeWalletId, walletId })}
+                testId="settings-backup-wallet"
+              >
               <div className="settings-row">
                 <label className="settings-row-title" htmlFor={`${id}-wallet`}>
                   Wallet
@@ -74,14 +85,15 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
                   ))}
                 </select>
               </div>
+              </ChoiceOnPhone>
             )}
             <div className="card-actions">
-              <DashButton variant="filledBlue" data-testid="settings-backup" onClick={() => chosen && setSheet({ kind: "backup", wallet: chosen })}>
-                Back up wallet…
-              </DashButton>
-              <DashButton variant="tintedBlue" data-testid="settings-export" onClick={() => chosen && setSheet({ kind: "export", wallet: chosen })}>
-                Export for Dash Core…
-              </DashButton>
+              <ActionOnPhone icon="backup" variant="filledBlue" data-testid="settings-backup" onClick={() => chosen && setSheet({ kind: "backup", wallet: chosen })}>
+                {t("settings.backups.backUp")}
+              </ActionOnPhone>
+              <ActionOnPhone icon="fileOut" tone="gray" variant="tintedBlue" data-testid="settings-export" onClick={() => chosen && setSheet({ kind: "export", wallet: chosen })}>
+                {t("settings.backups.exportCore")}
+              </ActionOnPhone>
             </div>
           </>
         )}
@@ -90,12 +102,12 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
           <div className="card-actions">
-            <DashButton variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
-              Import a wallet file…
-            </DashButton>
-            <DashButton variant="tintedBlue" data-testid="settings-import-keys" onClick={() => setSheet({ kind: "importKeys" })}>
-              Import keys…
-            </DashButton>
+            <ActionOnPhone icon="fileIn" variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
+              {t("settings.backups.importFile")}
+            </ActionOnPhone>
+            <ActionOnPhone icon="key" tone="gray" variant="tintedBlue" data-testid="settings-import-keys" onClick={() => setSheet({ kind: "importKeys" })}>
+              {t("settings.backups.importKeys")}
+            </ActionOnPhone>
           </div>
         </SettingsCard>
       )}
@@ -151,6 +163,17 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   return (
     <SettingsCard title="Automatic backups" testId="settings-automatic-backups">
       <AutomaticBackupFailures own={own} onBackUp={onBackUp} />
+      <ChoiceOnPhone
+        title={t("settings.backups.keep")}
+        icon="backup"
+        tone="gray"
+        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(), testId: `settings-backup-keep-${n}` }))}
+        current={policy.data?.keep ?? -1}
+        value={policy.data ? undefined : ""}
+        onPick={choose}
+        disabled={!policy.data || saving}
+        testId="settings-backup-keep"
+      >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-keep`}>
           Backups to keep for each wallet
@@ -170,6 +193,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           ))}
         </select>
       </div>
+      </ChoiceOnPhone>
       <Problem text={problem ?? (policy.isError ? failureText(policy.error) : null)} testId="settings-backup-policy-error" />
       {asking && (
         <Sheet title={FilesText.keepTitle} width="small" testId="settings-backup-keep-sheet" closable={!saving} onClose={() => setAsking(null)}>
@@ -195,9 +219,9 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
             </span>
           </div>
           <div className="card-actions">
-            <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
+            <ActionOnPhone icon="external" tone="gray" variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
               {t("settings.backups.showFolder")}
-            </DashButton>
+            </ActionOnPhone>
           </div>
           <Problem text={folderProblem} testId="settings-show-folder-error" />
         </>

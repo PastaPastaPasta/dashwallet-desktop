@@ -398,3 +398,9 @@
 [data-layout="compact"] .page-tools .address-line {
   justify-content: flex-start;
 }
+
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field's height and type on a phone. */
+[data-layout="compact"] .select-trigger {
+  min-height: var(--compact-tap);
+  font-size: max(16px, var(--dw-type-callout-size));
+}

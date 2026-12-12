@@ -90,7 +90,7 @@ test("Coin Selection: a checkbox per row, sorting in a sheet, Send pinned", asyn
 
 test("Settings is a grouped list: a checkbox is a switch, and it still saves", async ({ page }) => {
   await openPhone(page);
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   const fee = page.getByTestId("settings-subtract-fee");
   await expect(fee).toHaveCSS("appearance", "none");
   const box = (await fee.boundingBox())!;
@@ -166,13 +166,14 @@ test("CoinJoin off is its title and one action, Open Settings", async ({ page })
 
 test("a gift card merchant opens as its own page; back returns to the merchants", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "explore");
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByTestId("gift-state").tap();
+  await page.getByTestId("gift-state-CA").tap();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).tap();
@@ -208,7 +209,7 @@ test("Swap steps back with back, and pins Continue", async ({ page }) => {
 
 test("WalletConnect offers Scan first on a phone; a code that is no WalletConnect link says so", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=testnet");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-walletconnect-toggle").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "walletConnect");
@@ -279,6 +280,7 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
 test("Backups' import card is its two actions, and never names the desktop app", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-backups");
-  await expect(page.getByTestId("settings-import-card")).toContainText("Import a wallet file…");
+  await expect(page.getByTestId("settings-import-card")).toContainText("Import a wallet file");
+  await expect(page.getByTestId("settings-import-card")).not.toContainText("…");
   await expect(page.getByTestId("settings-import-card")).not.toContainText("Desktop");
 });

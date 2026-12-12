@@ -1477,3 +1477,49 @@
 [data-layout="compact"][data-os="android"] .dropdown-check {
   order: 1;
 }
+
+/* ------------------------------------------------------------------ a button as a grouped row (ActionOnPhone) */
+
+[data-layout="compact"] .settings-action {
+  gap: var(--dw-space-m);
+  cursor: pointer;
+}
+
+[data-layout="compact"] .settings-action:disabled .more-row-icon {
+  opacity: 0.45;
+}
+
+[data-layout="compact"] .settings-action.is-destructive .choice-row-title {
+  color: var(--dw-role-danger);
+}
+
+[data-layout="compact"] .settings-action.is-destructive:disabled .choice-row-title {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .choice-row:has(> .more-row-icon) {
+  gap: var(--dw-space-m);
+}
+
+/* Contacts' sort is a 44 pt button with the sort glyph alone (compact-dashpay.css draws the glyph). */
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select .select-trigger {
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
+}
+
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select .select-trigger > * {
+  visibility: hidden;
+}
+
+/* Gift cards' country: a field at a tap's height, in the phone's field type. */
+[data-layout="compact"] .gift-country-select .select-trigger {
+  height: auto;
+  min-height: var(--compact-tap);
+  font-size: max(16px, var(--dw-type-callout-size));
+}

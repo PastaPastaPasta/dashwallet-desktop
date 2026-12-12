@@ -54,6 +54,7 @@ import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
 import { useSendRouteQuote } from "../../api/queries";
 import type { SendRouteQuote } from "../../api/generated/types";
+import { SelectMenu } from "../../components/SelectMenu";
 
 type PickedPayee = { payee: Payee; unverified: boolean };
 
@@ -762,16 +763,15 @@ export function Pay({
               {external.isEvm && (
                 <FormField label={t("pay.external.networkAsset")}>
                   {(p) => (
-                    <select
-                      {...p}
-                      data-testid="pay-external-evm-select"
+                    <SelectMenu
+                      label={t("pay.external.networkAsset")}
+                      describedBy={p["aria-describedby"]}
+                      invalid={p["aria-invalid"]}
+                      testId="pay-external-evm-select"
                       value={externalAssetId}
-                      onChange={(e) => setExternalAssetId(e.target.value)}
-                    >
-                      {EVM_CHOICES.map((c) => (
-                        <option key={c.assetId} value={c.assetId}>{c.label}</option>
-                      ))}
-                    </select>
+                      options={EVM_CHOICES.map((c) => ({ value: c.assetId, label: c.label }))}
+                      onChange={setExternalAssetId}
+                    />
                   )}
                 </FormField>
               )}

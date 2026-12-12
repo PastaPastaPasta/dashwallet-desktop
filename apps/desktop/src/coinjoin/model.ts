@@ -106,9 +106,6 @@ export const CoinJoinText = {
     return t("coinjoin.mixingOnlyHow");
   },
   autoLock: (after: string) => t("coinjoin.autoLock", { after }),
-  get persists() {
-    return t("coinjoin.persists");
-  },
   get vaultLocked() {
     return t("coinjoin.vaultLocked");
   },

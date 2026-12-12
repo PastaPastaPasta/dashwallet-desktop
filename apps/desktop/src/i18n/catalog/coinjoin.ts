@@ -68,7 +68,6 @@ export const coinjoin = {
   mixingOnly: "Unlocked for mixing only.",
   mixingOnlyHow: "To mix with sending locked, unlock with “For mixing only”.",
   autoLock: "Auto lock is on ({after}). Mixing continues after it locks.",
-  persists: "These apply to every wallet on this network.",
   vaultLocked: "Unlock the wallet and try again.",
   disabled: "CoinJoin is turned off in Settings ▸ CoinJoin.",
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",

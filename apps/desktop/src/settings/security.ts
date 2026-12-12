@@ -27,7 +27,6 @@ export const SecurityText = withTable(
     "passphraseChanged",
     "sameAsOld",
     "requireAuthentication",
-    "signingWindowHint",
     "spendLimit",
     "encryptFirst",
     "autohideBalance",

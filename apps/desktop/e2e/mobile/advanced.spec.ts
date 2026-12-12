@@ -202,7 +202,7 @@ test("Swap picks the coin in a sheet, and its review is one row of two buttons",
 
 test("WalletConnect's request says what the app may do in words, not method IDs", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=testnet");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-walletconnect-toggle").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "walletConnect");

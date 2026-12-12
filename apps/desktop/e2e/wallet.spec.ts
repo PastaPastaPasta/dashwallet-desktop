@@ -863,9 +863,11 @@ test.describe("Activity", () => {
     await page.getByTestId("sidebar-activity").click();
     // 59 Core records (45, a username's asset lock, a send to yourself and 12 mixing rows), the fixture's 2 Platform-address rows and 3 Shielded ones.
     await expect(page.getByTestId("tx-footer")).toHaveText("64 transactions");
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-footer")).toHaveText("4 transactions");
-    await page.getByTestId("tx-date").selectOption("all");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-all").click();
     await page.getByTestId("tx-min-amount").fill("3");
     await expect(page.getByTestId("tx-footer")).not.toHaveText("64 transactions");
     const n = Number((await page.getByTestId("tx-footer").textContent())!.split(" ")[0]);
@@ -880,7 +882,8 @@ test.describe("Activity", () => {
   test("Today moves with the local day once the window comes back (D25)", async ({ page }) => {
     await open(page);
     await page.getByTestId("sidebar-activity").click();
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-footer")).toHaveText("4 transactions");
     // The renderer's clock moves on to the next day while the window is away; nothing is dated then.
     await page.evaluate(() => {

@@ -2,7 +2,7 @@
 // search as you type and a filter sheet. A window shows the list and the chosen merchant side by
 // side; a phone opens the merchant in a sheet.
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useId, useState } from "react";
 import type { MerchantScope, MerchantSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
@@ -13,6 +13,7 @@ import { useT } from "../../i18n";
 import type { OpenGiftCards } from "./ExplorePage";
 import { MerchantDetailView } from "./MerchantDetail";
 import { EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { SelectMenu } from "../../components/SelectMenu";
 
 let lastScope: MerchantScope = "nearby";
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
@@ -182,6 +183,7 @@ function FilterSheet({ net, scope, value, onApply, onClose }: { net: string; sco
   const [f, setF] = useState(value);
   const [unit] = useState(() => distanceUnit());
   const territories = useTerritories(net, scope !== "nearby");
+  const regionId = useId();
   const choice = <K extends keyof SpendFilters>(key: K, options: { v: SpendFilters[K]; label: string }[], label: string, testId: string) => (
     <fieldset className="explore-filter-group">
       <legend>{label}</legend>
@@ -225,17 +227,18 @@ function FilterSheet({ net, scope, value, onApply, onClose }: { net: string; sco
             "explore-filter-radius",
           )}
         {scope !== "nearby" && (
-          <label className="explore-filter-group">
-            <span className="explore-field-label">{t("explore.filters.region")}</span>
-            <select className="explore-select" data-testid="explore-filter-region" value={f.territory ?? ""} onChange={(e) => setF({ ...f, territory: e.target.value || null })}>
-              <option value="">{t("explore.filters.regionAny")}</option>
-              {(territories.data ?? []).map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="explore-filter-group">
+            <span className="explore-field-label" id={`${regionId}-label`}>{t("explore.filters.region")}</span>
+            <SelectMenu
+              label={t("explore.filters.region")}
+              labelledBy={`${regionId}-label`}
+              className="explore-select"
+              testId="explore-filter-region"
+              value={f.territory ?? ""}
+              options={[{ value: "", label: t("explore.filters.regionAny") }, ...(territories.data ?? []).map((r) => ({ value: r, label: r }))]}
+              onChange={(territory) => setF({ ...f, territory: territory || null })}
+            />
+          </div>
         )}
         <div className="sheet-actions">
           <DashButton variant="tintedGray" onClick={() => setF(DEFAULT_SPEND_FILTERS)}>

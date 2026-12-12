@@ -48,6 +48,7 @@ export const settings = {
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
+    "dustThreshold@mobile": "Threshold",
     /** A phone's dust threshold choice. */
     dustDuffs: "{amount} duffs",
     dustInvalid: "The dust threshold must be between 1 and 1,000,000 duffs.",
@@ -61,8 +62,6 @@ export const settings = {
     switchLabel: "Show values",
     emptyList: "The list of currencies fills after the first update.",
     noMatch: "No currency matches the search.",
-    throttled: "Prices were just updated. Try again in a moment.",
-    updateNow: "Update now",
     search: "Search currencies",
     searchPlaceholder: "Search by name or code",
     list: "Currencies",
@@ -125,6 +124,17 @@ export const settings = {
   },
   backups: {
     backUp: "Back up wallet…",
+    "backUp@mobile": "Back up wallet",
+    exportCore: "Export for Dash Core…",
+    "exportCore@mobile": "Export for Dash Core",
+    importFile: "Import a wallet file…",
+    "importFile@mobile": "Import a wallet file",
+    importKeys: "Import keys…",
+    "importKeys@mobile": "Import keys",
+    /** The phone's row for the number of automatic backups kept per wallet. */
+    keep: "Backups to keep",
+    keepOff: "Off",
+    wallet: "Wallet",
     /** What Settings ▸ Backups ▸ Import reads. */
     /** Shows the automatic-backup folder in the system file manager. */
     showFolder: "Show Folder",
@@ -309,6 +319,7 @@ export const settings = {
   about: {
     title: "DashPay Desktop",
     version: "Version",
+    copyVersion: "Copy the version",
     engine: "Engine",
     network: "Network",
     userAgent: "User agent",
@@ -425,6 +436,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       failed: "Biometric unlock didn't change. Try again.",
     },
     autoLock: "Lock automatically after",
+    "autoLock@mobile": "Auto-lock",
     never: "Never",
     /** A phone's Auto-Lock choice: as soon as the app leaves the screen. */
     immediately: "Immediately",
@@ -441,7 +453,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** A device-protected wallet's: `method` is "Face ID", "fingerprint", "passcode". */
     requireDevice: "Confirm every payment with {method}",
     turnOnDeviceText: "Turn on: every payment asks for {method}.",
-    signingWindowHint: "Payments up to the spending limit don't ask again for 5 minutes after you unlock.",
     turnOnText: "Turn on: every payment asks for the passphrase.",
     turnOffText: "Turn off: payments up to the spending limit won't ask again for 5 minutes after you unlock.",
     turnOn: "Turn on",

@@ -4,10 +4,13 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillAccount, CtxAccount, GiftAccount, GiftStoredAccount } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
+import { SelectMenu } from "../../components/SelectMenu";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 
-const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+const US_STATE_CHOICES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
+  .split(" ")
+  .map((state) => ({ value: state, label: state }));
 
 /** Providers the user explicitly signed out of during this app session, so auto-resume respects sign-out. */
 
@@ -36,6 +39,8 @@ export function PiggyAccountPanel({
   const [error, setError] = useState<string | null>(null);
   const [another, setAnother] = useState(false);
   const [terms, setTerms] = useState(false);
+  const [usState, setUsState] = useState("");
+  const [missingState, setMissingState] = useState(false);
   const working = useRef(false);
 
   async function run(action: () => Promise<GiftAccount>, explicitSignOut = false) {
@@ -126,6 +131,9 @@ export function PiggyAccountPanel({
           className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
+            // The state is a menu, not a field the form's own check reaches.
+            setMissingState(!usState);
+            if (!usState) return;
             const fields = new FormData(e.currentTarget);
             const read = (name: string) => fields.get(name)?.toString() ?? "";
             void run(() =>
@@ -169,12 +177,22 @@ export function PiggyAccountPanel({
             </FormField>
             <FormField label={t("giftCards.state")}>
               {(p) => (
-                <select {...p} name="state" required defaultValue="" autoComplete="address-level1">
-                  <option value="" disabled>{t("giftCards.chooseState")}</option>
-                  {US_STATES.map((state) => (
-                    <option key={state}>{state}</option>
-                  ))}
-                </select>
+                <>
+                  <SelectMenu
+                    label={t("giftCards.state")}
+                    value={usState}
+                    options={US_STATE_CHOICES}
+                    onChange={(state) => {
+                      setUsState(state);
+                      setMissingState(false);
+                    }}
+                    placeholder={t("giftCards.chooseState")}
+                    testId="gift-state"
+                    describedBy={p["aria-describedby"]}
+                    invalid={missingState}
+                  />
+                  <input type="hidden" name="state" value={usState} />
+                </>
               )}
             </FormField>
           </div>

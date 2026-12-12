@@ -4,11 +4,12 @@
 import type { NetworkInfo } from "../../api/generated/types";
 import { ui, useUi, type SettingsTab } from "../../app/ui";
 import { useT } from "../../i18n";
+import { CompactOnly } from "../../components/adaptive";
 import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
 import { BackupsTab } from "./Backups";
 import { CoinJoinTab } from "./CoinJoin";
-import { GeneralTab } from "./General";
+import { GeneralAdvanced, GeneralTab, PhoneResetCard } from "./General";
 import { AdvancedTab } from "./Identities";
 import { SecurityTab } from "./Security";
 import { WalletsTab } from "./Wallets";
@@ -27,7 +28,18 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
         {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
         {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}
-        {tab === "advanced" && <AdvancedTab network={network} />}
+        {tab === "advanced" && (
+          <>
+            {/* A phone's General keeps how amounts look: its other settings head Advanced. */}
+            <CompactOnly>
+              <GeneralAdvanced network={network} />
+            </CompactOnly>
+            <AdvancedTab network={network} />
+            <CompactOnly>
+              <PhoneResetCard />
+            </CompactOnly>
+          </>
+        )}
         {tab === "about" && <AboutTab />}
       </Tabs>
     </Page>

@@ -3,8 +3,8 @@
 // DP2-08 (Add Contact) and DP2-09 (the contact's pane) fill. DP2-09 adds the Enable DashPay banner
 // and a request row's Accept and Ignore. Copy follows the mobile wallets.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ContactSortName, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend, useDashPayShell, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
@@ -43,6 +43,7 @@ import { CompactOnly } from "../../components/adaptive";
 import { headerModel } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
+import { SelectMenu } from "../../components/SelectMenu";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
 const openAdd = (addContact: AddContactIntent) => ui.set({ addContact, contact: null, contactPrefill: null });
@@ -159,6 +160,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const searchRef = useRef<HTMLInputElement>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const sort = useUi((s) => s.contactSort);
+  const sortId = useId();
   const selectedId = useUi((s) => s.contact);
   // A pending Show's focus is the selected contact's only: another selection or leaving drops it.
   useEffect(() => dropDetailFocusUnless(selectedId), [selectedId]);
@@ -370,16 +372,10 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
             </CompactOnly>
           )}
         </label>
-        <label className="filter-select">
-          <span>{t("contacts.sortBy")}</span>
-          <select data-testid="contacts-sort" value={sort} onChange={(e) => ui.set({ contactSort: e.target.value as ContactSortName })}>
-            {SORTS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="filter-select">
+          <span id={`${sortId}-label`}>{t("contacts.sortBy")}</span>
+          <SelectMenu label={t("contacts.sortBy")} labelledBy={`${sortId}-label`} testId="contacts-sort" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={(contactSort) => ui.set({ contactSort })} align="end" />
+        </div>
       </div>
       <div className={feedbackUsed ? "contacts-feedback" : "contacts-feedback is-unused"}>
         {banner && <EnableDashPay banner={banner} network={network} actions={actions} onDone={enableDone} />}

@@ -4,7 +4,7 @@
 // Options (D8).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
@@ -27,7 +27,7 @@ import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
-import { ChoiceOnPhone, RegularOnly, type Choice } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, RegularOnly, type Choice } from "../../components/adaptive";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -43,8 +43,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
   // none (μDASH, duffs) has no row.
   const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
-  const [resetting, setResetting] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
   const id = useId();
   return (
     <>
@@ -138,19 +136,59 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             </div>
           </ChoiceOnPhone>
         )}
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-subtract-fee"
-            checked={prefs.subtractFeeByDefault}
-            onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
-          />
-          {t("settings.general.subtractFee")}
-        </label>
+        {/* A phone's General keeps how amounts look; the rest is in Settings ▸ Advanced. */}
+        <RegularOnly>
+          <SubtractFeeRow prefs={prefs} save={save} />
+        </RegularOnly>
         <LanguageRow choice={prefs.language} save={save} />
-        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+        <RegularOnly>
+          <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+        </RegularOnly>
       </SettingsCard>
       <LocalCurrencyCard />
+      <RegularOnly>
+        <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
+      </RegularOnly>
+    </>
+  );
+}
+
+function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+  const t = useT();
+  return (
+    <label className="checkbox-row">
+      <input
+        type="checkbox"
+        data-testid="settings-subtract-fee"
+        checked={prefs.subtractFeeByDefault}
+        onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
+      />
+      {t("settings.general.subtractFee")}
+    </label>
+  );
+}
+
+/** A phone's Settings ▸ Advanced: General's wallet behaviour, gift-card sellers, network and reset,
+ * kept out of the phone's General. */
+export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
+  const { prefs, save, problem } = useSavePrefs();
+  return (
+    <>
+      <WalletCard>
+        <Problem text={problem} testId="settings-not-saved" />
+        <SubtractFeeRow prefs={prefs} save={save} />
+        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+      </WalletCard>
+      <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
+    </>
+  );
+}
+
+/** General's cards after Local currency: in a window under it, on a phone in Advanced. */
+function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo } & ReturnType<typeof useSavePrefs>) {
+  const t = useT();
+  return (
+    <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
         <label className="checkbox-row">
           <input
@@ -192,7 +230,9 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           {t("giftCards.bitrefillEnable")}
         </label>
       </SettingsCard>
-      <WalletCard />
+      <RegularOnly>
+        <WalletCard />
+      </RegularOnly>
       {walletConnectPlatformSupported() && network.kind === "testnet" && (
         <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
           <label className="checkbox-row">
@@ -217,11 +257,35 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
       <RegularOnly>
         <SettingsDashPayCard />
       </RegularOnly>
+      {/* A phone's Reset closes Settings ▸ Advanced, under its identities. */}
+      <RegularOnly>
+        <ResetCard save={save} problem={problem} />
+      </RegularOnly>
+    </>
+  );
+}
+
+/** Reset Options (QT-141, D8): every display setting back to its default. In a window it asks
+ * first; nothing is lost by it, so a phone does it at once (screen-level phone branch). */
+function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
+  const t = useT();
+  const [resetting, setResetting] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
+  // A failed save keeps the sheet open with the problem.
+  const reset = () =>
+    void save(DEFAULT_PREFS).then((saved) => {
+      if (!saved) return;
+      setResetting(false);
+      setResetDone(true);
+    });
+  return (
+    <>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
-        <DashButton variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
+        <Problem text={device.info.mobile ? problem : null} testId="settings-reset-error" />
+        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => (device.info.mobile ? reset() : setResetting(true))}>
           {t("settings.general.resetOptions")}
-        </DashButton>
+        </ActionOnPhone>
       </SettingsCard>
       {resetting && (
         <Sheet title={OptionsText.resetTitle} width="small" testId="settings-reset-sheet" onClose={() => setResetting(false)}>
@@ -231,19 +295,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             <DashButton variant="tintedGray" data-autofocus onClick={() => setResetting(false)}>
               {t("common.cancel")}
             </DashButton>
-            <DashButton
-              variant="filledBlue"
-              data-testid="settings-reset-confirm"
-              // Reset Options (QT-141, D8): every display setting back to its default.
-              onClick={() =>
-                // A failed save keeps the sheet open with the problem.
-                void save(DEFAULT_PREFS).then((saved) => {
-                  if (!saved) return;
-                  setResetting(false);
-                  setResetDone(true);
-                })
-              }
-            >
+            <DashButton variant="filledBlue" data-testid="settings-reset-confirm" onClick={reset}>
               {t("settings.general.reset")}
             </DashButton>
           </div>
@@ -253,8 +305,15 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   );
 }
 
-/** Spend unconfirmed change (QT-065): on by default, matching Dash Core. */
-function WalletCard() {
+/** A phone's Reset options, the last card of Settings ▸ Advanced. */
+export function PhoneResetCard() {
+  const { save, problem } = useSavePrefs();
+  return <ResetCard save={save} problem={problem} />;
+}
+
+/** Spend unconfirmed change (QT-065): on by default, matching Dash Core. A phone's card holds
+ * General's other wallet rows too (`children`). */
+function WalletCard({ children }: { children?: ReactNode }) {
   const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
@@ -264,6 +323,7 @@ function WalletCard() {
   const on = turning ?? (setting.data !== false);
   return (
     <SettingsCard title={t("settings.general.wallet")} testId="settings-wallet">
+      {children}
       <label className="checkbox-row">
         <input
           type="checkbox"

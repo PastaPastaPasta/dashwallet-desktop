@@ -213,8 +213,9 @@ test("several cameras: a picker switches between them, stopping the one before",
   await page.getByTestId("pay-scan-camera").click();
   const picker = sheet(page).getByTestId("pay-scan-camera-sheet-picker");
   await expect(picker).toBeVisible();
-  await expect(picker.locator("option")).toHaveText(["FaceTime HD Camera", "USB Document Camera"]);
-  await picker.selectOption("usb");
+  await picker.click();
+  await expect(sheet(page).getByRole("option")).toHaveText(["FaceTime HD Camera", "USB Document Camera"]);
+  await sheet(page).getByTestId("pay-scan-camera-sheet-picker-usb").click();
   await expect.poll(() => page.evaluate(() => window.__camera!.requests.length)).toBe(2);
   expect(await page.evaluate(() => (window.__camera!.requests[1].video as MediaTrackConstraints).deviceId)).toEqual({ exact: "usb" });
   await expect(view(page)).toHaveAttribute("data-state", "live");

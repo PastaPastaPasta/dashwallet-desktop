@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
-const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
-const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX (experimental)" });
-const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill (experimental)" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
+const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
+const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill", exact: true });
 
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -15,7 +15,8 @@ async function signIn(page: Page, theme: Theme) {
   await page.getByTestId("sidebar-explore").click();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -402,7 +403,8 @@ test("a second account keeps the first one selectable, and each signup accepts t
   const signUp = async (email: string) => {
     await page.getByLabel("First name").fill("Fixture");
     await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").selectOption("CA");
+    await page.getByLabel("US state").click();
+    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();
@@ -547,11 +549,12 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await page.getByTestId("sidebar-explore").click();
 
   // US Bitrefill catalog loads immediately without login.
-  await expect(page.getByTestId("gift-country-select")).toHaveValue("US");
+  await expect(page.getByTestId("gift-country-select")).toHaveAttribute("data-value", "US");
   await expect(page.getByTestId("gift-merchant-steam")).toBeVisible();
 
   // Switch to Germany (EUR) — shows EUR catalog.
-  await page.getByTestId("gift-country-select").selectOption("DE");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-DE").click();
   await expect(page.getByTestId("gift-merchant-amazon de")).toBeVisible();
   await page.getByTestId("gift-merchant-amazon de").click();
 
@@ -602,13 +605,15 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
   // Switching to Japan preserves non-Latin merchants, formats ¥1,000 chips accurately, and avoids fake fee-free totals.
-  await page.getByTestId("gift-country-select").selectOption("JP");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-JP").click();
   await expect(page.getByTestId("gift-merchant-楽天ポイント")).toBeVisible();
   await page.getByTestId("gift-merchant-amazon co jp").click();
   await expect(page.getByTestId("gift-amount-100000")).toContainText("1,000");
   await page.getByTestId("gift-amount-100000").click();
   await expect(page.getByTestId("gift-estimate-unavailable")).toBeVisible();
-  await page.getByTestId("gift-country-select").selectOption("US");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-US").click();
 
   // Sign in with Bitrefill in one click directly from the purchase pane — guest email prompt disappears immediately.
   await page.getByTestId("gift-merchant-steam").click();
@@ -643,7 +648,8 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await page.getByTestId("sidebar-explore").click();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).click();

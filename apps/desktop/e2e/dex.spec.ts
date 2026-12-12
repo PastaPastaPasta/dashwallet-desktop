@@ -274,7 +274,8 @@ for (const theme of THEMES) {
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
     await expect(page.getByTestId("pay-external-banner")).toBeVisible();
-    await page.getByTestId("pay-external-evm-select").selectOption("ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831");
+    await page.getByTestId("pay-external-evm-select").click();
+    await page.getByTestId("pay-external-evm-select-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831").click();
 
     await expect(page.getByTestId("pay-unit-dash")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("pay-unit-fiat")).toBeEnabled();

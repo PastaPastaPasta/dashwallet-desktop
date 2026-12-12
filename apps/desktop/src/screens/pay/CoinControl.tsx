@@ -14,6 +14,7 @@ import { full } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { SelectMenu } from "../../components/SelectMenu";
 
 /** Dash's target block interval: 2.5 minutes. */
 const BLOCK_MINUTES = 2.5;
@@ -105,20 +106,17 @@ function Fee({ advanced, onChange, network }: Props) {
         {t("pay.coins.recommended")}
       </label>
       {advanced.fee.kind === "recommended" && (
-        <label className="inline-field">
-          {t("pay.coins.targetLabel")}
-          <select
-            data-testid="fee-target"
+        <span className="inline-field">
+          <span id={`${id}-target`}>{t("pay.coins.targetLabel")}</span>
+          <SelectMenu
+            label={t("pay.coins.targetLabel")}
+            labelledBy={`${id}-target`}
+            testId="fee-target"
             value={advanced.fee.targetBlocks}
-            onChange={(e) => onChange({ ...advanced, fee: { kind: "recommended", targetBlocks: Number(e.target.value) } })}
-          >
-            {targets.map((t) => (
-              <option key={t.targetBlocks} value={t.targetBlocks}>
-                {targetTitle(t.targetBlocks)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={targets.map((c) => ({ value: c.targetBlocks, label: targetTitle(c.targetBlocks) }))}
+            onChange={(targetBlocks) => onChange({ ...advanced, fee: { kind: "recommended", targetBlocks } })}
+          />
+        </span>
       )}
       <label className="radio-row">
         <input

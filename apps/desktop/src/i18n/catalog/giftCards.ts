@@ -1,8 +1,8 @@
 export const giftCards = {
   title: "Gift cards",
-  enable: "PiggyCards (experimental)",
-  ctxEnable: "CTX (experimental)",
-  bitrefillEnable: "Bitrefill (experimental)",
+  enable: "PiggyCards",
+  ctxEnable: "CTX",
+  bitrefillEnable: "Bitrefill",
   unavailable: "On this network only CTX gift cards work. Turn them on in Settings.",
   openSettings: "Open Settings",
   provider: "US gift cards from PiggyCards",

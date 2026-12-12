@@ -56,7 +56,7 @@ describe("Information (QT-143, QT-144, QT-040)", () => {
     expect(row(NODE, "ChainLocks")?.value).toBe(`1199998, ${"11".repeat(32)}`);
     expect(row(NODE, "Client version")).toEqual({ title: "Client version", value: "0.1.0-dev.57.g1a2b3c4", ltr: true });
     expect(row(NODE, "Engine version")).toEqual({ title: "Engine version", value: "0.4.2", ltr: true });
-    expect(row(NODE, "User Agent")).toEqual({ title: "User Agent", value: "/dash-spv:0.42.0/", ltr: true });
+    expect(row(NODE, "User Agent")).toEqual({ title: "User Agent", value: "/dash-spv:0.42.0/", ltr: true, desktop: true });
     expect(row(NODE, "Datadir")).toEqual({ title: "Datadir", value: "/home/user/.local/share/dash-wallet/testnet", ltr: true, path: true });
   });
 

@@ -78,9 +78,12 @@ test("the lock screen does not ask while the app is in the background; Immediate
   await fromMore(page, "settings-security");
   const autoLock = page.getByTestId("settings-auto-lock");
   // A phone starts at one minute, and offers Immediately first.
-  await expect(autoLock).toHaveValue("60");
-  await expect(autoLock.locator("option").first()).toHaveText("Immediately");
-  await autoLock.selectOption("1");
+  await expect(autoLock).toContainText("1 minute");
+  await autoLock.tap();
+  const values = page.getByTestId("settings-auto-lock-sheet").getByRole("radio");
+  await expect(values.first()).toHaveText("Immediately");
+  await values.first().tap();
+  await expect(autoLock).toContainText("Immediately");
   const before = await prompts(page);
   await setHidden(page, true);
   await expect(page.getByTestId("lock-screen")).toBeVisible();

@@ -21,6 +21,8 @@ export interface InfoRow {
   missing?: true;
   /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test"). */
   phoneValue?: string;
+  /** The desktop app's own (its P2P user agent names "dashpay-desktop"): a phone leaves it out. */
+  desktop?: true;
 }
 
 export interface InfoSection {
@@ -91,7 +93,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       rows: [
         { ...row(t("tools.information.rows.clientVersion"), launch.buildVersion), ltr: true },
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
-        { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true },
+        { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true, desktop: true },
         { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
         row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)),
       ],

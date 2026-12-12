@@ -9,6 +9,7 @@ import { useModel } from "../onboarding/model";
 import { DashButton } from "./basics";
 import { CameraScanModel, grabFrame, type CameraState } from "./cameraScan";
 import { Sheet } from "./sheet";
+import { SelectMenu } from "./SelectMenu";
 
 /** Where each OS lets the user give the camera back: its own settings path. */
 const DENIED_HELP = {
@@ -74,16 +75,17 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
         {live ? t("components.camera.hint") : " "}
       </p>
       {live && state.cameras.length > 1 && (
-        <label className="form-field" htmlFor={`${id}-camera`}>
-          {t("components.camera.camera")}
-          <select id={`${id}-camera`} data-testid={`${testId}-picker`} value={state.deviceId ?? ""} onChange={(e) => void model.pick(e.target.value)}>
-            {state.cameras.map((c, i) => (
-              <option key={c.deviceId} value={c.deviceId}>
-                {c.label || t("components.camera.unnamed", { n: i + 1 })}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="form-field">
+          <span id={`${id}-camera`}>{t("components.camera.camera")}</span>
+          <SelectMenu
+            label={t("components.camera.camera")}
+            labelledBy={`${id}-camera`}
+            testId={`${testId}-picker`}
+            value={state.deviceId ?? ""}
+            options={state.cameras.map((c, i) => ({ value: c.deviceId, label: c.label || t("components.camera.unnamed", { n: i + 1 }) }))}
+            onChange={(deviceId) => void model.pick(deviceId)}
+          />
+        </div>
       )}
       <div className="sheet-actions">
         <DashButton type="button" variant="tintedGray" data-testid={`${testId}-cancel`} onClick={onClose}>

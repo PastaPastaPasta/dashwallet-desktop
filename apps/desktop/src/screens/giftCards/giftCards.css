@@ -29,7 +29,7 @@
   margin-inline-start: auto;
 }
 
-.gift-country-select {
+.gift-country-select .select-trigger {
   height: 32px;
   padding: 0 var(--dw-space-sm);
   border: var(--dw-border-card);

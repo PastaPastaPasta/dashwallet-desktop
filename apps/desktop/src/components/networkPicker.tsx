@@ -166,7 +166,6 @@ export function NetworkPicker({ state, testId }: { state: NetworkPickerState; te
           ))}
         </div>
       </div>
-      <p className="field-hint settings-hint">{NetworkText.hint}</p>
       {!loading && !available && (
         <p className="field-hint settings-hint" data-testid={`${testId}-unavailable`}>
           {NetworkText.unavailable}

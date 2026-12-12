@@ -9,10 +9,12 @@
 //     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
 //     window renders nothing of it, so its layout stays exactly as is.
 
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
+import { DashButton } from "./button";
+import { VectorIcon, type VectorName } from "./icons/vector";
 import { Sheet } from "./sheet";
 
 export function CompactOnly({ children }: { children: ReactNode }) {
@@ -30,6 +32,59 @@ const Chevron = ({ className }: { className: string }) => (
     <path d="m7.5 4 6 6-6 6" />
   </svg>
 );
+
+export type RowTone = "blue" | "green" | "orange" | "deep" | "gray";
+
+/** A grouped row's glyph tile, the one More's rows carry. */
+export function RowIcon({ name, tone = "blue" }: { name: VectorName; tone?: RowTone }) {
+  return (
+    <span className={`more-row-icon is-${tone}`} aria-hidden="true">
+      <VectorIcon name={name} size={20} />
+    </span>
+  );
+}
+
+/** A row's glyph on a phone only (a switch's label), nothing in a window. */
+export function PhoneRowIcon(props: { name: VectorName; tone?: RowTone }) {
+  return useCompact() ? <RowIcon {...props} /> : null;
+}
+
+/**
+ * A button that is a grouped-list row on a phone.
+ *
+ *   <ActionOnPhone icon="key" variant="tintedBlue" data-testid="…" onClick={…}>Show recovery phrase</ActionOnPhone>
+ *
+ * In a window: the DashButton it is given, exactly as before. On a phone: one row with the glyph
+ * tile, its name (`label` where the window's words do not suit a row, an ellipsis say), the value
+ * and a chevron. A plainRed button is a destructive row: red, with no glyph and no chevron.
+ */
+export function ActionOnPhone({
+  icon,
+  tone,
+  label,
+  value,
+  chevron = true,
+  ...button
+}: Omit<ComponentProps<typeof DashButton>, "value"> & {
+  icon?: VectorName;
+  tone?: RowTone;
+  label?: ReactNode;
+  value?: ReactNode;
+  /** False for a row whose action is done in place. */
+  chevron?: boolean;
+}) {
+  if (!useCompact()) return <DashButton {...button} />;
+  const { variant, size: _size, fill: _fill, why: _why, whyId: _whyId, className: _className, children, ...rest } = button;
+  const destructive = variant === "plainRed";
+  return (
+    <button type="button" {...rest} className={destructive ? "settings-row choice-row settings-action is-destructive" : "settings-row choice-row settings-action"}>
+      {icon && !destructive && <RowIcon name={icon} tone={tone} />}
+      <span className="choice-row-title">{label ?? children}</span>
+      {value !== undefined && value !== null && <span className="choice-row-value">{value}</span>}
+      {chevron && !destructive && <Chevron className="choice-row-chevron" />}
+    </button>
+  );
+}
 
 export interface Choice<T> {
   value: T;
@@ -59,6 +114,8 @@ export function ChoiceOnPhone<T>({
   value,
   note,
   disabled = false,
+  icon,
+  tone,
   children,
 }: {
   title: string;
@@ -70,6 +127,9 @@ export function ChoiceOnPhone<T>({
   value?: string;
   note?: ReactNode;
   disabled?: boolean;
+  /** The row's glyph tile, where its group's rows carry one. */
+  icon?: VectorName;
+  tone?: RowTone;
   children: ReactNode;
 }) {
   const compact = useCompact();
@@ -89,44 +149,66 @@ export function ChoiceOnPhone<T>({
           setOpen(true);
         }}
       >
+        {icon && <RowIcon name={icon} tone={tone} />}
         <span className="choice-row-title">{title}</span>
         <span className="choice-row-value">{value ?? chosen?.label}</span>
         <Chevron className="choice-row-chevron" />
       </button>
-      {open && (
-        <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={() => setOpen(false)}>
-          <div className="choice-list" role="radiogroup" aria-label={title}>
-            {choices.map((c) => {
-              const on = Object.is(c.value, current);
-              return (
-                <button
-                  key={String(c.value)}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  className="choice-option"
-                  data-testid={c.testId}
-                  data-autofocus={on || undefined}
-                  onClick={() => {
-                    device.haptic("selection");
-                    setOpen(false);
-                    if (!on) onPick(c.value);
-                  }}
-                >
-                  <span className="choice-option-label" lang={c.lang} dir={c.dir}>
-                    {c.label}
-                  </span>
-                  <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M4.5 10.5 8 14l7.5-8" />
-                  </svg>
-                </button>
-              );
-            })}
-          </div>
-          {note && <p className="choice-note">{note}</p>}
-        </Sheet>
-      )}
+      {open && <ChoiceSheet title={title} choices={choices} current={current} onPick={onPick} note={note} testId={`${testId}-sheet`} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** The sheet of a choice's values: the chosen one checked; a pick closes it, then saves a new value. */
+export function ChoiceSheet<T>({
+  title,
+  choices,
+  current,
+  onPick,
+  note,
+  testId,
+  onClose,
+}: {
+  title: string;
+  choices: readonly Choice<T>[];
+  current: T;
+  onPick: (value: T) => void;
+  note?: ReactNode;
+  testId: string;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet title={title} width="small" testId={testId} onClose={onClose}>
+      <div className="choice-list" role="radiogroup" aria-label={title}>
+        {choices.map((c) => {
+          const on = Object.is(c.value, current);
+          return (
+            <button
+              key={String(c.value)}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className="choice-option"
+              data-testid={c.testId}
+              data-autofocus={on || undefined}
+              onClick={() => {
+                device.haptic("selection");
+                onClose();
+                if (!on) onPick(c.value);
+              }}
+            >
+              <span className="choice-option-label" lang={c.lang} dir={c.dir}>
+                {c.label}
+              </span>
+              <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M4.5 10.5 8 14l7.5-8" />
+              </svg>
+            </button>
+          );
+        })}
+      </div>
+      {note && <p className="choice-note">{note}</p>}
+    </Sheet>
   );
 }
 

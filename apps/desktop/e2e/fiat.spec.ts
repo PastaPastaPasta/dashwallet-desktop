@@ -180,7 +180,8 @@ test.describe("Settings ▸ General ▸ Local currency", () => {
   test("search and pick a currency: Home follows", async ({ page }) => {
     await openSettings(page, "fiat");
     await expect(page.getByTestId("settings-currency-on")).toBeChecked();
-    await expect(page.getByTestId("settings-currency-status")).toHaveText(/^Updated .+\.$/);
+    // A fresh price says nothing: prices update by themselves.
+    await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
     await expect(page.getByTestId("settings-currency-USD")).toHaveAttribute("aria-pressed", "true");
     await fillSearch(page.getByTestId("settings-currency-search"), "yen");
     await expect(page.locator(".currency-row")).toHaveCount(1);
@@ -204,21 +205,12 @@ test.describe("Settings ▸ General ▸ Local currency", () => {
     expect(await world(page, (w) => w.rates.requests)).toBe(0);
   });
 
-  test("Update now makes one attempt, then waits 30 s", async ({ page }) => {
-    await openSettings(page, "fiat");
-    await page.getByTestId("settings-currency-refresh").click();
-    await expect.poll(() => world(page, (w) => w.rates.requests)).toBe(1);
-    await page.getByTestId("settings-currency-refresh").click();
-    await expect(page.getByTestId("settings-currency-problem")).toHaveText("Prices were just updated. Try again in a moment.");
-    expect(await world(page, (w) => w.rates.requests)).toBe(1);
-  });
-
   test("on testnet the switch asks for Mainnet's price, and the hero shows it", async ({ page }) => {
     await openSettings(page, "funded");
     await page.getByTestId("settings-currency-on").check();
     await expect.poll(() => world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
-    await expect(page.getByTestId("settings-currency-status")).not.toContainText("no price");
-    await expect(page.getByTestId("settings-currency-refresh")).toBeVisible();
+    await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
+    await expect(page.getByTestId("settings-currency-refresh")).toHaveCount(0);
   });
 
   test("testnet with a price: the hero shows fiat, and no row carries a price stamp", async ({ page }) => {
