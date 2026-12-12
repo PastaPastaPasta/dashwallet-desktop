@@ -748,19 +748,21 @@ function RestoreAdvanced({ model }: { model: OnboardingModel }) {
         <summary data-testid="restore-advanced">
           {t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced")}
         </summary>
-        {open && <RestoreOptions model={model} />}
+        <RestoreOptions model={model} open={open} />
       </details>
       {!open && model.birthDateError && <p className="form-problem" role="alert">{model.birthDateError}</p>}
     </>
   );
 }
 
-function RestoreOptions({ model }: { model: OnboardingModel }) {
+function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean }) {
   const t = useT();
   const id = useId();
+  const [dateTouched, setDateTouched] = useState(false);
+  if (!open) return null;
+
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
-  const [dateTouched, setDateTouched] = useState(false);
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <div className="onboarding-body" data-testid="restore-options">

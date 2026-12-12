@@ -115,6 +115,8 @@ test("a restore from the first block warns that it is slow, and a missing date i
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByTestId("restore-finish")).toBeDisabled();
   await page.getByTestId("restore-advanced").click();
+  await expect(page.getByTestId("restore-date")).toBeVisible();
+  await expect(scanStart(page).getByRole("alert")).toHaveText("Enter a valid wallet creation date, or choose The beginning.");
   await expect(slow).toHaveCount(0);
   await page.getByTestId("restore-date").fill("2023-02-28");
   await expect(page.getByRole("alert")).toHaveCount(0);
