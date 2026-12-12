@@ -2,7 +2,7 @@
 //! and payment requests, the address book and labels, load/unload, message
 //! signing and verification.
 
-use dw_engine::{AddressChain, BookEntryInfo, BookPurpose, WalletLoadState};
+use dw_engine::{AddressChain, BookEntryInfo, BookPurpose, ReceivePool as EnginePool, WalletLoadState};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -181,10 +181,22 @@ impl From<AddressFilter> for dw_engine::AddressFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceivePool {
+    Dash,
+    Platform,
+    Shielded,
+}
+
+mirror_enum!(EnginePool => ReceivePool { Dash, Platform, Shielded });
+mirror_enum!(ReceivePool => EnginePool { Dash, Platform, Shielded });
+
 /// A stored payment request (QT-081/083, IOS-055).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiveRequest {
+    pub pool: ReceivePool,
     pub include_username: Option<bool>,
     pub id: u64,
     /// UNIX seconds.
@@ -203,6 +215,7 @@ pub struct ReceiveRequest {
 impl From<dw_engine::ReceiveRequest> for ReceiveRequest {
     fn from(r: dw_engine::ReceiveRequest) -> Self {
         let dw_engine::ReceiveRequest {
+            pool,
             include_username,
             id,
             created_at,
@@ -214,6 +227,7 @@ impl From<dw_engine::ReceiveRequest> for ReceiveRequest {
             uri,
         } = r;
         ReceiveRequest {
+            pool: pool.into(),
             include_username,
             id,
             created_at,
@@ -619,22 +633,22 @@ commands! {
         Ok(addresses.into_iter().map(AddressInfo::from).collect())
     }
 
-    /// Stores a payment request on a freshly issued address. An amount of 0
-    /// means any amount.
-    #[facade("NetworkSession::create_receive_request", "NetworkSession::create_receive_request_with_username")]
+    /// Stores a payment request in the selected pool. An amount of 0 means any amount.
+    #[facade("NetworkSession::create_receive_request", "NetworkSession::create_receive_request_with_username", "NetworkSession::create_receive_request_in_pool")]
     fn create_receive_request(
         state,
         wallet_id: String,
         amount: Option<u64>,
         label: Option<String>,
         message: Option<String>,
-        include_username: Option<bool>
+        include_username: Option<bool>,
+        pool: ReceivePool
     ) -> ReceiveRequest {
         let id = parse_wallet_id(&wallet_id)?;
         Ok(state
             .session()
             .await?
-            .create_receive_request_with_username(id, amount, label, message, include_username)
+            .create_receive_request_in_pool(id, pool.into(), amount, label, message, include_username)
             .await?
             .into())
     }

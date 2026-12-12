@@ -40,10 +40,24 @@ async function prepared(r: Recipient) {
   return { d, est, p: await cmd.draftPrepare(d, grant.id) };
 }
 
+it.each(["platform", "shielded"] as const)("keeps a %s request and routes its link back to the selected address", async (pool) => {
+  fixture.world.dashpay = registered();
+  await cmd.setUsernameInRequests(W, true);
+  const { address } = pool === "platform" ? await cmd.platformReceiveAddress(W) : await cmd.shieldedReceiveAddress(W);
+  const request = await cmd.createReceiveRequest(W, 12345, "A & B", "Dinner", true, pool);
+  expect(request).toMatchObject({ pool, address, username: pool === "shielded" ? null : "alice" });
+  expect(await cmd.receiveRequests(W)).toEqual([request]);
+  expect(await cmd.routeLink("testnet", request.uri)).toMatchObject({
+    kind: "pay", uri: { address, amount: 12345, label: "A & B", message: "Dinner" }, username: request.username,
+  });
+  await cmd.deleteReceiveRequest(W, request.id);
+  expect(await cmd.receiveRequests(W)).toEqual([]);
+});
+
 describe("fixture receive username (DP3-03)", () => {
   it("is the main name, and a stored request follows it when read", async () => {
     expect(await cmd.receiveUsername(W)).toBeNull();
-    const plain = await cmd.createReceiveRequest(W, null, "Rent", null, null);
+    const plain = await cmd.createReceiveRequest(W, null, "Rent", null, null, "dash");
     expect(plain).toMatchObject({ username: null, uri: `dash:${plain.address}?label=Rent` });
     fixture.world.dashpay = registered();
     await cmd.setUsernameInRequests(W, true);
@@ -59,12 +73,12 @@ describe("fixture receive username (DP3-03)", () => {
     fixture.world.dashpay = registered();
     await cmd.setUsernameInRequests(W, true);
     expect(await cmd.usernameInRequests(W)).toBe(true);
-    const stored = await cmd.createReceiveRequest(W, null, "Rent & co", null, null);
+    const stored = await cmd.createReceiveRequest(W, null, "Rent & co", null, null, "dash");
     expect(stored.uri).toBe(`dash:${stored.address}?label=Rent%20%26%20co&user=alice`);
     await cmd.setUsernameInRequests(W, false);
     expect(await cmd.usernameInRequests(W)).toBe(false);
     expect(await cmd.receiveUsername(W)).toBeNull();
-    const fresh = await cmd.createReceiveRequest(W, null, null, null, null);
+    const fresh = await cmd.createReceiveRequest(W, null, null, null, null, "dash");
     expect(fresh).toMatchObject({ username: null, uri: `dash:${fresh.address}` });
     expect((await cmd.receiveRequests(W)).map((r) => [r.username, r.uri])).toEqual([
       [null, `dash:${fresh.address}`],
@@ -78,8 +92,8 @@ describe("fixture receive username (DP3-03)", () => {
   it("defaults off and persists a per-request opt-in without changing the wallet setting", async () => {
     fixture.world.dashpay = registered();
     expect(await cmd.usernameInRequests(W)).toBe(false);
-    const plain = await cmd.createReceiveRequest(W, null, null, null, false);
-    const named = await cmd.createReceiveRequest(W, null, "Rent", null, true);
+    const plain = await cmd.createReceiveRequest(W, null, null, null, false, "dash");
+    const named = await cmd.createReceiveRequest(W, null, "Rent", null, true, "dash");
     expect(plain.username).toBeNull();
     expect(named.username).toBe("alice");
     expect(await cmd.usernameInRequests(W)).toBe(false);
@@ -89,7 +103,7 @@ describe("fixture receive username (DP3-03)", () => {
   });
 
   it("stores no request whose amount is out of range", async () => {
-    await expect(cmd.createReceiveRequest(W, -1, "Rent", null, null)).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.createReceiveRequest(W, -1, "Rent", null, null, "dash")).rejects.toMatchObject({ code: "invalid_argument" });
     expect(await cmd.receiveRequests(W)).toEqual([]);
   });
 });
@@ -387,7 +401,7 @@ describe("fixture send engine", () => {
     expect(await cmd.currentReceiveAddress(W)).toEqual(current);
     const next = await cmd.nextReceiveAddress(W, null);
     expect(next.address).not.toBe(current.address);
-    const r = await cmd.createReceiveRequest(W, 25_000_000, "Rent", null, null);
+    const r = await cmd.createReceiveRequest(W, 25_000_000, "Rent", null, null, "dash");
     expect(r.uri).toBe(`dash:${r.address}?amount=0.25&label=Rent`);
     expect(await cmd.receiveRequests(W)).toEqual([r]);
     await cmd.deleteReceiveRequest(W, r.id);

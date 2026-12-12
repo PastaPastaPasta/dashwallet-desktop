@@ -997,11 +997,18 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return receiveAddress(w, w.receive.firstUnused, null);
     },
     next_receive_address: ({ walletId, label }, { world }) => issueAddress(wallet(world, walletId), label),
-    create_receive_request: ({ walletId, amount, label, message, includeUsername }, { world }) => {
+    create_receive_request: ({ walletId, amount, label, message, includeUsername, pool }, { world }) => {
       const w = wallet(world, walletId);
-      const { address } = issueAddress(w, label);
+      const { platform, shielded } = world.pending;
+      const available = {
+        platform: !(world.launch.network.kind === "mainnet" && world.addressSendsOff) && platform?.receive.address,
+        shielded: shielded?.active && shielded.spendsAvailable !== false && (shielded.account ?? "bound") === "bound" && shielded.address,
+      };
+      const address = pool === "dash" ? issueAddress(w, label).address : available[pool];
+      if (!address) throw fail("platform.unavailable", "Receive address unavailable");
       const request: ReceiveRequest = {
-        includeUsername: includeUsername ?? null,
+        pool,
+        includeUsername: pool === "shielded" ? false : includeUsername,
         id: w.receive.nextRequest++,
         createdAt: secs(FIXTURE_NOW),
         address,
@@ -1012,7 +1019,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         uri: "",
       };
       // Before it is stored: an amount out of range stores nothing, as the engine.
-      const shown = withUsername(request, requestUsername(world, w, includeUsername));
+      const shown = withUsername(request, requestUsername(world, w, request.includeUsername));
       w.receive.requests = [request, ...w.receive.requests];
       return shown;
     },
