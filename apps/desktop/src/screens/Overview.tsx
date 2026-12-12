@@ -51,7 +51,8 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
-import { SendRoutesCard } from "./pay/SendRoute";
+import { RouteFinishPart, RouteSheet, useRouteHistory } from "./RoutePending";
+import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -318,6 +319,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             </p>
           )}
           {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {infoPool === "core" && <RouteFinishPart walletId={walletId} network={network} onFinishing={() => setInfoPool(null)} />}
           {(infoPool === "shielded" || infoPool === "platform") && <PendingTransfersPart walletId={walletId} network={network} pool={infoPool} onFinishing={() => setInfoPool(null)} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
@@ -550,16 +552,19 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
     [shieldedStatus.data, shieldedStatus.isError],
   );
+  // A two-step payment still on its way is one pending row; its step 1 move is part of it.
+  const routes = useRouteHistory(walletId);
   const extra = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
-    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
-  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
+    const own = [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
+    return withRoutes(own, routes.list);
+  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
   const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
   const more = !!recent.hasNextPage;
-  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
   const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
@@ -568,7 +573,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const fundsRead = usePendingPlatformFunds(walletId);
   const pendingFunds = useMemo(() => pendingFundTxids(fundsRead.data, fundsRead.isError), [fundsRead.data, fundsRead.isError]);
-  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const decorate = (row: TxRow) => routes.decorate(row) ?? decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const openRow = (row: TxRow) => routes.open(row) || onOpen(row);
   const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
@@ -691,7 +697,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                 <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
               ) : (
                 <>
-                  <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+                  <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="overview" decorate={decorate} />
                   <div className="see-all" data-testid="see-all">
                     <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
                       {tr("home.history.seeAll")}
@@ -714,7 +720,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <TransferAttention walletId={walletId} network={network} />
-        <SendRoutesCard walletId={walletId} network={network} />
+        <RouteSheet walletId={walletId} network={network} />
         <ExportStagingBanner />
         <BackupReminder walletId={walletId} />
         <CoinJoinCard walletId={walletId} network={network} />

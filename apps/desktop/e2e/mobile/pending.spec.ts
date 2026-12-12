@@ -74,3 +74,17 @@ test.describe("a transfer on its way is pending", () => {
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/, { timeout: 15_000 });
   });
 });
+
+test.describe("a two-step payment is one pending payment", () => {
+  test("Home shows it as a pending row To the recipient, no card, and its sheet opens from the row", async ({ page }) => {
+    await openPhone(page, "two-step-ready");
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(/two-step|unfinished/i);
+    const row = page.locator('[data-txid="route:route-1"]');
+    await expect(row).toContainText("Pending");
+    await row.tap();
+    await settle(page);
+    await expect(page.getByTestId("route-sheet").getByTestId("route-sheet-finish")).toBeVisible();
+    await expect(page.getByTestId("route-sheet").getByTestId("route-sheet-cancel")).toBeVisible();
+  });
+});

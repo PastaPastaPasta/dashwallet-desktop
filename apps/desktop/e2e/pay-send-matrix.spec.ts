@@ -161,6 +161,8 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("two-step-auto-refused", theme));
     await page.getByTestId("hero-amount").waitFor();
+    // Home shows it as one pending payment; Pay keeps its route card.
+    await page.getByTestId("sidebar-pay").click();
     const refused = page.getByTestId("pay-route-row-auto-refused");
     await expect(refused).toHaveText(
       "Couldn't send automatically. The network rejected the transaction. The payment was not sent.",
@@ -205,12 +207,13 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`SEND-MATRIX a two-step payment a relaunch left ready is offered to finish on Home and pays once (${theme})`, async ({ page }, info) => {
+  test(`SEND-MATRIX a two-step payment a relaunch left ready is offered to finish on Pay and pays once (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("two-step-ready", theme));
     await page.getByTestId("hero-amount").waitFor();
-    const card = page.getByTestId("pay-routes");
-    await expect(card).toBeVisible();
+    // Home shows it as one pending payment; Pay keeps its route card.
+    await page.getByTestId("sidebar-pay").click();
+    await expect(page.getByTestId("pay-routes")).toBeVisible();
     await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "ready");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-resume-home.png`), fullPage: true });
@@ -243,6 +246,8 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("two-step-finish-short", theme));
     await page.getByTestId("hero-amount").waitFor();
+    // Home shows it as one pending payment; Pay keeps its route card.
+    await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-route-finish").click();
     await authorize(page);
     const refused = page.getByTestId("pay-route-row-refused");
@@ -266,6 +271,7 @@ for (const theme of THEMES) {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl(scenario, theme));
       await page.getByTestId("hero-amount").waitFor();
+      await page.getByTestId("sidebar-pay").click();
       await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", state);
       await expect(page.getByTestId("pay-route-row-text")).toContainText(text);
       await expect(page.getByTestId("pay-route-row-text")).not.toContainText("The funds are in your Dash wallet");
