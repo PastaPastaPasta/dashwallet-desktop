@@ -272,6 +272,7 @@ for (const theme of THEMES) {
     await expect.poll(() => page.evaluate(() => window.__dwCachedText!())).toContain('"open":null');
     await expect(page.getByTestId("mn-withdraw-done").first()).toBeVisible();
     await expect(page.getByTestId("mn-withdraw-max")).toHaveCount(0);
+    await shot(page, "background-confirmed", theme);
     await page.evaluate(() => { window.__dwFixture!.world.masternodes.platformDown = true; });
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("alert")).toContainText("last known status");
