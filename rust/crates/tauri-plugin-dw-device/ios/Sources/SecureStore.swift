@@ -237,9 +237,9 @@ class SecureStorePlugin: Plugin {
         biometricOnly ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
       if biometricOnly { context.localizedFallbackTitle = "" }
       // The prompt is the app's own: no app-switcher cover while it is up (Cover.swift).
-      DispatchQueue.main.sync { OwnPrompts.begin() }
+      OwnPrompts.begin()
       context.evaluatePolicy(policy, localizedReason: reason) { ok, error in
-        DispatchQueue.main.async { OwnPrompts.end() }
+        OwnPrompts.end()
         self.queue.async {
           self.active = nil
           do {

@@ -66,6 +66,9 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var snapshotCover: UIView?
   var coverGeneration = 0
   var backgroundSince: Date?
+  var returning = false
+  var lockSeen = false
+  var promptsAtReturn = 0
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.

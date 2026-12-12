@@ -4,11 +4,38 @@ import WebKit
 
 /// The app's own system prompts in flight (a biometric prompt, the location permission alert):
 /// iOS resigns the app for them, but the user has not left it, so no switcher cover goes up.
-/// Main thread only.
+/// Any thread: the counts are behind a lock, so a prompt never waits on the main thread.
 enum OwnPrompts {
-  static private(set) var count = 0
-  static func begin() { count += 1 }
-  static func end() { count = max(0, count - 1) }
+  private static let lock = NSLock()
+  private static var open = 0
+  private static var begun = 0
+
+  static func begin() {
+    lock.lock()
+    open += 1
+    begun += 1
+    lock.unlock()
+  }
+
+  static func end() {
+    lock.lock()
+    open = max(0, open - 1)
+    lock.unlock()
+  }
+
+  /// Prompts open now.
+  static var count: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return open
+  }
+
+  /// Prompts begun since the app started: a change tells that one opened in between.
+  static var started: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return begun
+  }
 }
 
 extension DevicePlugin {
@@ -28,31 +55,72 @@ extension DevicePlugin {
       self, selector: #selector(snapshotBackground),
       name: UIApplication.didEnterBackgroundNotification, object: nil)
     center.addObserver(
+      self, selector: #selector(snapshotReturning),
+      name: UIApplication.willEnterForegroundNotification, object: nil)
+    center.addObserver(
       self, selector: #selector(snapshotActive),
       name: UIApplication.didBecomeActiveNotification, object: nil)
   }
 
+  /// On an iPad beside another app, resigning only means the other app has focus: the app stays
+  /// on screen and is not covered (the switcher's snapshot still comes at the background).
   @objc func snapshotResigning() {
     guard OwnPrompts.count == 0 else { return }
+    if let window = hostWebView?.window, window.bounds.size != window.screen.bounds.size {
+      return
+    }
     showSnapshotCover()
   }
 
   @objc func snapshotBackground() {
     backgroundSince = Date()
+    // Nothing typed stays on show in the keyboard's own window, which the cover does not reach.
+    hostWebView?.window?.endEditing(true)
     showSnapshotCover()
   }
 
-  @objc func snapshotActive() {
+  /// The time away ends here, as the shell's does (`presence` front): the lock it does now is drawn
+  /// before the app becomes active, or the lock screen's biometric prompt comes first and unlocks.
+  @objc func snapshotReturning() {
     let away = backgroundSince.map { Date().timeIntervalSince($0) }
     backgroundSince = nil
+    returning = away.map { Self.lockDue(after: $0) } ?? false
+    lockSeen = false
+    promptsAtReturn = OwnPrompts.started
+    guard returning else { return }
+    watchForLockScreen(generation: coverGeneration)
+  }
+
+  @objc func snapshotActive() {
+    let lockExpected = returning
+    returning = false
     guard snapshotCover != nil else { return }
     let generation = coverGeneration
-    if let away, Self.lockDue(after: away) {
-      waitForLockScreen(generation: generation, deadline: Date().addingTimeInterval(1.5))
-    } else {
+    // The lock screen was drawn, or its biometric prompt opened (it opens only there): lift now.
+    if !lockExpected || lockSeen || OwnPrompts.started != promptsAtReturn {
       hideSnapshotCover(generation: generation)
+    } else {
+      waitForLockScreen(generation: generation, deadline: Date().addingTimeInterval(1.5))
     }
   }
+
+  /// Between the return and becoming active: notes when the lock screen is in the page.
+  private func watchForLockScreen(generation: Int) {
+    guard returning, generation == coverGeneration, let webview = hostWebView else { return }
+    webview.evaluateJavaScript(Self.lockScreenShown) { [weak self] value, _ in
+      guard let self else { return }
+      if (value as? Bool) == true {
+        self.lockSeen = true
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+          self.watchForLockScreen(generation: generation)
+        }
+      }
+    }
+  }
+
+  private static let lockScreenShown = "!!document.querySelector('[data-testid=\"lock-screen\"]')"
+
 
   private func showSnapshotCover() {
     coverGeneration += 1
@@ -81,9 +149,7 @@ extension DevicePlugin {
   /// back; the renderer draws the lock screen a moment later), then lifts the cover one frame on.
   private func waitForLockScreen(generation: Int, deadline: Date) {
     guard generation == coverGeneration, let webview = hostWebView else { return }
-    webview.evaluateJavaScript(
-      "!!document.querySelector('[data-testid=\"lock-screen\"]')"
-    ) { [weak self] value, _ in
+    webview.evaluateJavaScript(Self.lockScreenShown) { [weak self] value, _ in
       guard let self else { return }
       if (value as? Bool) == true || Date() >= deadline {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -98,7 +164,8 @@ extension DevicePlugin {
   }
 
   /// Whether `away` seconds pass the Auto-Lock the user set (`<data root>/settings.json`
-  /// `autoLockSecs`, written by dw-app; a phone's default is 60, `null` is never).
+  /// `autoLockSecs`, written by dw-app; a phone's default is 60, `null` is never). Read as dw-app's
+  /// `settings::read` does: a value outside 1...86400, or not a number, is the default.
   static func lockDue(after away: TimeInterval) -> Bool {
     guard
       let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
@@ -110,8 +177,11 @@ extension DevicePlugin {
       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return away >= 60 }
     guard let value = json["autoLockSecs"] else { return away >= 60 }
-    guard let secs = value as? Double else { return false }
-    return away >= secs
+    if value is NSNull { return false }
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+      (1...86400).contains(number.doubleValue)
+    else { return away >= 60 }
+    return away >= number.doubleValue
   }
 
   /// Third-party keyboards never see what is typed in the app (a recovery phrase, a passphrase,
@@ -130,6 +200,8 @@ extension DevicePlugin {
       appDelegate,
       #selector(UIApplicationDelegate.application(_:shouldAllowExtensionPointIdentifier:)),
       imp_implementationWithBlock(refuse), "B@:@@")
-    NSLog("dw-device: keyboard extensions refused: %@", added ? "yes" : "already handled")
+    NSLog(
+      "dw-device: keyboard extensions refused: %@",
+      added ? "yes" : "no (the delegate already has its own answer)")
   }
 }
