@@ -167,6 +167,7 @@ fn reject_untrusted_inputs_before_usb() {
     let rejects = |mutate: fn(&mut Psbt)| {
         let mut bad = psbt.clone();
         mutate(&mut bad);
+        assert!(validate_payment(&key, &bad, &paths, None).is_err());
         assert!(Payment::new(&key, &bad, &paths, None).is_err());
     };
     rejects(|bad| bad.inputs[0].sighash_type = Some(PsbtSighashType::from_u32(0x81)));
@@ -178,6 +179,7 @@ fn reject_untrusted_inputs_before_usb() {
             Some(TransactionPayload::RawPayloadType(8, vec![]))
     });
     rejects(|bad| bad.unsigned_tx.output[0].script_pubkey = ScriptBuf::new_op_return(&[1]));
+    rejects(|bad| bad.unsigned_tx.output[0].value = u64::MAX);
     paths.insert(1, paths[&0].clone());
     assert!(Payment::new(&key, &psbt, &paths, None).is_err());
 }

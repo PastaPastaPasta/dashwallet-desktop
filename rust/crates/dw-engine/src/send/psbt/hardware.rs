@@ -61,8 +61,8 @@ pub(super) fn check_fee(psbt: &Psbt, analysis: &dw_psbt::Analysis) -> Result<(),
     if fee > super::super::MAX_TX_FEE {
         return Err(PsbtFailure::AbsurdFee { fee }.into());
     }
-    let max_signed_size = analysis.estimated_size + psbt.inputs.len();
-    super::check_fee_rate(fee * 1000 / max_signed_size.max(1) as u64)
+    let max_signed_size = analysis.estimated_size.saturating_add(psbt.inputs.len());
+    super::check_fee_rate(fee.saturating_mul(1000) / max_signed_size.max(1) as u64)
 }
 
 impl NetworkSession {
@@ -100,6 +100,13 @@ impl NetworkSession {
 
     pub(super) async fn hardware_key(&self, id: WalletId) -> Result<ExtendedPubKey, EngineError> {
         self.refuse_while_restored()?;
+        self.device_account_key(id).await
+    }
+
+    pub(crate) async fn device_account_key(
+        &self,
+        id: WalletId,
+    ) -> Result<ExtendedPubKey, EngineError> {
         self.require_wallet(&id)?;
         if self.vault.has_wallet_secret(&id.0) {
             return Err(HardwareError::Unsupported.into());
@@ -145,7 +152,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let epoch = this.vault.epoch();
-            let key = this.hardware_key(id).await?;
+            let key = this.device_account_key(id).await?;
             let (address, path) = this.hardware_address(id, address).await?;
             this.hardware_request(epoch, move |cancelled| {
                 dw_hw::verify_address(&key, &path, &address, cancelled)
@@ -186,7 +193,11 @@ impl NetworkSession {
         .await
     }
 
-    async fn hardware_coins(&self, id: WalletId, psbt: &Psbt) -> Result<(), EngineError> {
+    pub(super) async fn hardware_coins(
+        &self,
+        id: WalletId,
+        psbt: &Psbt,
+    ) -> Result<(), EngineError> {
         let wallet = self.wallet(&id).await?;
         let fence = self.coin_fence(id).await?;
         self.replay_guard(id, 0).await?;
@@ -217,6 +228,25 @@ impl NetworkSession {
         id: WalletId,
         psbt: Psbt,
         grant_id: String,
+    ) -> Result<Psbt, EngineError> {
+        self.sign_device_payment(id, psbt, grant_id, dw_hw::sign)
+            .await
+    }
+
+    pub(in crate::send) async fn sign_device_payment(
+        self: &Arc<Self>,
+        id: WalletId,
+        psbt: Psbt,
+        grant_id: String,
+        sign: impl FnOnce(
+            &ExtendedPubKey,
+            Psbt,
+            &dw_psbt::KeyPaths,
+            Option<(usize, DerivationPath)>,
+            &dyn Fn() -> bool,
+        ) -> Result<Psbt, HardwareError>
+        + Send
+        + 'static,
     ) -> Result<Psbt, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -258,7 +288,7 @@ impl NetworkSession {
             }
             let signed = this
                 .hardware_request(epoch, move |cancelled| {
-                    dw_hw::sign(&key, psbt, &owned.paths, change, cancelled)
+                    sign(&key, psbt, &owned.paths, change, cancelled)
                 })
                 .await?;
             let tx = dw_psbt::extract(&signed).map_err(PsbtFailure::from)?;

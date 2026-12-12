@@ -793,13 +793,14 @@ impl NetworkSession {
             .lock()
             .unwrap()
             .take()
-            .filter(|(key, paired)| {
-                paired.elapsed() < std::time::Duration::from_secs(600)
-                    && key.network == self.network.core_network()
-                    && key.child_number == (ChildNumber::Hardened { index: 0 })
-                    && key.to_string() == xpub
-            })
-            .ok_or(crate::HardwareError::Mismatch)?;
+            .filter(|(_, paired)| paired.elapsed() < std::time::Duration::from_secs(600))
+            .ok_or(crate::HardwareError::PairingExpired)?;
+        if key.network != self.network.core_network()
+            || key.child_number != (ChildNumber::Hardened { index: 0 })
+            || key.to_string() != xpub
+        {
+            return Err(crate::HardwareError::Mismatch.into());
+        }
         self.register_watch_only(key, 0, WatchOnlyOptions::default())
             .await
     }
@@ -833,6 +834,7 @@ impl NetworkSession {
                 index: account,
                 standard_account_type: StandardAccountType::BIP44Account,
             };
+            let default_name = this.next_default_name();
             let changeset = watch_only_registration(id, account_type, key, network, birth_height)?;
             // DEC-210: before the first write, as an import of a seed.
             let readmit = id.to_string();
@@ -926,7 +928,6 @@ impl NetworkSession {
                 this.set_wide_scan(id, Some(crate::keys::WideScan::Done)).await;
             }
             this.refresh_wallet_state(&live.manager, id).await;
-            let default_name = this.next_default_name();
             let custom_name = name.clone();
             if let Err(e) = this
                 .store_name(id, name.unwrap_or(default_name), custom_name, None, true)

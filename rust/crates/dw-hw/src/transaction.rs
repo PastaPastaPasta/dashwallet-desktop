@@ -148,7 +148,67 @@ pub fn validate_payment(
     paths: &KeyPaths,
     change: Option<(usize, DerivationPath)>,
 ) -> Result<()> {
-    Payment::new(key, psbt, paths, change).map(|_| ())
+    checked_inputs(key, psbt, paths)?;
+    checked_change(key, &psbt.unsigned_tx, change)?;
+    Ok(())
+}
+
+struct CheckedInput {
+    address_n: Vec<u32>,
+    public: PublicKey,
+    amount: u64,
+}
+
+fn checked_inputs(
+    key: &ExtendedPubKey,
+    psbt: &Psbt,
+    paths: &KeyPaths,
+) -> Result<Vec<CheckedInput>> {
+    validate_shape(psbt)?;
+    if paths.len() != psbt.inputs.len() {
+        return Err(Error::Unsupported);
+    }
+    let mut inputs = Vec::with_capacity(paths.len());
+    let mut available = 0u64;
+    for index in 0..psbt.inputs.len() {
+        let spent = spent_output(psbt, index).ok_or(Error::Unsupported)?;
+        let (address_n, public) = derive(key, paths.get(&index).ok_or(Error::Unsupported)?)?;
+        if Address::p2pkh(&public, key.network).script_pubkey() != spent.script_pubkey {
+            return Err(Error::Mismatch);
+        }
+        available = available
+            .checked_add(spent.value)
+            .ok_or(Error::Unsupported)?;
+        inputs.push(CheckedInput {
+            address_n,
+            public,
+            amount: spent.value,
+        });
+    }
+    for output in &psbt.unsigned_tx.output {
+        available = available
+            .checked_sub(output.value)
+            .ok_or(Error::Unsupported)?;
+    }
+    Ok(inputs)
+}
+
+fn checked_change(
+    key: &ExtendedPubKey,
+    tx: &Transaction,
+    change: Option<(usize, DerivationPath)>,
+) -> Result<Option<(usize, Vec<u32>)>> {
+    let Some((index, path)) = change.filter(|_| tx.output.len() > 1) else {
+        return Ok(None);
+    };
+    let output = tx.output.get(index).ok_or(Error::Mismatch)?;
+    let (address_n, public) = derive(key, &path)?;
+    if address_n[3] != 1
+        || Address::p2pkh(&public, key.network).script_pubkey() != output.script_pubkey
+    {
+        return Err(Error::Mismatch);
+    }
+    Ok(Some((index, address_n)))
 }
 
 impl<'tx> Payment<'tx> {
@@ -158,28 +218,21 @@ impl<'tx> Payment<'tx> {
         paths: &KeyPaths,
         change: Option<(usize, DerivationPath)>,
     ) -> Result<Self> {
-        validate_shape(psbt)?;
         let tx = &psbt.unsigned_tx;
-        if paths.len() != tx.input.len() || dw_psbt::analyze(psbt, key.network).fee.is_none() {
-            return Err(Error::Unsupported);
-        }
+        let checked = checked_inputs(key, psbt, paths)?;
+        let change = checked_change(key, tx, change)?;
         let mut previous = BTreeMap::new();
         let mut inputs = Vec::new();
         let mut keys = Vec::new();
-        for (index, source) in tx.input.iter().enumerate() {
+        for (index, (source, checked)) in tx.input.iter().zip(checked).enumerate() {
             let prev = psbt.inputs[index]
                 .non_witness_utxo
                 .as_ref()
                 .ok_or(Error::Unsupported)?;
-            let spent = spent_output(psbt, index).ok_or(Error::Unsupported)?;
-            let (address_n, public) = derive(key, paths.get(&index).ok_or(Error::Unsupported)?)?;
-            if Address::p2pkh(&public, key.network).script_pubkey() != spent.script_pubkey {
-                return Err(Error::Mismatch);
-            }
-            keys.push(public);
+            keys.push(checked.public);
             let item = proto::Input {
-                address_n,
-                amount: Some(spent.value),
+                address_n: checked.address_n,
+                amount: Some(checked.amount),
                 ..input(source)
             };
             previous
@@ -194,17 +247,9 @@ impl<'tx> Payment<'tx> {
                 amount: source.value,
                 ..Default::default()
             };
-            if let Some((_, path)) = change
-                .as_ref()
-                .filter(|(position, _)| *position == index && tx.output.len() > 1)
+            if let Some((_, address_n)) = change.as_ref().filter(|(position, _)| *position == index)
             {
-                let (address_n, public) = derive(key, path)?;
-                if address_n[3] != 1
-                    || Address::p2pkh(&public, key.network).script_pubkey() != *script
-                {
-                    return Err(Error::Mismatch);
-                }
-                output.address_n = address_n;
+                output.address_n = address_n.clone();
             } else {
                 output.address = Some(
                     Address::from_script(script, key.network)
