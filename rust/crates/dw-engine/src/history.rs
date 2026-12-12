@@ -376,8 +376,9 @@ pub struct TxRecord {
     /// The price the transaction was first seen at (MP-01); `None` when it
     /// was not stamped (no back-fill).
     pub fiat_then: Option<crate::rates::TxFiat>,
-    /// What an asset lock of the wallet was for, from the registration
-    /// flows it keeps; `None` for every other transaction.
+    /// What an own asset lock or asset unlock was for ([`TxPurpose`]);
+    /// `None` for every other transaction, and for one the engine cannot
+    /// name.
     pub purpose: Option<TxPurpose>,
     /// The longest chain of wallet transactions with this one's time that
     /// it spends from: on a tie of time a payment sorts after the coins it
@@ -385,14 +386,91 @@ pub struct TxRecord {
     pub spend_depth: u32,
 }
 
-/// What a Dash Platform funding transaction paid for, read from the
-/// wallet's registration and dispatch-journal records (never from the chain).
+/// What an own Dash Platform funding (asset lock) or payout (asset
+/// unlock) was for. A lock's is read from the funding account its credit
+/// output pays, which the seed derives, so it reads the same after a
+/// restart, a rescan or a restore from the recovery phrase; a username
+/// from the registration records refines it. A payout's is read from the
+/// engine's own records of what this install started, which a restore
+/// does not bring back: there it is `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxPurpose {
     /// The lock funded the registration of this username.
     UsernameRegistration { username: String },
-    /// The lock funded a transfer into Shielded (`shield/<k>/funding`).
+    /// The lock funded a transfer into Shielded.
     Shield,
+    /// The lock funded the wallet's own Platform addresses ("Add from Dash
+    /// wallet").
+    PlatformTopUp,
+    /// The lock funded the registration of one of the wallet's identities
+    /// (no username on this device's records).
+    IdentityRegistration,
+    /// The lock topped up one of the wallet's identities: its registration
+    /// index, when the funding account names it.
+    IdentityTopUp { identity_index: Option<u32> },
+    /// The lock funded an invitation: an identity for someone else.
+    Invitation,
+    /// The payout of a "Move to Dash wallet" from the wallet's Platform
+    /// addresses.
+    FromPlatform,
+    /// The payout of a withdrawal from the wallet's shielded notes to its
+    /// own Core address.
+    FromShielded,
+}
+
+impl TxPurpose {
+    /// The money stayed the wallet's own, between its balances or into its
+    /// own identity's credits: a transfer, neither income nor spending. An
+    /// invitation funds someone else, and a top-up not bound to one of the
+    /// wallet's identities may.
+    pub fn own_move(&self) -> bool {
+        !matches!(
+            self,
+            TxPurpose::Invitation
+                | TxPurpose::IdentityTopUp {
+                    identity_index: None
+                }
+        )
+    }
+}
+
+/// Which of the wallet's funding accounts derives an asset lock's credit
+/// output address: what the lock was for, as the seed says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LockFamily {
+    Shield,
+    PlatformTopUp,
+    Registration,
+    TopUp(Option<u32>),
+    Invitation,
+}
+
+impl LockFamily {
+    fn purpose(self) -> TxPurpose {
+        match self {
+            LockFamily::Shield => TxPurpose::Shield,
+            LockFamily::PlatformTopUp => TxPurpose::PlatformTopUp,
+            LockFamily::Registration => TxPurpose::IdentityRegistration,
+            LockFamily::TopUp(identity_index) => TxPurpose::IdentityTopUp { identity_index },
+            LockFamily::Invitation => TxPurpose::Invitation,
+        }
+    }
+}
+
+/// No funding account address.
+#[cfg(test)]
+pub(crate) static NO_FUNDING: BTreeMap<ScriptBuf, LockFamily> = BTreeMap::new();
+
+/// The purpose of an asset lock whose credit output pays one of the
+/// wallet's funding accounts.
+fn lock_purpose(entry: &TxEntry, view: &ChainView<'_>) -> Option<TxPurpose> {
+    let Some(TransactionPayload::AssetLockPayloadType(p)) = &entry.tx.special_transaction_payload
+    else {
+        return None;
+    };
+    (p.credit_outputs.iter())
+        .find_map(|o| view.funding.get(&o.script_pubkey))
+        .map(|f| f.purpose())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3096,6 +3174,8 @@ impl Owned {
 /// Inputs to [`decompose`] beyond the transaction itself.
 pub(crate) struct ChainView<'a> {
     pub owned: &'a HashMap<ScriptBuf, Owned>,
+    /// The funding accounts' addresses, by what a lock paying one is for.
+    pub funding: &'a BTreeMap<ScriptBuf, LockFamily>,
     /// Every transaction of the wallet, for input values.
     pub history: &'a HashMap<Txid, TxEntry>,
     /// Height of the wallet's best processed block.
@@ -3509,6 +3589,36 @@ pub(crate) struct Labels {
     /// another wallet's withdrawal paid is a payment received, not an own
     /// move.
     pub withdrawals: crate::platform::shielded_kept::KeptWithdrawals,
+    /// The wallet's own moves to Core whose payout an asset unlock may be,
+    /// each with what it was.
+    pub own_payouts: Vec<(crate::platform::shielded_kept::Awaited, TxPurpose)>,
+    /// [`Labels::unlock_purpose`]'s pairing, made once per read.
+    pub unlock_purposes: OnceLock<HashMap<OutPoint, TxPurpose>>,
+}
+
+impl Labels {
+    /// What the own asset unlock output `outpoint` paid out, by the pairing
+    /// of `own_payouts` with the view's unlocks (`shielded_kept::pairs`).
+    pub(crate) fn unlock_purpose(
+        &self,
+        view: &ChainView<'_>,
+        outpoint: OutPoint,
+    ) -> Option<TxPurpose> {
+        let purposes = self.unlock_purposes.get_or_init(|| {
+            if self.own_payouts.is_empty() {
+                return HashMap::new();
+            }
+            let awaited: Vec<_> = self.own_payouts.iter().map(|(a, _)| a.clone()).collect();
+            let pairs = crate::platform::shielded_kept::pairs(&awaited, unlocks_of(view));
+            (pairs.into_iter())
+                .flat_map(|(i, outpoints)| {
+                    let purpose = &self.own_payouts[i].1;
+                    outpoints.into_iter().map(move |o| (o, purpose.clone()))
+                })
+                .collect()
+        });
+        purposes.get(&outpoint).cloned()
+    }
 }
 
 /// The asset-lock txids of registrations that took a username, by txid.
@@ -3580,7 +3690,7 @@ pub(crate) fn spend_depth(txid: &Txid, history: &HashMap<Txid, TxEntry>) -> u32 
 }
 
 /// The asset unlock outputs paying the wallet in `view`'s history.
-fn unlocks_of(view: &ChainView<'_>) -> Vec<crate::platform::shielded_kept::Unlock> {
+pub(crate) fn unlocks_of(view: &ChainView<'_>) -> Vec<crate::platform::shielded_kept::Unlock> {
     let mut unlocks = Vec::new();
     for (txid, e) in view.history {
         let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &e.tx.special_transaction_payload
@@ -3641,6 +3751,7 @@ pub(crate) fn records_of(
     let sides = view.payees.sides(txid, &entry.tx, &d.parts);
     let spend_depth = spend_depth(txid, view.history);
     let types = types_of(txid, &d.parts, view, labels);
+    let lock = (labels.purpose.get(&txid_s).cloned()).or_else(|| lock_purpose(entry, view));
     let records = d
         .parts
         .iter()
@@ -3648,6 +3759,12 @@ pub(crate) fn records_of(
         .zip(types)
         .enumerate()
         .map(|(i, ((p, side), tx_type))| TxRecord {
+            purpose: match (tx_type, p.vout) {
+                (TxType::PlatformTransfer, Some(vout)) => {
+                    labels.unlock_purpose(view, OutPoint::new(*txid, vout))
+                }
+                _ => lock.clone(),
+            },
             txid: txid_s.clone(),
             record_index: i as u32,
             tx_type,
@@ -3667,7 +3784,6 @@ pub(crate) fn records_of(
             involves_watch_only: false,
             counterparty: side.and_then(|s| view.payees.counterparty(&s.contact)),
             fiat_then: labels.fiat.get(&txid_s).cloned(),
-            purpose: labels.purpose.get(&txid_s).cloned(),
             spend_depth,
         })
         .collect();
@@ -3718,6 +3834,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                     username.to_lowercase().contains(text)
                 }
                 TxPurpose::Shield => "added to shielded".contains(text),
+                _ => false,
             });
         if !hit {
             return false;
@@ -4314,6 +4431,7 @@ mod tests {
                 chainlock_height: None,
                 network: NET,
                 payees: &self.payees,
+                funding: &crate::history::NO_FUNDING,
                 drops: &crate::history::NO_DROPS,
                 lock_unverified: &crate::history::NO_UNVERIFIED,
             }
@@ -5024,6 +5142,157 @@ mod tests {
         let (records, ..) = records_of(&locked, &f.history[&locked], &f.view(5), &labels);
         assert!(!records.is_empty());
         assert!(records.iter().all(|r| r.purpose.as_ref() == Some(&purpose)));
+    }
+
+    /// An own asset lock spending the wallet's coin whose credit output pays
+    /// `credit`.
+    fn lock_paying(f: &mut Fixture, n: u8, credit: &Address) -> Txid {
+        use dashcore::blockdata::transaction::special_transaction::asset_lock::AssetLockPayload;
+        let coin = f.add(entry(
+            tx(vec![foreign_input(n)], vec![out(10_000, &hash_addr(1))]),
+            in_block(5, 0),
+        ));
+        let mut lock = tx(vec![input(coin, 0)], vec![out(900, &hash_addr(9))]);
+        lock.special_transaction_payload =
+            Some(TransactionPayload::AssetLockPayloadType(AssetLockPayload {
+                version: 1,
+                credit_outputs: vec![out(9_000, credit)],
+            }));
+        f.add(entry(lock, in_block(6, 0)))
+    }
+
+    /// Part 2: an own lock is named by the funding account its credit output
+    /// pays, which the seed derives: the same before and after a restart (a
+    /// new read with fresh labels) and after a restore; a username from the
+    /// registration records refines a registration's. Only an invitation is
+    /// not the wallet's own money moving.
+    #[test]
+    fn a_lock_is_named_by_the_funding_account_its_credit_output_pays() {
+        for (n, family, want) in [
+            (30, LockFamily::Shield, TxPurpose::Shield),
+            (31, LockFamily::PlatformTopUp, TxPurpose::PlatformTopUp),
+            (
+                32,
+                LockFamily::TopUp(Some(2)),
+                TxPurpose::IdentityTopUp {
+                    identity_index: Some(2),
+                },
+            ),
+            (
+                33,
+                LockFamily::TopUp(None),
+                TxPurpose::IdentityTopUp {
+                    identity_index: None,
+                },
+            ),
+            (
+                34,
+                LockFamily::Registration,
+                TxPurpose::IdentityRegistration,
+            ),
+            (35, LockFamily::Invitation, TxPurpose::Invitation),
+        ] {
+            let mut f = Fixture::new();
+            let lock = lock_paying(&mut f, n, &hash_addr(n));
+            let funding = BTreeMap::from([(hash_addr(n).script_pubkey(), family)]);
+            let view = ChainView {
+                funding: &funding,
+                ..f.view(10)
+            };
+            for _restart in 0..2 {
+                let (records, ..) = records_of(&lock, &f.history[&lock], &view, &Labels::default());
+                assert_eq!(records.len(), 1, "{family:?}");
+                assert_eq!(records[0].tx_type, TxType::AssetLock);
+                assert_eq!(records[0].purpose.as_ref(), Some(&want), "{family:?}");
+                let own = !matches!(family, LockFamily::Invitation | LockFamily::TopUp(None));
+                assert_eq!(want.own_move(), own);
+            }
+            // A lock whose credit output pays no funding account: no name.
+            let (records, ..) =
+                records_of(&lock, &f.history[&lock], &f.view(10), &Labels::default());
+            assert_eq!(records[0].purpose, None);
+        }
+        let mut f = Fixture::new();
+        let lock = lock_paying(&mut f, 40, &hash_addr(40));
+        let funding = BTreeMap::from([(hash_addr(40).script_pubkey(), LockFamily::Registration)]);
+        let view = ChainView {
+            funding: &funding,
+            ..f.view(10)
+        };
+        let named = TxPurpose::UsernameRegistration {
+            username: "alice".into(),
+        };
+        let labels = Labels {
+            purpose: HashMap::from([(lock.to_string(), named.clone())]),
+            ..Labels::default()
+        };
+        let (records, ..) = records_of(&lock, &f.history[&lock], &view, &labels);
+        assert_eq!(records[0].purpose, Some(named));
+    }
+
+    fn unlock_paying(to: &Address, value: u64, index: u64, time: u32) -> TxEntry {
+        use dashcore::QuorumHash;
+        use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
+        use dashcore::blockdata::transaction::special_transaction::asset_unlock::request_info::AssetUnlockRequestInfo;
+        use dashcore::blockdata::transaction::special_transaction::asset_unlock::unqualified_asset_unlock::AssetUnlockBasePayload;
+        use dashcore::bls_sig_utils::BLSSignature;
+        let mut t = tx(Vec::new(), vec![out(value, to)]);
+        t.version = 3;
+        t.special_transaction_payload = Some(TransactionPayload::AssetUnlockPayloadType(
+            AssetUnlockPayload {
+                base: AssetUnlockBasePayload {
+                    version: 1,
+                    index,
+                    fee: 228,
+                },
+                request_info: AssetUnlockRequestInfo {
+                    request_height: 1,
+                    quorum_hash: QuorumHash::all_zeros(),
+                },
+                quorum_sig: BLSSignature::from([index as u8; 96]),
+            },
+        ));
+        entry(t, in_block(7, time))
+    }
+
+    /// Part 2: an own asset unlock is named by the engine's record of the
+    /// move it pays out (a "Move to Dash wallet", a withdrawal from
+    /// Shielded), each payout naming one record, the oldest first; with no
+    /// record (a restore from the recovery phrase) it has no name.
+    #[test]
+    fn an_unlock_is_named_by_the_move_it_pays_out() {
+        use crate::platform::shielded_kept::Awaited;
+        const AT: u64 = 1_800_000_000;
+        let mut f = Fixture::new();
+        let to = hash_addr(2);
+        let platform = f.add(unlock_paying(&to, 5_000, 1, AT as u32 + 60));
+        let shielded = f.add(unlock_paying(&to, 7_000, 2, AT as u32 + 120));
+        let awaited = |duffs, withdrawn| Awaited {
+            script: to.script_pubkey(),
+            duffs,
+            withdrawn,
+            at: AT,
+        };
+        let labels = Labels {
+            own_payouts: vec![
+                (awaited(5_000, false), TxPurpose::FromPlatform),
+                (
+                    awaited(7_000 + crate::platform::shielded_kept::UNLOCK_FEE, true),
+                    TxPurpose::FromShielded,
+                ),
+            ],
+            ..Labels::default()
+        };
+        let view = f.view(10);
+        let purpose = |txid: &Txid, labels: &Labels| {
+            let (records, ..) = records_of(txid, &f.history[txid], &view, labels);
+            assert_eq!(records[0].tx_type, TxType::PlatformTransfer);
+            records[0].purpose.clone()
+        };
+        assert_eq!(purpose(&platform, &labels), Some(TxPurpose::FromPlatform));
+        assert_eq!(purpose(&shielded, &labels), Some(TxPurpose::FromShielded));
+        assert!(TxPurpose::FromPlatform.own_move() && TxPurpose::FromShielded.own_move());
+        assert_eq!(purpose(&platform, &Labels::default()), None);
     }
 
     #[test]

@@ -915,6 +915,12 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     wallet(world, walletId);
     return platformOf(world, "platform_activity").activity;
   },
+  // The fixture models no money between two balances: nothing is on its way.
+  incoming_transfers: ({ walletId }: { walletId: string }, { world }: Ctx) => {
+    wallet(world, walletId);
+    platformOf(world, "incoming_transfers");
+    return [];
+  },
   platform_addresses_sync: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
     const p = platformOf(world, "platform_addresses_sync");

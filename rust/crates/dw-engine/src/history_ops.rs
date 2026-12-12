@@ -103,6 +103,53 @@ pub(crate) fn owned_scripts(info: &PlatformWalletInfo) -> HashMap<ScriptBuf, Own
     map
 }
 
+/// Every address of the wallet's asset-lock funding accounts, by what a
+/// lock crediting it is for (platform-wallet's `funding_family`): the
+/// seed derives them, so a restore classifies its locks as the device that
+/// made them did.
+pub(crate) fn funding_scripts(
+    info: &PlatformWalletInfo,
+) -> BTreeMap<ScriptBuf, crate::history::LockFamily> {
+    use crate::history::LockFamily;
+    use key_wallet::managed_account::managed_core_keys_account::ManagedCoreKeysAccount;
+    let accounts = &info.core_wallet.accounts;
+    let mut map = BTreeMap::new();
+    let mut add = |account: Option<&ManagedCoreKeysAccount>, family: LockFamily| {
+        for pool in account
+            .into_iter()
+            .flat_map(|a| a.managed_account_type().address_pools())
+        {
+            for info in pool.addresses().values() {
+                map.insert(info.address.script_pubkey(), family);
+            }
+        }
+    };
+    add(
+        accounts.asset_lock_shielded_address_topup.as_ref(),
+        LockFamily::Shield,
+    );
+    add(
+        accounts.asset_lock_address_topup.as_ref(),
+        LockFamily::PlatformTopUp,
+    );
+    add(
+        accounts.identity_registration.as_ref(),
+        LockFamily::Registration,
+    );
+    add(
+        accounts.identity_topup_not_bound.as_ref(),
+        LockFamily::TopUp(None),
+    );
+    add(
+        accounts.identity_invitation.as_ref(),
+        LockFamily::Invitation,
+    );
+    for (index, account) in &accounts.identity_topup {
+        add(Some(account), LockFamily::TopUp(Some(*index)));
+    }
+    map
+}
+
 /// Tests: how the next history load's first stored record read goes wrong
 /// (`SessionHub::record_read_fault`).
 #[cfg(test)]
@@ -540,6 +587,7 @@ pub(crate) fn txids_with_outputs_and_locks(
 /// The parts of a [`ChainView`] read from the library's state.
 pub(crate) struct ViewParts {
     pub owned: HashMap<ScriptBuf, Owned>,
+    pub funding: BTreeMap<ScriptBuf, crate::history::LockFamily>,
     pub payees: Payees,
     pub tip: u32,
     pub chainlock_height: Option<u32>,
@@ -554,6 +602,7 @@ impl ViewParts {
     ) -> ChainView<'a> {
         ChainView {
             owned: &self.owned,
+            funding: &self.funding,
             history: &history.txs,
             lock_unverified: &history.fork_unverified,
             tip: self.tip,
@@ -2055,6 +2104,7 @@ impl NetworkSession {
             _ => HashSet::new(),
         };
         let withdrawals = crate::platform::shielded_kept::kept_withdrawals(self, wallet).await;
+        let own_payouts = crate::platform::shielded_kept::own_payouts(self, wallet).await;
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
             let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
@@ -2125,6 +2175,8 @@ impl NetworkSession {
                     })
                     .collect(),
                 withdrawals,
+                own_payouts,
+                unlock_purposes: Default::default(),
             })
         })
         .await?
@@ -2141,6 +2193,7 @@ impl NetworkSession {
         let tracker_tip = self.hub.tracker().tip_height().unwrap_or(0);
         ViewParts {
             owned,
+            funding: funding_scripts(info),
             payees: self.payees(info, wallet),
             tip: meta
                 .last_processed_height
