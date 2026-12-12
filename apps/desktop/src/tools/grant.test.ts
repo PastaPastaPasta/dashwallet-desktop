@@ -2,6 +2,7 @@
 // that arrives for a request no longer waiting is revoked, never handed on.
 
 import { describe, expect, it, vi } from "vitest";
+import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "./grant";
 import { fakeVault } from "./testApi";
@@ -14,6 +15,13 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("counts the whole payment against the device limit before offering approval", () => {
+    expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;
+    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(quickValue(move)! + quickValue(SPEND)!);
+    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(2235n);
+  });
+
   it("revokes a device grant if the wallet changed during confirmation", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
