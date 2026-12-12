@@ -303,7 +303,7 @@ pub fn bind_record(record: &[u8], mark: &[u8; MARK_LEN]) -> Zeroizing<Vec<u8>> {
 }
 
 /// The record in `stored` when it was written under `mark`, or one from
-/// before the mark ([`RECORD_LEN`] bytes, rebound when it is read). Any
+/// before the mark ([`RECORD_LEN`] bytes, bound at the next attempt). Any
 /// other mark or length is `None`, which reads as tampering.
 pub fn unbind_record<'a>(stored: &'a [u8], mark: &[u8; MARK_LEN]) -> Option<&'a [u8]> {
     match stored.len() {

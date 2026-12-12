@@ -141,7 +141,11 @@ pub(crate) fn exclude_from_backup(path: &std::path::Path) -> std::io::Result<()>
         // SAFETY: NSURL and NSNumber class methods with a NUL-terminated path; the
         // autoreleased objects live until the pool drains; `error` is an out-pointer.
         unsafe {
-            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: ns_string(&path)];
+            let path = ns_string(&path);
+            if path.is_null() {
+                return Err(std::io::Error::other("the path is not UTF-8"));
+            }
+            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: path];
             if url.is_null() {
                 return Err(std::io::Error::other("no file URL"));
             }

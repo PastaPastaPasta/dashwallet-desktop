@@ -498,13 +498,17 @@ const MARK_FILE: &str = "pin-install-mark";
 static MARK: Mutex<()> = Mutex::new(());
 
 /// `dir`'s install mark, made on first use. A missing or damaged one is
-/// replaced, so a record bound to the old one reads as tampering.
+/// replaced, so a record bound to the old one reads as tampering. Keeping it
+/// out of backups is asked again at every read; a refusal only logs, since
+/// the PIN is the wallet's only unlock and must not wait on it.
 fn install_mark(dir: &Path) -> Result<[u8; pin_unlock::MARK_LEN], DeviceStoreError> {
     let _one = MARK.lock().unwrap_or_else(|p| p.into_inner());
     let failed = |e: std::io::Error| DeviceStoreError::Failed(format!("{MARK_FILE}: {e}"));
-    match std::fs::read(dir.join(MARK_FILE)) {
+    let path = dir.join(MARK_FILE);
+    match std::fs::read(&path) {
         Ok(bytes) => {
             if let Ok(mark) = <[u8; pin_unlock::MARK_LEN]>::try_from(bytes.as_slice()) {
+                keep_out_of_backups(&path);
                 return Ok(mark);
             }
         }
@@ -514,8 +518,18 @@ fn install_mark(dir: &Path) -> Result<[u8; pin_unlock::MARK_LEN], DeviceStoreErr
     let mut mark = [0u8; pin_unlock::MARK_LEN];
     getrandom::getrandom(&mut mark)
         .map_err(|e| DeviceStoreError::Failed(format!("no randomness: {e}")))?;
-    replace_file(dir, MARK_FILE, &mark, exclude_from_backup).map_err(failed)?;
+    replace_file(dir, MARK_FILE, &mark, |tmp| {
+        keep_out_of_backups(tmp);
+        Ok(())
+    })
+    .map_err(failed)?;
     Ok(mark)
+}
+
+fn keep_out_of_backups(path: &Path) {
+    if let Err(e) = exclude_from_backup(path) {
+        tracing::warn!(error = %e, "the PIN install mark may be backed up");
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -1141,16 +1155,7 @@ impl PinItems for StoreItems<'_> {
             Err(DeviceStoreError::KeyLost(_)) => return Ok(None),
             Err(e) => return Err(e),
         };
-        let Some(record) = pin_unlock::unbind_record(&stored, &self.mark) else {
-            return Ok(None);
-        };
-        let record = Zeroizing::new(record.to_vec());
-        if stored.len() == pin_unlock::RECORD_LEN
-            && let Err(e) = self.write_record(&record)
-        {
-            tracing::warn!(error = %e, "the PIN attempt record was not bound to the install mark");
-        }
-        Ok(Some(record))
+        Ok(pin_unlock::unbind_record(&stored, &self.mark).map(|r| Zeroizing::new(r.to_vec())))
     }
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
         self.store

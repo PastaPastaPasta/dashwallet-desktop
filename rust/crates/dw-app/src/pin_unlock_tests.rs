@@ -861,8 +861,9 @@ fn a_record_restored_without_its_install_mark_reads_as_tampering() {
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
-/// A record written before the install mark keeps its count and is bound
-/// at its next read.
+/// A record written before the install mark keeps its count; the next
+/// attempt writes it bound. A read alone writes nothing, so a status read
+/// never races an attempt.
 #[test]
 fn a_record_from_before_the_install_mark_is_kept_and_bound() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
@@ -882,14 +883,56 @@ fn a_record_from_before_the_install_mark_is_kept_and_bound() {
         demo.ok("device_unlock_status", json!({}))["pinWaitSecs"],
         Value::Null
     );
+    assert_eq!(record_entry(&store).1.len(), RECORD_LEN);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_wrong"
+    );
     let (_, bound) = record_entry(&store);
     assert_eq!(bound[RECORD_LEN..], install_mark(&demo)[..]);
     assert_eq!(
         AttemptRecord::decode(&bound[..RECORD_LEN])
             .unwrap()
             .failures,
-        1
+        2
     );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A damaged mark file is replaced, so the record reads as tampering.
+#[test]
+fn a_damaged_install_mark_reads_as_tampering() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    let path = session_dir(&demo).join("pin-install-mark");
+    std::fs::write(&path, [9u8; MARK_LEN - 1]).unwrap();
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["pinWaitSecs"],
+        dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3)
+    );
+    assert_eq!(std::fs::read(&path).unwrap().len(), MARK_LEN);
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+}
+
+/// A mark that can't be read refuses the attempt, counts nothing and
+/// replaces nothing.
+#[test]
+fn an_unreadable_install_mark_counts_nothing() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    let path = session_dir(&demo).join("pin-install-mark");
+    let mark = std::fs::read(&path).unwrap();
+    let (_, before) = record_entry(&store);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let e = unlock_pin(&demo, PIN).unwrap_err();
+    assert!(
+        !["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"].contains(&code(&e)),
+        "{e}"
+    );
+    assert_eq!(record_entry(&store).1, before);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, &mark).unwrap();
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
