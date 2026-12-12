@@ -16,8 +16,12 @@ async function open(page: Page, scenario: string, theme: Theme = "light", extra 
   return errors;
 }
 
-const navigate = (page: Page, route: "coinJoin" | "home" | "settings") =>
-  page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
+async function navigate(page: Page, route: "coinJoin" | "home" | "settings") {
+  await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
+  // A menu or link focuses the page's title in the next frame (shellBridge `focusPage`); a fill
+  // racing that frame loses its text when the title takes focus.
+  await expect(page.getByTestId(`page-${route}`).locator("h1")).toBeFocused();
+}
 
 async function openPage(page: Page, scenario: string, theme: Theme = "light", extra = "") {
   const errors = await open(page, scenario, theme, extra);
