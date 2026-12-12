@@ -208,7 +208,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <div className="connected-app-keys-block" role="group" aria-label={t("dashpay.connect.connected.legacyKeysLabel")}>
             <p className="sheet-text">{t("dashpay.connect.connected.legacyKeysBody")}</p>
             {model.quote.keys.map((keyId) => (
-              <label key={keyId} className="checkbox-row">
+              <label key={keyId} className="check-row">
                 <input
                   type="checkbox"
                   checked={model.confirmedLegacyKeys.has(keyId)}

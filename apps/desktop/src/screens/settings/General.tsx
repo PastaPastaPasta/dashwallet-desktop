@@ -27,7 +27,7 @@ import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
-import { ActionOnPhone, ChoiceOnPhone, RegularOnly, type Choice } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, RegularOnly, type Choice } from "../../components/adaptive";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -53,6 +53,8 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           choices={THEMES.map((theme) => ({ value: theme.theme, label: t(`settings.general.${theme.label}`), testId: `settings-theme-${theme.id}` }))}
           current={prefs.theme}
           onPick={(theme) => void save({ theme })}
+          icon="appearance"
+          tone="gray"
           testId="settings-theme-row"
         >
         <div className="settings-row">
@@ -85,6 +87,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
           current={prefs.unit}
           onPick={(unit) => void save({ unit })}
+          icon="coins"
           testId="settings-unit-row"
         >
         <div className="settings-row">
@@ -113,6 +116,8 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
             current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
             onPick={(decimalDigits) => void save({ decimalDigits })}
+            icon="decimals"
+            tone="gray"
             testId="settings-decimals-row"
           >
             <div className="settings-row">
@@ -163,6 +168,7 @@ function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Part
         checked={prefs.subtractFeeByDefault}
         onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
       />
+      <PhoneRowIcon name="send" tone="blue" />
       {t("settings.general.subtractFee")}
     </label>
   );
@@ -201,6 +207,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
                 : prefs.giftCardsNetworks.filter((name) => name !== network.dirName),
             })}
           />
+          <PhoneRowIcon name="giftCard" tone="orange" />
           {t("giftCards.enable")}
         </label>
         <label className="checkbox-row">
@@ -214,6 +221,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
                 : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
             })}
           />
+          <PhoneRowIcon name="giftCard" tone="orange" />
           {t("giftCards.ctxEnable")}
         </label>
         <label className="checkbox-row">
@@ -227,6 +235,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
                 : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
             })}
           />
+          <PhoneRowIcon name="giftCard" tone="orange" />
           {t("giftCards.bitrefillEnable")}
         </label>
       </SettingsCard>
@@ -246,6 +255,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
                   : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
               })}
             />
+            <PhoneRowIcon name="walletConnect" tone="blue" />
             {t("walletconnect.enable")}
           </label>
         </SettingsCard>
@@ -342,6 +352,7 @@ function WalletCard({ children }: { children?: ReactNode }) {
               .finally(() => setTurning(null));
           }}
         />
+        <PhoneRowIcon name="coins" tone="green" />
         {t("settings.general.spendUnconfirmedChange")}
       </label>
     </SettingsCard>
@@ -394,6 +405,7 @@ function DustCard() {
             void apply(want ? (typeof t === "number" ? t : DEFAULT_DUST) : null).finally(() => setTurning(null));
           }}
         />
+        <PhoneRowIcon name="eyeOff" tone="gray" />
         {t("settings.general.dustOn")}
       </label>
       <ChoiceOnPhone
@@ -405,6 +417,8 @@ function DustCard() {
           void apply(n).finally(() => setTurning(null));
         }}
         disabled={!on || turning !== null}
+        icon="sliders"
+        tone="gray"
         testId="settings-dust-row"
       >
       <form
@@ -464,7 +478,7 @@ function NetworkCard() {
         )}
       </dl>
       </RegularOnly>
-      <NetworkPicker state={picker} testId="settings-network-choice" />
+      <NetworkPicker state={picker} testId="settings-network-choice" row />
     </SettingsCard>
   );
 }
@@ -493,6 +507,9 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
       current={value}
       onPick={(language) => void save({ language: language || null })}
       value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
+      searchable
+      icon="globe"
+      tone="green"
       testId="settings-language-row"
     >
       <div className="settings-row">
@@ -542,6 +559,8 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
         choices={MASTERNODES_ITEM.map((c) => ({ value: c.item, label: t(`settings.general.${c.label}`), testId: `settings-show-masternodes-${c.item}` }))}
         current={choice}
         onPick={(item) => void change(item)}
+        icon="masternodes"
+        tone="gray"
         testId="settings-show-masternodes-row"
       >
       <div className="settings-row">
