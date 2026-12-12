@@ -15,6 +15,9 @@
 //   ax select PID POPUP_REGEX ITEM_REGEX     choose a menu item of a popup button (an HTML select)
 //   ax key PID CODE [cmd]                    one key press posted to the app
 //   ax syswindows                            on-screen windows of other processes (system prompts)
+//   ax frame PID REGEX                       the screen centre "x y" of the first match
+//   ax click X Y                             a left click at a screen point
+//   ax probe PID                             what the app exposes: window count, focused window, menu bar
 import AppKit
 import ApplicationServices
 import Foundation
@@ -112,6 +115,15 @@ let a = CommandLine.arguments
 func die(_ m: String) -> Never { FileHandle.standardError.write("ax: \(m)\n".data(using: .utf8)!); exit(1) }
 guard a.count >= 2 else { die("usage") }
 if a[1] == "trusted" { print(AXIsProcessTrusted()); exit(AXIsProcessTrusted() ? 0 : 1) }
+if a[1] == "click" {
+    let point = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
+    for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(120_000)
+    }
+    print("clicked \(Int(point.x)) \(Int(point.y))")
+    exit(0)
+}
 if a[1] == "syswindows" {
     let me = a.count > 2 ? Int(a[2]) ?? -1 : -1
     for w in (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? [] {
@@ -221,6 +233,24 @@ case "select":
         print("typed to the select (\(menuItems.count) menu items seen); popup now \(str(popup, kAXValueAttribute))")
     }
     if !hit(item, popup) { die("popup reads \(str(popup, kAXValueAttribute)), not /\(a[4])/") }
+case "frame":
+    let r = re(a[3])
+    guard let e = all(pid).first(where: { hit(r, $0) }) else { die("no element /\(a[3])/") }
+    var p = CGPoint.zero, z = CGSize.zero
+    if let v = attr(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+    if let v = attr(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &z) }
+    print("\(Int(p.x + z.width / 2)) \(Int(p.y + z.height / 2))")
+case "probe":
+    let app = AXUIElementCreateApplication(pid)
+    var v: AnyObject?
+    let w = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v)
+    print("windows: error \(w.rawValue), count \((v as? [AXUIElement])?.count ?? -1)")
+    let f = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &v)
+    print("focused window: error \(f.rawValue)")
+    let m = AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &v)
+    print("menu bar: error \(m.rawValue)")
+    let k = AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &v)
+    print("children: error \(k.rawValue), \(((v as? [AXUIElement]) ?? []).map { role($0) })")
 case "key":
     post(pid, CGKeyCode(a[3])!, a.count > 4 && a[4] == "cmd" ? .maskCommand : [])
     print("key \(a[3])")

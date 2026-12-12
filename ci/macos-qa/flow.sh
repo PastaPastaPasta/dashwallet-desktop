@@ -202,6 +202,9 @@ updates() {
 update_install() {
   local want="${DW_QA_UPDATE_TO:?}"
   "$ax" wait "$pid" "^DashPay Desktop ${want//./\\.} is available\\.\$" 30 || return 1
+  # Where the sidebar's update button is: it becomes Restart to update once the update is installed.
+  local at; at=$("$ax" frame "$pid" '^Update available$' 2>/dev/null || true)
+  echo "sidebar update button at ${at:-?}"
   "$ax" press "$pid" '^Download and install$' 30 AXButton || return 1
   local r
   r=$("$ax" wait "$pid" '^(DashPay Desktop .* is downloaded and ready to install\.|DashPay Desktop .* is installed\.|The update (could not|did not))' 600) || return 1
@@ -209,7 +212,13 @@ update_install() {
   [[ "$r" == DashPay* ]] || return 1
   shot update-downloaded >/dev/null
   local old=$pid
-  "$ax" press "$pid" '^(Install and restart|Restart now)$' 30 AXButton || return 1
+  if ! "$ax" press "$pid" '^(Install and restart|Restart now|Restart to update)$' 30 AXButton; then
+    echo "the app's accessibility tree after the install:"
+    "$ax" probe "$pid"
+    [[ -n "$at" ]] || return 1
+    echo "clicking Restart to update at $at"
+    "$ax" click $at || return 1
+  fi
   for _ in $(seq 60); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
   kill -0 "$old" 2>/dev/null && { echo "the app did not close to install"; return 1; }
   local new=""
