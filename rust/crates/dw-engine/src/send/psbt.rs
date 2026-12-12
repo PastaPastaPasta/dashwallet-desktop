@@ -23,6 +23,8 @@ use platform_wallet::broadcaster::{BroadcastError, SpvBroadcaster, TransactionBr
 use super::{ChangeTarget, TxDraft, check_against_plan, reason_means_no_peers, vault_failure};
 use crate::{EngineError, NetworkSession, WalletId};
 
+mod hardware;
+
 /// dw-appdb setting (wallet scope) holding the hex BIP32 fingerprint of the
 /// wallet's master key, written when the seed is imported.
 pub(crate) const FINGERPRINT_SETTING: &str = "bip32.master_fingerprint";

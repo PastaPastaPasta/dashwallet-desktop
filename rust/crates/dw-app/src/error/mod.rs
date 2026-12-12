@@ -300,6 +300,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    #[serde(rename = "hardware")]
+    Hardware { reason: HardwareReason },
     /// The provider's input-amount bound for a DASH sell quote.
     DexSellLimit { duffs: u64, minimum: bool },
     /// `vault.throttled`: when to allow the next try.
@@ -623,6 +625,26 @@ pub enum ErrorData {
     /// full, a read error), not the data; trying again may succeed.
     Io { retryable: bool },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum HardwareReason {
+    Missing,
+    Multiple,
+    Busy,
+    Usb,
+    Transport,
+    Firmware,
+    Refused,
+    Cancelled,
+    Protocol,
+    Mismatch,
+    Unsupported,
+}
+
+crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
+    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, Unsupported,
+});
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

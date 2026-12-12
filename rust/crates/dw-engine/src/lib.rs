@@ -112,6 +112,7 @@ pub use compat::{
     ImportReport, KeyMaterial, WalletFileKind, inspect_wallet_file,
 };
 pub use dw_appdb::BookPurpose;
+pub use dw_hw::Error as HardwareError;
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{

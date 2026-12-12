@@ -45,6 +45,8 @@ View your Dash wallet, Shielded balance and Platform balance together with sync 
 
 Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a QR code read from an image or your screen. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
 
+For a Trezor Model T, see [hardware wallet setup and limitations](docs/hardware-wallets.md). Your first Dash account stays watch-only on this computer. The device can verify receive addresses and sign ordinary Core payments and messages.
+
 <p><img src="docs/screenshots/readme/pay-dark.png" alt="Send screen in the dark theme" width="900"></p>
 
 ### DashPay contacts and usernames

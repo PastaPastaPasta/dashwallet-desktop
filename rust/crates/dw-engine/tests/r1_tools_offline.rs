@@ -500,6 +500,19 @@ fn test_qt_114_watch_only_wallet_from_an_account_xpub() {
     let first = engine.block_on(s.current_receive_address(id)).unwrap();
     assert_eq!(first.derivation_path, "m/44'/1'/0'/0/0");
     assert_eq!(first.address, address_at(ABANDON_12, "m/44'/1'/0'/0/0"));
+    assert!(matches!(
+        engine.block_on(s.trezor_account()),
+        Err(EngineError::Hardware(dw_engine::HardwareError::Unsupported))
+    ));
+    assert!(matches!(
+        engine.block_on(s.trezor_sign_message(
+            id,
+            first.address,
+            b"fixture".to_vec(),
+            "missing".into()
+        )),
+        Err(EngineError::Vault(_))
+    ));
 
     // Survives a restart (rebuilt from wallet.sqlite like any wallet).
     engine

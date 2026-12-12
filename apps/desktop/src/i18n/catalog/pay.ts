@@ -167,7 +167,7 @@ export const pay = {
   psbt: {
     summary: "Unsigned transaction (PSBT)",
     watchOnly:
-      "This wallet is watch-only, so it cannot sign. Create an unsigned transaction and sign it in the wallet that holds the keys, for example an offline Dash Core wallet.",
+      "This wallet is watch-only, so it cannot sign. Create an unsigned transaction, then sign it on your Trezor Model T or in the wallet that holds the keys.",
     note: "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
     create: "Create unsigned transaction (PSBT)",
   },

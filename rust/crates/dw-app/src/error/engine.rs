@@ -35,6 +35,7 @@ codes! {
         RescanInProgress = "rescan_in_progress",
         RescanInterrupted = "rescan_interrupted",
         InvalidXpub = "invalid_xpub",
+        Hardware = "hardware",
         TxActionRefused = "tx_action_refused",
         NoPeers = "no_peers",
         HeightOutOfRange = "height_out_of_range",
@@ -228,6 +229,12 @@ impl From<EngineError> for AppError {
             E::RescanInProgress => (EngineCode::RescanInProgress.into(), None),
             E::RescanInterrupted => (EngineCode::RescanInterrupted.into(), None),
             E::InvalidXpub(_) => (EngineCode::InvalidXpub.into(), None),
+            E::Hardware(reason) => (
+                EngineCode::Hardware.into(),
+                Some(ErrorData::Hardware {
+                    reason: reason.into(),
+                }),
+            ),
             E::RescanFirst(_) => (
                 EngineCode::TxActionRefused.into(),
                 Some(ErrorData::TxAction {
@@ -556,6 +563,7 @@ mod tests {
             E::RescanInProgress,
             E::RescanInterrupted,
             E::InvalidXpub(s()),
+            E::Hardware(dw_engine::HardwareError::Cancelled),
             E::TxActionRefused(TxActionRefusal::Confirmed),
             E::NoPeers,
             E::HeightOutOfRange(7),

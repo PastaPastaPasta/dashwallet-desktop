@@ -137,7 +137,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export type PsbtStep = "empty" | "loading" | "ready" | "signing" | "broadcasting" | "broadcast";
 
-type Api = Pick<Backend, "analyzePsbt" | "signPsbt" | "broadcastPsbt" | "saveFileAs">;
+type Api = Pick<Backend, "analyzePsbt" | "signPsbt" | "trezorSignPsbt" | "broadcastPsbt" | "saveFileAs">;
 
 /** A broadcast of a payment: waiting for the network, sent with its txid, or handed over with an
  * unknown outcome, which offers no second broadcast either (D17). */
@@ -224,6 +224,10 @@ export class PsbtModel extends Model {
     return this.step === "ready" && this.walletId !== null && this.analysis?.status === "needsSignatures" && this.analysis.signability === "canSign";
   }
 
+  get canSignOnDevice(): boolean {
+    return this.step === "ready" && this.earlier === null && this.walletId !== null && this.analysis?.status === "needsSignatures" && this.analysis.signability === "watchOnly";
+  }
+
   /** This payment's broadcast, by this tab or another. */
   get earlier(): Broadcast | null {
     return this.analysis ? this.broadcasts.get(this.analysis.unsignedTxid) : null;
@@ -278,15 +282,17 @@ export class PsbtModel extends Model {
     if ((await this.#open(psbt)) && copied) this.#say(PsbtText.unsignedCopied);
   }
 
-  async sign() {
+  async sign(device = false) {
     const a = this.analysis;
-    if (!this.canSign || !a || !this.psbt || this.walletId === null) return;
+    if (!(device ? this.canSignOnDevice : this.canSign) || !a || !this.psbt || this.walletId === null) return;
     // `null` while the fee is unknown; the engine refuses to sign then (review H1).
     if (a.total === null) return this.#fail(PsbtText.noExternalAmount);
     const { walletId, psbt } = this;
     this.#to("signing");
     try {
-      const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) => this.api.signPsbt(walletId, psbt, grant.id));
+      const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) =>
+        device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
+      );
       if (signed) {
         // The signatures are kept even if reading them back fails; the old analysis is dropped
         // then, so neither Sign nor Broadcast acts on it (Copy and Save still do).

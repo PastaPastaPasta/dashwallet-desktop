@@ -24,6 +24,7 @@ import type { WalletFileInfo } from "../api/generated/types";
 import { useLockTimer } from "./LockScreen";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
+  "hardware",
   "choosePassphrase",
   "unlockVault",
   "showPhrase",
@@ -48,7 +49,7 @@ export function Onboarding({
 }) {
   const t = useT();
   const backend = useBackend();
-  const [model] = useState(() => new OnboardingModel(backend, network.kind, { files: { api: backend, network: network.dirName } }));
+  const [model] = useState(() => new OnboardingModel(backend, network.kind, { files: { api: backend, network: network.dirName }, device: backend }));
   useModel(model);
   useLockTimer(model.lock);
   const { step } = model;
@@ -141,6 +142,33 @@ function Step({
   switch (model.step) {
     case "welcome":
       return <Welcome model={model} onCancel={onCancel} />;
+    case "hardware":
+      return (
+        <>
+          <Title>{t("onboarding.hardware.title")}</Title>
+          {model.account ? (
+            <>
+              <p className="onboarding-text">{t("onboarding.hardware.check")}</p>
+              <p className="address-full" data-testid="hardware-address">{model.account.firstAddress}</p>
+              <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="hardware-redisplay" onClick={() => void model.connectHardware()}>
+                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.redisplay")}
+              </DashButton>
+              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-confirm" onClick={() => void model.confirmHardware()}>
+                {t("onboarding.hardware.confirm")}
+              </DashButton>
+            </>
+          ) : (
+            <>
+              <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
+              <p className="onboarding-text">{t("onboarding.hardware.scope")}</p>
+              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
+                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
+              </DashButton>
+              {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
+            </>
+          )}
+        </>
+      );
     case "choosePassphrase":
       return <ChoosePassphrase model={model} />;
     case "unlockVault":
@@ -241,7 +269,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
     <>
       <Title>{t("onboarding.ready.title")}</Title>
       <p className="onboarding-text">
-        {model.flow === "file" && model.restoredCount > 1
+        {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
           : model.flow === "create"
             ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
@@ -307,6 +335,11 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         {model.file && !restoreOnly && (
           <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
             {t("onboarding.welcome.restoreFile")}
+          </DashButton>
+        )}
+        {model.device && !restoreOnly && (
+          <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-trezor" onClick={() => model.startHardware()}>
+            {t("onboarding.hardware.start")}
           </DashButton>
         )}
         {onCancel && (
@@ -531,7 +564,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   return (
     <>
       <Title>{t("onboarding.passphrase.title")}</Title>
-      <p className="onboarding-text">{t("onboarding.passphrase.text")}</p>
+      <p className="onboarding-text">{t(model.flow === "hardware" ? "onboarding.hardware.local" : "onboarding.passphrase.text")}</p>
       <NewPassphraseForm
         testId="onboarding-passphrase"
         error={model.passphraseError}
