@@ -535,6 +535,7 @@ fn core_max_leaves_other_accounts() {
             block_time: None,
             chain_locked: false,
             foreign_incoming: true,
+            asset_unlock: false,
             user_locked: false,
             dust_locked: false,
             reserved: false,
@@ -595,6 +596,7 @@ fn core_max_leaves_other_accounts() {
             denomination_other,
             pending_other,
         ],
+        spend_unconfirmed: true,
         excluded: Default::default(),
         in_round: Vec::new(),
     };

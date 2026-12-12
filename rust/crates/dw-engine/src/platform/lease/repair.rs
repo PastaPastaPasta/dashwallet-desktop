@@ -492,6 +492,7 @@ mod tests {
             block_time: None,
             chain_locked: false,
             foreign_incoming: false,
+            asset_unlock: false,
             user_locked: false,
             dust_locked: false,
             reserved: false,

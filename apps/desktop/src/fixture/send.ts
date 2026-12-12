@@ -331,10 +331,30 @@ function rescanHeld(world: World): undefined {
   return undefined;
 }
 
+/** Confirmed or InstantSend-locked: what the fixture marks `spendable` from the start. */
+const isTrusted = (u: Utxo) => u.confirmations > 0 || u.instantLocked;
+
+/** An unconfirmed coin a normal payment may spend with "Spend unconfirmed funds" on (dw-engine
+ * `WalletCoin::auto_round`, owner ruling 2026-12-12): held by nothing, not immature. */
+const isFreeUnconfirmed = (u: Utxo) =>
+  !isTrusted(u) && !u.reserved && !u.userLocked && !u.isCoinbase && !u.pendingUnproven && u.excluded === null;
+
+/** The round a normal payment reaches for the coin in (dw-engine `AutoRound`): trusted coins, then
+ * the wallet's own unconfirmed ones (change, an unshield or withdrawal), then ones received. */
+function autoRound(wallet: FixtureWallet, u: Utxo): number {
+  if (isTrusted(u)) return 0;
+  const row = wallet.rows.find((r) => r.txid === u.outpoint.txid);
+  return u.isChange || row?.txType === "platformTransfer" || row?.category === "sent" ? 1 : 2;
+}
+
 function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): Utxo[] {
   rescanHeld(world);
-  const coins = wallet.coins.filter((u) => u.spendable && !u.reserved && !u.userLocked);
-  return pickCoins(world, coins, source).toSorted((a, b) => b.amount - a.amount);
+  const reach = source.kind === "any" && world.settings.spendUnconfirmedChange;
+  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || (reach && isFreeUnconfirmed(u)));
+  const picked = pickCoins(world, coins, source);
+  return source.kind === "any"
+    ? picked.toSorted((a, b) => autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
+    : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
 /** A coin of a funding account (BIP44, BIP32, DashPay), as against the CoinJoin account's. */
@@ -633,7 +653,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     const prep = w.send.prepared[p];
     if (!prep) return;
     for (const u of wallet(w, prep.walletId).coins)
-      if (prep.summary.inputs.some((i) => sameOutpoint(i.outpoint, u.outpoint))) Object.assign(u, { reserved: false, spendable: true });
+      if (prep.summary.inputs.some((i) => sameOutpoint(i.outpoint, u.outpoint))) Object.assign(u, { reserved: false, spendable: isTrusted(u) });
     delete w.send.prepared[p];
   };
   /** The wallet records a transaction it handed to the network (once): its inputs are spent, its
@@ -957,7 +977,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
             w.summary.balances = { ...b, restoreHeld: Math.max(0, b.restoreHeld - u.amount) };
           }
         }
-        w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: true }))];
+        w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: isTrusted(u) }))];
         delete ctx.world.send.sent[txid];
         moveBalance(w, -row.amount);
       } else {

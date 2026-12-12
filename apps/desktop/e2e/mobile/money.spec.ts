@@ -315,3 +315,52 @@ test("an amount typed from 0 (0, 0., 0.0) is on its way to 0.01, not refused", a
   await key(page, "1");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
 });
+
+// Owner ruling 2026-12-12 ("let the user spend unconfirmed"): Dash still confirming pays, unless
+// Settings ▸ Spend unconfirmed funds is off.
+
+/** Leaves the wallet only `duffs` of Dash still confirming (neither mined nor InstantSend-locked),
+ * as an unshield a minute old; `spendUnconfirmed` sets the setting before Send reads it. */
+async function allConfirming(page: Page, duffs: number, spendUnconfirmed = true) {
+  await page.evaluate(({ duffs, spendUnconfirmed }) => {
+    const fixture = window.__dwFixture!;
+    fixture.world.settings.spendUnconfirmedChange = spendUnconfirmed;
+    const wallet = fixture.world.wallets[0];
+    const coin = wallet.coins[0]!;
+    wallet.coins = [{ ...coin, outpoint: { ...coin.outpoint, vout: 7 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false }];
+    const balances = { ...wallet.summary.balances!, confirmed: 0, unconfirmed: duffs, total: duffs, coinjoin: 0 };
+    wallet.summary = { ...wallet.summary, balances };
+    fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
+  }, { duffs, spendUnconfirmed });
+}
+
+async function sendAllConfirming(page: Page, spendUnconfirmed: boolean) {
+  await phoneApis(page);
+  await openPhone(page, "funded");
+  await allConfirming(page, 28_196_545, spendUnconfirmed);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await key(page, "0.02");
+}
+
+test("Send pays from Dash that is all still confirming", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await sendAllConfirming(page, true);
+  await expect(page.getByTestId("pay-from-fold")).toContainText("0.28");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await expect(page.getByText(/still confirming/)).toHaveCount(0);
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Send with Spend unconfirmed funds off says the Dash is still confirming", async ({ page }) => {
+  await sendAllConfirming(page, false);
+  await expect(page.getByText(/0\.28196545 tDASH is still confirming/).first()).toBeVisible();
+  await expect(page.getByTestId("pay-continue")).toBeDisabled();
+});

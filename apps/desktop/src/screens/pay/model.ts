@@ -286,6 +286,8 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
     }
     case "send.tx_too_large":
       return { text: t("pay.error.txTooLarge"), field: null };
+    case "send.too_long_mempool_chain":
+      return { text: t("pay.error.tooLongChain"), field: null };
     case "send.invalid_change_address":
       return { text: t("pay.error.invalidChangeAddress"), field: null };
     case "send.watch_only":
