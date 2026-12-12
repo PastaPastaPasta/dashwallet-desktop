@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, settle } from "./phone";
+import { backUpNow, fromMore, openActivity, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
@@ -66,21 +66,61 @@ test.describe("lock screen", () => {
     await home(page);
   });
 
-  test("a wrong PIN shakes and clears, shows no sentence but says Wrong PIN, and the wallet stays locked", async ({ page }) => {
+  test("a wrong PIN shakes, clears and says Wrong PIN where the eye is; the wallet stays locked", async ({ page }) => {
     await lockToPad(page);
     await enterPin(page, "lock-pin", "000000");
     await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
-    await expect(page.getByTestId("lock-error")).toHaveText("");
-    await expect(page.getByTestId("lock-pin-said")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toBeVisible();
+    await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "alert");
+    // Said once: the dots' own line is quiet while the refusal is.
+    await expect(page.getByTestId("lock-pin-said")).toHaveText("");
+    // It stays while the next PIN is typed, as the official apps keep it, and is not said again.
     await page.getByTestId("lock-pin-key-1").tap();
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
-    // Said once per refusal: typing and deleting back to nothing does not say it again.
     await page.getByTestId("lock-pin-delete").tap();
     await expect(page.getByTestId("lock-pin-said")).toHaveText("0 of 6 entered");
+    // Face ID asked instead: the wrong PIN is no longer the news.
+    await page.getByTestId("lock-pin-biometric").tap();
+    await expect(page.getByTestId("lock-error")).toHaveText("");
     expect(await lockState(page)).toBe("locked");
     // The PIN's own counter (the native lane's), not the vault's passphrase count.
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
+  });
+
+  test("a failure that is not a wrong PIN: no shake, no Wrong PIN, its own line", async ({ page }) => {
+    await lockToPad(page, "&fail=unlock:none");
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).not.toHaveText("");
+    await expect(page.getByTestId("lock-error")).not.toContainText("Wrong PIN");
+    await expect(dots(page, "lock-pin")).not.toHaveClass(/is-shaking/);
+    expect(await lockState(page)).toBe("locked");
+  });
+
+  test("with few attempts left the wait line says how many", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=6");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+    await enterPin(page, "lock-pin", "000000");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
+    await expect(page.getByTestId("lock-error")).toBeVisible();
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
+  });
+
+  test("after an unlock the user is where they were: the same tab, the same open sheet", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await openActivity(page);
+    await page.locator("button.tx-row[data-txid]").first().tap();
+    await page.getByTestId("tx-detail").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-screen").waitFor();
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("tx-list")).toBeVisible();
+    await expect(page.getByTestId("tx-detail")).toBeVisible();
+    await expect(page.getByTestId("tab-activity")).toHaveAttribute("aria-current", /page|true/);
   });
 
   test("Delete takes back a digit; a hardware keyboard types and deletes too", async ({ page }) => {
@@ -261,17 +301,22 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
     await c.pin(PIN);
     await expect(page.getByRole("heading", { name: "Use Face ID?" })).toBeVisible();
+    // A step of its own: the bar moves on from Set a PIN.
+    await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "2");
+    await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "4");
     // The question names it; the button does not say it again.
     await expect(page.getByTestId("onboarding-biometric-yes")).toHaveText("Turn on");
     await c.tap("onboarding-biometric-yes");
     await expect(page.getByRole("heading", { name: "Back up your wallet" })).toBeVisible();
+    await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "3");
     await expect(page.getByTestId("onboarding-phrase-words")).toHaveCount(0);
     await c.tap("onboarding-backup-later");
     await onboarded(page);
     // 1 Create + 6 + 6 + Use Face ID + Later (and one Face ID glance); official iOS: 4 + 8 digits.
     expect(c.taps).toBe(15);
     expect(await world<boolean>(page, "phone.pin")).toBe(true);
-    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
+    // Face ID is turned on once the wallet is added.
+    await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
     // One quiet row on Home; the same entry in Security.
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toHaveCount(1);
@@ -374,8 +419,9 @@ test.describe("onboarding", () => {
     await onboarded(page);
     // Restore + Continue + 6 + 6, and the phrase typed; official iOS: 2 + the phrase + 8 digits.
     expect(c.taps).toBe(14);
-    expect(await world<number>(page, "phone.prompts")).toBe(before + 1);
-    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
+    // Asked once the wallet is added, over Home.
+    await expect.poll(() => world<number>(page, "phone.prompts")).toBe(before + 1);
+    await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
     await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["cancel"]));
     await lock(page);
@@ -394,6 +440,25 @@ test.describe("onboarding", () => {
     expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(false);
     await lock(page);
     await expect(page.getByTestId("lock-pin-biometric")).toHaveCount(0);
+  });
+
+  test("restore whose Face ID prompt never answers: the wallet is added, the PIN opens it", async ({ page }) => {
+    await openPhone(page, "no-wallet", "light", "&prompt=hold");
+    await page.getByTestId("onboarding-restore").tap();
+    await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+    await page.getByTestId("restore-continue").tap();
+    await enterPin(page, "onboarding-pin", PIN);
+    await enterPin(page, "onboarding-pin", PIN);
+    // The prompt is up and unanswered; nothing waits on it.
+    await page.getByTestId("fixture-system-prompt").waitFor();
+    await onboarded(page);
+    await page.evaluate(() => window.__dwFixture!.answerPrompt("timeout"));
+    await expect(page.getByTestId("fixture-system-prompt")).toHaveCount(0);
+    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(false);
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-biometric")).toHaveCount(0);
+    await enterPin(page, "lock-pin", PIN);
+    await home(page);
   });
 
   test("a phone without Face ID or a fingerprint is not asked about it", async ({ page }) => {
@@ -528,6 +593,43 @@ test.describe("PIN in sheets", () => {
     // What a screen reader is told is what the screen shows (both tick from the same start).
     const shown = (await page.getByTestId("pay-confirm-pin-status").textContent())!;
     await expect(page.getByTestId("pay-confirm-pin-status-wait-said")).toContainText(shown.replace(/\d$/, ""));
+  });
+
+  test("a wrong PIN shows Wrong PIN on every pad: Send, Change PIN, a vote", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await toReview(page);
+    await enterPin(page, "pay-confirm-pin", "000000");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toBeVisible();
+    await page.getByTestId("pay-confirm-pin-key-1").tap();
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
+
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await enterPin(page, "settings-pin", "000000");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("settings-pin-status")).toBeVisible();
+
+    await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-sheet").waitFor();
+    await page.getByTestId("vote-outcome-yes").tap();
+    await enterPin(page, "vote-pin", "000000");
+    await page.getByTestId("vote-send").tap();
+    await expect(page.getByTestId("vote-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("vote-pin-status")).toBeVisible();
+  });
+
+  test("Send's pad: with few attempts left a wrong PIN says how many", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=7");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await toReview(page);
+    await enterPin(page, "pay-confirm-pin", "000000");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+ h \d+ min · 2 attempts left$/);
   });
 
   test("a wait the phone reports shows on Send's pad before any attempt", async ({ page }) => {
@@ -668,10 +770,24 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
 });
 
 test.describe("Security", () => {
+  test("Android: the fingerprint by its own name, Advanced options a row like the others", async ({ page }) => {
+    await openPhone(page, "funded", "light", "", "android");
+    await fromMore(page, "settings-security");
+    await expect(page.getByTestId("settings-biometric-row")).toHaveText("Fingerprint");
+    await expect(page.getByTestId("page-settings")).not.toContainText("your fingerprint");
+    const advanced = page.getByTestId("settings-protection-advanced");
+    await expect(advanced).toHaveClass(/settings-row/);
+    await expect(advanced.locator(".settings-row-icon, .row-icon, svg").first()).toBeVisible();
+    const row = await page.getByTestId("settings-change-pin").boundingBox();
+    const adv = await advanced.boundingBox();
+    expect(adv!.height).toBeCloseTo(row!.height, 0);
+    expect(adv!.width).toBeCloseTo(row!.width, 0);
+  });
+
   test("a PIN wallet's page: PIN, Face ID, Confirm every payment; no passphrase, no Forgot", async ({ page }) => {
     await openPhone(page);
     await fromMore(page, "settings-security");
-    await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your PIN and Face ID");
+    await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your PIN");
     await expect(page.getByTestId("settings-change-pin")).toHaveText("Change PIN");
     await expect(page.getByTestId("settings-change-passphrase")).toHaveCount(0);
     await expect(page.getByTestId("settings-forgot")).toHaveCount(0);

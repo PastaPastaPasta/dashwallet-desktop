@@ -21,7 +21,7 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
-import { biometricLabel, biometricName, biometricTitle, useLockTimer } from "../LockScreen";
+import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
@@ -152,7 +152,8 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   );
 }
 
-/** A phone's one line on what protects the wallet: "Protected by Face ID and your iPhone passcode". */
+/** A phone's one line on what protects the wallet: "Protected by Face ID and your iPhone passcode".
+ * A PIN's or a passphrase's biometric is the switch under it, by its own name: not said twice. */
 function useProtectionLine(encrypted: boolean): string {
   const t = useT();
   const status = useDeviceUnlock();
@@ -160,12 +161,12 @@ function useProtectionLine(encrypted: boolean): string {
   if (!encrypted) return t("settings.security.protectedBy.nothing");
   // Until the phone answers, only what the vault says.
   if (!status) return SecurityText.encrypted;
-  if (isPinWallet(status)) return status.biometricUnlock ? t("settings.security.protectedBy.pinAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.pin");
+  if (isPinWallet(status)) return t("settings.security.protectedBy.pin");
   if (status.protected) {
     const kind = unlockMethod(status);
     return kind === "passcode" || kind === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
   }
-  return status.biometricUnlock ? t("settings.security.protectedBy.passphraseAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.passphrase");
+  return t("settings.security.protectedBy.passphrase");
 }
 
 type SecuritySheet = "encrypt" | "change" | "wipe" | "change-pin" | Exclude<PinChange, "change"> | null;
@@ -249,24 +250,24 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
               {t("settings.security.forgot")}
             </ActionOnPhone>
           )}
+          {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
+          {mobile && encrypted && (pinWallet || pinSupported) && (
+            <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")} icon="sliders">
+              {(close) => (
+                <DashButton
+                  variant="tintedGray"
+                  data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
+                  onClick={() => {
+                    close();
+                    setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase");
+                  }}
+                >
+                  {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
+                </DashButton>
+              )}
+            </AdvancedDisclosure>
+          )}
         </div>
-        {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
-        {mobile && encrypted && (pinWallet || pinSupported) && (
-          <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")}>
-            {(close) => (
-              <DashButton
-                variant="tintedGray"
-                data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
-                onClick={() => {
-                  close();
-                  setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase");
-                }}
-              >
-                {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
-              </DashButton>
-            )}
-          </AdvancedDisclosure>
-        )}
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}

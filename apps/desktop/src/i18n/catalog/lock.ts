@@ -73,6 +73,8 @@ export const lock = {
     mismatch: "Doesn't match",
     /** A wait after wrong PINs: shown and said the same, ticking. */
     wait: "Try again in {wait}",
+    /** The same, once few attempts remain: `left` is "2 attempts left". */
+    waitAnd: "{wait} · {left}",
     /** A wait of an hour or more, as a person reads it. */
     waitHours: "{hours} h {minutes} min",
     attemptsLeft: { one: "{count} attempt left", other: "{count} attempts left" },

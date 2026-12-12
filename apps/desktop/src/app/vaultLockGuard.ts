@@ -21,6 +21,7 @@ import { SecurityText } from "../settings/security";
 import { shortcutFor } from "./shellBridge";
 import { ui } from "./ui";
 import { device } from "./device";
+import { watchAppPresence } from "./appPresence";
 
 export interface VaultLockGuard {
   /** Locks the vault if encrypted and unlocked; returns whether the vault is confirmed locked (or no lock was needed). */
@@ -52,7 +53,7 @@ export interface VaultLockGuardOptions {
   target?: EventTarget | null;
   /** Whether to bind the browser `Ctrl/Cmd+L` shortcut (defaults to `!inTauri()`). */
   bindBrowserShortcut?: boolean;
-  /** The page whose hiding locks a phone set to Immediately (defaults to `document`; `null`: none). */
+  /** The page whose hiding is a phone's leaving the app, which its Auto-Lock counts from (defaults to `document`; `null`: none). */
   page?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState"> | null;
 }
 
@@ -86,6 +87,8 @@ export function startVaultLockGuard(
   let prevGateClosed = walletGateClosed();
 
   let armedSecs: number | null = null;
+  /** A phone is away from the app: its Auto-Lock runs from the leaving, not from the last tap. */
+  let away = false;
   let crashed = false;
   let lockExpired = false;
   let lockError: string | null = null;
@@ -176,6 +179,13 @@ export function startVaultLockGuard(
       }
       return;
     }
+    // A phone counts only the time away from the app, as the official Dash wallets do: in front it
+    // never locks on its own, whatever the tapping. The leaving arms it (`onLeave`).
+    if (device.info.mobile) {
+      armedSecs = ui.get().prefs.autoLockSecs;
+      if (!away) timer.disarm();
+      return;
+    }
     // Never arm a fresh countdown while an overdue lock is still required.
     if (lockExpired) {
       if (armedSecs !== null) {
@@ -187,15 +197,10 @@ export function startVaultLockGuard(
     const nextSecs = ui.get().prefs.autoLockSecs;
     if (nextSecs === armedSecs) return;
     armedSecs = nextSecs;
-    // "Immediately" locks when the page is hidden (`onHidden`), not after an idle second.
-    if (nextSecs === null || (device.info.mobile && nextSecs === LOCK_ON_LEAVE_SECS)) {
+    if (nextSecs === null) {
       timer.disarm();
     } else {
-      timer.arm(nextSecs, () => {
-        armedSecs = null;
-        lockExpired = true;
-        void executeLock("auto");
-      });
+      timer.arm(nextSecs, expire);
     }
   };
 
@@ -213,12 +218,33 @@ export function startVaultLockGuard(
     if (!crashed) timer.activity();
   };
 
-  // A phone's "Immediately": the app left the screen, so the wallet locks now.
-  const onHidden = () => {
-    if (disposed || !device.info.mobile || armedSecs !== LOCK_ON_LEAVE_SECS || pageEvents?.visibilityState !== "hidden" || !canAutoLock()) return;
+  const expire = () => {
     armedSecs = null;
     lockExpired = true;
     void executeLock("auto");
+  };
+
+  // A phone left the app: "Immediately" locks now; another time locks once that long has passed
+  // away, here while the page's timers still run, else on return (and the native shell's own).
+  const onLeave = () => {
+    if (disposed || !device.info.mobile || armedSecs === null || !canAutoLock()) return;
+    if (armedSecs === LOCK_ON_LEAVE_SECS) return expire();
+    away = true;
+    timer.arm(armedSecs, expire);
+  };
+
+  const onReturn = () => {
+    if (!away) return;
+    away = false;
+    if (disposed || timer.expireIfDue()) return;
+    timer.disarm();
+  };
+
+  // The shell keeps the clock from here (its `presence`): a deadline started here goes.
+  const onShellClock = () => {
+    if (!away) return;
+    away = false;
+    timer.disarm();
   };
 
   const onKey = (e: Event) => {
@@ -256,7 +282,7 @@ export function startVaultLockGuard(
     }
   });
 
-  pageEvents?.addEventListener("visibilitychange", onHidden);
+  const stopPresence = watchAppPresence(pageEvents, target, { onLeave, onReturn, onShellClock }, (listener) => backend.onShellEvent(listener));
   if (target) {
     for (const ev of ACTIVITY_EVENTS) target.addEventListener(ev, onActivity, { capture: true, passive: true });
     if (bindBrowserShortcut) target.addEventListener("keydown", onKey);
@@ -324,7 +350,7 @@ export function startVaultLockGuard(
       unsubUi();
       unsubGate();
       void unlistenShell.then((f) => f(), () => undefined);
-      pageEvents?.removeEventListener("visibilitychange", onHidden);
+      stopPresence();
       if (target) {
         for (const ev of ACTIVITY_EVENTS) target.removeEventListener(ev, onActivity, { capture: true });
         if (bindBrowserShortcut) target.removeEventListener("keydown", onKey);

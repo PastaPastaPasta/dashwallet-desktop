@@ -232,6 +232,63 @@ impl From<engine::PlatformActivity> for PlatformActivity {
     }
 }
 
+/// One of the wallet's balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Pool {
+    Core,
+    Shielded,
+    Platform,
+}
+
+mirror_enum!(engine::Pool => Pool { Core, Shielded, Platform });
+
+/// Money on its way from one of the wallet's balances to another: out of
+/// `from` as the engine reports it, not yet in `to`. Home adds `duffs` to
+/// its total; an entry leaves once `to` holds it, or once it can never land
+/// (the money then shows where it is).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct IncomingTransfer {
+    /// The source record's own row id: a move's or an unshield's
+    /// `PlatformActivity.id` (`from: platform`, or `from: shielded, to:
+    /// platform`), a withdrawal's `ShieldedActivity.id` (`from: shielded,
+    /// to: core`).
+    pub id: String,
+    pub from: Pool,
+    pub to: Pool,
+    /// What `to` is expected to gain (an asset unlock may pay up to its
+    /// Core fee less).
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub credits: u64,
+    /// `credits` in whole duffs, rounded down.
+    pub duffs: u64,
+    /// Unix seconds the engine recorded the transfer.
+    pub since: u64,
+}
+
+impl From<engine::IncomingTransfer> for IncomingTransfer {
+    fn from(t: engine::IncomingTransfer) -> Self {
+        let engine::IncomingTransfer {
+            id,
+            from,
+            to,
+            credits,
+            duffs,
+            since,
+        } = t;
+        IncomingTransfer {
+            id,
+            from: from.into(),
+            to: to.into(),
+            credits,
+            duffs,
+            since,
+        }
+    }
+}
+
 /// What "Move to Dash wallet" takes and pays out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

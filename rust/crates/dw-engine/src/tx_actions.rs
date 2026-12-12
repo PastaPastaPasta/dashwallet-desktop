@@ -8294,6 +8294,7 @@ mod tests {
         let payees = Default::default();
         let view = ChainView {
             owned: &owned,
+            funding: &crate::history::NO_FUNDING,
             history: &history,
             tip: 100,
             chainlock_height: None,

@@ -8,7 +8,7 @@ import { isPinWallet } from "../app/pin";
 import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { device } from "../app/device";
 import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
@@ -28,6 +28,8 @@ import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
+import { useStatusBarOver } from "../app/statusBar";
+import { DateField, dayText } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
@@ -92,6 +94,9 @@ export function Onboarding({
   // Each step starts on its first field, else its title, so screen readers hear the step. On a
   // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
+  // A phone's first welcome is a brand screen (compact-core.css): blue under the status bar.
+  const hero = ready && step === "welcome" && onCancel === null;
+  useStatusBarOver("light", compact && hero);
   const focusStep = () => focusStepIn(body.current, compact);
   useEffect(focusStep, [step, ready, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
@@ -103,8 +108,7 @@ export function Onboarding({
     <div
       className="onboarding"
       data-testid="onboarding"
-      // A phone's first welcome is a brand screen (compact-core.css).
-      data-hero={(ready && step === "welcome" && onCancel === null) || undefined}
+      data-hero={hero || undefined}
       inert={inert}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
@@ -127,7 +131,7 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
-          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} optionsInline={compact} />}
+          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} optionsInline={compact} pinRoute={!model.passphraseRoute} />}
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
@@ -144,20 +148,24 @@ export function Onboarding({
 }
 
 /** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
- * vault yet. Welcome, unlocking an existing vault and the end show none. */
-function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolean): OnboardingStep[] {
+ * vault yet, and a new wallet's "Use Face ID?" as a step of its own where the phone offers it.
+ * Welcome, unlocking an existing vault and the end show none. */
+function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolean, biometric = false): OnboardingStep[] {
   const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
-  if (flow === "create") return [...passphrase, "showPhrase", "verifyPhrase"];
+  if (flow === "create") return [...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : []), "showPhrase", "verifyPhrase"];
   if (flow === "restore") return optionsInline ? ["restorePhrase", ...passphrase] : ["restorePhrase", "restoreOptions", ...passphrase];
   if (flow === "file") return ["restoreFile", ...passphrase];
   return [];
 }
 
-function StepProgress({ flow, step, newVault, optionsInline }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean }) {
+function StepProgress({ flow, step, newVault, optionsInline, pinRoute }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean; pinRoute: boolean }) {
   const t = useT();
-  const steps = flowSteps(flow, newVault, optionsInline);
-  // "Use Face ID?" belongs to setting the PIN.
-  const at = steps.indexOf(step === "biometricOffer" ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
+  // As the PIN step offers it (`ChoosePassphrase`).
+  const unlock = useDeviceUnlock();
+  const pinSupported = useBackend().pinSupported === true;
+  const biometric = step === "biometricOffer" || (pinRoute && pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
+  const steps = flowSteps(flow, newVault, optionsInline, biometric);
+  const at = steps.indexOf(step === "biometricOffer" && !steps.includes(step) ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
   if (at === 0 || steps.length < 2) return null;
   const label = t("onboarding.progress", { step: at, count: steps.length });
   return (
@@ -392,7 +400,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     const intent = takeIntent();
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
-  const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" />;
+  const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" assumed={compact ? "mainnet" : undefined} />;
   const fileRestore = model.file && !restoreOnly && (
     <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
       {t("onboarding.welcome.restoreFile")}
@@ -668,6 +676,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const pinSupported = useBackend().pinSupported === true;
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
+  useLayoutEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
   // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
   const keyringOffered = !device.info.mobile && !phone;
   // A phone shows its choices once it knows them, never one and then the other.
@@ -829,6 +838,9 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
         <VectorIcon name="backup" size={40} />
       </span>
       <Title>{t("onboarding.backup.title")}</Title>
+      <p className="onboarding-text" data-testid="onboarding-backup-why">
+        {t("onboarding.backup.why")}
+      </p>
       <div className="onboarding-actions">
         <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-backup-now" onClick={() => model.backUpNow()}>
           {t("onboarding.backup.now")}
@@ -992,6 +1004,12 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
   );
 }
 
+/** Today on this device's calendar, as a date field's value. */
+function localToday(): string {
+  const now = new Date();
+  return dayText({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
+}
+
 /** The restore's options: the BIP39 passphrase, Dash Core compatibility and where the scan starts. */
 function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingModel; autoFocus?: boolean }) {
   const t = useT();
@@ -999,6 +1017,7 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
   const [dateTouched, setDateTouched] = useState(false);
+  const compact = useCompact();
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <>
@@ -1033,18 +1052,20 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
           {t("onboarding.options.date")}
         </label>
         {scan === "date" && (
-          <input
-            type="date"
-            className="scan-input"
-            aria-label={t("onboarding.options.dateLabel")}
-            data-testid="restore-date"
-            value={model.scanDate}
-            onChange={(e) => {
-              setDateTouched(true);
-              model.setScanDate(e.target.value);
-            }}
-            onBlur={() => setDateTouched(true)}
-          />
+          // A computer's field counts as touched once left; a phone's opens a sheet, so only a pick does.
+          <span className="scan-date" onBlur={compact ? undefined : () => setDateTouched(true)}>
+            <DateField
+              label={t("onboarding.options.dateLabel")}
+              placeholder={t("onboarding.options.dateLabel")}
+              testId="restore-date"
+              value={model.scanDate}
+              max={localToday()}
+              onChange={(day) => {
+                setDateTouched(true);
+                model.setScanDate(day);
+              }}
+            />
+          </span>
         )}
         <label className="check-row">
           <input type="radio" name={`${id}-scan`} data-testid="restore-scan-height" checked={scan === "height"} onChange={() => model.setScanStart("height")} />
@@ -1063,9 +1084,12 @@ function RestoreOptionsFields({ model, autoFocus = false }: { model: OnboardingM
           />
         )}
         {datePending ? (
-          <p className="form-hint" data-testid="restore-date-hint">
-            {t("onboarding.options.datePick")}
-          </p>
+          // A phone's field says it in its own placeholder.
+          !compact && (
+            <p className="form-hint" data-testid="restore-date-hint">
+              {t("onboarding.options.datePick")}
+            </p>
+          )
         ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, protectWallet } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet, pickDate } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -208,6 +208,22 @@ test("a phone without a biometric hides biometric unlock rather than apologising
   await expect(page.getByTestId("page-settings")).not.toContainText(/coming soon/i);
 });
 
+test("welcome on a phone: light status-bar icons on its blue; a first run's Advanced shows Mainnet chosen", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-status-bar", "light");
+  await page.getByTestId("onboarding-advanced").tap();
+  await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+  // The default is pressed already: tapping it opens nothing.
+  await page.getByTestId("onboarding-network-mainnet").tap();
+  await expect(page.getByTestId("network-switching")).toHaveCount(0);
+  await page.getByTestId("onboarding-advanced-sheet").locator(".sheet-close").tap();
+  await page.getByTestId("onboarding-create").tap();
+  await page.getByTestId("onboarding-pin-keys").waitFor();
+  await expect(page.locator("html")).toHaveAttribute("data-status-bar", "dark");
+});
+
 test("onboarding: a brand welcome with one primary action, the network under Advanced", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
@@ -274,22 +290,49 @@ test("create on a phone without a screen lock: the app PIN still protects it", a
   await expect(page.getByTestId("onboarding-device-no-lock")).toHaveCount(0);
 });
 
-test("restore on a phone: a word not in the list is underlined, the words are counted, Continue waits for a valid phrase", async ({ page }) => {
+test("restore on a phone: a word not in the list is underlined and named under the field, the words are counted, Continue waits for a valid phrase", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
+  const advanced = await page.getByTestId("restore-advanced").boundingBox();
   await page.getByTestId("restore-input").fill("abandon zzzz ability ");
   await expect(page.getByTestId("restore-count")).toHaveText("3 of 12");
   await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz"]);
   // The marks lie under the field's own letters: the same type and box.
   const style = (id: string) => page.getByTestId(id).evaluate((el) => { const s = getComputedStyle(el); return [s.font, s.lineHeight, s.padding, s.borderWidth]; });
   expect(await style("restore-marks")).toEqual(await style("restore-input"));
-  // No sentence on screen for it; a screen reader still hears which word.
-  await expect(page.getByTestId("restore-problem")).toHaveClass(/sr-only/);
+  // One line under the field names it, where the eye is.
+  await expect(page.getByTestId("restore-problem")).toHaveText("“zzzz” isn't in the word list.");
+  await expect(page.getByTestId("restore-problem")).toBeVisible();
+  await expect(page.getByTestId("restore-problem")).not.toHaveClass(/sr-only/);
+  // Right under the field, and nothing under it moves.
+  const field = (await page.getByTestId("restore-input").boundingBox())!;
+  const line = (await page.getByTestId("restore-problem").boundingBox())!;
+  expect(line.y - (field.y + field.height)).toBeLessThan(24);
+  expect(await page.getByTestId("restore-advanced").boundingBox()).toEqual(advanced);
+  await page.getByTestId("restore-input").fill("abandon zzzz ability yyyy ");
+  await expect(page.getByTestId("restore-problem")).toHaveText("2 words aren't in the word list.");
+  await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz", "yyyy"]);
+  // The phone's own spelling help stays off: no red underline of its own, no capital, no correction.
+  const input = page.getByTestId("restore-input");
+  for (const [name, value] of [["spellcheck", "false"], ["autocorrect", "off"], ["autocapitalize", "off"], ["autocomplete", "off"]]) await expect(input).toHaveAttribute(name, value);
   await expect(page.getByTestId("restore-continue")).toBeDisabled();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await expect(page.getByTestId("restore-count")).toHaveText("12 of 12");
   await expect(page.getByTestId("restore-marks")).toHaveCount(0);
   await expect(page.getByTestId("restore-continue")).toBeEnabled();
+});
+
+test("restore on a phone: the creation date is the app's own date control, not the browser's", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "", "android");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-advanced").tap();
+  await page.getByTestId("restore-scan-date").tap();
+  const sheet = page.getByTestId("restore-advanced-sheet");
+  await expect(sheet.locator('input[type="date"]')).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await pickDate(page, "restore-date", "2024-03-15");
+  await expect(page.getByTestId("restore-date")).toHaveAttribute("data-value", "2024-03-15");
+  await expect(page.getByTestId("restore-scan-start")).toContainText("The scan starts at block");
 });
 
 test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {
