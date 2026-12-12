@@ -12,15 +12,12 @@ use dw_vault::{Credential, GrantPurpose, KdfParams, KdfPolicy, MemoryOsStore, Va
 use key_wallet::Utxo;
 use zeroize::Zeroizing;
 
-#[path = "../../tests/common/device_auth.rs"]
-mod device_auth;
-
 use super::psbt::{PsbtFailure, PsbtSignability};
 use super::test_support::{FOREIGN, pay, send_failure};
 use super::*;
 use crate::{
     BookPurpose, CoinFilter, DashNetwork, Engine, EngineConfig, EventSink, ImportOptions,
-    LabelsFailure,
+    LabelsFailure, device_auth,
 };
 
 const PHRASE: &str =

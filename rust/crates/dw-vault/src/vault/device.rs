@@ -97,6 +97,33 @@ impl super::PolicyPayload {
 
 const RETIRE_PREFIX: &str = "retire-device-";
 
+pub(super) enum Request {
+    Unlock,
+    Approve(u64),
+}
+
+fn approval_preflight(
+    inner: &Inner,
+    file: &VaultFile,
+    now: u64,
+    total: u64,
+) -> Result<(), VaultError> {
+    let policy = if let Some(dek) = &inner.dek {
+        open_policy(file, dek, inner.policy_floor)?.unwrap_or_default()
+    } else {
+        let settings = file
+            .quick_unlock
+            .as_ref()
+            .ok_or(VaultError::PassphraseStale)?;
+        super::PolicyPayload {
+            spend_limit_duffs: settings.spend_limit_duffs,
+            last_passphrase_at: settings.last_passphrase_at,
+            generation: None,
+        }
+    };
+    policy.check_approval(now, total)
+}
+
 impl Vault {
     pub(super) fn device_prompt(&self) -> Result<MutexGuard<'_, ()>, VaultError> {
         self.shared
@@ -131,8 +158,17 @@ impl Vault {
     }
 
     pub fn device_available(&self) -> bool {
+        self.retry_device_removals();
+        self.shared
+            .config
+            .device_auth
+            .as_ref()
+            .is_some_and(|provider| provider.available())
+    }
+
+    pub fn retry_device_removals(&self) {
         let Some(provider) = &self.shared.config.device_auth else {
-            return false;
+            return;
         };
         if let Ok(entries) = std::fs::read_dir(self.dir()) {
             let current = self.inner().file.as_ref().and_then(enrollment);
@@ -156,7 +192,6 @@ impl Vault {
                 }
             }
         }
-        provider.available()
     }
 
     pub fn device_approval_eligible(&self, purposes: &[GrantPurpose]) -> bool {
@@ -164,7 +199,7 @@ impl Vault {
             return false;
         };
         let inner = self.inner();
-        let (Some(file), Some(dek)) = (&inner.file, &inner.dek) else {
+        let Some(file) = &inner.file else {
             return false;
         };
         let now = self.now();
@@ -174,9 +209,7 @@ impl Vault {
                 .as_ref()
                 .is_some_and(|slot| slot.device.is_some())
             && check_throttle(file, now).is_ok()
-            && open_policy(file, dek, inner.policy_floor).is_ok_and(|policy| {
-                policy.is_some_and(|policy| policy.check_approval(now, total).is_ok())
-            })
+            && approval_preflight(&inner, file, now, total).is_ok()
     }
 
     pub fn enroll_device(&self, grant_id: &str) -> Result<VaultStatus, VaultError> {
@@ -201,7 +234,14 @@ impl Vault {
             device_id(file, &generation).ok_or(VaultError::QuickUnlockUnavailable)?
         };
         let label = device_label(&self.shared.tag, &id);
-        let key = provider.derive(self.dir(), &label, DeviceOperation::Enroll)?;
+        let key = provider
+            .derive(self.dir(), &label, DeviceOperation::Enroll)
+            .map_err(|failure| {
+                if failure.created {
+                    self.retire_device(Some(id));
+                }
+                failure.error
+            })?;
         if let Err(error) = self.publish_quick_key(grant_id, &key, Some(generation)) {
             self.retire_device(Some(id));
             return Err(error);
@@ -225,7 +265,7 @@ impl Vault {
         })
     }
 
-    pub(super) fn prompt_device(&self, unlocking: bool) -> Result<(Key32, u64), VaultError> {
+    pub(super) fn prompt_device(&self, request: Request) -> Result<(Key32, u64), VaultError> {
         let _prompt = self.device_prompt()?;
         let provider = self
             .shared
@@ -235,16 +275,22 @@ impl Vault {
             .ok_or(VaultError::QuickUnlockUnavailable)?;
         let (label, epoch) = {
             let inner = self.inner();
-            if unlocking && Self::state_of(&inner) != LockState::Locked {
+            if matches!(request, Request::Unlock) && Self::state_of(&inner) != LockState::Locked {
                 return Err(VaultError::CredentialRequired);
             }
             let file = inner.file.as_ref().ok_or(VaultError::NoVault)?;
-            check_throttle(file, self.now())?;
+            let now = self.now();
+            check_throttle(file, now)?;
             let id = enrollment(file).ok_or(VaultError::QuickUnlockUnavailable)?;
+            if let Request::Approve(total) = request {
+                approval_preflight(&inner, file, now, total)?;
+            }
             (device_label(&self.shared.tag, &id), inner.epoch)
         };
         Ok((
-            provider.derive(self.dir(), &label, DeviceOperation::Open)?,
+            provider
+                .derive(self.dir(), &label, DeviceOperation::Open)
+                .map_err(|failure| failure.error)?,
             epoch,
         ))
     }
@@ -290,7 +336,7 @@ impl Vault {
     }
 
     pub fn unlock_device(&self) -> Result<VaultStatus, VaultError> {
-        let (key, epoch) = self.prompt_device(true)?;
+        let (key, epoch) = self.prompt_device(Request::Unlock)?;
         let _writer = self.writer();
         let (link_dek, vault_id) = {
             let ops = self.epoch_guard();

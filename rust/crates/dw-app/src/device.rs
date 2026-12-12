@@ -26,13 +26,18 @@ impl DeviceAuth for Native {
         dir: &std::path::Path,
         label: &str,
         operation: dw_vault::DeviceOperation,
-    ) -> Result<zeroize::Zeroizing<[u8; 32]>, dw_vault::VaultError> {
+    ) -> Result<zeroize::Zeroizing<[u8; 32]>, dw_vault::DeviceFailure> {
         use dw_desktop::device::DeviceError;
         dw_desktop::device::derive(dir, label, operation == dw_vault::DeviceOperation::Enroll)
-            .map_err(|error| match error {
-                DeviceError::Unavailable => dw_vault::VaultError::QuickUnlockUnavailable,
-                DeviceError::AttestationUnsupported => dw_vault::VaultError::AttestationUnsupported,
-                DeviceError::AttestationFailed => dw_vault::VaultError::AttestationFailed,
+            .map_err(|failure| dw_vault::DeviceFailure {
+                created: failure.created,
+                error: match failure.error {
+                    DeviceError::Unavailable => dw_vault::VaultError::QuickUnlockUnavailable,
+                    DeviceError::AttestationUnsupported => {
+                        dw_vault::VaultError::AttestationUnsupported
+                    }
+                    DeviceError::AttestationFailed => dw_vault::VaultError::AttestationFailed,
+                },
             })
     }
 

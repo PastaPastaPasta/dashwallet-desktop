@@ -139,6 +139,7 @@ pub(super) struct Supervisor {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LockView {
     pub(super) prompt_free: bool,
+    pub(super) scan_ready: bool,
     pub(super) locks: u64,
 }
 
@@ -633,6 +634,7 @@ impl PlatformRuntime {
             cadence: Mutex::new(PlatformCadence::default()),
             lock: watch::Sender::new(LockView {
                 prompt_free: prompt_free(lock),
+                scan_ready: prompt_free(lock),
                 locks: 0,
             }),
             tasks: Mutex::new(HashMap::new()),
@@ -849,15 +851,17 @@ impl PlatformRuntime {
 
     /// Called by the session whenever it reports a lock-state change.
     pub(crate) fn note_lock_state(&self, state: LockState, device_unlocked: bool) {
-        let ready = prompt_free(state) && !device_unlocked;
+        let ready = prompt_free(state);
+        let scan_ready = ready && !device_unlocked;
         let changed = self.lock.send_if_modified(|view| {
-            if view.prompt_free == ready {
+            if view.prompt_free == ready && view.scan_ready == scan_ready {
                 return false;
             }
-            view.prompt_free = ready;
-            if !ready {
+            if !ready || (view.scan_ready && !scan_ready) {
                 view.locks += 1;
             }
+            view.prompt_free = ready;
+            view.scan_ready = scan_ready;
             true
         });
         if changed && ready {

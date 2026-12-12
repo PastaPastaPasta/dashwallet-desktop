@@ -14,7 +14,7 @@ impl DeviceAuth for TestDevice {
         _: &Path,
         _: &str,
         _: DeviceOperation,
-    ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+    ) -> Result<Zeroizing<[u8; 32]>, dw_vault::DeviceFailure> {
         Ok(Zeroizing::new([42; 32]))
     }
 

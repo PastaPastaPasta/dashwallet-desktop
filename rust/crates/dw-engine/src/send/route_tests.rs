@@ -975,6 +975,37 @@ fn device_unlock_leaves_step_two_for_finish_or_a_passphrase_unlock() {
 }
 
 #[test]
+fn device_unlock_after_restart_shows_consent_without_arming_a_payment() {
+    let fixture = fixture(true);
+    fixture.relock_and_unlock();
+    fixture
+        .engine
+        .block_on(
+            fixture
+                .session
+                .vault_op(|vault| device_auth::enroll(vault, b"pass phrase")),
+        )
+        .unwrap();
+    let (record, _) = fixture.ready_route();
+    let fixture = fixture.reopen();
+    fixture.accept_auto();
+    fixture.credit_at(&record.own_address, 40, EXPECTED, true);
+    fixture
+        .engine
+        .block_on(fixture.session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    assert_eq!(
+        fixture.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
+    assert!(fixture.auto().is_empty());
+    assert_eq!(fixture.bound(&record.id), None);
+    fixture.unlock(dw_vault::UnlockScope::Full);
+    assert!(sent(&fixture.auto(), &record.id));
+    assert!(fixture.auto().is_empty());
+}
+
+#[test]
 fn no_automatic_step2_while_locked_or_unlocked_for_mixing_only() {
     let f = fixture(true);
     f.relock_and_unlock();

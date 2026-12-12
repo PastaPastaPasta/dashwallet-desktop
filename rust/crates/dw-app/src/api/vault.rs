@@ -214,6 +214,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the engine separates passphrase and device unlocks for identity discovery",
     ),
     (
+        "Vault::retry_device_removals",
+        "internal: network session startup retries removal of retired device credentials",
+    ),
+    (
         "Vault::change_passphrase",
         "internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134)",
     ),

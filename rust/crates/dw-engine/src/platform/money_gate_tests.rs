@@ -315,6 +315,7 @@ fn payee() -> Vec<Held> {
 fn lock_reports() -> watch::Sender<LockView> {
     watch::Sender::new(LockView {
         prompt_free: true,
+        scan_ready: true,
         locks: 0,
     })
 }
@@ -643,6 +644,7 @@ async fn a_vault_lock_ends_the_wait() {
         tokio::time::sleep(Duration::from_secs(5)).await;
         locker.send_modify(|v| {
             v.prompt_free = false;
+            v.scan_ready = false;
             v.locks += 1;
         });
     });

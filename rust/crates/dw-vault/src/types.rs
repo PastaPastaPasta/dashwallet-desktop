@@ -605,6 +605,12 @@ pub enum DeviceOperation {
     Open,
 }
 
+#[derive(Debug)]
+pub struct DeviceFailure {
+    pub error: VaultError,
+    pub created: bool,
+}
+
 pub trait DeviceAuth: Send + Sync {
     fn available(&self) -> bool;
     fn derive(
@@ -612,7 +618,7 @@ pub trait DeviceAuth: Send + Sync {
         dir: &std::path::Path,
         label: &str,
         operation: DeviceOperation,
-    ) -> Result<Zeroizing<[u8; 32]>, VaultError>;
+    ) -> Result<Zeroizing<[u8; 32]>, DeviceFailure>;
     fn remove(&self, dir: &std::path::Path, label: &str) -> Result<(), VaultError>;
 }
 

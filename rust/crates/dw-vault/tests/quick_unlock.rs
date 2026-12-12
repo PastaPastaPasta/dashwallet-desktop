@@ -52,6 +52,7 @@ struct Device {
     keys: Mutex<HashMap<String, Zeroizing<[u8; 32]>>>,
     during_prompt: Mutex<Option<Vault>>,
     deny: std::sync::atomic::AtomicBool,
+    fail_attestation: std::sync::atomic::AtomicBool,
     removal_fails: std::sync::atomic::AtomicBool,
 }
 
@@ -65,12 +66,15 @@ impl dw_vault::DeviceAuth for Device {
         _: &Path,
         label: &str,
         operation: dw_vault::DeviceOperation,
-    ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+    ) -> Result<Zeroizing<[u8; 32]>, dw_vault::DeviceFailure> {
         if let Some(vault) = self.during_prompt.lock().unwrap().take() {
             vault.lock();
         }
         if self.deny.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(VaultError::QuickUnlockUnavailable);
+            return Err(dw_vault::DeviceFailure {
+                error: VaultError::QuickUnlockUnavailable,
+                created: false,
+            });
         }
         let mut keys = self.keys.lock().unwrap();
         if operation == dw_vault::DeviceOperation::Enroll {
@@ -79,10 +83,20 @@ impl dw_vault::DeviceAuth for Device {
                 keys.insert(label.to_string(), Zeroizing::new(bytes))
                     .is_none()
             );
+            if self
+                .fail_attestation
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return Err(dw_vault::DeviceFailure {
+                    error: VaultError::AttestationFailed,
+                    created: true,
+                });
+            }
         }
-        keys.get(label)
-            .cloned()
-            .ok_or(VaultError::QuickUnlockUnavailable)
+        keys.get(label).cloned().ok_or(dw_vault::DeviceFailure {
+            error: VaultError::QuickUnlockUnavailable,
+            created: false,
+        })
     }
 
     fn remove(&self, _: &Path, label: &str) -> Result<(), VaultError> {
@@ -108,6 +122,114 @@ fn device_vault(fixture: &Fixture, device: &Arc<Device>) -> Vault {
         .enroll_device(&change_credential_grant(&vault))
         .unwrap();
     vault
+}
+
+#[test]
+fn rotating_the_passphrase_removes_legacy_enrollment_too() {
+    let fixture = Fixture::new();
+    let (vault, key) = enrolled(&fixture);
+    assert!(vault.status().legacy_quick_unlock);
+    vault.change_passphrase(PASS, OTHER).unwrap();
+    drop(vault);
+    let vault = fixture.open();
+    assert!(!vault.status().quick_unlock_enrolled);
+    assert_eq!(
+        vault
+            .authorize(spend(1), Some(&wallet(1)), Credential::QuickUnlock(&key))
+            .unwrap_err(),
+        VaultError::QuickUnlockUnavailable
+    );
+    vault.unlock(OTHER, UnlockScope::Full).unwrap();
+}
+
+#[test]
+fn a_failed_setup_retires_only_a_newly_created_credential() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    device.removal_fails.store(true, SeqCst);
+    device.deny.store(true, SeqCst);
+    assert_eq!(
+        vault
+            .enroll_device(&change_credential_grant(&vault))
+            .unwrap_err(),
+        VaultError::QuickUnlockUnavailable
+    );
+    let pending = || {
+        std::fs::read_dir(fixture.vault_dir())
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("retire-device-")
+            })
+            .count()
+    };
+    assert_eq!(pending(), 0);
+    device.deny.store(false, SeqCst);
+    device.fail_attestation.store(true, SeqCst);
+    assert_eq!(
+        vault
+            .enroll_device(&change_credential_grant(&vault))
+            .unwrap_err(),
+        VaultError::AttestationFailed
+    );
+    assert_eq!(pending(), 1);
+    assert_eq!(device.keys.lock().unwrap().len(), 2);
+    drop(vault);
+    device.removal_fails.store(false, SeqCst);
+    let vault = with_device(&fixture, &device);
+    vault.retry_device_removals();
+    assert_eq!(pending(), 0);
+    assert_eq!(device.keys.lock().unwrap().len(), 1);
+    vault.unlock_device().unwrap();
+}
+
+#[test]
+fn device_grants_preflight_again_before_prompting_even_without_a_full_key() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    vault.lock();
+    for state in [LockState::Locked, LockState::UnlockedMixingOnly] {
+        if state == LockState::UnlockedMixingOnly {
+            vault.unlock(PASS, UnlockScope::MixingOnly).unwrap();
+        }
+        assert!(vault.device_approval_eligible(&[spend(1)]));
+        assert!(!vault.device_approval_eligible(&[spend(DEFAULT_QUICK_UNLOCK_SPEND_LIMIT + 1)]));
+        vault
+            .authorize(spend(1), Some(&wallet(1)), Credential::Device)
+            .unwrap();
+        assert_eq!(vault.lock_state(), state);
+    }
+    fixture.clock.advance(PASSPHRASE_MAX_AGE_SECS + 1);
+    device.deny.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        vault
+            .authorize(spend(1), Some(&wallet(1)), Credential::Device)
+            .unwrap_err(),
+        VaultError::PassphraseStale
+    );
+}
+
+#[test]
+fn a_locked_offer_cannot_authorize_from_the_display_copy() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    drop(device_vault(&fixture, &device));
+    let mut file = fixture.read_json();
+    file["quick_unlock"]["spend_limit_duffs"] = 500_000_000u64.into();
+    fixture.write_json(&file);
+    let vault = with_device(&fixture, &device);
+    assert!(vault.device_approval_eligible(&[spend(500_000_000)]));
+    assert!(matches!(
+        vault.authorize(spend(500_000_000), Some(&wallet(1)), Credential::Device),
+        Err(VaultError::Corrupt(_))
+    ));
+    assert_eq!(vault.lock_state(), LockState::Locked);
 }
 
 #[test]

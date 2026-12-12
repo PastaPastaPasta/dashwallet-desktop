@@ -1,4 +1,4 @@
-use super::DeviceError;
+use super::{DeviceError, DeviceFailure};
 use std::path::Path;
 use windows::Security::Credentials::{
     KeyCredential, KeyCredentialAttestationStatus, KeyCredentialCreationOption,
@@ -83,10 +83,10 @@ fn sign(credential: &KeyCredential, label: &str) -> Option<Zeroizing<[u8; 32]>> 
 }
 
 pub(super) fn derive(
-    dir: &Path,
+    _dir: &Path,
     label: &str,
     enroll: bool,
-) -> Result<Zeroizing<[u8; 32]>, DeviceError> {
+) -> Result<Zeroizing<[u8; 32]>, DeviceFailure> {
     let _apartment = Apartment::enter().ok_or(DeviceError::Unavailable)?;
     let request = if enroll {
         KeyCredentialManager::RequestCreateAsync(
@@ -99,7 +99,7 @@ pub(super) fn derive(
     .and_then(|operation| operation.join())
     .map_err(|_| DeviceError::Unavailable)?;
     if request.Status().ok() != Some(KeyCredentialStatus::Success) {
-        return Err(DeviceError::Unavailable);
+        return Err(DeviceError::Unavailable.into());
     }
     let result = (|| {
         let credential = request.Credential().map_err(|_| DeviceError::Unavailable)?;
@@ -121,10 +121,10 @@ pub(super) fn derive(
         }
         Ok(key)
     })();
-    if enroll && result.is_err() {
-        remove(dir, label);
-    }
-    result
+    result.map_err(|error| DeviceFailure {
+        error,
+        created: enroll,
+    })
 }
 
 #[test]

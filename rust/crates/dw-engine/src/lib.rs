@@ -26,6 +26,9 @@ mod coins;
 pub mod compat;
 mod context;
 pub mod csv_export;
+#[cfg(test)]
+#[path = "../tests/common/device_auth.rs"]
+mod device_auth;
 mod dex_rows;
 mod engine;
 mod error;

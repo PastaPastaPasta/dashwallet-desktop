@@ -1521,9 +1521,7 @@ impl Vault {
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
         });
         let retired = device::enrollment(&next);
-        if retired.is_some() {
-            next.slot_b = None;
-        }
+        next.slot_b = None;
         self.persist(&writer, next)?;
         {
             let ops = self.epoch_guard();
@@ -1765,7 +1763,7 @@ impl Vault {
         match credential {
             Credential::Device => {
                 let total = device::approval_total(purposes)?;
-                let (key, epoch) = self.prompt_device(false)?;
+                let (key, epoch) = self.prompt_device(device::Request::Approve(total))?;
                 self.authorize_quick_unlock(purposes, wallet, &key[..], Some(epoch), total)
             }
             Credential::QuickUnlock(wrap_key) => self.authorize_quick_unlock(

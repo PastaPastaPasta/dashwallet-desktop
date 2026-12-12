@@ -625,8 +625,12 @@ impl NetworkSession {
             }
         }
         let auto = match self.route_auto.state(&(wallet, record.id.clone())) {
-            // A full unlock since the last pass: the next pass arms it.
-            RouteAuto::Off if record.auto && state.open() && self.route_auto.rearm_pending() => {
+            RouteAuto::Off
+                if record.auto
+                    && state.open()
+                    && (self.route_auto.rearm_pending()
+                        || self.vault().lock_state_with_origin().1) =>
+            {
                 RouteAuto::Armed
             }
             auto => auto,

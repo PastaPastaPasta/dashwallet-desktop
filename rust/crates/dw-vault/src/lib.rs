@@ -76,8 +76,8 @@ pub use shielded::{SHIELDED_ACCOUNT, ShieldedSpendKey};
 pub use signer::{SignerScope, VaultSigner, WalletSigner};
 pub use types::{
     AuthGrant, CREDITS_PER_DUFF, Clock, Credential, DEFAULT_GRANT_TTL_SECS,
-    DEFAULT_QUICK_UNLOCK_SPEND_LIMIT, DeviceAuth, DeviceOperation, GrantKind, GrantPurpose,
-    GrantToken, KeyHold, LockState, PASSPHRASE_MAX_AGE_SECS, PolicyCommitments,
+    DEFAULT_QUICK_UNLOCK_SPEND_LIMIT, DeviceAuth, DeviceFailure, DeviceOperation, GrantKind,
+    GrantPurpose, GrantToken, KeyHold, LockState, PASSPHRASE_MAX_AGE_SECS, PolicyCommitments,
     QUICK_UNLOCK_SPEND_LIMITS, QuickUnlockPolicy, RevealedMnemonic, SIGNING_WINDOW_SECS,
     SeedDerivation, SignerLife, SystemClock, UnlockScope, VaultConfig, VaultStatus, WalletId,
     WalletSecret,
