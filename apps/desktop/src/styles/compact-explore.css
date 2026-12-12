@@ -87,3 +87,34 @@
 [data-layout="compact"] .gift-cashier-line code {
   font-size: var(--dw-type-title3-size);
 }
+
+/* Stores and ATMs: the map on top, about 40% of the screen; the list rides over it like a sheet as
+   the page scrolls (native scrolling, no drag code). */
+[data-layout="compact"] .explore-list-pane > .explore-map {
+  position: sticky;
+  top: 0;
+  height: clamp(200px, 40svh, 360px);
+  margin: 0 calc(-1 * var(--compact-gutter-end)) calc(-1 * var(--dw-space-xl)) calc(-1 * var(--compact-gutter-start));
+  border-radius: 0;
+}
+
+[data-layout="compact"] .explore-sheet {
+  position: relative;
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding: var(--dw-space-xl) var(--compact-gutter-end) 0 var(--compact-gutter-start);
+  border-radius: var(--dw-radius-card) var(--dw-radius-card) 0 0;
+  background: var(--dw-role-canvas);
+  box-shadow: 0 -1px 0 var(--dw-role-separator);
+}
+
+[data-layout="compact"] .explore-sheet::before {
+  content: "";
+  position: absolute;
+  top: var(--dw-space-s);
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  border-radius: var(--dw-radius-grabber);
+  background: var(--dw-role-separator);
+  transform: translateX(-50%);
+}

@@ -2,13 +2,15 @@
 // passphrase and the wallet choice of the flows that take one. The grid has no copy button; the
 // input is checked live and turns spell checking, autocorrect and autofill off.
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
 import { device } from "../app/device";
 import type { WalletChoice } from "../onboarding/model";
+import type { VerifyChip } from "../onboarding/phraseCheck";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
-import { completeWord, partialWord } from "../onboarding/words";
+import { completeWord, partialWord, RESTORE_COUNTS } from "../onboarding/words";
+import { useCompact } from "../app/layout";
 import { t as tNow, useT } from "../i18n";
 import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
@@ -88,6 +90,30 @@ export function PhraseGrid({ words, testId }: { words: string[]; testId: string 
   );
 }
 
+/** The positions (0-based) of the words the engine found in no word list, as the field shows them:
+ * not the word still being typed, and none while a newer edit is being checked. */
+function unknownShown(entry: PhraseEntry, typing: boolean): number[] {
+  const check = entry.check;
+  if (!check || entry.pending) return [];
+  return check.unknownWordIndices.filter((i) => !typing || i < check.wordCount - 1);
+}
+
+/** `text` as the field lays it out, the unknown words (by position) wrapped for their underline. */
+function markedWords(text: string, unknown: ReadonlySet<number>) {
+  let word = -1;
+  return text.split(/(\s+)/u).map((part, i) => {
+    if (part === "" || /^\s+$/u.test(part)) return part;
+    word += 1;
+    return unknown.has(word) ? (
+      <mark key={i} className="phrase-mark">
+        {part}
+      </mark>
+    ) : (
+      part
+    );
+  });
+}
+
 /** A textarea for a recovery phrase with the engine's verdict, the word suggestions (click, or
  * Tab for the first) and the Dash Core-only note. The text lives in the caller (`text`). */
 export function PhraseInput({
@@ -111,6 +137,24 @@ export function PhraseInput({
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
   const [pasteNote, setPasteNote] = useState(false);
+  // A phone marks the words not in the word list in place and counts the words: no sentence.
+  const compact = useCompact();
+  const count = text.split(/\s+/u).filter(Boolean).length;
+  const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);
+  const unknown = compact ? unknownShown(entry, typing) : [];
+  const marks = useRef<HTMLDivElement>(null);
+  // The marks lay the text out exactly as the field does: its type and box, and its scroll.
+  const marked = unknown.join(",");
+  useLayoutEffect(() => {
+    const over = marks.current;
+    const under = field.current;
+    if (!over || !under) return;
+    const cs = getComputedStyle(under);
+    for (const p of ["font", "letterSpacing", "wordSpacing", "lineHeight", "padding", "borderWidth", "textIndent"] as const) over.style[p] = cs[p];
+    over.style.borderStyle = "solid";
+    over.style.borderColor = "transparent";
+    over.scrollTop = under.scrollTop;
+  }, [text, marked]);
   // The whole phrase at once, from the clipboard: one word per space, as the engine reads it.
   const field = useRef<HTMLTextAreaElement>(null);
   const paste = async () => {
@@ -128,10 +172,16 @@ export function PhraseInput({
       <div className="form-field">
         <span className="phrase-input-head">
           <label htmlFor={id}>{t("components.phrase.label")}</label>
+          {compact && count > 0 && (
+            <span className="phrase-count" data-testid={`${testId}-count`}>
+              {t("components.phrase.count", { count: String(count), total: String(target) })}
+            </span>
+          )}
           <button type="button" className="compact-only phrase-paste" data-testid={`${testId}-paste`} onClick={() => void paste()}>
             {t("components.phrase.paste")}
           </button>
         </span>
+        <div className="phrase-field">
         <textarea
           ref={field}
           id={id}
@@ -152,6 +202,9 @@ export function PhraseInput({
             onChange(e.target.value);
           }}
           onBlur={() => setBlurred(true)}
+          onScroll={(e) => {
+            if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop;
+          }}
           onKeyDown={(e) => {
             if (e.key === "Tab" && !e.shiftKey && entry.suggestions.length > 0) {
               e.preventDefault();
@@ -159,6 +212,12 @@ export function PhraseInput({
             }
           }}
         />
+        {unknown.length > 0 && (
+          <div ref={marks} className="phrase-marks" aria-hidden="true" data-testid={`${testId}-marks`}>
+            {markedWords(text, new Set(unknown))}
+          </div>
+        )}
+        </div>
       </div>
       {entry.suggestions.length > 0 && (
         <div className="phrase-suggestions" role="group" aria-label={t("components.phrase.suggestions")}>
@@ -175,7 +234,8 @@ export function PhraseInput({
             {t("components.phrase.pasteEmpty")}
           </p>
         ) : problem ? (
-          <p className="form-problem" data-testid={`${testId}-problem`}>
+          // A phone marks unknown words in the field: the sentence is for screen readers only.
+          <p className={unknown.length > 0 ? "sr-only" : "form-problem"} data-testid={`${testId}-problem`}>
             {problem}
           </p>
         ) : entry.valid && entry.coreOnly ? (
@@ -183,7 +243,7 @@ export function PhraseInput({
             {PhraseText.coreOnly}
           </p>
         ) : entry.valid ? (
-          <p className="form-ok" data-testid={`${testId}-valid`}>
+          <p className={compact ? "sr-only" : "form-ok"} data-testid={`${testId}-valid`}>
             {t("components.phrase.valid")}
           </p>
         ) : null}
@@ -283,5 +343,45 @@ export function WalletChoiceList({ wallets, testId, onChoose }: { wallets: Walle
         </button>
       ))}
     </div>
+  );
+}
+
+/** What the written-down check shows: onboarding's and the backup sheet's models. */
+export interface PhraseCheckView {
+  verifyChallenge: number[];
+  verifiedWords: string[];
+  verifiedCount: number;
+  verifyChips: VerifyChip[];
+  verifyMistake: boolean;
+  verifyMistakes: number;
+  busy: boolean;
+  select(chipId: number): unknown;
+}
+
+/** The asked positions as slots, filled as the right chips are picked (IOS-004). */
+export function VerifyWords({ check }: { check: PhraseCheckView }) {
+  const t = useT();
+  return (
+    <>
+      <ol className="verify-slots" onCopy={noCopy}>
+        {check.verifyChallenge.map((position, i) => (
+          <li key={position} className="verify-slot" data-testid="verify-slot" data-filled={i < check.verifiedCount}>
+            <span className="verify-slot-label">{t("onboarding.verify.word", { number: String(position + 1) })}</span>
+            <span className="verify-slot-word">{check.verifiedWords[i] ?? ""}</span>
+          </li>
+        ))}
+      </ol>
+      <div className={check.verifyMistake ? "verify-chips verify-chips-mistake" : "verify-chips"} role="group" aria-label={t("onboarding.verify.words")} onCopy={noCopy}>
+        {check.verifyChips.map((chip) => (
+          <button key={chip.id} type="button" className="verify-chip" data-testid="verify-chip" disabled={chip.used || check.busy} onClick={() => void check.select(chip.id)}>
+            {chip.word}
+          </button>
+        ))}
+      </div>
+      {/* A new element per wrong chip, so each one is announced. */}
+      <p key={check.verifyMistakes} className="form-problem" role="alert" data-testid="verify-mistake">
+        {check.verifyMistake ? t("onboarding.verify.mistake") : ""}
+      </p>
+    </>
   );
 }

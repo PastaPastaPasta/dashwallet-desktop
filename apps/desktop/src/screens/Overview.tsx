@@ -8,8 +8,10 @@ import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/genera
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { dismissPhraseBackupRow, usePhraseBackupRow, usePhraseNotBackedUp } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
@@ -404,6 +406,44 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
+/** A wallet made with "Later": one quiet row that opens the phrase and its check; dismissed, it
+ * stays in Security until the phrase is checked. */
+function PhraseBackupRow({ walletId }: { walletId: string }) {
+  const tr = useT();
+  const compact = useCompact();
+  const shown = usePhraseBackupRow(walletId);
+  if (!shown) return null;
+  const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
+  const dismiss = (
+    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => dismissPhraseBackupRow(walletId)}>
+      <VectorIcon name="close" size={16} />
+    </button>
+  );
+  // A tablet (the regular layout) shows Home's attention line; a phone the join row's quiet look.
+  if (!compact)
+    return (
+      <section className="platform-card card-l1 transfer-attention phrase-backup" data-testid="home-phrase-backup">
+        <p className="platform-card-text transfer-attention-line">
+          <span className="transfer-attention-text">{tr("home.phraseBackup.title")}</span>
+          <DashButton variant="tintedBlue" size="small" data-testid="home-phrase-backup-action" onClick={open}>
+            {tr("home.backupReminder.backup")}
+          </DashButton>
+          {dismiss}
+        </p>
+      </section>
+    );
+  return (
+    <div className="home-join-row card-l1 phrase-backup" data-testid="home-phrase-backup">
+      <button type="button" className="home-join-open" data-testid="home-phrase-backup-action" onClick={open}>
+        <VectorBadge name="backup" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{tr("home.phraseBackup.title")}</span>
+        <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
+      </button>
+      {dismiss}
+    </div>
+  );
+}
+
 function BackupReminder({ walletId }: { walletId: string }) {
   const tr = useT();
   const b = useBackend();
@@ -417,7 +457,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const due = !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  const phraseDue = usePhraseNotBackedUp(walletId);
+  const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
     <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
@@ -718,6 +759,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
+        <PhraseBackupRow walletId={walletId} />
         <TransferAttention walletId={walletId} network={network} />
         <RouteSheet walletId={walletId} network={network} />
         <ExportStagingBanner />

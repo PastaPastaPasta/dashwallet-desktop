@@ -10,7 +10,7 @@ import { useBackend } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { pinCredential } from "../../app/pin";
 import { device } from "../../app/device";
-import { useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { PinPadView, useCountdown, usePinEntry } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
@@ -34,13 +34,22 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   useModel(lock);
   useLockTimer(lock);
   useEffect(() => void lock.load(), [lock]);
-  const gone = useDeviceUnlock()?.keyLost === true || lock.disabled;
+  const unlock = useDeviceUnlock();
+  const gone = unlock?.keyLost === true || lock.disabled;
+  // The PIN's wait as the phone reports it, before this sheet's first attempt.
+  const pinWaitUntil = usePinWaitUntil();
+  const { rechecking, recheck } = usePinRecheck();
+  const reportedWait = mode !== "fromPassphrase" && mode !== "fromDevice" ? pinWaitUntil : null;
+  const wait = useCountdown(lock.retryAt ?? reportedWait);
   const [step, setStep] = useState<Step>(FIRST[mode]);
+  const waiting = step === "currentPin" && wait !== null;
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   /** The checked current credential, and the new PIN's first entry: refs, dropped with the sheet. */
   const old = useRef<string | null>(mode === "fromDevice" ? DEVICE_CREDENTIAL : null);
   const first = useRef<string | null>(null);
+  /** Mismatched confirmations in a row: the second starts over from New PIN. */
+  const misses = useRef(0);
   useEffect(
     () => () => {
       old.current = null;
@@ -78,23 +87,32 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
   const entry = usePinEntry({
     active: padStep,
-    disabled: working || lock.working || lock.blocked,
+    disabled: working || lock.working || lock.blocked || waiting || rechecking,
     onComplete: async (pin) => {
       setProblem(null);
       if (step === "currentPin") {
         const credential = pinCredential(pin);
-        if (!(await check(credential))) return false;
+        if (!(await check(credential))) {
+          // A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
+          void recheck();
+          return false;
+        }
         old.current = credential;
         setStep(mode === "toPassphrase" ? "newPassphrase" : "newPin");
         return true;
       }
       if (step === "newPin") {
         first.current = pin;
+        misses.current = 0;
         setStep("confirmPin");
         return true;
       }
       if (pin !== first.current) {
         setProblem(t("lock.pin.mismatch"));
+        if (++misses.current >= 2) {
+          first.current = null;
+          setStep("newPin");
+        }
         return false;
       }
       first.current = null;
@@ -107,11 +125,10 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
 
   const title = mode === "change" ? t("settings.security.pin.change") : mode === "toPassphrase" ? t("settings.security.pin.usePassphrase") : t("settings.security.pin.set");
   const padTitle = step === "currentPin" ? t("lock.pin.current") : step === "newPin" ? (mode === "change" ? t("lock.pin.new") : t("lock.pin.set")) : t("lock.pin.confirm");
-  const wait = useCountdown(lock.retryAt);
   return (
     <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(false)}>
       {gone && step === "currentPin" ? (
-        <PinGone testId="settings-pin" onRestore={() => onClose(false)} />
+        <PinGone testId="settings-pin" />
       ) : step === "currentPassphrase" ? (
         <PassphrasePrompt
           testId="settings-pin-current"
@@ -143,12 +160,14 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
       ) : (
         <PinPadView
           key={step}
-          title={padTitle}
+          // The sheet's title already says "Set a PIN": the pad does not say it again.
+          title={padTitle === title ? undefined : padTitle}
           testId="settings-pin"
           entry={entry}
-          disabled={working || lock.working || lock.blocked}
+          disabled={working || lock.working || lock.blocked || waiting || rechecking}
           status={problem ?? lock.message}
-          countdown={wait}
+          waitSecs={step === "currentPin" ? wait : null}
+          verifying={step === "currentPin"}
         />
       )}
     </Sheet>

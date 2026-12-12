@@ -85,7 +85,77 @@ const SHOTS: Shot[] = [
     scenario: "no-wallet",
     go: async (p) => {
       await create(p);
-      await p.getByTestId("onboarding-pin-advanced").locator("summary").tap();
+      await p.getByTestId("onboarding-pin-advanced").tap();
+    },
+  },
+  {
+    // Before this round: the phrase itself, straight after the PIN.
+    name: "07-backup-offer",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-no").tap();
+      await p.getByTestId("onboarding-backup-now").or(p.getByTestId("onboarding-showPhrase")).first().waitFor();
+    },
+  },
+  {
+    name: "08-confirm-second-mismatch",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", "654321");
+      await enterPin(p, "onboarding-pin", "654321");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "09-welcome-advanced",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-advanced").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  {
+    name: "45-restore-marks",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-input").fill("abandon zzzz ability able about above absent absorb abstrac");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "46-restore-advanced",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-advanced").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  {
+    name: "47-phrase-step",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-no").tap();
+      await p.getByTestId("onboarding-backup-now").or(p.getByTestId("onboarding-showPhrase")).first().waitFor();
+      if (await p.getByTestId("onboarding-backup-now").isVisible()) await p.getByTestId("onboarding-backup-now").tap();
+      await p.getByTestId("onboarding-showPhrase").waitFor();
+    },
+  },
+  {
+    name: "48-lock-device-prompt",
+    extra: "&unlock=device&prompt=hold",
+    go: async (p) => {
+      await fromMore(p, "lock");
+      await p.getByTestId("fixture-system-prompt").waitFor();
     },
   },
   { name: "10-lock", extra: "&prompt=cancel", go: toLock },
@@ -98,7 +168,7 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(300);
     },
   },
-  { name: "14-lock-gone", extra: "&prompt=cancel&pinFailed=8", go: toLock },
+  { name: "14-lock-gone", extra: "&prompt=cancel&pinFailed=10", go: toLock },
   { name: "15-lock-no-biometric", extra: "&unlock=pin-nobio", go: toLock },
   {
     name: "16-lock-quick-receive",
@@ -110,6 +180,15 @@ const SHOTS: Shot[] = [
     },
   },
   { name: "17-lock-passphrase", extra: "&unlock=passphrase", go: toLock },
+  {
+    name: "18-lock-mixing",
+    scenario: "coinjoin-locked-mixing",
+    extra: "&prompt=cancel&coinjoin=on",
+    go: async (p) => {
+      await p.getByTestId("lock-screen").waitFor();
+      await p.waitForTimeout(700);
+    },
+  },
   { name: "20-review-face-id", scenario: "fiat", go: toReview },
   {
     name: "21-review-pin-after-cancel",
@@ -142,13 +221,37 @@ const SHOTS: Shot[] = [
       await p.getByTestId("vote-sheet").waitFor();
     },
   },
+  {
+    name: "25-review-pin-gone",
+    scenario: "fiat",
+    extra: "&unlock=pin-nobio&pinFailed=9",
+    go: async (p) => {
+      await p.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+      await toReview(p);
+      await enterPin(p, "pay-confirm-pin", "000000");
+      await p.getByTestId("pay-confirm-pin-gone").or(p.getByTestId("pay-confirm-error")).first().waitFor();
+    },
+  },
+  { name: "26-review-pin-wait", scenario: "fiat", extra: "&unlock=pin-nobio&pinFailed=4", go: toReview },
+  {
+    name: "27-vote-pin-wait",
+    scenario: "governance",
+    extra: "&unlock=pin-nobio&pinFailed=4",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await p.getByTestId("proposal-vote").tap();
+      await p.getByTestId("vote-sheet").waitFor();
+    },
+  },
   { name: "30-security-pin", go: toSecurity },
   { name: "31-security-pin-nobio", extra: "&unlock=pin-nobio", go: toSecurity },
   {
     name: "32-security-advanced",
     go: async (p) => {
       await toSecurity(p);
-      await p.getByTestId("settings-protection-advanced").locator("summary").tap();
+      await p.getByTestId("settings-protection-advanced").tap();
     },
   },
   {
@@ -161,9 +264,58 @@ const SHOTS: Shot[] = [
   },
   { name: "34-security-device-wallet", extra: "&unlock=device", go: toSecurity },
   { name: "35-security-passphrase", extra: "&unlock=passphrase", go: toSecurity },
+  // Before this round there was no backup row: Home and Security as they were.
+  { name: "36-home-backup", scenario: "empty-activity", extra: "&backup=pending", go: (p) => p.getByTestId("hero").waitFor() },
+  { name: "37-home-backup-funded", extra: "&backup=pending", go: (p) => p.getByTestId("hero").waitFor() },
+  { name: "38-security-backup", extra: "&backup=pending", go: toSecurity },
+  {
+    name: "39-backup-verify",
+    extra: "&backup=pending",
+    go: async (p) => {
+      await p.getByTestId("home-phrase-backup-action").tap();
+      await enterPin(p, "recovery-passphrase-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("recovery-continue").tap();
+      await p.getByTestId("verify-slot").first().waitFor();
+    },
+  },
   { name: "40-lock-android", device: "android", extra: "&prompt=cancel", go: toLock },
   { name: "41-set-pin-android", device: "android", scenario: "no-wallet", go: create },
   { name: "42-review-pin-android", device: "android", scenario: "fiat", extra: "&unlock=pin-nobio", go: toReview },
+  {
+    name: "44-biometric-offer-android",
+    device: "android",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-yes").waitFor();
+    },
+  },
+  {
+    name: "28-finish-pin",
+    scenario: "home-pending-shield-ask",
+    extra: "&prompt=cancel",
+    go: async (p) => {
+      await p.getByTestId("breakdown-shielded").tap();
+      await settle(p);
+      await p.getByTestId("balance-info-sheet").getByTestId("pending-finish").tap();
+      await p.getByTestId("grant-sheet-biometric").tap();
+      await p.getByTestId("grant-sheet-pin-keys").waitFor();
+    },
+  },
+  {
+    name: "43-backup-offer-android",
+    device: "android",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-no").tap();
+      await p.getByTestId("onboarding-backup-now").or(p.getByTestId("onboarding-showPhrase")).first().waitFor();
+    },
+  },
 ];
 
 const project = process.env.DW_SHOT_PROJECT ?? "iphone-webkit";

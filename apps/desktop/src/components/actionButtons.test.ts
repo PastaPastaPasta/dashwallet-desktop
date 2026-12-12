@@ -30,7 +30,7 @@ const ALLOWED_PLAIN_BLUE = new Set([
 // plainRed is the destructive style (iOS DashButton plainRed; UX-SPEC §3.2: the trigger is
 // plainRed). Each control is named; the variant is not exempt as a class.
 const ALLOWED_PLAIN_RED = new Set([
-  "screens/explore/ExplorePage.tsx\0explore-remove",
+  "screens/explore/DirectorySettings.tsx\0explore-remove",
   "walletconnect/WalletConnectPage.tsx\0wc-reset-saved-sessions",
   "walletconnect/WalletConnectPage.tsx\0wc-reset-confirm",
   "walletconnect/WalletConnectPage.tsx\0wc-session-disconnect",

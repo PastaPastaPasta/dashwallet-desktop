@@ -1676,7 +1676,7 @@
 }
 
 /* One notice at a time above History: something that needs the user puts the join offer away. */
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row {
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup) {
   display: none;
 }
 

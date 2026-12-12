@@ -11,7 +11,7 @@
 //                                       alone, protected by the phone's lock (wallets made before
 //                                       the PIN), a passphrase, or a passphrase with biometric
 //                                       unlock on (`biometrics=1` is kept as the last one)
-//   pinFailed=<n>                       wrong PINs so far: from 3 each attempt waits, at 8 the PIN and
+//   pinFailed=<n>                       wrong PINs so far: from 3 each attempt waits, at 10 the PIN and
 //                                       biometric items are gone and only the recovery phrase opens
 //                                       the wallet (the PIN's own counter, as the native lane keeps)
 //   prompt=ok|cancel|fail|lockedOut|timeout|hold   how the system prompts end (repeat the key
@@ -121,7 +121,8 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
 
 const fail = (code: AppError["code"], message: string): AppError => ({ code, message, data: null });
 
-const PIN_ATTEMPTS = 8;
+/** dw-app `pin_unlock`: the tenth counted failure destroys the PIN. */
+const PIN_ATTEMPTS = 10;
 
 /** Seconds before the next PIN attempt; `null` for none. */
 export function pinWait(world: World): number | null {

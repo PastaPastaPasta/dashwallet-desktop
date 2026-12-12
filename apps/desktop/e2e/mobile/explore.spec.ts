@@ -1,13 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { THEMES, type Theme } from "../helpers";
+import { stubMapTiles, THEMES, type Theme } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
-// Explore on a phone: More ▸ Explore, the directory's consent, the merchant list and its sheet,
-// filters, ATMs, Buy Dash and the Gift cards consent, each checked for sideways overflow.
-// DW_EXPLORE_SHOTS=<dir> writes <dir>/<theme>/NN-name-<width>.png from the WebKit and Android
-// projects.
+// Spend & buy on a phone: the directory (no question), Stores with its map over the list, a pin
+// opening its merchant, filters, ATMs with their map, Buy Dash and Gift cards (no consent step),
+// each checked for sideways overflow. The map's tiles are stubbed (helpers.ts `stubMapTiles`;
+// DW_LIVE_TILES=1 loads the real ones for screenshots). DW_EXPLORE_SHOTS=<dir> writes
+// <dir>/<theme>/NN-name-<width>.png from the WebKit and Android projects.
 
 const OUT = process.env.DW_EXPLORE_SHOTS;
 
@@ -21,6 +22,7 @@ async function shot(page: Page, theme: Theme, name: string, project: string) {
 }
 
 async function openExplore(page: Page, theme: Theme, network = "mainnet") {
+  await stubMapTiles(page);
   await openPhone(page, "funded", theme, `&network=${network}`);
   await fromMore(page, "explore");
   await page.getByTestId("page-explore").waitFor();
@@ -49,13 +51,21 @@ for (const theme of THEMES) {
     await shot(page, theme, "03-place-sheet", p);
     await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
     await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
-    // No split view on a phone: the list alone, and a row opens the merchant in a sheet.
+    // No split view on a phone: the map over the list, and a row or a pin opens the merchant in a sheet.
     await expect(page.getByTestId("explore-detail-pane")).toHaveCount(0);
+    await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+    await expect(page.locator('[data-testid="explore-map-pin"], [data-testid="explore-map-group"]').first()).toBeVisible();
     await shot(page, theme, "04-nearby", p);
+    await page.locator('[data-testid="explore-map-pin"][aria-label="Paragon Cinemas"]').tap();
+    await expect(page.getByTestId("explore-merchant-sheet")).toContainText("Paragon Cinemas");
+    await page.getByTestId("explore-merchant-sheet").getByRole("button", { name: "Close" }).first().tap();
+    await expect(page.getByTestId("explore-merchant-sheet")).toHaveCount(0);
     await page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).tap();
     const sheet = page.getByTestId("explore-merchant-sheet");
     await expect(sheet.getByTestId("explore-detail")).toBeVisible();
     await expect(sheet.getByTestId("explore-buy-gift-card")).toBeInViewport();
+    await expect(sheet.getByTestId("explore-seller").first().getByRole("img", { name: "CTX" })).toBeVisible();
+    await expect(sheet.getByTestId("explore-seller").first()).toContainText("Best");
     await shot(page, theme, "05-merchant", p);
     await sheet.getByRole("button", { name: "Close" }).first().tap();
     await expect(sheet).toHaveCount(0);
@@ -77,6 +87,7 @@ for (const theme of THEMES) {
     await page.getByTestId("explore-footer").waitFor();
     await chooseNewYork(page, "explore-atm-location");
     await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
+    await expect(page.getByTestId("explore-atm-map")).toHaveAttribute("data-state", "ready");
     await shot(page, theme, "08-atms", p);
     await page.getByTestId("explore-atm-row").first().tap();
     await expect(page.getByTestId("explore-atm-sheet")).toBeVisible();
@@ -85,13 +96,15 @@ for (const theme of THEMES) {
     await tabTo(page, "Buy Dash");
     await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
     await shot(page, theme, "10-buy", p);
+    await expect(page.getByTestId("explore-buy")).not.toContainText("Opening one copies");
     await tabTo(page, "Gift cards");
-    await expect(page.getByTestId("explore-gift-consent")).toBeVisible();
-    await shot(page, theme, "11-gift-consent", p);
-    await page.getByTestId("explore-gift-agree").tap();
-    await expect(page.getByTestId("explore-gift-consent")).toHaveCount(0);
-    await expect(page.getByRole("searchbox", { name: "Search merchants" })).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-grid")).toBeVisible();
     await shot(page, theme, "12-gift-cards", p);
+    await page.getByTestId("gift-country-select").tap();
+    await page.getByTestId("gift-country-select-sheet").waitFor();
+    await shot(page, theme, "13-gift-country", p);
+    await page.getByTestId("gift-country-select-DE").tap();
+    await expect(page.getByTestId("gift-country-select")).toContainText("Germany (EUR)");
   });
 }
 
@@ -99,5 +112,5 @@ test("testnet's Buy Dash shows the faucet on a phone", async ({ page }, info) =>
   await openExplore(page, "dark", "testnet");
   await tabTo(page, "Buy Dash");
   await expect(page.getByTestId("explore-buy-faucet")).toBeVisible();
-  await shot(page, "dark", "13-buy-testnet", info.project.name);
+  await shot(page, "dark", "14-buy-testnet", info.project.name);
 });
