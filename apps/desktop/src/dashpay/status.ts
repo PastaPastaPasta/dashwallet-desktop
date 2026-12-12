@@ -493,7 +493,7 @@ const JOIN_FEATURES = ["usernames", "friends", "profile"] as const;
 export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "costUnknown", "create", "watchOnly", "votingLink", "faqLink"]), {
   mixFirst: messageTable("dashpay.join.mixFirst", ["title", "message", "continue", "start"]),
   get features() {
-    return JOIN_FEATURES.map((k) => ({ title: t(`dashpay.join.features.${k}.title`), text: t(`dashpay.join.features.${k}.text`) }));
+    return JOIN_FEATURES.map((k) => t(`dashpay.join.features.${k}.title`));
   },
   cost: (amount: string) => t("dashpay.join.cost", { amount }),
   shortfall: (amount: string) => t("dashpay.join.shortfall", { amount }),

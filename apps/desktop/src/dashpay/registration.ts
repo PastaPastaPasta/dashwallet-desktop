@@ -53,12 +53,11 @@ const reg = <K extends string>(prefix: string, keys: readonly K[]) => messageTab
 const username = (label: string) => ({ username: `@${label}` });
 
 export const REG_COPY = {
-  header: (n: 1 | 2, title: string) => t("dashpay.registration.header", { n, title }),
-  name: reg("name", ["step", "addStep", "title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
+  header: (n: 1 | 2) => t("dashpay.registration.header", { n }),
+  name: reg("name", ["title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
+  confirm: withTable(reg("confirm", ["title", "addTitle", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
-    offer: withTable(reg("confirm.offer", ["gets", "networkFee", "total"]), {
-      includes: (count: number) => t("dashpay.registration.confirm.offer.includes", { count }),
+    offer: withTable(reg("confirm.offer", ["networkFee", "total"]), {
       contested: (duration: string) => t("dashpay.registration.confirm.offer.contested", { duration }),
     }),
     contested: (duration: string) => t("dashpay.registration.confirm.contested", { duration }),
@@ -78,7 +77,6 @@ export const REG_COPY = {
     },
   }),
   progress: withTable(reg("progress", ["title", "close", "home", "ok", "readFailed", "finish"]), {
-    message: (label: string) => t("dashpay.registration.progress.message", username(label)),
     authorize: (label: string) => t("dashpay.registration.progress.authorize", username(label)),
     unlock: (label: string) => t("dashpay.registration.progress.unlock", username(label)),
     get continue() {
@@ -99,7 +97,7 @@ export const REG_COPY = {
   },
   failed: reg("failed", ["title", "another", "startNew", "reviewCost"]),
   stopped: reg("stopped", ["title"]),
-  done: withTable(reg("done", ["message", "next", "action", "requestSent", "requestRefused"]), {
+  done: withTable(reg("done", ["next", "action", "requestSent", "requestRefused"]), {
     title: (label: string) => t("dashpay.registration.done.title", username(label)),
   }),
   extraDone: withTable(reg("extraDone", ["backToProfile", "backToIdentities"]), {
@@ -113,7 +111,7 @@ export const REG_COPY = {
     message: (label: string) => t("dashpay.registration.voting.message", username(label)),
   }),
   wedge: reg("wedge", ["title", "text", "confirm", "cancel"]),
-  announced: (title: string, lines: string[]) => t("dashpay.registration.announced", { title, lines: lines.join(" ") }),
+  announced: (title: string, lines: string[]) => (lines.length ? t("dashpay.registration.announced", { title, lines: lines.join(" ") }) : title),
   finished: finishedText,
 };
 
@@ -242,7 +240,7 @@ export function confirmModel(
   }
   const p = quote.platform;
   const cost = amount(p ? creditsToDuffsUp(BigInt(p.fundingCredits) + BigInt(p.feeCredits)) : quote.totalDuffs);
-  const lines = [p ? REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeCredits))) : REG_COPY.confirm.credits];
+  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeCredits)))] : [];
   if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
   return {
     cost,
@@ -307,8 +305,8 @@ export const shareTitle = () => t("dashpay.registration.welcome.share.title");
 
 const WELCOME_KINDS: readonly WelcomeStepKind[] = ["editProfile", "findFriends", "share"];
 
-export const welcomeSteps = (): { kind: WelcomeStepKind; title: string; text: string }[] =>
-  WELCOME_KINDS.map((kind) => ({ kind, title: t(`dashpay.registration.welcome.${kind}.title`), text: t(`dashpay.registration.welcome.${kind}.text`) }));
+export const welcomeSteps = (): { kind: WelcomeStepKind; title: string }[] =>
+  WELCOME_KINDS.map((kind) => ({ kind, title: t(`dashpay.registration.welcome.${kind}.title`) }));
 
 export interface ScreenAction {
   kind: ScreenActionKind;
@@ -425,13 +423,13 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   }
 
   if (row.waiting === "paymentHeld")
-    return base("held", progressTitle, [REG_COPY.progress.message(label), heldWithBoth()], [act("continue", REG_COPY.progress.continue), act("moveToCore", REG_COPY.progress.moveToCore)]);
-  if (checksAgain(row)) return base("paused", progressTitle, [REG_COPY.progress.message(label), waitLine(row) ?? ""], [act("continue", REG_COPY.progress.continue)]);
+    return base("held", progressTitle, [heldWithBoth()], [act("continue", REG_COPY.progress.continue), act("moveToCore", REG_COPY.progress.moveToCore)]);
+  if (checksAgain(row)) return base("paused", progressTitle, [waitLine(row) ?? ""], [act("continue", REG_COPY.progress.continue)]);
   if (awaitsContinue(row)) return base("paused", progressTitle, [REG_COPY.progress.authorize(label)], [act("continue", REG_COPY.progress.continue)]);
   if (row.waiting === "unlock") return base("unlock", progressTitle, [REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
-  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
+  return base("progress", progressTitle, [...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
     busy: true,
   });
 }
@@ -496,7 +494,7 @@ export function requestNote(row: RegistrationStatus): string | null {
 
 /** R9: the welcome; its next steps are WELCOME_STEPS. */
 function doneScreen(label: string): ScreenModel {
-  return { kind: "done", label, title: REG_COPY.done.title(label), lines: [REG_COPY.done.message], step: null, busy: false, actions: [act("wallet", REG_COPY.done.action)] };
+  return { kind: "done", label, title: REG_COPY.done.title(label), lines: [], step: null, busy: false, actions: [act("wallet", REG_COPY.done.action)] };
 }
 
 /** A row a run drives: the progress screen re-reads it on a timer (D15). */

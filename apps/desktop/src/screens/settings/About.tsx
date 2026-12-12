@@ -167,7 +167,6 @@ function Licenses({ onBack }: { onBack: () => void }) {
   const pane = usePushedPane<HTMLElement>(true, t("settings.about.license.open"), onBack);
   return (
     <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")}>
-      <p className="licenses-intro">{t("settings.about.license.intro")}</p>
       <div className="licenses-text" data-testid="settings-about-license-text">
         {t("settings.about.license.text")
           .split("\n\n")
@@ -225,7 +224,6 @@ export function AboutTab() {
       </SettingsCard>
       <RegularOnly>
         <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
-          <p className="field-hint">{t("settings.about.license.intro")}</p>
           <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
             {t("settings.about.license.text")}
           </pre>

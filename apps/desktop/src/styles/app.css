@@ -4935,18 +4935,6 @@ select.verbatim,
   align-items: center;
 }
 
-.settings-not-yet {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-xxxs);
-  max-width: none;
-}
-
-.settings-not-yet + .settings-not-yet {
-  padding-top: var(--dw-space-s);
-  border-top: 1px solid var(--dw-role-separator);
-}
-
 .settings-select {
   padding: var(--dw-space-xs) var(--dw-space-sm);
   border: 1px solid var(--dw-role-field-stroke);
@@ -6136,7 +6124,6 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-subhead-medium-line);
 }
 
-.join-feature-text,
 .about-dashpay-item-text {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -6280,6 +6267,7 @@ button.bell-row-open:focus-visible {
 }
 
 .registration-rules {
+  min-block-size: var(--dw-type-footnote-line);
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxs);
@@ -6295,14 +6283,6 @@ button.bell-row-open:focus-visible {
   display: inline-block;
   width: 1.25em;
   content: "•";
-}
-
-.registration-rules li[data-passed="true"] {
-  color: var(--dw-role-text-primary);
-}
-
-.registration-rules li[data-passed="true"]::before {
-  content: "✓";
 }
 
 .registration-rules li[data-passed="false"] {
@@ -6436,12 +6416,6 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
-}
-
-.welcome-step-detail {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
 }
 
 .welcome-step-chevron {
@@ -7198,11 +7172,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
-}
-
-.coinjoin-subtitle {
-  margin: 0 0 var(--dw-space-s);
-  color: var(--dw-role-text-secondary);
 }
 
 .coinjoin-explainer-link {
@@ -9057,11 +9026,6 @@ details[open]:not(.row-menu) > summary::before,
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 
-.mg-names-intro {
-  max-width: var(--dw-layout-form-max-width);
-  margin: 0 0 var(--dw-space-m);
-}
-
 .mg-tally {
   display: flex;
   flex-direction: column;
@@ -10019,14 +9983,6 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   align-items: center;
   gap: var(--dw-space-s);
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-.marketplace-why {
-  max-width: 72ch;
   margin: 0;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);

@@ -242,7 +242,7 @@ describe("username flow mid-sync", () => {
     expect(syncingHtml).toContain('data-testid="registration-name"');
     expect(syncingHtml).toContain("Username available");
     expect(syncingHtml).toContain('data-testid="registration-sync-wait"');
-    expect(syncingHtml).toContain("You can check names now. You can create one once the wallet has synced.");
+    expect(syncingHtml).toContain("You can create a username once the wallet has synced.");
     expect(syncingHtml).toMatch(/data-testid="registration-next"[^>]*disabled=""/);
     expect(syncingHtml).toContain('data-testid="registration-cancel"');
     expect(api.startRegistration).not.toHaveBeenCalled();

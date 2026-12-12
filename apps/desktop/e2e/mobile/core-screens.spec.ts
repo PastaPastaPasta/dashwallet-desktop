@@ -202,7 +202,7 @@ test("welcome: the title alone, the phone's name, Create and Restore at the thum
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-welcome").waitFor();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome to DashPay");
-  await expect(page.getByTestId("onboarding-welcome-text")).toBeHidden();
+  await expect(page.getByTestId("onboarding-welcome-text")).toHaveCount(0);
   const create = (await page.getByTestId("onboarding-create").boundingBox())!;
   expect(create.y).toBeGreaterThan(page.viewportSize()!.height / 2);
   await noOverflow(page);

@@ -354,14 +354,12 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       )}
 
       <section className="card-l1 wc-panel" data-testid="walletconnect-pair-card">
-        <p className="field-hint">{t("walletconnect.intro")}</p>
         {/* A phone pairs by its camera first; pasting the link stays below. */}
         {device.info.mobile && (
           <>
             <DashButton variant="filledBlue" size="large" fill data-testid="walletconnect-scan" disabled={pairing} onClick={() => void scan()}>
               {t("walletconnect.scan")}
             </DashButton>
-            <p className="field-hint wc-or-paste">{t("walletconnect.orPaste")}</p>
             {scanning && <CameraScanSheet testId="walletconnect-scan-sheet" onClose={() => setScanning(false)} onCodes={pairScanned} />}
           </>
         )}

@@ -162,7 +162,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null || (contested && !accepted);
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
+      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
@@ -187,7 +187,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
               </p>
               <p className="registration-line claim-recipient-id">
                 <span className="claim-label">{CLAIM_COPY.confirm.recipientId}</span>{" "}
-                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate />
+                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate line />
               </p>
             </>
           )}

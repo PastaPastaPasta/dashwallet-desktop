@@ -8,7 +8,7 @@ import { IpcBackend } from "../api/tauri";
 import { DEFAULT_PREFS } from "../app/ui";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { compareVersions, isOffered, isOfferedOn, runningVersion } from "../fixture/updates";
-import { automaticCheck, channelLocked, channelText, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
+import { automaticCheck, channelLocked, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -325,7 +325,6 @@ describe("the release-candidate track", () => {
       await model.check();
       expect(model.status).toMatchObject({ availability: "available", channel: "candidate" });
       expect(model.view).toEqual(view);
-      expect(channelText(model.status!.channel)).toMatch(/release candidates/);
     }
   });
 

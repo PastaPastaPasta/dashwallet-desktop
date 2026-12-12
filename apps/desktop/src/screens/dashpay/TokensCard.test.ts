@@ -51,11 +51,11 @@ describe("Tokens card", () => {
     expect(html).toContain('data-testid="tokens-retry"');
   });
 
-  it("explains an empty list and why the wallet keeps one", () => {
+  it("names an empty list in two words", () => {
     const html = render(ok([]));
     expect(html).toContain('data-testid="tokens-empty"');
-    expect(html).toContain("No tokens on the list yet");
-    expect(html).toContain("Add a token by its ID");
+    expect(html).toContain("No tokens");
+    expect(html).not.toContain("Add a token by its ID");
     expect(html).not.toMatch(/data-testid="tokens-add"[^>]*disabled/);
   });
 

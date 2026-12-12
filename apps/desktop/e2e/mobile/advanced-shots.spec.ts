@@ -74,6 +74,7 @@ const SHOTS: Shot[] = [
   { name: "11-coinjoin-mixing", scenario: "coinjoin-mixing", go: async (p) => void (await fromMore(p, "coinJoin")) },
   {
     name: "12-coinjoin-explainer",
+    extra: "&coinjoin=on",
     go: async (p) => {
       await fromMore(p, "coinJoin");
       await p.getByTestId("coinjoin-explainer-open").tap();

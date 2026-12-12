@@ -1084,10 +1084,6 @@
   }
 }
 
-[data-layout="compact"] [data-testid="onboarding-welcome-text"][data-generic] {
-  display: none;
-}
-
 [data-layout="compact"] [data-testid="onboarding-welcome"] .onboarding-actions {
   gap: var(--dw-space-s);
 }

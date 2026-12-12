@@ -63,8 +63,6 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
         testId="explore-detail-actions"
       />
 
-      <p className="explore-detail-hint">{dash ? t("explore.merchant.payHint") : t("explore.merchant.buyHint", { name: m.name })}</p>
-
       {d.providers.length > 0 && (
         <section className="explore-detail-section">
           <h3>{t("explore.merchant.sellers")}</h3>

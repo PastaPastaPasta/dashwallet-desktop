@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
-import type { UiSettings, UpdateAvailability, UpdateChannel, UpdatePhase, UpdateStatus } from "../api/generated/types";
+import type { UiSettings, UpdateAvailability, UpdatePhase, UpdateStatus } from "../api/generated/types";
 import { ui } from "../app/ui";
 import { showToast } from "../components/toast";
 import { t } from "../i18n";
@@ -24,11 +24,6 @@ export type UpdatesView = { kind: "loading" } | { kind: "unavailable"; reason: E
 export function updatesView(status: UpdateStatus | null): UpdatesView {
   if (!status) return { kind: "loading" };
   return status.availability === "available" ? status.phase : { kind: "unavailable", reason: status.availability };
-}
-
-/** The track's line: which feed checks read. */
-export function channelText(channel: UpdateChannel): string {
-  return t(channel === "candidate" ? "settings.updates.channelCandidate" : "settings.updates.channelStable");
 }
 
 /** The track can't change while an update is being put in place, or once one is. */

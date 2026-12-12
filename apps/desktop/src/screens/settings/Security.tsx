@@ -21,7 +21,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { biometricLabel, biometricName, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
-import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
 import { usePhraseNotBackedUp } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
@@ -32,7 +32,6 @@ import { PinChangeSheet, type PinChange } from "./PinSheets";
 function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   const t = useT();
   const b = useBackend();
-  const id = useId();
   const queryClient = useQueryClient();
   const status = useDeviceUnlock();
   // A PIN wallet's biometric item goes on and off with the PIN itself (`setPinBiometric`).
@@ -112,7 +111,6 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   const title = pin ? biometricTitle(t) : biometricLabel(t);
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
-  const hint = pin ? null : t("settings.security.biometric.hint");
   return (
     <>
       <label className="checkbox-row" data-testid="settings-biometric-row">
@@ -122,7 +120,6 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           data-testid="settings-biometric-unlock"
           checked={on === true}
           disabled={busy || on === null}
-          aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => {
             if (!e.target.checked && !pin) return void turnOff();
             setProblem(null);
@@ -133,7 +130,6 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
         />
         {title}
       </label>
-      {hint && <Hint id={`${id}-hint`}>{hint}</Hint>}
       <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
       {asking && (
         <Sheet title={title} width="small" testId="settings-biometric-sheet" closable={!busy && !lock.working} onClose={() => setAsking(false)}>
@@ -214,7 +210,6 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
             </>
           )}
         </p>
-        {deviceLock && <Hint>{t("settings.security.deviceHint")}</Hint>}
         <Problem text={encrypted && status?.osKeyRetirementPending ? SecurityText.oldKeyNotRemoved : null} testId="settings-old-key-not-removed" />
         <Done text={notice} testId="settings-security-notice" />
         {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
@@ -265,16 +260,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}
-        {deviceLock ? null : mobile ? (
-          <BiometricUnlockRow encrypted={encrypted} />
-        ) : (
-          <NotYetRow
-            testId="settings-quick-unlock"
-            title={t("settings.security.quickUnlock")}
-            label={SecurityText.quickUnlockUnavailable}
-            why={SecurityText.quickUnlockWhy}
-          />
-        )}
+        {!deviceLock && mobile && <BiometricUnlockRow encrypted={encrypted} />}
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}
@@ -314,7 +300,6 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
         </label>
       </SettingsCard>
       <SettingsCard title={t("settings.security.wipeCard")} testId="settings-wipe-card">
-        <Hint>{t("settings.security.wipeHint")}</Hint>
         <DashButton variant="plainRed" data-testid="settings-wipe" onClick={() => setSheet("wipe")}>
           {t("settings.security.wipe")}
         </DashButton>
@@ -415,15 +400,13 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
           ))}
         </select>
       </div>
-      {limit.unreadable ? (
+      {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
           <span className="form-problem">{t("settings.security.spendLimitUnreadable")}</span>
           <DashButton variant="tintedBlue" size="small" data-testid="settings-spend-limit-set-again" disabled={!known || !encrypted || limit.busy} onClick={() => limit.ask(DEFAULT_SPEND_LIMIT)}>
             {t("settings.security.spendLimitSetAgain")}
           </DashButton>
         </div>
-      ) : (
-        <Hint>{SecurityText.spendLimitHint}</Hint>
       )}
         </>
       )}

@@ -228,7 +228,6 @@ function Step({
       return (
         <>
           <Title>{t("onboarding.restore.title")}</Title>
-          <p className="onboarding-text">{t("onboarding.restore.text")}</p>
           <PhraseInput
             testId="restore"
             entry={model.entry}
@@ -393,8 +392,6 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     const intent = takeIntent();
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
-  // The first run's usual welcome: a phone's title says it all, without the generic line.
-  const generic = !onCancel && !restoreOnly;
   const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" />;
   const fileRestore = model.file && !restoreOnly && (
     <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
@@ -409,9 +406,12 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         </div>
       )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      <p className="onboarding-text" data-generic={generic || undefined} data-testid="onboarding-welcome-text">
-        {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
-      </p>
+      {/* The title and the buttons say what this is; only a restore-only wallet folder needs a line. */}
+      {restoreOnly && (
+        <p className="onboarding-text" data-testid="onboarding-welcome-text">
+          {t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly")}
+        </p>
+      )}
       {/* Without the command (a build before it) the first screen shows no picker. */}
       {!compact && picked}
       <div className="onboarding-actions">
@@ -686,7 +686,6 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
           <MethodGlyph method={unlockMethod(unlock)} />
         </span>
         <Title>{t("onboarding.device.title")}</Title>
-        <p className="onboarding-text">{t("onboarding.device.textWith", { method: methodName })}</p>
         {model.passphraseError && (
           <p className="form-problem" role="alert" data-testid="onboarding-device-error">
             {model.passphraseError}

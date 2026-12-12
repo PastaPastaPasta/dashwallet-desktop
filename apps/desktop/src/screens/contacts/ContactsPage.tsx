@@ -299,7 +299,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         testId="contacts-empty"
         art={EMPTY.contacts.art}
         title={EMPTY.contacts.title}
-        message={EMPTY.contacts.message}
         action={
           <DashButton variant="filledBlue" data-testid={EMPTY.contacts.action.testId} onClick={() => openAdd({ walletId, query: "", hit: null })}>
             {EMPTY.contacts.action.label}
@@ -445,14 +444,15 @@ function OwnProfileRow({ walletId }: { walletId: string }) {
   if (!main) return null;
   const h = headerModel(main);
   return (
-    <button type="button" className="contacts-own card-l1" data-testid="contacts-own-profile" onClick={() => navigate("profile")}>
+    <button type="button" className="contacts-own card-l1" data-testid="contacts-own-profile" aria-label={`${h.title}, ${t("contacts.ownProfile")}`} onClick={() => navigate("profile")}>
       <Avatar letters={h.initials} identity={main.identity} own avatarKey={profileAvatarKey(main.profile)} />
       <span className="contacts-own-text">
         <span className="contacts-own-name verbatim">{h.title}</span>
-        <span className="contacts-own-sub">
-          {h.names === "named" && h.title !== h.username && <bdi dir="ltr">{h.username}</bdi>}
-          <span className="contacts-own-view">{t("contacts.ownProfile")}</span>
-        </span>
+        {h.names === "named" && h.title !== h.username && (
+          <span className="contacts-own-sub">
+            <bdi dir="ltr">{h.username}</bdi>
+          </span>
+        )}
       </span>
     </button>
   );

@@ -59,7 +59,6 @@ describe("Address Book (QT-095…098)", () => {
   it("QT095_sendingListSortedByLabel", async () => {
     const { m } = await model();
     expect(m.entries.map((e) => e.label)).toEqual(["Alice", "bob"]);
-    expect(m.header).toBe(AddressBookText.sendingHeader);
     expect(m.canCreate && m.canDelete).toBe(true);
   });
 

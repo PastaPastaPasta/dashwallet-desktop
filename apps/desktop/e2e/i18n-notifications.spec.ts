@@ -6,9 +6,10 @@ import { checkArea, PSEUDO } from "./pseudo";
 // (Payments, Contact requests, New, Earlier, empty, no-identity and error states) under the
 // two pseudo-locales, light and dark, at 1280×820 and 920×600, with axe.
 
-/** Text in the notifications views that is data, not copy: fixture contact names and two-letter
- * initials (`Grace Hopper`, `heidi`, `GH`, `BB`, …). */
-const ALLOWED_DATA: RegExp[] = [/^(Grace Hopper|heidi)$/, /^\p{Lu}{2}$/u];
+/** Text in the notifications views that is data, not copy: fixture contact names, two-letter
+ * initials (`Grace Hopper`, `heidi`, `GH`, `BB`, …), and a row's time or day as the locale writes
+ * it (`11:00 AM`, `Oct 5`, `Mar 20, 2025`). */
+const ALLOWED_DATA: RegExp[] = [/^(Grace Hopper|heidi)$/, /^\p{Lu}{2}$/u, /^\d{1,2}:\d\d\s?[AP]M$/, /^\p{L}{3} \d{1,2}(, \d{4})?$/u];
 
 /** Engine-supplied AppError.message from fixture `fail=dashpay_events:none` (not translated). */
 const FIXTURE_ERROR: RegExp[] = [/^fixture: an internal error with no data$/];

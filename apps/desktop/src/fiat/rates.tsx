@@ -95,8 +95,6 @@ export const UNAVAILABLE_TEXT: Readonly<Record<UnavailableReason, string>> = mes
   Object.keys(en.rates.reason satisfies Record<UnavailableReason, string>) as UnavailableReason[],
 );
 
-const SOURCE_NAME = { ctx: "rates.ctx.com", bitPayDashCentral: null } as const;
-const sourceText = (source: keyof typeof SOURCE_NAME) => SOURCE_NAME[source] ?? t("rates.sourceFallback");
 
 
 /** The status line: when the shown price is from, or why there is none. */
@@ -110,7 +108,7 @@ export function ratesStatusText(view: RatesView, locale: string | undefined): st
     case "fresh":
     case "stale": {
       const r = view.rate!;
-      const from = t("rates.updated", { time: timeText(r.rateAt, locale), source: sourceText(r.source) });
+      const from = t("rates.updated", { time: timeText(r.rateAt, locale) });
       const stale = view.state.kind === "stale" ? t("rates.overHalfHour") : null;
       return [from, stale, failed].filter(Boolean).join(" ");
     }

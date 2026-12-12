@@ -9,7 +9,7 @@ import { device } from "../../app/device";
 import { useUi } from "../../app/ui";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
-import { detailDate } from "../../format/tx";
+import { detailDate, rowWhen } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
@@ -75,7 +75,9 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const titleId = useId();
-  const { locale } = useBackend();
+  const backend = useBackend();
+  const { locale } = backend;
+  const now = backend.now();
   // The payments seen before the view opened: any other, including one that arrives while it is
   // open, is marked new until the view closes.
   const [seen] = useState<ReadonlySet<string>>(() => new Set(payments.filter((p) => p.read).map((p) => p.id)));
@@ -113,7 +115,7 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
                 {fresh && <span className="bell-dot" aria-hidden="true" />}
                 <span className="bell-row-text">
                   <span className="bell-row-title">{receivedText(p.duffs, shown, discreet)}</span>
-                  <span className="bell-row-sub">{detailDate(new Date(p.at), locale)}</span>
+                  <span className="bell-row-sub" title={detailDate(new Date(p.at), locale)}>{rowWhen(new Date(p.at), now, locale)}</span>
                 </span>
               </button>
             </li>

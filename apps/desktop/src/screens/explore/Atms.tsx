@@ -158,7 +158,6 @@ function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distan
           {atm.city && !atm.address.some((l) => l.includes(atm.city!)) && <span>{[atm.city, atm.territory].filter(Boolean).join(", ")}</span>}
         </address>
       </section>
-      <p className="explore-detail-hint">{t("explore.atm.hint")}</p>
     </div>
   );
 }

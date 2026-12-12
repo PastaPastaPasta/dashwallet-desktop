@@ -85,12 +85,9 @@ describe("C1, C2 (D5, F7): the claim's own row comes before the status", () => {
 
   it("C2 (F2, D8): Done says whether the request went out, and nothing when none was asked", () => {
     const done = (invitation: RegistrationStatus["invitation"]) => row({ phase: "done", identity: BOB, invitation });
-    expect(screenModel(done({ linkId: LINK, inviter: BOB, requestFailure: null }), screen).lines).toEqual([REG_COPY.done.message, REG_COPY.done.requestSent]);
-    expect(screenModel(done({ linkId: LINK, inviter: BOB, requestFailure: "contact.ineligible" }), screen).lines).toEqual([
-      REG_COPY.done.message,
-      REG_COPY.done.requestRefused,
-    ]);
-    expect(screenModel(done({ linkId: LINK, inviter: null, requestFailure: null }), screen).lines).toEqual([REG_COPY.done.message]);
+    expect(screenModel(done({ linkId: LINK, inviter: BOB, requestFailure: null }), screen).lines).toEqual([REG_COPY.done.requestSent]);
+    expect(screenModel(done({ linkId: LINK, inviter: BOB, requestFailure: "contact.ineligible" }), screen).lines).toEqual([REG_COPY.done.requestRefused]);
+    expect(screenModel(done({ linkId: LINK, inviter: null, requestFailure: null }), screen).lines).toEqual([]);
     expect(requestNote(row({ invitation: null, phase: "done" }))).toBeNull();
     expect(requestNote(row())).toBeNull();
   });

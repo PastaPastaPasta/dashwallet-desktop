@@ -64,7 +64,7 @@ describe("the welcome moment (R9)", () => {
     const html = welcome();
     expect(html).toContain('data-kind="done"');
     expect(html).toContain("Welcome to DashPay, @alice-77");
-    expect(html).toContain("Your username is ready.");
+    expect(html).not.toContain("Your username is ready.");
     for (const [id, title] of [
       ["welcome-editProfile", "Add a photo and name"],
       ["welcome-findFriends", "Find friends"],

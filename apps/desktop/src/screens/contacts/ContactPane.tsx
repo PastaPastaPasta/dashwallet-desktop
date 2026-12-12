@@ -103,7 +103,7 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
       <dl className="about-list contact-detail-facts">
         <dt>{t("contacts.pane.identity")}</dt>
         <dd data-testid="contact-detail-identity">
-          <CopyValue value={c.contact} action={t("contacts.pane.copyIdentity")} mono truncate />
+          <CopyValue value={c.contact} action={t("contacts.pane.copyIdentity")} mono truncate line />
         </dd>
         {others.length > 0 && (
           <>

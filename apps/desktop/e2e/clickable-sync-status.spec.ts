@@ -98,7 +98,7 @@ for (const theme of THEMES) {
     await field.fill("alice-77");
     await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
     await expect(reason).toBeVisible();
-    await expect(reason).toContainText("after sync finishes");
+    await expect(reason).toContainText("once the wallet has synced");
     await expect(next).toBeDisabled();
 
     // Pressing Enter never advances to confirm, instant offer, or signing.

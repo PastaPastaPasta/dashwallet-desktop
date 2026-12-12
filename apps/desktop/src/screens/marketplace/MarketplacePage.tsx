@@ -204,7 +204,6 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
         ) : (
           <CheckLine state={state} checked={list.checked} reached={list.reached} quiet={state === "done" && withUnpriced} onMore={readMore} />
         )}
-        {!withUnpriced && <p className="marketplace-why">{t("marketplace.check.why")}</p>}
       </>
     );
 

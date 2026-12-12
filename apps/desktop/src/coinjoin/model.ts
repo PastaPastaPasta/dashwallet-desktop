@@ -13,9 +13,6 @@ import { en } from "../i18n/en";
 import { failureText } from "../onboarding/model";
 
 export const CoinJoinText = {
-  get subtitle() {
-    return t("coinjoin.subtitle");
-  },
   get start() {
     return t("coinjoin.start");
   },
@@ -125,9 +122,6 @@ export const CoinJoinText = {
   get enableFeatures() {
     return t("coinjoin.enableFeatures");
   },
-  get enableFeaturesTip() {
-    return t("coinjoin.enableFeaturesTip");
-  },
   get mixingRounds() {
     return t("coinjoin.mixingRounds");
   },
@@ -137,26 +131,14 @@ export const CoinJoinText = {
   get targetBalance() {
     return t("coinjoin.targetBalance");
   },
-  get targetBalanceTip() {
-    return t("coinjoin.targetBalanceTip");
-  },
   get multiSession() {
     return t("coinjoin.multiSession");
-  },
-  get multiSessionTip() {
-    return t("coinjoin.multiSessionTip");
   },
   get parallelSessions() {
     return t("coinjoin.parallelSessions");
   },
-  get parallelSessionsTip() {
-    return t("coinjoin.parallelSessionsTip");
-  },
   get inputsPerDenomination() {
     return t("coinjoin.inputsPerDenomination");
-  },
-  get inputsPerDenominationTip() {
-    return t("coinjoin.inputsPerDenominationTip");
   },
   get denomsTarget() {
     return t("coinjoin.denomsTarget");

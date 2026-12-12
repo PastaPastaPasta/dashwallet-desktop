@@ -271,7 +271,7 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
           )}
         </DetailRow>
         <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
-          <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+          <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
         </DetailRow>
       </dl>
     </section>
