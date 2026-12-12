@@ -41,6 +41,7 @@ const DCG_LOGOS: LogoHost = LogoHost {
     host: "storage.googleapis.com",
     port: None,
     path: "/dash-wallet-firebase.appspot.com/explore/",
+    also: None,
 };
 
 /// Where Explore stands on this device for the window's network.

@@ -95,6 +95,7 @@ export interface StatusInputs {
   /** The registration the `registering` status names, `undefined` while unread or missing. */
   registration: RegistrationStatus | undefined;
   lock: LockStateName | undefined;
+  deviceUnlocked?: boolean;
   /** Sync progress (0–100) while syncing, else `null`. */
   syncPercent: number | null;
   /** A contest's end (UNIX s) as the screen shows a date. */
@@ -261,22 +262,24 @@ export const CLAIM_REFUSAL = {
 };
 
 /** D5: why a registration stopped, by its failure's code. */
-export function failureText(failure: RegistrationFailure, amount: (duffs: number) => string, discreet = false, fromPlatform = false, fromShielded = false): string {
+export function failureText(failure: RegistrationFailure, amount: (duffs: number) => string, discreet = false, fromPlatform = false, fromShielded = false, identityOnly = false): string {
   switch (failure.code) {
     // C-funding F10, F12: a create that executed as a paid failure, from either balance.
     case "registration.refunded":
+      if (fromShielded && identityOnly) return t("dashpay.identityOnly.refunded");
       if (fromShielded) return t("dashpay.failure.refundedShielded");
       return fromPlatform ? t("dashpay.failure.refundedPlatform") : t("dashpay.failure.stoppedWith", { code: failure.code });
     case "registration.payment_consumed":
-      return t("dashpay.failure.consumedShielded");
+      return identityOnly ? t("dashpay.identityOnly.consumed") : t("dashpay.failure.consumedShielded");
     case "registration.shielded_not_ready":
-      return t("dashpay.failure.shieldedNotReady");
+      return identityOnly ? t("dashpay.identityOnly.shieldedNotReady") : t("dashpay.failure.shieldedNotReady");
     case "shielded.spend_refused":
       return t("dashpay.failure.shieldedRefused");
     // A run that stopped when its Platform plan changed: a re-plan refused, or an exit to the Dash wallet.
     case "registration.quote_changed":
       return t("dashpay.failure.quoteChanged");
     case "registration.funding_insufficient":
+      if (identityOnly) return failure.needed === null ? t("dashpay.identityOnly.insufficient") : t("dashpay.identityOnly.short", { amount: amount(Number(failure.needed)) });
       if (failure.needed === null) return t("dashpay.failure.fundingShort");
       // What the wallet holds stays hidden in discreet mode.
       return failure.available === null || discreet
@@ -294,12 +297,12 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.grant_exceeded":
       return t("dashpay.failure.grantExceeded");
     case "platform.insufficient_credits":
-      return t("dashpay.failure.insufficientCredits");
+      return identityOnly ? t("dashpay.identityOnly.insufficient") : t("dashpay.failure.insufficientCredits");
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
     case "invitation.already_has_identity":
-      return CLAIM_REFUSAL.hasIdentity;
+      return identityOnly ? t("dashpay.identityOnly.existing") : CLAIM_REFUSAL.hasIdentity;
     case "invitation.claimed":
       return t("dashpay.refusal.claimedSentence");
     case "invitation.expired":
@@ -326,17 +329,20 @@ const card = (state: CardState, tone: CardTone, title: string, lines: string[] =
 
 const action = (kind: CardActionKind, label: string, disabled = false): CardAction => ({ kind, label, disabled });
 
-/** Unlock, only while unlocked for mixing only: fully locked, the lock screen replaces the shell. */
-const unlockAction = (lock: LockStateName | undefined): CardAction | null => (lock === "unlockedMixingOnly" ? action("unlock", COPY.unlock) : null);
+function unlockAction(lock: LockStateName | undefined, deviceUnlocked?: boolean): CardAction | null {
+  if (deviceUnlocked) return action("unlock", t("dashpay.card.enterPassphrase"));
+  return lock === "unlockedMixingOnly" ? action("unlock", COPY.unlock) : null;
+}
 
 /** S3–S6: DashPay has not said whether the wallet has an identity (BL-153 D2, D16). */
-function startupCard(startup: StartupStatus, lock: LockStateName | undefined): CardModel {
+function startupCard(startup: StartupStatus, lock: LockStateName | undefined, deviceUnlocked = false): CardModel {
   switch (startup) {
     case "notRun":
       return card("notStarted", "quiet", COPY.notStarted.title, [COPY.notStarted.message]);
     case "identityUnsettled":
-      // Fully unlocked, the bring-up runs again at once.
-      return card("unlockToLook", "quiet", COPY.unlockToLook.title, [COPY.unlockToLook.message], { action: unlockAction(lock) });
+      return card("unlockToLook", "quiet", COPY.unlockToLook.title, [deviceUnlocked ? t("dashpay.card.scanPassphrase") : COPY.unlockToLook.message], {
+        action: unlockAction(lock, deviceUnlocked),
+      });
     // The identity's keys do not check against the seed: a restart does not change that.
     case "seedBindingUnverified":
       return card("lookFailed", "problem", COPY.unverified.title, [COPY.unverified.message]);
@@ -356,8 +362,8 @@ function startupCard(startup: StartupStatus, lock: LockStateName | undefined): C
 /** S10–S14: the registration the status names, by its row. */
 function registeringCard(r: RegistrationStatus | undefined, i: StatusInputs): CardModel {
   if (!r) return card("registering", "pending", COPY.registering.title, [COPY.registering.message], { busy: true });
-  const step = stepOf(r.phase, r.failure, r.invitation !== null);
-  const title = COPY.creating(r.label);
+  const step = r.identityOnly ? null : stepOf(r.phase, r.failure, r.invitation !== null);
+  const title = r.identityOnly ? t("dashpay.identityOnly.creating") : COPY.creating(r.label);
   if (r.waiting === "fundingUnknown" || r.waiting === "needsFinish") {
     // Unknown: the lock may or may not have gone out; needsFinish: it did.
     const what = r.waiting === "fundingUnknown" ? COPY.repair.unknown : COPY.repair.finish;
@@ -373,10 +379,13 @@ function registeringCard(r: RegistrationStatus | undefined, i: StatusInputs): Ca
     });
   if (checksAgain(r)) return card("creatingPaused", "problem", title, [t("dashpay.wait.paymentUnknownShieldedIdle")], { step, action: action("continue", COPY.continue) });
   if (r.failure || awaitsContinue(r)) {
-    const why = r.failure ? failureText(r.failure, i.amount, i.discreet, r.fromPlatform, r.fromShielded) : WAITS.authorize;
+    const why = r.failure ? failureText(r.failure, i.amount, i.discreet, r.fromPlatform, r.fromShielded, r.identityOnly) : WAITS.authorize;
     return card("creatingPaused", "problem", title, [COPY.paused, why], { step, action: action("continue", COPY.continue) });
   }
-  if (r.waiting === "unlock") return card("creatingUnlock", "problem", title, [WAITS.unlock], { step, action: unlockAction(i.lock) });
+  if (r.waiting === "unlock") {
+    const message = i.deviceUnlocked ? t("lock.passphraseRequired") : WAITS.unlock;
+    return card("creatingUnlock", "problem", title, [message], { step, action: unlockAction(i.lock, i.deviceUnlocked) });
+  }
   const wait = waitLine(r);
   return card("creating", "pending", title, wait ? [wait] : [], { step, busy: true });
 }
@@ -415,7 +424,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case undefined:
       return null;
     case "startupIncomplete":
-      return startupCard(s.startup, i.lock);
+      return startupCard(s.startup, i.lock, i.deviceUnlocked);
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {
@@ -493,7 +502,7 @@ const JOIN_FEATURES = ["usernames", "friends", "profile"] as const;
 export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "create", "watchOnly", "faqLink"]), {
   mixFirst: messageTable("dashpay.join.mixFirst", ["title", "message", "continue", "start"]),
   get features() {
-    return JOIN_FEATURES.map((k) => t(`dashpay.join.features.${k}.title`));
+    return JOIN_FEATURES.map((kind) => ({ kind, title: t(`dashpay.join.features.${kind}.title`) }));
   },
   shortfall: (amount: string) => t("dashpay.join.shortfall", { amount }),
   shortfallBoth: (amount: string, core: string, shielded: string) => t("dashpay.join.shortfallBoth", { amount, core, shielded }),

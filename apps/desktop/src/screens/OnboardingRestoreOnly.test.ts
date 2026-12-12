@@ -1,7 +1,3 @@
-// Q107 C1's restore-only Welcome: while the network's data is a restore not yet synced (RESTORED), a
-// wallet comes only from its recovery phrase. MG's copy, first run and Add a wallet; once the mark is gone
-// the other ways to add a wallet show again.
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,6 +24,9 @@ const W = en.onboarding.welcome;
 // What the user needs to do, not why (the owner's copy rule, wave 4; MG's earlier sentences explained the restore).
 const RESTORE_ONLY = "Restore your wallet with its recovery phrase.";
 const RESTORE_ONLY_ADD = "For now, you can add a wallet only from its recovery phrase.";
+// A computer, where a Trezor can be connected, says so too.
+const RESTORE_ONLY_HW = "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.";
+const RESTORE_ONLY_ADD_HW = "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.";
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -35,7 +34,7 @@ function renderWelcome(restored: boolean, add: boolean): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.restored, restored);
   const backend = { kind: "fixture" } as unknown as Backend;
-  const model = new OnboardingModel(backend, "testnet", { files: { api: backend, network: "testnet" } });
+  const model = new OnboardingModel(backend, "testnet", { device: backend, files: { api: backend, network: "testnet" } });
   const welcome = createElement(Welcome, { model, onCancel: add ? () => {} : null });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, welcome)));
 }
@@ -47,16 +46,19 @@ describe("the restore-only Welcome (Q107 C1)", () => {
   it("says what to do, in one sentence each", () => {
     expect(W.restoreOnly).toBe(RESTORE_ONLY);
     expect(W.restoreOnlyAdd).toBe(RESTORE_ONLY_ADD);
+    expect(W.restoreOnlyHardware).toBe(RESTORE_ONLY_HW);
+    expect(W.restoreOnlyAddHardware).toBe(RESTORE_ONLY_ADD_HW);
     expect(W.restoreOnly).not.toContain("{folder}");
   });
 
   for (const theme of ["light", "dark"] as const)
     for (const add of [false, true])
-      it(`in ${theme}, ${add ? "Add a wallet" : "the first run"}: only the recovery phrase while RESTORED is set`, () => {
+      it(`in ${theme}, ${add ? "Add a wallet" : "the first run"}: device or phrase while RESTORED is set`, () => {
         ui.set({ theme });
         const html = renderWelcome(true, add);
-        expect(text(html)).toBe(escaped(add ? RESTORE_ONLY_ADD : RESTORE_ONLY));
+        expect(text(html)).toBe(escaped(add ? RESTORE_ONLY_ADD_HW : RESTORE_ONLY_HW));
         expect(html).toContain('data-testid="onboarding-restore"');
+        expect(html).toContain('data-testid="onboarding-trezor"');
         for (const id of OTHER_WAYS) expect(html, id).not.toContain(`data-testid="${id}"`);
       });
 
@@ -65,13 +67,13 @@ describe("the restore-only Welcome (Q107 C1)", () => {
       const html = renderWelcome(false, add);
       expect(html).not.toContain('data-testid="onboarding-welcome-text"');
       for (const id of ["onboarding-restore", ...OTHER_WAYS]) expect(html, id).toContain(`data-testid="${id}"`);
-      expect(html).not.toContain(escaped(RESTORE_ONLY));
-      expect(html).not.toContain(escaped(RESTORE_ONLY_ADD));
+      expect(html).not.toContain(escaped(RESTORE_ONLY_HW));
+      expect(html).not.toContain(escaped(RESTORE_ONLY_ADD_HW));
     });
 
   it("a refused way in says nothing was added and why, in MG's words", () => {
     expect(failureText({ code: "restore_only", message: "x", data: null })).toBe(
-      "Nothing was added. Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase.",
+      "Nothing was added. Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase.",
     );
   });
 

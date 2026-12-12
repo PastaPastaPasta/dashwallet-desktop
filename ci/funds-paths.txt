@@ -23,6 +23,7 @@ rust/crates/dw-vault/Cargo.toml
 rust/crates/dw-vault/**
 rust/crates/dw-compat/**
 rust/crates/dw-psbt/**
+rust/crates/dw-hw/**
 rust/crates/dw-protx/**
 rust/crates/dw-coinjoin/**
 rust/crates/dw-units/**

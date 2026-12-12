@@ -57,6 +57,7 @@ export class UpdatesModel extends Model {
   status: UpdateStatus | null = null;
   problem: string | null = null;
   busy = false;
+  #statusRequest = 0;
 
   constructor(
     private readonly api: UpdatesApi,
@@ -85,13 +86,25 @@ export class UpdatesModel extends Model {
   }
 
   async load() {
-    await this.attempt(async () => (this.status = await this.api.updateStatus()));
+    if (this.busy) return;
+    const request = ++this.#statusRequest;
+    try {
+      const status = await this.api.updateStatus();
+      if (request !== this.#statusRequest) return;
+      this.status = status;
+      this.problem = null;
+    } catch (error) {
+      if (request !== this.#statusRequest) return;
+      this.problem = updateFailureText(error);
+    }
+    this.changed();
   }
 
   /** Reads the feed once; the found version when this check found one that was not on offer. */
   async check(): Promise<string | null> {
     if (this.busy) return null;
     const before = this.view;
+    this.#statusRequest++;
     this.busy = true;
     await this.attempt(async () => (this.status = await this.api.checkForUpdate()));
     this.busy = false;
@@ -105,6 +118,7 @@ export class UpdatesModel extends Model {
   async install() {
     const view = this.view;
     if (this.busy || (view.kind !== "found" && view.kind !== "downloaded") || !this.status) return;
+    this.#statusRequest++;
     this.busy = true;
     const phase: UpdatePhase =
       view.kind === "found" ? { kind: "downloading", version: view.version, received: 0, total: null } : { kind: "installing", version: view.version };

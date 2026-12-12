@@ -11,7 +11,6 @@ use std::time::Duration;
 use dpp::identity::{IdentityPublicKey, KeyID};
 use dpp::prelude::Identifier;
 use dw_appdb::AppDb;
-use dw_vault::LockState;
 use platform_wallet::ContactRequest;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -315,7 +314,8 @@ fn payee() -> Vec<Held> {
 /// The vault's lock reports, as `PlatformRuntime::lock` sends them.
 fn lock_reports() -> watch::Sender<LockView> {
     watch::Sender::new(LockView {
-        state: LockState::Unlocked,
+        prompt_free: true,
+        scan_ready: true,
         locks: 0,
     })
 }
@@ -643,7 +643,8 @@ async fn a_vault_lock_ends_the_wait() {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
         locker.send_modify(|v| {
-            v.state = LockState::Locked;
+            v.prompt_free = false;
+            v.scan_ready = false;
             v.locks += 1;
         });
     });

@@ -412,7 +412,7 @@ export class PlatformSendFlow extends Model {
     this.error = null;
     this.changed();
     try {
-      const got = await this.grants.withGrant({ kind: "platformSend", operation: quote.operation }, this.walletId, (g: AuthGrant) => {
+      const got = await this.grants.withGrant({ kind: "platformSend", operation: quote.operation, credits: quote.credits }, this.walletId, (g: AuthGrant) => {
         ran = true;
         this.retryOf = quote.retryOf;
         this.#spent.add(quote.operation);

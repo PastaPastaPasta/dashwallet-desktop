@@ -159,6 +159,50 @@ describe("available", () => {
     expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
   });
 
+  it("overlapping sidebar and About reads still load the current status", async () => {
+    install("available", "0.3.0");
+    const model = new UpdatesModel(b);
+    const sidebar = model.load();
+    const release = fixture.hold("update_status");
+    const about = model.load();
+    await sidebar;
+    release();
+    await about;
+    expect(model.view.kind).toBe("idle");
+    expect(feedReads()).toBe(0);
+  });
+
+  it("a late sidebar status read cannot overwrite a newer check", async () => {
+    install("available", "0.3.0");
+    const model = new UpdatesModel(b);
+    const release = fixture.hold("update_status");
+    const pending = model.load();
+    await model.check();
+    release();
+    await pending;
+    expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
+  });
+
+  it("opening About during a failed recheck keeps the offer and the check error", async () => {
+    install("available", "0.3.0");
+    const model = new UpdatesModel(b);
+    await model.check();
+    const updates = fixture.world.updates;
+    const offer = updates.phase;
+    updates.fault = "offline";
+    const release = fixture.hold("check_for_update");
+    const pending = model.check();
+    await vi.waitFor(() => expect(feedReads()).toBe(2));
+    updates.phase = { kind: "checking" };
+    await model.load();
+    updates.phase = offer;
+    release();
+    expect(await pending).toBeNull();
+    expect(model.problem).toMatch(/Couldn't reach the update server/);
+    expect(model.view).toEqual(offer);
+    expect(feedReads()).toBe(2);
+  });
+
   it("a Latest release without a feed says no update information is published", async () => {
     install("available", "0.3.0");
     fixture.world.updates.fault = "unpublished";

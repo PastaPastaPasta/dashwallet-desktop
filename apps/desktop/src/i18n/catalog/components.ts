@@ -105,6 +105,10 @@ export const components = {
     failedKeys: "This screen can't be opened right now. Try again.",
     tryAgain: "Try again",
     label: "Recovery phrase",
+    copy: "Copy recovery phrase…",
+    copyWarning: "Writing your phrase down is safer. Other apps can read your clipboard, and clipboard history can save or sync the words across devices. Anyone with them can take your Dash. Paste only into a trusted password manager. Passphrases aren’t included.",
+    copyAnyway: "Copy anyway",
+    copied: "Copied. After pasting, clear your clipboard and its history.",
     suggestions: "Suggestions",
     /** A phone's count of the words typed, of the phrase's length. */
     count: "{count} of {total}",

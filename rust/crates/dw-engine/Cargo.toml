@@ -59,6 +59,7 @@ dw-coinjoin = { workspace = true }
 dw-p2p = { workspace = true }
 # MG-02 (docs/contracts/mg-engine.md): the governance facade over govsync.
 dw-governance = { workspace = true }
+dw-hw = { path = "../dw-hw" }
 # MG-03 (docs/contracts/mn-engine.md): collateral resolution and amounts.
 dw-protx = { workspace = true }
 dw-units = { workspace = true }

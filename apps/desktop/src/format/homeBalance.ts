@@ -1,6 +1,7 @@
 // Home totals confirmed and pending (unconfirmed) Core, spendable Shielded and movable Platform
-// funds. The breakdown keeps supported pools visible through zero balances, loading and failed
-// reads. Pending Core funds stay out of spendable balances in `corePools`.
+// funds. The breakdown shows a pool while it holds funds, has something pending or held, or is
+// loading or failed; an empty pool drops out. Pending Core funds stay out of spendable balances in
+// `corePools`.
 
 import type { PlatformActivity, Balances, CoinJoinStatus, SyncStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
@@ -22,7 +23,7 @@ export type PoolReading = number | "absent" | "loading" | "failed";
 export interface HomeBalance {
   /** The hero: Core plus the pools whose balance is known, in duffs. */
   total: number;
-  pools: { core: number; mixing: number | "absent"; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
+  pools: { core: number; mixing: PoolReading; mixed: PoolReading; shielded: PoolReading; platform: PoolReading };
 }
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
@@ -32,7 +33,7 @@ export const HERO_SYNC = messageTable("home.sync", ["syncing", "stopped", "notSt
 /** How long, from this wallet's Home mounting, its first scan-height read may be out before the
  * hero says the balance may change. */
 export const HERO_FIRST_READ_QUIET_MS = 2_000;
-/** How long, from a tip change seen on a wallet that was at the tip, its scan may trail by up to
+/** How long, from a new block announced to a wallet that was at the tip, its scan may trail by up to
  * `HERO_NEW_BLOCK_BLOCKS` with the hero saying nothing. */
 export const HERO_NEW_BLOCK_HOLD_MS = 30_000;
 export const HERO_NEW_BLOCK_BLOCKS = 2;
@@ -100,8 +101,8 @@ const atTip = (r: HeroReading): boolean => {
 
 export const newHeroWatch = (walletId: string, now: number = Date.now()): HeroWatch => ({ walletId, mountedAt: now, settled: null, hold: null });
 
-/** The watch after `r`. A hold starts only on a forward tip change seen after the wallet was at the
- * tip, and ends at once on anything that is not the scan catching up with that block. */
+/** A settled wallet may see a new target before the header tip advances. With no gap, hold only
+ * while the status bar still considers the network caught up. */
 export function watchHero(prev: HeroWatch, r: HeroReading, now: number = Date.now()): HeroWatch {
   if (prev.walletId !== r.walletId) return watchHero(newHeroWatch(r.walletId, now), r, now);
   const tip = knownTip(r.tip);
@@ -109,13 +110,13 @@ export function watchHero(prev: HeroWatch, r: HeroReading, now: number = Date.no
   if (atTip(r)) return { ...prev, settled: { tip: tip!, height: height! }, hold: null };
   const ended = { ...prev, settled: null, hold: null };
   if (!r.running || r.readFailed || r.scanPending || tip === null || height === null || height > tip) return ended;
-  if (tip - height > HERO_NEW_BLOCK_BLOCKS) return ended;
+  if (tip - height > HERO_NEW_BLOCK_BLOCKS || (tip === height && !r.networkCaughtUp)) return ended;
   const hold = prev.hold;
   if (hold) {
     if (tip < hold.tip || height < hold.height || now - hold.since >= HERO_NEW_BLOCK_HOLD_MS) return ended;
-    return { ...prev, hold: { ...hold, tip } };
+    return { ...prev, hold: { ...hold, tip, height } };
   }
-  if (prev.settled && tip > prev.settled.tip && height >= prev.settled.height) return { ...prev, hold: { since: now, tip, height } };
+  if (prev.settled && tip >= prev.settled.tip && height >= prev.settled.height) return { ...prev, hold: { since: now, tip, height } };
   return ended;
 }
 
@@ -128,7 +129,7 @@ export function heroQuiet(w: HeroWatch, r: HeroReading, now: number = Date.now()
   const height = r.scanHeight ?? null;
   if (!w.hold || tip === null || height === null) return false;
   const gap = tip - height;
-  return gap >= 1 && gap <= HERO_NEW_BLOCK_BLOCKS && now - w.hold.since < HERO_NEW_BLOCK_HOLD_MS;
+  return gap >= 0 && gap <= HERO_NEW_BLOCK_BLOCKS && now - w.hold.since < HERO_NEW_BLOCK_HOLD_MS;
 }
 
 /** When the quiet of `w` runs out (ms), for a timer to read again; `null` if nothing is waiting. */
@@ -189,10 +190,21 @@ export function homeCoreExcludedPending(core: Balances): number {
   return Math.max(0, core.withheld) + restoreHeld;
 }
 
+function homeCorePools(core: Balances, status?: CoinJoinStatus, hero?: HeroSync, fold = false): Pick<HomeBalance["pools"], "core" | "mixing" | "mixed"> {
+  const pools = () => (fold ? foldedPools(corePools(core, status), status) : corePools(core, status));
+  const scanning = core.catchingUp || (hero?.running && !hero.atTip && (!hero.quiet || hero.arrival === "starting"));
+  if (!scanning) return pools();
+  if (!status || (status.state === "idle" && !status.stopReason)) return { core: core.confirmed, mixing: "absent", mixed: "absent" };
+  const split = pools();
+  const partial = (amount: number | "absent") => amount === "absent" || amount === 0 ? "loading" : amount;
+  // Folded (a phone), the mixed coins are part of Mixing or of Dash: there is no Mixed row to load.
+  return { core: split.core, mixing: partial(split.mixing), mixed: fold ? split.mixed : partial(split.mixed) };
+}
+
 /** Home's balances and their total. `inFlight`: duffs on their way from one balance to another that neither
  * holds now (its source dropped, its destination shows it as pending), so the total keeps them. */
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, inFlight = 0, fold = false): HomeBalance {
-  const split = fold ? foldedPools(corePools(core, status), status) : corePools(core, status);
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, hero?: HeroSync, inFlight = 0, fold = false): HomeBalance {
+  const split = homeCorePools(core, status, hero, fold);
   const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0) + Math.max(0, inFlight), pools };
 }
@@ -238,6 +250,11 @@ export function shieldedDetails(hold: ShieldedHold | null, fmt: (duffs: number) 
   return parts.join(t("home.core.separator"));
 }
 
+/** A Platform move in or out is still pending, or the activity read failed so one cannot be ruled out. */
+export function platformBusy(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): boolean {
+  return block === "failed" || block === "pending" || hasPendingMove(activity) || !!activity?.some(isPendingPlatformCredit);
+}
+
 export function platformSubtitle(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): string {
   if (block === "failed") return t("home.platform.unverified");
   const outgoing = block === "pending" || hasPendingMove(activity);
@@ -261,8 +278,14 @@ const poolRow = (pool: Pool) => ({
 
 export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixing"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
-export function breakdownRows(pools: HomeBalance["pools"]) {
-  return POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+/** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`
+ * says it has something pending or held, and no strip for Core alone with nothing to say. Discreet
+ * mode shows every pool the wallet has. */
+export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}, discreet = false) {
+  const rows = POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+  if (discreet) return rows;
+  const shown = rows.filter(({ pool }) => pools[pool] !== 0 || !!busy[pool]);
+  return shown.length === 1 && shown[0].pool === "core" && !busy.core ? [] : shown;
 }
 
 /**

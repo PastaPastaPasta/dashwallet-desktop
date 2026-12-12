@@ -11,7 +11,9 @@ import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
-import { DashButton, EyeIcon } from "./basics";
+import { useModel } from "../onboarding/model";
+import { updatesModel } from "../settings/updates";
+import { DashButton, DashLogo, EyeIcon } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
@@ -32,7 +34,7 @@ const CONTACTS_ICON = (
     <path d="M4 17c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5" />
   </>
 );
-const ACTIVITY: SidebarItem = { route: "activity", icon: <path d="M3 5h2m3 0h9M3 10h2m3 0h9M3 15h2m3 0h9" /> };
+const ACTIVITY: SidebarItem = { route: "activity", icon: <path d="M3 8a7 7 0 1 1 .5 5M3 4v4h4m3-2v4l3 2" /> };
 const COINJOIN: SidebarItem = {
   route: "coinJoin",
   icon: (
@@ -60,9 +62,9 @@ const SETTINGS: SidebarItem = {
   route: "settings",
   icon: (
     <>
-      <circle cx="10" cy="10" r="2.5" />
-      <circle cx="10" cy="10" r="5.5" />
-      <path d="M10 2v2.5M10 15.5V18M2 10h2.5M15.5 10H18M4.3 4.3l1.8 1.8M13.9 13.9l1.8 1.8M4.3 15.7l1.8-1.8M13.9 6.1l1.8-1.8" />
+      <path d="M3 6h3m4 0h7M3 14h7m4 0h3" />
+      <circle cx="8" cy="6" r="2" />
+      <circle cx="12" cy="14" r="2" />
     </>
   ),
 };
@@ -130,7 +132,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
     const count = badges[item.route] ?? 0;
     const badge = count > 0 ? count : null;
     return (
-      <li key={item.route} className="sidebar-entry" onPointerEnter={enableTooltip}>
+      <li key={item.route} className="sidebar-entry" data-group-end={item === SWAP || undefined} onPointerEnter={enableTooltip}>
         <button
           type="button"
           className={`sidebar-item ${current ? "is-current" : ""}`}
@@ -170,6 +172,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
             <path d="M7.5 4v12" />
           </svg>
         </button>
+        {!collapsed && <span className="sidebar-heading">{t("shell.toolbar.wallet")}</span>}
         <SidebarTooltip>{toggleLabel}</SidebarTooltip>
       </div>
       <div className="sidebar-nav" id={navId}>
@@ -177,10 +180,34 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
           {items.map(item)}
         </ul>
         <ul role="list" className="sidebar-list sidebar-foot">
+          <UpdateShortcut collapsed={collapsed} onPointerEnter={enableTooltip} />
           {item(SETTINGS)}
         </ul>
       </div>
     </nav>
+  );
+}
+
+function UpdateShortcut({ collapsed, onPointerEnter }: { collapsed: boolean; onPointerEnter: () => void }) {
+  const t = useT();
+  const model = useModel(updatesModel(useBackend()));
+  useEffect(() => {
+    if (!model.status) void model.load();
+  }, [model]);
+  const { kind } = model.view;
+  if (kind !== "found" && kind !== "downloaded" && kind !== "installed") return null;
+  const restart = kind === "installed";
+  const label = t(restart ? "shell.sidebar.restartToUpdate" : "shell.sidebar.updateAvailable");
+  return (
+    <li className="sidebar-entry sidebar-update" onPointerEnter={onPointerEnter}>
+      <DashButton variant="filledBlue" size="small" data-testid="sidebar-update" onClick={() => navigate("settings", { settingsTab: "about", focusUpdates: true })}>
+        <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
+          {restart ? <path d="M3 8a7 7 0 1 1 1 6M3 3v5h5" /> : <path d="M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />}
+        </svg>
+        <span className={collapsed ? "sr-only" : undefined}>{label}</span>
+      </DashButton>
+      {collapsed && <SidebarTooltip>{label}</SidebarTooltip>}
+    </li>
   );
 }
 
@@ -580,6 +607,7 @@ export function Toolbar({
   return (
     <header className="toolbar" data-testid="toolbar">
       <span className="toolbar-start">
+        <DashLogo className="toolbar-brand" />
         <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
       </span>
       <span className="toolbar-actions">
@@ -671,7 +699,7 @@ export function StatusBar({
   const lockText = lock && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
-      <span className="status-left">
+      <span className="status-left" data-sync={bar.button}>
         {onSync ? (
           <>
             <button

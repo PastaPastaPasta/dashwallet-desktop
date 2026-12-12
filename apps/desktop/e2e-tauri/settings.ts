@@ -7,7 +7,7 @@
 // current passphrase counts, then the change (QT-111); payment authentication off and on through
 // its sheet (IOS-016); autohide (IOS-020) ▸ Wallets: rename (IOS-110), the account xpub
 // (IOS-111) makes a watch-only wallet (QT-114), which closes and stays closed (QT-101) ▸
-// Backups: a backup and a dumpwallet export are files on disk (QT-110, QT-109) ▸ relaunch:
+// Backups: a backup on disk ▸ Advanced: a dumpwallet export (QT-110, QT-109) ▸ relaunch:
 // settings.json kept the unit, digits, theme and autohide (D2, D14), the closed wallet stayed
 // closed, the new passphrase unlocks ▸ the watch-only wallet opens and is removed ▸ Wipe with
 // the typed sentence (IOS-009): every wallet goes, the vault's deletion fails (a blocker in its
@@ -236,7 +236,7 @@ async function main() {
     await wd.screenshot("05-wallets");
     step("Wallets: renamed Everyday; the account tpub made the watch-only Watcher; Close leaves it unloaded and off the startup list");
 
-    // ---- Backups: a backup and a dumpwallet export on disk (QT-110, QT-109)
+    // ---- Backups and Advanced: a backup and a dumpwallet export on disk (QT-110, QT-109)
     await tab("backups");
     await wd.press(tid("settings-backup"));
     await wd.press(tid("settings-backup-write"));
@@ -244,6 +244,7 @@ async function main() {
     if (!existsSync(backupPath) || !backupPath.startsWith(appRoot)) throw new Error(`no backup file at ${backupPath}`);
     await wd.press(`${tid("settings-backup-sheet")} .sheet-close`);
     await wd.waitGone(tid("settings-backup-sheet"), "the backup sheet");
+    await tab("advanced");
     await wd.press(tid("settings-export"));
     await enter("settings-export-passphrase-field", NEW_PASSPHRASE);
     await wd.press(tid("settings-export-passphrase-submit"));
@@ -254,7 +255,7 @@ async function main() {
     await wd.press(`${tid("settings-export-sheet")} .sheet-close`);
     // The export is plain text by design (the sheet says so): it leaves before the leak check.
     rmSync(exportPath);
-    step(`Backups: ${backupPath.slice(appRoot.length)} written; the dumpwallet export is a "# Wallet dump" file`);
+    step(`Backups: ${backupPath.slice(appRoot.length)} written; Advanced: the dumpwallet export is a "# Wallet dump" file`);
 
     // ---- relaunch: the settings file, the closed wallet, the new passphrase (D2, D14, QT-101)
     await wd.end();

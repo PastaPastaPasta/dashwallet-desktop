@@ -26,6 +26,9 @@ mod coins;
 pub mod compat;
 mod context;
 pub mod csv_export;
+#[cfg(test)]
+#[path = "../tests/common/device_auth.rs"]
+mod device_auth;
 mod dex_rows;
 mod engine;
 mod error;
@@ -112,6 +115,7 @@ pub use compat::{
     ImportReport, KeyMaterial, WalletFileKind, inspect_wallet_file,
 };
 pub use dw_appdb::{BookPurpose, NoteImport, TaxCategory, TxNoteRow};
+pub use dw_hw::{Error as HardwareError, validate_message as validate_trezor_message};
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{
@@ -138,7 +142,7 @@ pub use platform::{
     CREATED_HERE_BUDGET, DashPayStartup, PlatformCadence, PlatformStatus, ProtocolCompatibility,
     SpvState, StartupStatus, SyncLoop, SyncLoopStatus,
 };
-pub use receive::{AddressFilter, AddressInfo, ReceiveRequest};
+pub use receive::{AddressFilter, AddressInfo, ReceivePool, ReceiveRequest};
 pub use restore_gate::{RestoreStatus, RestoreWait};
 pub use send::psbt::{PsbtAnalysis, PsbtFailure, PsbtOutputInfo, PsbtSignability};
 pub use send::route::{

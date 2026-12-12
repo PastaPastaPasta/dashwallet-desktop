@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Balances } from "../api/generated/types";
+import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
 import { compact, masked } from "./amount";
 import {
@@ -18,6 +18,7 @@ import {
   newHeroWatch,
   NO_PEERS_MS,
   noPeersSince,
+  platformBusy,
   POOL_ROWS,
   shieldedDetails,
   watchHero,
@@ -64,10 +65,10 @@ describe("Home's balance", () => {
   });
 
   it("keeps money on its way between balances in the total, and in no balance row", () => {
-    const b = homeBalance(core, 5 * COIN, COIN / 2, undefined, COIN / 5);
+    const b = homeBalance(core, 5 * COIN, COIN / 2, undefined, undefined, COIN / 5);
     expect(b.total).toBe(970_000_000);
     expect(b.pools).toEqual(homeBalance(core, 5 * COIN, COIN / 2).pools);
-    expect(homeBalance(core, 5 * COIN, COIN / 2, undefined, -COIN).total).toBe(9.5 * COIN);
+    expect(homeBalance(core, 5 * COIN, COIN / 2, undefined, undefined, -COIN).total).toBe(9.5 * COIN);
   });
 
   it("shows a partially mixed amount as Mixing, never as Core or Mixed, and all Mixed once fully mixed", () => {
@@ -85,13 +86,36 @@ describe("Home's balance", () => {
   it("on a phone shows one Mixing row while the mixer runs and none once it stops: that money is part of Dash", () => {
     const status = (state: string) => ({ state, balances: { mixedBalance: COIN, mixingBalance: 2 * COIN, poolBalance: 3 * COIN, used: true } }) as never;
     const wallet = { ...core, confirmed: 5 * COIN, unconfirmed: 0, coinjoin: 0 };
-    const running = homeBalance(wallet, 0, 0, status("mixing"), 0, true);
+    const running = homeBalance(wallet, 0, 0, status("mixing"), undefined, 0, true);
     expect(running.pools).toEqual({ core: 2 * COIN, mixing: 3 * COIN, mixed: "absent", shielded: 0, platform: 0 });
-    expect(breakdownRows(running.pools).map((r) => r.pool)).toEqual(["core", "mixing", "shielded", "platform"]);
-    for (const stopped of [homeBalance(wallet, 0, 0, status("idle"), 0, true), homeBalance({ ...wallet, coinjoin: 2 * COIN }, 0, 0, undefined, 0, true)]) {
+    expect(breakdownRows(running.pools).map((r) => r.pool)).toEqual(["core", "mixing"]);
+    for (const stopped of [homeBalance(wallet, 0, 0, status("idle"), undefined, 0, true), homeBalance({ ...wallet, coinjoin: 2 * COIN }, 0, 0, undefined, undefined, 0, true)]) {
       expect(stopped.pools).toMatchObject({ core: 5 * COIN, mixing: "absent", mixed: "absent" });
       expect(stopped.total).toBe(5 * COIN);
-      expect(breakdownRows(stopped.pools).map((r) => r.pool)).toEqual(["core", "shielded", "platform"]);
+      // Dash alone, its other balances at zero: no breakdown at all (main's rule; a phone shows Dash alone).
+      expect(breakdownRows(stopped.pools).map((r) => r.pool)).toEqual([]);
+    }
+  });
+
+  it("defers a historical split during catch-up, not for a quiet new block or a stopped sync", () => {
+    const status = { state: "idle", stopReason: null, balances: { mixedBalance: COIN, mixingBalance: COIN } } as CoinJoinStatus;
+    const scan: HeroSync = { arrival: "syncing", running: true, readFailed: false, atTip: false, quiet: false };
+    const combined = { core: 4 * COIN, mixing: "absent", mixed: "absent" };
+    expect(homeBalance({ ...core, catchingUp: true }, 0, 0, status).pools).toMatchObject(combined);
+    expect(homeBalance(core, 0, 0, undefined, scan).pools).toMatchObject(combined);
+    expect(homeBalance(core, 0, 0, status, { ...scan, arrival: "starting", quiet: true }).pools).toMatchObject(combined);
+    const settled = homeBalance(core, 0, 0, status);
+    expect(homeBalance(core, 0, 0, status, { ...scan, quiet: true })).toEqual(settled);
+    expect(homeBalance(core, 0, 0, status, { ...scan, arrival: "stopped", running: false })).toEqual(settled);
+  });
+
+  it("keeps a live or explicitly stopped mixer's tiles through a temporary zero without holding stale amounts", () => {
+    const wallet = { ...core, catchingUp: true };
+    for (const mixer of [{ state: "mixing" }, { state: "idle", stopReason: "userRequested" }]) {
+      const status = { ...mixer, balances: { mixedBalance: 0, mixingBalance: 0 } } as CoinJoinStatus;
+      const home = homeBalance(wallet, 0, 0, status);
+      expect(home.pools).toMatchObject({ core: 4 * COIN, mixing: "loading", mixed: "loading" });
+      expect(home.total).toBe(4 * COIN);
     }
   });
 
@@ -158,27 +182,52 @@ describe("Home's balance", () => {
 });
 
 describe("Home's breakdown rows", () => {
-  const rows = (shielded: PoolReading, platform: PoolReading) => breakdownRows(homeBalance({ ...core, coinjoin: 0 }, shielded, platform).pools).map((row) => row.pool);
+  const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
 
-  it("reserves the same cells while a supported pool has zero spendable funds", () => {
-    expect(rows(0, 0)).toEqual(rows(COIN, COIN));
-    expect(rows("absent", "absent")).toEqual(["core"]);
+  it("shows only the pools that hold funds", () => {
+    expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
+    expect(rows(0, COIN / 2)).toEqual(["core", "platform"]);
+    expect(rows(1, 0)).toEqual(["core", "shielded"]);
+    expect(rows("absent", COIN / 2)).toEqual(["core", "platform"]);
+    expect(rows(0, COIN, {}, empty)).toEqual(["platform"]);
   });
 
-  it("omits a pool only when the wallet has none", () => {
-    expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
-    expect(rows(0, COIN / 2)).toEqual(["core", "shielded", "platform"]);
-    expect(rows("absent", COIN / 2)).toEqual(["core", "platform"]);
-    expect(rows(1, 0)).toEqual(["core", "shielded", "platform"]);
+  it("has no strip for an empty wallet or for Core alone with nothing pending", () => {
+    expect(rows(0, 0, {}, empty)).toEqual([]);
+    expect(rows(0, 0)).toEqual([]);
+    expect(rows("absent", "absent")).toEqual([]);
+    expect(rows(0, 0, { core: true })).toEqual(["core"]);
+    const used = { state: "idle", balances: { mixedBalance: 0, mixingBalance: 0, used: true } } as unknown as Parameters<typeof homeBalance>[3];
+    expect(breakdownRows(homeBalance(empty, 0, 0, used).pools).map((row) => row.pool)).toEqual([]);
+  });
+
+  it("keeps an empty pool that has something pending or held", () => {
+    expect(rows(0, 0, { core: true, shielded: true, platform: true }, empty)).toEqual(["core", "shielded", "platform"]);
+    expect(rows(0, 0, { platform: true })).toEqual(["core", "platform"]);
   });
 
   it("keeps the row of a pool still being read or whose read failed", () => {
-    expect(rows("loading", 0)).toEqual(["core", "shielded", "platform"]);
-    expect(rows(0, "failed")).toEqual(["core", "shielded", "platform"]);
+    expect(rows("loading", 0)).toEqual(["core", "shielded"]);
+    expect(rows(0, "failed")).toEqual(["core", "platform"]);
     expect(rows("loading", "failed")).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
   });
 
+  it("shows every pool the wallet has in discreet mode, empty or not", () => {
+    expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
+    expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
+    expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
+  });
+
+  it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {
+    expect(platformBusy(undefined, null)).toBe(false);
+    expect(platformBusy([], null)).toBe(false);
+    expect(platformBusy([], "failed")).toBe(true);
+    expect(platformBusy([], "checking")).toBe(false);
+    expect(platformBusy([], "pending")).toBe(true);
+    expect(platformBusy([{ state: "pending", kind: "incoming" } as never], null)).toBe(true);
+  });
 });
 
 describe("the hero's digits", () => {
@@ -347,6 +396,28 @@ describe("the line above Home's balance", () => {
     });
 
     describe("a new block", () => {
+      it("holds from a target-only announcement through header advance without restarting the timer", () => {
+        const announced = at({ arrival: "syncing" });
+        expect(shown(announced)).toBe(HERO_SYNC.syncing);
+        expect(shown(at())).toBe("");
+        expect(shown(announced)).toBe("");
+        wait(HERO_NEW_BLOCK_HOLD_MS - 1);
+        expect(shown(behind(TIP + 1, TIP))).toBe("");
+        wait(1);
+        expect(shown(behind(TIP + 1, TIP))).toBe(HERO_SYNC.syncing);
+      });
+
+      it("ends an announcement hold when the network falls behind or the checkpoint rewinds", () => {
+        const announced = at({ arrival: "syncing" });
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP, TIP))).toBe(HERO_SYNC.syncing);
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP + 1, TIP + 1, { networkCaughtUp: true }))).toBe("");
+        expect(shown(behind(TIP + 1, TIP, { networkCaughtUp: true }))).toBe(HERO_SYNC.syncing);
+      });
+
       it("holds the line empty through one new block on a wallet seen at the tip", () => {
         expect(shown(at())).toBe("");
         expect(shown(behind(TIP + 1, TIP))).toBe("");

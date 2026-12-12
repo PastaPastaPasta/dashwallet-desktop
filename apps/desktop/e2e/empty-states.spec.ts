@@ -754,7 +754,6 @@ test("removing a wallet and restoring the same phrase forgets its cached scan he
   });
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(CREATED_12);
-  await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-open").click();
   const firstId = await page.evaluate(() => window.__dwFixture!.world.wallets.at(-1)!.summary.walletId);
@@ -770,7 +769,6 @@ test("removing a wallet and restoring the same phrase forgets its cached scan he
   await page.getByTestId("settings-add-wallet").click();
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(CREATED_12);
-  await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
   const secondId = await page.evaluate(() => {

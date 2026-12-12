@@ -649,6 +649,11 @@
   white-space: nowrap;
 }
 
+/* The feature icons are a window's (three columns); a phone's rows are their titles alone. */
+[data-layout="compact"] .join-feature > .join-icon {
+  display: none;
+}
+
 [data-layout="compact"] .join-features {
   align-self: stretch;
   gap: 0;
@@ -868,7 +873,7 @@
   text-align: center;
 }
 
-[data-layout="compact"] .app-body > main.page-joinDashPay:has(.join-actions.action-bar) > .page-column {
+[data-layout="compact"] .app-page > main.page-joinDashPay:has(.join-actions.action-bar) > .page-column {
   padding-bottom: calc(50px + var(--compact-tap) + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
@@ -1212,11 +1217,11 @@
   min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .app-body > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button) > .page-column {
+[data-layout="compact"] .app-page > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button) > .page-column {
   padding-bottom: calc(50px + var(--compact-tap) + 3 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-[data-layout="compact"] .app-body > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button + .dash-button) > .page-column {
+[data-layout="compact"] .app-page > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button + .dash-button) > .page-column {
   padding-bottom: calc(50px + 2 * var(--compact-tap) + 4 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 

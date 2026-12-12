@@ -4,8 +4,9 @@
 import { mark } from "../app/startup";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
+import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
 import type { Backend } from "./backend";
+import type { GrantPurposeSpec } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
@@ -42,6 +43,7 @@ export const keys = {
    * once dismissed. */
   upgradeNotice: ["upgradeNotice"] as const,
   lockStatus: ["lockStatus"] as const,
+  quickUnlockProvider: ["quickUnlockProvider"] as const,
   lastLockReport: ["lastLockReport"] as const,
   /** Reads `leases`, `dispatchStatus` and `lockStatus` (lockReport.ts). */
   lockReconcile: ["lockReconcile"] as const,
@@ -136,6 +138,8 @@ export const keys = {
   dexOrders: (walletId: string) => ["dex", walletId, "orders"] as const,
   /** Supported Dash DEX catalog assets and live USD spot prices. */
   dexAssets: (walletId: string) => ["dex", walletId, "assets"] as const,
+  sellEstimate: (walletId: string, assetId: string | undefined, amount: string | null, address: string | null, exactOutput: boolean) =>
+    ["dex", walletId, "sell-dry", assetId, amount, address, exactOutput] as const,
   /** Every Contacts list of a wallet (DP2-07): a mined payment moves `lastActivityAt` too. */
   contactsAll: (walletId: string) => ["dashpay", "contacts", walletId] as const,
   /** The credit costs (DP2-09 D10): slow to change, read again with every DashPay signal. */
@@ -273,11 +277,12 @@ export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | nu
   hasPendingMove(data) || data?.some(isPendingPlatformCredit) ? PENDING_MOVE_REFETCH_MS : false;
 
 /** The Platform-address activity rows, newest first; `null` while dw-app has no such command. */
-export function usePlatformActivity(walletId: string) {
+export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.platformActivity(walletId),
     queryFn: () => b.platformActivity(walletId),
+    enabled,
     retry: false,
     refetchInterval: (q) => platformActivityRefetchMs(q.state.data),
   });
@@ -333,11 +338,16 @@ export function usePendingPlatformFunds(walletId: string) {
 }
 
 /** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet. */
-export function useSendRouteQuote(walletId: string, source: SendRouteSource | null, recipient: string | null, duffs: number | null) {
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0),
-    queryFn: () => b.sendRouteQuote(walletId, source!, recipient!, duffs!),
+    queryFn: async () => {
+      if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
+      const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!);
+      if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
+      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant } as const;
+    },
     enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
     retry: false,
     gcTime: 0,
@@ -467,10 +477,22 @@ export function useUnfinishedTransfers(walletId: string) {
   return useQuery({ queryKey: keys.unfinishedTransfers(walletId), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
 }
 
-/** The shielded activity rows, pending first; `null` while dw-app has no such command. */
+export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistory">, walletId: string, signal: AbortSignal) {
+  const limit = 500;
+  const rows = new Map<string, ShieldedActivity>();
+  for (let offset = 0; ; offset += limit) {
+    signal.throwIfAborted();
+    const page = await backend.shieldedHistory(walletId, offset, limit);
+    if (page === null) return null;
+    const previous = rows.size;
+    for (const row of page) rows.set(row.id, row);
+    if (page.length < limit || rows.size === previous) return [...rows.values()];
+  }
+}
+
 export function useShieldedHistory(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: () => b.shieldedHistory(walletId, 0, 200), retry: false });
+  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false });
 }
 
 /** A quote of either kind, with the grant it asks for. */
@@ -862,6 +884,27 @@ export function useQuickUnlockPolicy(enabled = true) {
   });
 }
 
+export function useQuickUnlockProvider(enabled = true) {
+  const backend = useBackend();
+  return useQuery({ queryKey: keys.quickUnlockProvider, queryFn: () => backend.quickUnlockProvider(), enabled, retry: false, gcTime: 0, staleTime: 0 });
+}
+
+export function useDeviceApproval(purposes: GrantPurposeSpec[] | null) {
+  const backend = useBackend();
+  const lock = useLockStatus().data;
+  const enrolled = lock?.quickUnlockEnrolled === true && !lock.legacyQuickUnlock && purposes !== null;
+  const provider = useQuickUnlockProvider(enrolled);
+  const eligible = useQuery({
+    queryKey: ["deviceApprovalEligible", purposes],
+    queryFn: () => backend.deviceApprovalEligible(purposes!),
+    enabled: enrolled,
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  return enrolled && eligible.isSuccess && eligible.data ? provider.data ?? null : null;
+}
+
 /** The network's last lock report (E0-13 D3); `null` until something locks the vault. */
 export function useLastLockReport() {
   const b = useBackend();
@@ -1104,5 +1147,18 @@ export function useDexAssets(walletId: string, enabled = true) {
     enabled: enabled && typeof b.dexAssets === "function",
     staleTime: 60_000,
     retry: false,
+  });
+}
+
+export function useSellEstimate(walletId: string, assetId: string | undefined, amount: string | null, address: string | null, exactOutput: boolean) {
+  const backend = useBackend();
+  return useQuery({
+    queryKey: keys.sellEstimate(walletId, assetId, amount, address, exactOutput),
+    queryFn: () => backend.dexQuote(walletId, {
+      direction: "sell", assetId: assetId!, amount: amount!, exactOutput, address, dry: true,
+    }),
+    enabled: !!assetId && amount !== null,
+    retry: false,
+    staleTime: 15_000,
   });
 }

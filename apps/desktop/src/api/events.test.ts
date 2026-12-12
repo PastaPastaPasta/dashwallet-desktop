@@ -232,6 +232,32 @@ describe("event bridge", () => {
     stop();
   });
 
+  it("a masternode change rechecks only active withdrawal quotes waiting for Platform", async () => {
+    const client = new QueryClient();
+    let emit: (event: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (listen: typeof emit) => ((emit = listen), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    const read = vi.fn(async () => ({}));
+    const observe = (queryKey: readonly string[], initialData: object) =>
+      new QueryObserver(client, { queryKey, initialData, queryFn: read, staleTime: Infinity }).subscribe(() => undefined);
+    const waiting = { ownerDestination: { kind: "checking", reason: "platform_behind" } };
+    client.setQueryData(mnKeys.quote("w", "closed"), waiting);
+    const stops = [
+      observe(mnKeys.quote("w", "behind"), waiting),
+      observe(mnKeys.quote("w", "unverified"), { payoutDestination: { kind: "checking", reason: "unverified" } }),
+      observe(mnKeys.quote("w", "ready"), { ownerDestination: { kind: "fixed", address: "fixed" } }),
+      observe(mnKeys.quote("w", "held"), { ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } }),
+      observe(mnKeys.credits("behind"), { credits: "0" }),
+    ];
+    emit({ kind: "masternodes", network: "testnet" });
+    await vi.waitFor(() => {
+      expect(client.getQueryData(mnKeys.quote("w", "behind"))).toEqual({});
+      expect(client.getQueryData(mnKeys.quote("w", "unverified"))).toEqual({});
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    stops.forEach((stop) => stop());
+  });
+
   it("cuts a loaded history list back to its first page before refetching", async () => {
     const client = new QueryClient();
     const key = keys.history(FIXTURE_WALLET_ID, { categories: [], text: null, sort: "newestFirst" }, 2);

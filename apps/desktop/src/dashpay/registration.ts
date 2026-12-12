@@ -186,7 +186,9 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
   const left = BigInt(quote.remainingCredits);
   const start = left + (BigInt(quote.grant.maxCredits) - d);
   const c = REG_COPY.confirm.shielded;
-  const lines = [c.leaves(amount(creditsToDuffs(denomination))), c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), c.starts(amount(creditsToDuffs(String(start))), left > 0n ? amount(creditsToDuffs(String(left))) : null)];
+  const initial = amount(creditsToDuffs(String(start)));
+  const balance = start === left ? t("dashpay.identityOnly.starts", { amount: initial }) : c.starts(initial, left > 0n ? amount(creditsToDuffs(String(left))) : null);
+  const lines = [c.leaves(amount(creditsToDuffs(denomination))), c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), balance];
   if (discreet) return lines;
   if (change !== null && BigInt(change) > 0n) lines.push(c.change(amount(creditsToDuffs(change))));
   else if (change !== null && balanceDuffs === creditsToDuffs(denomination)) lines.push(c.whole);
@@ -270,6 +272,7 @@ export type ScreenKind =
   | "stopped"
   /** R9 */
   | "done"
+  | "identityReady"
   /** Extra username added to an existing identity. */
   | "extraDone"
   /** R10: the identity exists, its name was refused. */
@@ -314,6 +317,7 @@ export interface ScreenAction {
 }
 
 export interface ScreenModel {
+  identity?: string;
   kind: ScreenKind;
   label: string;
   title: string;
@@ -326,6 +330,7 @@ export interface ScreenModel {
 }
 
 export interface ScreenInputs {
+  receivedName?: string | null;
   /** A contest for the row's label is open (the status's `contestPending`). */
   contestPending: boolean;
   /** When the contest ends (UNIX s), if known. */
@@ -359,6 +364,9 @@ export function nameFailureText(code: string): string {
   }
 }
 
+export const onlyLocalCompletionRemains = (row: RegistrationStatus): boolean =>
+  row.identityOnly === true && row.phase === "identityRegistered" && row.identity !== null;
+
 export const isExistingNamePair = (row: RegistrationStatus): boolean =>
   row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
 
@@ -366,8 +374,9 @@ export const isExistingNamePair = (row: RegistrationStatus): boolean =>
 export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenModel {
   const { label } = row;
   const existing = isExistingNamePair(row);
-  const step = existing ? null : stepOf(row.phase, row.failure, row.invitation !== null);
-  const progressTitle = REG_COPY.progress.title;
+  const step = existing || row.identityOnly ? null : stepOf(row.phase, row.failure, row.invitation !== null);
+  const progressTitle = row.identityOnly ? t("dashpay.identityOnly.creating") : REG_COPY.progress.title;
+  const anotherLabel = row.identityOnly ? REG_COPY.failed.startNew : REG_COPY.failed.another;
   const base = (kind: ScreenKind, title: string, lines: string[], actions: ScreenAction[], rest: Partial<ScreenModel> = {}): ScreenModel => ({
     kind,
     label,
@@ -379,6 +388,12 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     ...rest,
   });
   if (row.phase === "done") {
+    if (row.identityOnly && row.identity) {
+      const line = i.receivedName ? t("dashpay.identityOnly.received", { name: i.receivedName }) : t("dashpay.identityOnly.receive");
+      return base("identityReady", t("dashpay.identityOnly.ready"), [line],
+        [act("done", t("dashpay.identityOnly.done")), act("profile", t("dashpay.identityOnly.profile"))],
+        i.receivedName ? {} : { identity: row.identity });
+    }
     if (row.nameFailure) {
       const actions = [act("another", REG_COPY.nameFailed.another)];
       if (row.nameFailure === "platform.insufficient_credits" && row.identity) actions.unshift(act("reviewName", REG_COPY.nameFailed.review));
@@ -401,32 +416,34 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
 
   const f = row.failure;
   if (f) {
-    const why = failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded);
+    const why = failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
+    if (row.identityOnly && f.code === "invitation.already_has_identity")
+      return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))]);
     const recovery = row.fundsCommitted ? [REG_COPY.recovery] : [];
     if (f.retryable) {
       // D7: a funded row is never discarded from here.
       const actions = [act("continue", REG_COPY.progress.continue)];
-      if (!row.fundsCommitted) actions.push(act("another", REG_COPY.failed.another));
+      if (!row.fundsCommitted) actions.push(act("another", anotherLabel));
       return base("retry", progressTitle, [COPY.paused, why, ...recovery], actions);
     }
     // D27: the engine may take a new start past it (its lock settled), so a new name is offered;
     // a refusal shows this row again (`registration.in_progress`).
     if (row.fundsCommitted)
-      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair), act("another", REG_COPY.failed.another)]);
+      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair), act("another", anotherLabel)]);
     // F22: a run whose plan changed goes back to Confirm with a new quote.
     if (row.fromPlatform && f.code === "registration.quote_changed")
       return base("failed", REG_COPY.failed.title, [why], [act("reconfirm", REG_COPY.failed.reviewCost)], { step: null });
     // The attempt's keys failed, not the name: the same name may be chosen again.
     const paid = f.code === "registration.refunded" || f.code === "registration.payment_consumed";
-    const another = (row.fromPlatform || row.fromShielded) && paid ? REG_COPY.failed.startNew : REG_COPY.failed.another;
+    const another = (row.fromPlatform || row.fromShielded) && paid ? REG_COPY.failed.startNew : anotherLabel;
     return base("failed", REG_COPY.failed.title, [why], [act("another", another)], { step: null });
   }
 
   if (row.waiting === "paymentHeld")
     return base("held", progressTitle, [heldWithBoth()], [act("continue", REG_COPY.progress.continue), act("moveToCore", REG_COPY.progress.moveToCore)]);
   if (checksAgain(row)) return base("paused", progressTitle, [waitLine(row) ?? ""], [act("continue", REG_COPY.progress.continue)]);
-  if (awaitsContinue(row)) return base("paused", progressTitle, [REG_COPY.progress.authorize(label)], [act("continue", REG_COPY.progress.continue)]);
-  if (row.waiting === "unlock") return base("unlock", progressTitle, [REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
+  if (awaitsContinue(row)) return base("paused", progressTitle, [row.identityOnly ? t("dashpay.identityOnly.authorize") : REG_COPY.progress.authorize(label)], [act("continue", REG_COPY.progress.continue)]);
+  if (row.waiting === "unlock") return base("unlock", progressTitle, [row.identityOnly ? t("dashpay.identityOnly.unlock") : REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
   return base("progress", progressTitle, [...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
@@ -436,11 +453,11 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
 
 /** D23: the page's row while a draft this session started is not read yet, or when the read
  * failed (review r2 L2). */
-export function pendingModel(readFailed = false): ScreenModel {
+export function pendingModel(readFailed = false, identityOnly = false): ScreenModel {
   return {
     kind: "progress",
     label: "",
-    title: REG_COPY.progress.title,
+    title: identityOnly ? t("dashpay.identityOnly.creating") : REG_COPY.progress.title,
     lines: readFailed ? [REG_COPY.progress.readFailed] : [],
     step: null,
     busy: !readFailed,
@@ -508,8 +525,11 @@ export function isRunning(row: RegistrationStatus | undefined): boolean {
 
 /** A refusal of a quote or start from the Platform balance (C-funding F4, F9), as Confirm says it;
  * `null` for one not about that balance. */
-export function platformRefusalText(e: unknown, amount: (duffs: number) => string): string | null {
-  if (hasCode(e, "platform.insufficient_credits") && e.data?.kind === "credits") return REG_COPY.confirm.shortfall(amount(creditsToDuffsUp(e.data.needed)));
+export function platformRefusalText(e: unknown, amount: (duffs: number) => string, identityOnly = false): string | null {
+  if (hasCode(e, "platform.insufficient_credits") && e.data?.kind === "credits") {
+    const needed = amount(creditsToDuffsUp(e.data.needed));
+    return identityOnly ? t("dashpay.identityOnly.short", { amount: needed }) : REG_COPY.confirm.shortfall(needed);
+  }
   if (hasCode(e, "credits.move_pending")) return PAY_WITH_COPY.movePending;
   if (hasCode(e, "platform.feature_off")) return PAY_WITH_COPY.notOffered;
   if (hasCode(e, "registration.quote_changed")) return t("dashpay.registration.startError.quoteChanged");
@@ -518,13 +538,16 @@ export function platformRefusalText(e: unknown, amount: (duffs: number) => strin
 
 /** Why a start, resume or name registration was refused, as the wizard says it; `fromPlatform`: it
  * was paid from the Platform balance, whose refusals say so first. */
-export function startErrorText(e: unknown, amount: (duffs: number) => string, discreet = false, fromPlatform = false): string {
+export function startErrorText(e: unknown, amount: (duffs: number) => string, discreet = false, fromPlatform = false, identityOnly = false): string {
   const held = platformHoldText(e);
   if (held) return held;
-  const platform = fromPlatform ? platformRefusalText(e, amount) : null;
+  const platform = fromPlatform ? platformRefusalText(e, amount, identityOnly) : null;
   if (platform !== null) return platform;
+  if (identityOnly && hasCode(e, "registration.shielded_not_ready")) return t("dashpay.identityOnly.shieldedNotReady");
+  if (identityOnly && hasCode(e, "registration.not_synced")) return t("dashpay.identityOnly.sync");
   if (hasCode(e, "registration.funding_insufficient") && e.data?.kind === "duffs") {
     const { needed, available } = e.data;
+    if (identityOnly) return needed === null ? t("dashpay.identityOnly.insufficient") : t("dashpay.identityOnly.short", { amount: amount(needed) });
     if (needed === null) return t("dashpay.failure.fundingShort");
     return discreet
       ? t("dashpay.failure.fundingNeeded", { needed: amount(needed) })

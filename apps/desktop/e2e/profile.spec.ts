@@ -272,6 +272,27 @@ test("without a username there is no Share username: Choose a username instead",
   await expect(page.getByTestId("profile-share")).toHaveCount(0);
 });
 
+for (const scenario of ["dashpay-names-unknown", "dashpay-names-pending"]) {
+  test(`${scenario}: check a transfer without offering registration`, async ({ page }) => {
+    const errors = await openProfile(page, scenario);
+    const check = page.getByTestId("identity-check-transfers");
+    await expect(check).toBeEnabled();
+    await check.click();
+    await expect(page.getByTestId("profile-header")).toContainText("No new username is showing yet");
+    await expect(page.getByTestId("profile-choose-name")).toHaveCount(0);
+    await page.evaluate(() => {
+      const world = window.__dwFixture!.world;
+      const name = world.marketplace!.names.find((name) => name.label === "coffee")!;
+      Object.assign(name, { ownerId: world.dashpay.identities[0].identity, transferredAtMs: Date.now(), price: null });
+    });
+    await check.click();
+    await expect(page.getByTestId("profile-username")).toHaveText("@coffee");
+    await expect(check).toHaveCount(0);
+    await expect(page.getByTestId("profile-choose-name")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("IOS-069 P4: header, usernames, identity id with copy, credits and the contest outcome rows", async ({ page }) => {
   await openProfile(page, "dashpay-registered");
   await expect(page.getByTestId("profile-name")).toHaveText("Alice Liddell");

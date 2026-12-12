@@ -1644,8 +1644,8 @@ fn a_fund_lock_without_this_installs_step_is_listed_and_finished_by_the_recovery
 /// A restored lock of `kind` (no step of this install signed it) in a
 /// real session's wallet, with the other kind's side failing to open:
 /// `DashPay::unfinished_transfers` lists it and names the other kind
-/// unread; `DashPay::finish_transfer` and `DashPay::finish_asset_locks`
-/// reach it through `kind`'s path alone. Offline the apply itself cannot
+/// unread; `DashPay::finish_transfer` reaches it through `kind`'s path
+/// alone. Offline the apply itself cannot
 /// run, so nothing is applied or settled and the lock stays listed. The
 /// single Finish's answer is returned.
 fn facade_with_the_other_side_down(kind: LockKindId) -> Result<LockFinish, PlatformError> {
@@ -1686,20 +1686,32 @@ fn facade_with_the_other_side_down(kind: LockKindId) -> Result<LockFinish, Platf
 
     let listed = engine.block_on(dp.unfinished_transfers()).unwrap();
     assert_eq!(listed.unread, [other]);
-    let ours: Vec<_> = (listed.locks.iter())
-        .filter(|l| l.txid == at.txid.to_string())
-        .map(|l| (l.kind, l.origin, l.duffs))
-        .collect();
-    assert_eq!(ours, [(kind, LockOrigin::Restored, 1_000_000)]);
+    let [lock] = listed.locks.as_slice() else {
+        panic!("{listed:?}");
+    };
+    assert_eq!(lock.txid, at.txid.to_string());
+    assert_eq!(lock.vout, at.vout);
+    assert_eq!(lock.kind, kind);
+    assert_eq!(lock.origin, LockOrigin::Restored);
+    assert_eq!(lock.duffs, 1_000_000);
 
-    let one = engine.block_on(dp.finish_transfer(kind, at.txid.to_string(), 0, grant(1)));
+    let approval = match kind {
+        LockKindId::Shielded => {
+            super::shielded_tests::payment_grant(&s, wallet, 1, lock.shield_recovery_plan())
+        }
+        LockKindId::PlatformAddress => grant(1),
+    };
+    let one = engine.block_on(dp.finish_transfer(kind, at.txid.to_string(), at.vout, approval));
     let report = engine.block_on(dp.finish_asset_locks(grant(1))).unwrap();
     assert_eq!(report.unread, [other], "{report:?}");
-    assert_eq!(
-        (report.by_kind.iter()).map(|k| k.kind).collect::<Vec<_>>(),
-        [kind],
-        "{report:?}"
-    );
+    match kind {
+        LockKindId::Shielded => assert!(report.by_kind.is_empty(), "{report:?}"),
+        LockKindId::PlatformAddress => assert_eq!(
+            (report.by_kind.iter()).map(|k| k.kind).collect::<Vec<_>>(),
+            [kind],
+            "{report:?}"
+        ),
+    }
     assert_eq!(report.completed, 0);
     super::unfinished::open_fails::set(&s, other, false);
     let listed = engine.block_on(dp.unfinished_transfers()).unwrap();
@@ -3100,7 +3112,7 @@ fn a_persistence_failure_leaves_a_restored_fund_lock_unfinished() {
 mod core_max_fund_tests;
 
 #[path = "unfinished_remainder_tests.rs"]
-mod unfinished_remainder_tests;
+pub(super) mod unfinished_remainder_tests;
 
 /// BL-921: Platform's "already consumed" for a restored fund lock is not
 /// taken without Platform's proof. With no proved answer (an error, no
@@ -3524,6 +3536,13 @@ fn finish_all_with_only_a_shielded_lock_does_not_wait_on_the_bring_up() {
         AssetLockFundingType::AssetLockShieldedAddressTopUp,
     );
     let at = restored_lock(&engine, &s, wallet, shielded, grant(1));
+    engine.block_on(async {
+        let lease = s
+            .begin_lease(wallet, FlowKind::Shield, &[grant(1_001_000)])
+            .await
+            .unwrap();
+        super::shielded_tests::record_deposit(&s, wallet, &lease, at).await;
+    });
     let platform = Arc::new(PartialBringUp::default());
     *guard(&s.platform.recovery.mock) = Some(Arc::clone(&platform) as _);
     *guard(&s.platform.bring_up_waits) = Some((Duration::from_secs(120), Duration::from_secs(120)));

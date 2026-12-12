@@ -354,7 +354,7 @@ for (const theme of THEMES) {
 // DP6-03: Information's DashPay card alone (the tab's own shot ends above it), running on SPV
 // quorum keys and in the degraded mode.
 for (const theme of THEMES) {
-  for (const scenario of ["dashpay-info-spv", "dashpay-registered"]) {
+  for (const scenario of ["dashpay-info-spv", "dashpay-info-degraded"]) {
     test(`visual tools-dashpay-card ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));
@@ -468,7 +468,7 @@ for (const theme of THEMES) {
   });
 }
 
-const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "about", "exportSheet"];
+const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "advanced", "about", "exportSheet"];
 
 for (const theme of THEMES) {
   for (const view of SETTINGS) {
@@ -558,6 +558,7 @@ for (const theme of THEMES) {
 const SHOT = { animations: "disabled", caret: "hide" } as const;
 
 const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
+  joined: { scenario: "dashpay-registered", ready: "join-share" },
   join: { scenario: "dashpay-no-identity", ready: "join-create" },
   // C-funding F16: neither balance can pay.
   "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },
@@ -837,7 +838,8 @@ for (const theme of THEMES) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
       if (shielded) await setShielded(page, shielded);
-      await page.getByTestId(ready).waitFor();
+      if (name === "joined") await expect(page.getByTestId(ready)).toBeEnabled();
+      else await page.getByTestId(ready).waitFor();
       await shoot(page, `dashpay-${name}`, theme);
     });
   }

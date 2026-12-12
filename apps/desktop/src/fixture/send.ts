@@ -211,7 +211,8 @@ const BASE58_RE = new RegExp(`^[${BASE58}]+$`);
  * `k` and a P2SH's 0x80 `s`. Another network's HRP is not an address here. */
 export function classifyAddress(network: string, text: string): AddressClass {
   const t = text.trim();
-  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t);
+  // bech32m is all lower or all upper case (BIP-173), never mixed.
+  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t === t.toUpperCase() ? t.toLowerCase() : t);
   if (bech) {
     if (bech[1] !== (network === "mainnet" ? "dash" : "tdash")) return { kind: "invalid", problem: { kind: "notBech32mOrBase58" } };
     return bech[2].startsWith("z") ? { kind: "shielded" } : { kind: "platform" };
@@ -1043,11 +1044,18 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return receiveAddress(w, w.receive.firstUnused, null);
     },
     next_receive_address: ({ walletId, label }, { world }) => issueAddress(wallet(world, walletId), label),
-    create_receive_request: ({ walletId, amount, label, message, includeUsername }, { world }) => {
+    create_receive_request: ({ walletId, amount, label, message, includeUsername, pool }, { world }) => {
       const w = wallet(world, walletId);
-      const { address } = issueAddress(w, label);
+      const { platform, shielded } = world.pending;
+      const available = {
+        platform: !(world.launch.network.kind === "mainnet" && world.addressSendsOff) && platform?.receive.address,
+        shielded: shielded?.active && shielded.spendsAvailable !== false && (shielded.account ?? "bound") === "bound" && shielded.address,
+      };
+      const address = pool === "dash" ? issueAddress(w, label).address : available[pool];
+      if (!address) throw fail("platform.unavailable", "Receive address unavailable");
       const request: ReceiveRequest = {
-        includeUsername: includeUsername ?? null,
+        pool,
+        includeUsername: pool === "shielded" ? false : includeUsername,
         id: w.receive.nextRequest++,
         createdAt: secs(FIXTURE_NOW),
         address,
@@ -1058,7 +1066,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         uri: "",
       };
       // Before it is stored: an amount out of range stores nothing, as the engine.
-      const shown = withUsername(request, requestUsername(world, w, includeUsername));
+      const shown = withUsername(request, requestUsername(world, w, request.includeUsername));
       w.receive.requests = [request, ...w.receive.requests];
       return shown;
     },

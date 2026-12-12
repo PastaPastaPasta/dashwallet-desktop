@@ -280,6 +280,7 @@ function psbtOf(world: World, psbt: string): FixturePsbt {
 
 function analyze(world: World, deps: ToolsDeps, walletId: string | null, p: FixturePsbt): PsbtAnalysis {
   const watchOnly = walletId !== null && deps.wallet(world, walletId).summary.watchOnly;
+  const device = watchOnly && walletId === p.signer && p.signedInputs === 0 && p.fee !== null;
   const outputs = p.outputs.map((o) => ({ ...o, isMine: o.isMine && walletId === p.signer }));
   const externalSent = outputs.filter((o) => !o.isMine).reduce((n, o) => n + o.amount, 0);
   return {
@@ -288,7 +289,7 @@ function analyze(world: World, deps: ToolsDeps, walletId: string | null, p: Fixt
     total: p.fee === null ? null : externalSent + p.fee,
     unsignedInputs: p.inputs - p.signedInputs,
     status: p.fee === null ? "missingInputInfo" : p.signedInputs === p.inputs ? "complete" : "needsSignatures",
-    signability: walletId === null ? "noWallet" : watchOnly ? "watchOnly" : walletId === p.signer ? "canSign" : "noMatchingKeys",
+    signability: walletId === null ? "noWallet" : device ? "trezor" : watchOnly ? "watchOnly" : walletId === p.signer ? "canSign" : "noMatchingKeys",
     externalSent: p.fee === null ? null : externalSent,
     unsignedTxid: txidOf(`unsigned:${p.tx}`),
   };
@@ -397,6 +398,23 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     if (kind.scriptHash) throw fail("address_no_key", "a P2SH address has no key");
     if (!owns(w, address)) throw fail("address_not_mine", "address not mine");
     return signature(address, message);
+  }
+
+  function signPayment(world: World, walletId: string, psbt: string, grantId: string, device: boolean) {
+    const payment = psbtOf(world, psbt);
+    const analysis = analyze(world, deps, walletId, payment);
+    const auth = grant(world, grantId, walletId, ["spend"]);
+    if (!auth) throw fail("vault.grant_invalid", "grant invalid");
+    useGrant(world, grantId);
+    if (device && analysis.signability !== "trezor") throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+    if (!device && (analysis.signability === "watchOnly" || analysis.signability === "trezor")) throw fail("psbt.watch_only", "the wallet holds no private keys");
+    if (analysis.total === null) throw fail("psbt.fee_unknown", "fee unknown");
+    const cap = auth.grant.purpose.kind === "spend" ? auth.grant.purpose.maxDuffs : 0;
+    if (analysis.total > cap) throw fail("psbt.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: analysis.total });
+    if ((!device && analysis.signability !== "canSign") || payment.signedInputs === payment.inputs) return psbt;
+    const signed = B64(atob(psbt) + "/signed");
+    world.tools.psbts[signed] = { ...payment, signedInputs: payment.inputs };
+    return signed;
   }
 
   return {
@@ -556,6 +574,19 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     },
 
     // Sign/Verify (QT-099, QT-100)
+    trezor_verify_address: ({ walletId, address }, { world }) => {
+      const account = wallet(world, walletId);
+      if (!account.summary.watchOnly || !owns(account, address)) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      return null;
+    },
+    trezor_message_supported: ({ message }) => /^[\x20-\x7e\n]{1,1024}$/.test(message),
+    trezor_sign_message: ({ walletId, address, message, grantId }, { world }) => {
+      const account = wallet(world, walletId);
+      if (!account.summary.watchOnly) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      if (!grant(world, grantId, walletId, ["signMessage"])) throw fail("vault.grant_invalid", "grant invalid");
+      useGrant(world, grantId);
+      return signMessage(world, account, address, message);
+    },
     sign_message: ({ walletId, address, message, grantId }, { world }) => {
       const w = wallet(world, walletId);
       if (!grant(world, grantId, walletId, ["signMessage"])) throw fail("vault.grant_invalid", "grant invalid");
@@ -567,21 +598,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     // PSBT (QT-076…079)
     analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt)),
     // Signs every input the wallet holds the key of, under a `spend` grant covering the total.
-    sign_psbt: ({ walletId, psbt, grantId }, { world }) => {
-      const p = psbtOf(world, psbt);
-      const a = analyze(world, deps, walletId, p);
-      const g = grant(world, grantId, walletId, ["spend"]);
-      if (!g) throw fail("vault.grant_invalid", "grant invalid");
-      useGrant(world, grantId);
-      if (a.signability === "watchOnly") throw fail("psbt.watch_only", "the wallet holds no private keys");
-      if (a.total === null) throw fail("psbt.fee_unknown", "fee unknown");
-      const cap = g.grant.purpose.kind === "spend" ? g.grant.purpose.maxDuffs : 0;
-      if (a.total > cap) throw fail("psbt.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: a.total });
-      if (a.signability !== "canSign" || p.signedInputs === p.inputs) return psbt;
-      const signed = B64(atob(psbt) + "/signed");
-      world.tools.psbts[signed] = { ...p, signedInputs: p.inputs };
-      return signed;
-    },
+    sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, false),
+    trezor_sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, true),
     broadcast_psbt: ({ psbt }, { world }) => {
       const p = psbtOf(world, psbt);
       if (p.signedInputs < p.inputs) throw fail("psbt.not_complete", "inputs left unsigned");

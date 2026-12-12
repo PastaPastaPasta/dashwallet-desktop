@@ -46,7 +46,8 @@ describe("fixture DashPay card (DP6-03)", () => {
   it("each state has its scenario", async () => {
     const expected: [ScenarioName, DashPayInfoState][] = [
       ["dashpay-info-spv", "running"],
-      ["dashpay-registered", "degraded"],
+      ["dashpay-registered", "running"],
+      ["dashpay-info-degraded", "degraded"],
       ["dashpay-info-fallback", "degraded"],
       ["dashpay-info-trusted-only", "degraded"],
       ["dashpay-info-pass-failed", "failed"],
@@ -67,8 +68,8 @@ describe("fixture DashPay card (DP6-03)", () => {
   });
 
   it("reports the engine's fields: the bring-up, its queue, the loops, the session's quorum source", async () => {
-    expect(await cmd.dashpaySyncStatus(W)).toMatchObject({ startup: "noIdentity", lastPass: null, pendingContactCrypto: 0, quorumSource: "trusted" });
-    expect(await cmd.quorumSource()).toBe("trusted");
+    expect(await cmd.dashpaySyncStatus(W)).toMatchObject({ startup: "noIdentity", lastPass: null, pendingContactCrypto: 0, quorumSource: "spv" });
+    expect(await cmd.quorumSource()).toBe("spv");
     expect(await cmd.trustedQuorumsOnly()).toBe(false);
     const loops = (await cmd.dashpaySyncStatus(W)).loops;
     expect(loops.map((l) => [l.syncLoop, l.running])).toEqual([

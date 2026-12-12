@@ -189,8 +189,7 @@ impl DashPay {
         source: PaymentSource,
     ) -> Result<ContactPayQuote, ContactError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        // Off on mainnet (`shielded_payout::FEATURE`): the refusal below.
-        if source == PaymentSource::Shielded && shielded_payout::enabled_on(&self.session.network) {
+        if source == PaymentSource::Shielded {
             {
                 let _op = self.session.try_enter().map_err(PlatformError::from)?;
                 (self.session).payout_quote_gates(id, &identity, &contact, credits, source)?;
@@ -237,7 +236,7 @@ impl DashPay {
             grant,
             confirm_unrecorded,
         };
-        if source == PaymentSource::Shielded && shielded_payout::enabled_on(&self.session.network) {
+        if source == PaymentSource::Shielded {
             self.session.refuse_platform_funds(self.wallet_id)?;
             // The payee, the pair's lock and rule 5 before the pool opens.
             let gated = self

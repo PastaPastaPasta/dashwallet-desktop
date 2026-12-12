@@ -32,13 +32,13 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
         }
         if (route.kind === "pay") {
           const { uri, username } = route;
-          openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username }, payReview: uri.amount !== null });
+          openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username, memo: uri.memo }, payReview: uri.amount !== null });
         } else applyLink(route);
         return null;
       }
       const kind = link ? null : (await api.classifyAddress(network, code)).kind;
       if (kind === "core" || kind === "platform" || detectExternalCrypto(code)) {
-        openPayForm({ payPrefill: { address: code, amount: null, label: null, message: null, username: null } });
+        openPayForm({ payPrefill: { address: code, amount: null, label: null, message: null, username: null, memo: null } });
         return null;
       }
     } catch (e) {

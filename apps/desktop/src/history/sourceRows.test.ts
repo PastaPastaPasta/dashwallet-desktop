@@ -11,7 +11,7 @@ import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, pairedExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { TxTitle, txTitle } from "../format/tx";
@@ -522,6 +522,43 @@ describe("merging into Activity", () => {
     expect(mergeActivity(rows, false, [])).toBe(rows);
   });
 
+  it("pairs the Platform credit with its exact Core lock, not a similar debit", () => {
+    const lock: TxRow = { ...core("lock", 1000, -2_000_000), txType: "assetLock", category: "platform", fee: 254 };
+    const other = { ...lock, txid: "other" };
+    const fund = platformRow(act("fund-lock", { kind: "fromCore", credits: "1980000000", at: 1200 }));
+    expect(mergeActivity([other], false, [fund])).toEqual([fund, other]);
+    const rows = mergeActivity([other, lock], false, [fund]);
+    expect(ids(rows)).toEqual(["other", "lock"]);
+    expect(rows[1]).toMatchObject(lock);
+    expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Moved to Platform", tag: "Platform" });
+    expect(activityList([lock], false, [fund], { dateFrom: 900 }).extraShown).toEqual([]);
+    expect(mergeActivity([lock], true, [fund])).toEqual([rows[1]]);
+  });
+
+  it("keeps pending Platform dispatch visible on the lock and never masks a Core problem", () => {
+    const lock: TxRow = { ...core("lock", 1000, -2_000_000), txType: "assetLock", category: "platform" };
+    const pending = platformRow(act("fund-lock", { kind: "fromCore", state: "pending", pendingDispatch: "broadcast" }));
+    const rows = mergeActivity([lock], false, [pending]);
+    expect(ids(rows)).toEqual(["lock"]);
+    expect(decorateActivityRow(rows[0], new Map())).toMatchObject({ title: "Sent", note: "Pending", tag: "Platform" });
+    const failed: TxRow = { ...lock, status: { ...lock.status, kind: "conflicted" } };
+    const [problem] = mergeActivity([failed], false, [pending]);
+    expect(problem.status.kind).toBe("conflicted");
+    expect(decorateActivityRow(problem, new Map()).note).toBeUndefined();
+  });
+
+  it("keeps unrelated locks, recoveries and incoming payments separate", () => {
+    const lock: TxRow = { ...core("lock", 1000, -2_000_000), txType: "assetLock", category: "platform" };
+    const fund = platformRow(act("fund-lock", { kind: "fromCore" }));
+    for (const purpose of [{ kind: "shield" }, { kind: "usernameRegistration", username: "fixture" }] as const) {
+      expect(mergeActivity([{ ...lock, purpose }], false, [fund])).toHaveLength(2);
+    }
+    expect(mergeActivity([core("lock", 1000)], false, [fund])).toHaveLength(2);
+    for (const kind of ["recovered", "incoming"] as const) {
+      expect(mergeActivity([lock], false, [platformRow(act("fund-lock", { kind }))])).toHaveLength(2);
+    }
+  });
+
   it("never folds a held move: next to a confirmed move that takes another move's payout", () => {
     const payout = (txid: string, t: number, amount: number): TxRow => ({ ...core(txid, t), txType: "platformTransfer", category: "platform", amount, address: "Xabh", label: "Unshield" });
     const move = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
@@ -555,7 +592,7 @@ describe("merging into Activity", () => {
     const move = (id: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
       shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xsame", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
     const extra = [move("c", 1000, "confirmed"), move("h", 1010, "failed", "held")];
-    expect(ids(pairedExtra([payout], extra, { dateFrom: 1005 }))).toEqual(["shielded:withdrawal:h:mayland"]);
+    expect(ids(activityList([payout], false, extra, { dateFrom: 1005 }).extraShown)).toEqual(["shielded:withdrawal:h:mayland"]);
     expect(ids(mergeActivity([payout, core("other", 1005)], true, extra))).toEqual(["p", "shielded:withdrawal:h:mayland", "other"]);
   });
 
@@ -598,7 +635,7 @@ describe("merging into Activity", () => {
       const notConfirmed = extra.filter((r) => r.status.kind !== "confirmed");
       const filter = rand() < 0.5 ? {} : { dateFrom: Math.floor(rand() * 1000), minAmount: rand() < 0.5 ? undefined : 5_000_000 };
       const filtered = new Set(ids(filterExtra(notConfirmed, filter)));
-      const kept = new Set(ids(pairedExtra(payouts, extra, filter)));
+      const kept = new Set(ids(activityList(payouts, false, extra, filter).extraShown));
       for (const id of filtered) expect(kept.has(id)).toBe(true);
       const cut = payouts.length > 0 && rand() < 0.5;
       const oldest = cut ? (payouts.at(-1)?.timestamp ?? null) : null;
@@ -627,13 +664,11 @@ describe("merging into Activity", () => {
     const platformMove = platformRow(act("m1", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 2990 }));
     expect(ids(mergeActivity([corePayout], false, [platformMove]))).toEqual(["core-move"]);
 
-    // Newer withdrawal to the same reused address whose payout hasn't arrived yet is NOT hidden by an older payout,
-    // even when both moves occur within minutes of each other and extra is pre-deduped before mergeActivity.
     const newerMove = platformRow(act("m2", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 3200 }));
     expect(ids(mergeActivity([corePayout], false, [newerMove, platformMove]))).toEqual(["platform:moveToCore:m2", "core-move"]);
-    const preDeduped = dedupeCoreWithdrawals([corePayout], [newerMove, platformMove]);
-    expect(ids(preDeduped)).toEqual(["platform:moveToCore:m2"]);
-    expect(ids(mergeActivity([corePayout], false, preDeduped, false))).toEqual(["platform:moveToCore:m2", "core-move"]);
+    const filtered = activityList([corePayout], false, [newerMove, platformMove], { dateFrom: 3000 });
+    expect(ids(filtered.extraShown)).toEqual(["platform:moveToCore:m2"]);
+    expect(ids(filtered.rows)).toEqual(["platform:moveToCore:m2", "core-move"]);
 
     // Small Unshield where the carved fee exceeds 10% (1,190 -> 1,000 duffs) still collapses.
     const smallCore: TxRow = { ...core("core-small", 4000), txType: "platformTransfer", category: "platform", amount: 1_000, address: "XsmallAddr", label: "Unshield" };
@@ -699,6 +734,18 @@ describe("findSourceRecord", () => {
 describe("a rescanned Shielded round trip (issue 283)", () => {
   const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent" };
   const unlock: TxRow = { ...core("unlock1", 1200, 19_609_190), txType: "platformTransfer", category: "received", address: "yUnshield" };
+  it("keeps the exact Core debit, not the provisional or outgoing copy of a Shielded payment", () => {
+    const payment: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: "payment" } };
+    const other = shieldedRow(shield("unrelated", { kind: "sent", direction: "out" }));
+    for (const kind of ["shieldFromCore", "sent"] as const) {
+      const copy = shieldedRow(shield("payment", { kind, direction: kind === "sent" ? "out" : "in" }));
+      const merged = mergeActivity([payment], false, [other, copy]);
+      expect(merged).toHaveLength(2);
+      expect(merged).toContain(other);
+      expect(merged).toContain(payment);
+      expect(txTitle(payment)).toBe("Sent to Shielded");
+    }
+  });
   const history = [
     shield("w1", { kind: "withdrawal", direction: "out", credits: "19609190000", feeCredits: "226670000", counterparty: "yUnshield", createdAt: 1200, coreTxid: "unlock1" }),
     shield("s1", { kind: "shieldFromCore", credits: "19835860000", createdAt: 900, coreTxid: "lock1" }),

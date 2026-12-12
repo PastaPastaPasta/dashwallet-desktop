@@ -26,7 +26,7 @@ use dw_engine::masternodes::{
     KeyChangeRequest, MasternodeType, Masternodes, MasternodesError, OperatorChoice, PayoutChoice,
     PlatformNodeChoice, RegistrationRequest, RewardChoice, ShareSlot, ShareTerms, SharedKind,
     StandbyVariant, StartSharedRequest, UpdateRegistrarRequest, UpdateShareRequest, VotingChoice,
-    WithdrawalDestinationCheck, WithdrawalKeyChoice, WithdrawalMark,
+    WithdrawalDestinationCheck, WithdrawalKeyChoice, WithdrawalMark, WithdrawalReview,
 };
 use dw_engine::platform::WithdrawAmount;
 use dw_engine::{Engine, EngineError, NetworkSession, WalletId};
@@ -998,24 +998,33 @@ fn withdraw(
         WithdrawalKeyChoice::Owner => &quote.owner_destination,
         WithdrawalKeyChoice::Payout => &quote.payout_destination,
     };
-    let quoted = match shown {
-        Some(WithdrawalDestinationCheck::Checking { reason }) => {
-            return Err(MasternodesError::WithdrawalDestinationChecking { reason: *reason }.into());
-        }
-        Some(WithdrawalDestinationCheck::Fixed { address, .. }) => Some(address.clone()),
-        None => None,
-    };
+    let quoted = fixed_withdrawal_address(shown.as_ref())?;
     unknown_payout_acknowledged(how.key, quote.owner_payout_unknown, how.payout_not_p2sh)?;
-    let (to, destination) = match how.key {
-        WithdrawalKeyChoice::Owner => (None, None),
+    let (review, to, destination) = match how.key {
+        WithdrawalKeyChoice::Owner => (
+            WithdrawalReview::Owner {
+                address: quoted.to_owned(),
+                confirmed_not_p2sh: how.payout_not_p2sh,
+            },
+            None,
+            None,
+        ),
         WithdrawalKeyChoice::Payout => {
-            // No payout key the identity holds: nothing to bind.
-            let to = (how.to.as_deref().or(quoted.as_deref()))
-                .ok_or(MasternodesError::WithdrawalKeyMissing)?
-                .trim()
-                .to_owned();
+            let key = quote
+                .payout_keys
+                .first()
+                .ok_or(MasternodesError::WithdrawalKeyMissing)?;
+            let review = WithdrawalReview::Payout {
+                identity_key_id: key.identity_key_id,
+                source: key.source.clone(),
+            };
+            let to = how.to.as_deref().unwrap_or(quoted).trim().to_owned();
             let script = core_script(session.network().core_network(), &to)?;
-            (Some(to), Some(WithdrawalDestination::of_script(&script)))
+            (
+                review,
+                Some(to),
+                Some(WithdrawalDestination::of_script(&script)),
+            )
         }
     };
     let (amount, credits) = match how.credits {
@@ -1037,12 +1046,24 @@ fn withdraw(
         .map_err(MasternodesError::from)?
         .id;
     let record = match retry {
-        None => engine.block_on(mn.withdraw_credits(w, pro_tx_hash, how.key, amount, to, grant)),
+        None => engine.block_on(mn.withdraw_credits(w, pro_tx_hash, review, amount, to, grant)),
         Some(id) => {
-            engine.block_on(mn.retry_withdrawal(w, pro_tx_hash, id, how.key, amount, to, grant))
+            engine.block_on(mn.retry_withdrawal(w, pro_tx_hash, id, review, amount, to, grant))
         }
     }?;
     value(json!({ "quote": quote, "withdrawal": record }))
+}
+
+fn fixed_withdrawal_address(shown: Option<&WithdrawalDestinationCheck>) -> Result<&str, Failure> {
+    match shown {
+        Some(WithdrawalDestinationCheck::Fixed { address, .. }) if !address.is_empty() => {
+            Ok(address)
+        }
+        Some(WithdrawalDestinationCheck::Checking { reason }) => {
+            Err(MasternodesError::WithdrawalDestinationChecking { reason: *reason }.into())
+        }
+        _ => Err(MasternodesError::WithdrawalKeyMissing.into()),
+    }
 }
 
 /// An owner-key withdrawal to a payout the wallet can't see goes only
@@ -2161,6 +2182,21 @@ mod tests {
             panic!("not mark-withdrawal");
         };
         assert_eq!(mark, WithdrawalMark::NotReceived);
+    }
+
+    #[test]
+    fn withdrawal_without_a_fixed_quote_cannot_reach_authorization() {
+        assert_eq!(
+            fixed_withdrawal_address(None).unwrap_err().code,
+            "masternodes.withdrawal_key_missing"
+        );
+        let checking = WithdrawalDestinationCheck::Checking {
+            reason: dw_engine::masternodes::WithdrawalCheckingReason::PlatformBehind,
+        };
+        assert_eq!(
+            fixed_withdrawal_address(Some(&checking)).unwrap_err().code,
+            "masternodes.withdrawal_destination_checking"
+        );
     }
 
     #[test]

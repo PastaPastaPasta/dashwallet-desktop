@@ -53,10 +53,10 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width + 1) out.push(`document ${document.documentElement.scrollWidth} > ${width}`);
-    for (const main of document.querySelectorAll<HTMLElement>(".app-body > main, .sheet-body"))
+    for (const main of document.querySelectorAll<HTMLElement>(".app-page > main, .sheet-body"))
       if (main.scrollWidth > main.clientWidth + 1) out.push(`${main.className} scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
     const inStrip = (el: HTMLElement) => {
-      for (let a = el.parentElement; a && !a.matches(".app-body > main, .sheet-body"); a = a.parentElement) {
+      for (let a = el.parentElement; a && !a.matches(".app-page > main, .sheet-body"); a = a.parentElement) {
         const x = getComputedStyle(a).overflowX;
         if (x === "auto" || x === "scroll" || x === "hidden" || x === "clip") return true;
       }

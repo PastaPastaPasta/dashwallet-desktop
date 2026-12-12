@@ -9,9 +9,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
 import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
+import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
-import { Sheet } from "../components/sheet";
+import { QuestionSheet, Sheet } from "../components/sheet";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
@@ -142,10 +143,12 @@ function finishWhy(kind: PendingKind, shielded: ShieldedFlow, fund: PlatformFund
 }
 
 /** The visible flow's run of a finish, as the finisher records it: `null` when the user cancelled. */
-async function visibleFinish(kind: PendingKind, txid: string, shielded: ShieldedFlow, fund: PlatformFundFlow): Promise<UserFinish | null> {
+async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: PlatformFundFlow): Promise<UserFinish | null> {
+  const { kind, txid } = p;
   const flow = kind === "shielded" ? shielded : fund;
   if (flow.running) return null;
-  await flow.resume(txid);
+  if (kind === "shielded") await shielded.resume(txid, p.recipient ?? undefined, p.paymentPlan ?? undefined);
+  else await fund.resume(txid);
   if (flow.step === "refused") return { kind: "refused", error: flow.error, ran: true };
   if (flow.step !== "done") return null;
   if (kind === "shielded") return shielded.result?.kind === "shield" ? { kind: "ran", outcome: shielded.result.outcome } : null;
@@ -154,7 +157,7 @@ async function visibleFinish(kind: PendingKind, txid: string, shielded: Shielded
 
 /** A balance's sheet: what is on its way to it, with Finish where only the user can finish it. */
 export function PendingTransfersPart({ walletId, network, pool, onFinishing }: { walletId: string; network: NetworkInfo; pool: Pool; onFinishing: () => void }) {
-  useT();
+  const tr = useT();
   const { shielded, fund, finisher, transfers, restored } = usePending(walletId);
   const model = recoveryFor(useBackend(), walletId);
   useModel(model);
@@ -163,17 +166,20 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   const syncing = shieldedWaitText(status.data);
   const [details, setDetails] = useState(false);
+  const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const own = transfers.filter((p) => p.kind === pool && !asksAttention(p));
   const view = pendingView(restored, model.state, pool, errorText);
   if (own.length === 0 && !view) return null;
+  // A restore's lock with a recovery plan pays its leftover to this wallet: the user confirms that first.
+  const reviewed = (locks: UnfinishedLock[], go: () => void) => (locks.some((l) => l.recoveryPlan) ? setReview(locks) : go());
   const finishOwn = (p: PendingTransfer) => {
     onFinishing();
-    void finisher.byUser(p.kind, p.txid, () => visibleFinish(p.kind, p.txid, shielded, fund));
+    void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund));
   };
   const run: Partial<Record<CardAction, () => void>> = {
-    finish: () => view?.lock && void model.finish(view.lock).then(() => model.state.kind === "idle" && device.haptic("success")),
-    finishAll: () => void model.finishAll(),
-    checkAgain: () => view && void model.checkAgain(view.unanswered),
+    finish: () => view?.lock && reviewed([view.lock], () => view.lock && void model.finish(view.lock).then(() => model.state.kind === "idle" && device.haptic("success"))),
+    finishAll: () => view && reviewed(view.locks.filter((l) => l.state === "ready"), () => void model.finishAll()),
+    checkAgain: () => view && reviewed(view.unanswered, () => void model.checkAgain(view.unanswered)),
     details: () => setDetails(true),
     retry: () => void model.retry(),
     dismiss: () => model.dismiss(),
@@ -186,12 +192,18 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
         const why = finishWhy(p.kind, shielded, fund, syncing);
         return (
           <p key={p.txid} className="pending-transfer-row" data-testid="pending-row" data-state={p.state}>
-            <bdi dir="ltr" className="pending-transfer-amount">
-              {pendingText(fmt.duffs(p.duffs))}
-            </bdi>
-            {p.state === "needsUser" && (
+            {p.recipientUnavailable ? (
+              <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
+            ) : p.recipient ? (
+              <span className="pending-transfer-amount">{tr.rich("pay.route.pendingTo", { recipient: <AddressLine address={p.recipient} /> })}</span>
+            ) : (
+              <bdi dir="ltr" className="pending-transfer-amount">
+                {pendingText(fmt.duffs(p.duffs))}
+              </bdi>
+            )}
+            {(p.state === "needsUser" || (p.recipient && p.state === "pending")) && !p.recipientUnavailable && (
               <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" disabled={why !== null} why={why} onClick={() => finishOwn(p)}>
-                {S.card.finish}
+                {p.recipient ? t("pay.route.card.finish") : S.card.finish}
               </DashButton>
             )}
           </p>
@@ -229,6 +241,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
         </div>
       )}
       {details && <PendingTransfersSheet model={model} walletId={walletId} network={network} onClose={() => setDetails(false)} />}
+      {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
     </div>
   );
 }
@@ -264,6 +277,8 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   useModel(model);
   const fmt = useFormats(network, "compact");
   const [details, setDetails] = useState(false);
+  const [review, setReview] = useState<UnfinishedLock[] | null>(null);
+  const reviewed = (locks: UnfinishedLock[], go: () => void) => (locks.some((l) => l.recoveryPlan) ? setReview(locks) : go());
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   useEffect(() => model.settle(restored), [model, restored]);
@@ -294,9 +309,9 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       id: `pending-${p.state}`,
       text: ATTENTION[p.state](p.kind, amount),
       action: p.state === "failed" ? t("transfer.pending.tryAgain") : p.state === "checking" ? S.card.checkAgain : S.card.finish,
-      disabled: why !== null,
-      why,
-      run: () => void finisher.byUser(p.kind, p.txid, () => visibleFinish(p.kind, p.txid, shielded, fund)),
+      disabled: why !== null || p.recipientUnavailable === true,
+      why: p.recipientUnavailable ? t("pay.route.recipientUnavailable") : why,
+      run: () => void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund)),
     });
   }
   const restoredLine = attentionView(restored, model.state, fmt.duffs, errorText, network.kind === "mainnet");
@@ -304,7 +319,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     const checking = restored?.locks.filter((l) => l.origin === "restored" && l.state === "checking") ?? [];
     const run: Partial<Record<CardAction, () => void>> = {
       retry: () => void model.retry(),
-      checkAgain: () => void model.checkAgain(checking),
+      checkAgain: () => reviewed(checking, () => void model.checkAgain(checking)),
       recover: () => restoredLine.lock && void model.askRecover(restoredLine.lock, fmt.duffs),
       details: () => setDetails(true),
     };
@@ -324,7 +339,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       text: ATTENTION.late(kind, fmt.duffs(total)),
       action: late.length === 1 ? actionLabel("finish") : actionLabel("details"),
       disabled: model.running,
-      run: () => (late.length === 1 ? void model.finish(late[0]) : setDetails(true)),
+      run: () => (late.length === 1 ? reviewed(late, () => void model.finish(late[0])) : setDetails(true)),
     });
   }
   lines.push(...routeLines);
@@ -350,12 +365,14 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
         </section>
       )}
       {details && <PendingTransfersSheet model={model} walletId={walletId} network={network} onClose={() => setDetails(false)} />}
+      {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       <RecoverConfirmSheet model={model} format={fmt.duffs} />
     </>
   );
 }
 
 export function PendingTransfersSheet({ model, walletId, network, onClose }: { model: RecoveryModel; walletId: string; network: NetworkInfo; onClose: () => void }) {
+  const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const tr = useT();
   useModel(model);
   const query = useUnfinishedTransfers(walletId);
@@ -371,6 +388,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
   );
   return (
     <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" onClose={onClose}>
+      {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       {copy.intros.map((l) => (
         <p key={l.kind} className="sheet-text" data-testid="unfinished-intro-recover">
           {l.text}
@@ -435,7 +453,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                       size="small"
                       data-testid={`unfinished-row-${action}`}
                       disabled={model.running}
-                      onClick={() => void (action === "finish" ? model.finish(lock) : action === "recover" ? model.askRecover(lock, fmt.duffs) : model.checkAgain([lock]))}
+                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs) : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
                     >
                       {action === "finish" ? C.finish : action === "recover" ? C.recover : C.checkAgain}
                     </DashButton>
@@ -468,6 +486,12 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
       </div>
     </Sheet>
   );
+}
+
+function RestoreDestination({ locks, model, format, close }: { locks: UnfinishedLock[]; model: RecoveryModel; format: (duffs: number) => string; close: () => void }) {
+  const tr = useT();
+  const amount = format(locks.filter((lock) => lock.recoveryPlan).reduce((total, lock) => total + lock.duffs, 0));
+  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
 }
 
 /** MG's confirmation of a recover: the amount Platform's proved state showed left just now. */

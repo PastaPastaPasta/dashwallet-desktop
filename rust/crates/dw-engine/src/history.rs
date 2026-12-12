@@ -416,6 +416,8 @@ pub enum TxPurpose {
     /// The payout of a withdrawal from the wallet's shielded notes to its
     /// own Core address.
     FromShielded,
+    /// The lock paid a Shielded payment to someone else's shielded address.
+    ShieldPayment { activity_id: Option<String> },
 }
 
 impl TxPurpose {
@@ -427,6 +429,7 @@ impl TxPurpose {
         !matches!(
             self,
             TxPurpose::Invitation
+                | TxPurpose::ShieldPayment { .. }
                 | TxPurpose::IdentityTopUp {
                     identity_index: None
                 }
@@ -3834,6 +3837,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                     username.to_lowercase().contains(text)
                 }
                 TxPurpose::Shield => "added to shielded".contains(text),
+                TxPurpose::ShieldPayment { .. } => "sent to shielded".contains(text),
                 _ => false,
             });
         if !hit {

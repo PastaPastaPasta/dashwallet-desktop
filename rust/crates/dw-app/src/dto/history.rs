@@ -243,6 +243,10 @@ pub enum TxPurpose {
     FromPlatform,
     /// An unlock paying out a withdrawal from Shielded.
     FromShielded,
+    ShieldPayment {
+        #[serde(rename = "activityId")]
+        activity_id: Option<String>,
+    },
 }
 
 impl From<dw_engine::history::TxPurpose> for TxPurpose {
@@ -260,6 +264,9 @@ impl From<dw_engine::history::TxPurpose> for TxPurpose {
             dw_engine::history::TxPurpose::Invitation => TxPurpose::Invitation,
             dw_engine::history::TxPurpose::FromPlatform => TxPurpose::FromPlatform,
             dw_engine::history::TxPurpose::FromShielded => TxPurpose::FromShielded,
+            dw_engine::history::TxPurpose::ShieldPayment { activity_id } => {
+                TxPurpose::ShieldPayment { activity_id }
+            }
         }
     }
 }

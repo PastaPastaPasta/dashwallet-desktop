@@ -34,7 +34,7 @@ async function placement(page: Page, selector: string) {
   return page.locator(selector).first().evaluate((el) => {
     let scroller: Element | null = el.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    const area = (scroller ?? document.querySelector(".app-body > main")!) as HTMLElement;
+    const area = (scroller ?? document.querySelector(".app-pages main")!) as HTMLElement;
     const a = area.getBoundingClientRect();
     const b = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -263,6 +263,38 @@ test("sidebar redesign puts the panel control in the header and keeps it under t
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(await toggle.boundingBox()).toEqual(before);
+});
+
+test("the narrow Send hint leaves the balance visible and stays reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("dashpay-avatars", "light"));
+  const sidebar = page.getByTestId("sidebar");
+  await sidebar.getByTestId("sidebar-toggle").click();
+  await sidebar.getByTestId("sidebar-pay").hover();
+  const tooltip = sidebar.locator('[role="tooltip"]:visible');
+  await expect(tooltip).toHaveText("Send");
+  const hint = (await tooltip.boundingBox())!;
+  const total = (await page.getByTestId("hero-amount").boundingBox())!;
+  expect(hint.x + hint.width <= total.x || hint.y >= total.y + total.height).toBe(true);
+  await page.mouse.move(hint.x + hint.width / 2, hint.y + hint.height / 2, { steps: 10 });
+  await expect(tooltip).toBeVisible();
+});
+
+test("sidebar toggle tooltip stays reachable across the gap in both panel states", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const toggle = page.getByTestId("sidebar-toggle");
+  const tooltip = page.getByTestId("sidebar").locator('[role="tooltip"]:visible');
+  for (const collapsed of [false, true]) {
+    await setCollapsed(page, collapsed);
+    await page.mouse.move(0, 0);
+    await toggle.hover();
+    await expect(tooltip).toHaveText(collapsed ? /^Expand sidebar/ : /^Collapse sidebar/);
+    const box = (await tooltip.boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2, { steps: 20 });
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+  }
 });
 
 test("sidebar redesign keeps rail icons aligned, exposes route tooltips and retains badges and selection", async ({ page }) => {

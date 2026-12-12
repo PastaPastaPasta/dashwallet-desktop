@@ -138,7 +138,8 @@ pub(super) struct Supervisor {
 /// count, which two reports racing each other cannot set back.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LockView {
-    pub(super) state: LockState,
+    pub(super) prompt_free: bool,
+    pub(super) scan_ready: bool,
     pub(super) locks: u64,
 }
 
@@ -156,6 +157,9 @@ pub(crate) struct PlatformRuntime {
     /// Orders `start_spv`, `stop_spv` and `reset_chain_data`.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     startup: RwLock<HashMap<WalletId, DashPayStartup>>,
+    /// Wallets whose last bring-up ended before SPV could verify Platform
+    /// (strict trust): masternode sync runs them again (`supervise`).
+    pub(super) looked_unverifiable: Mutex<HashSet<WalletId>>,
     /// Where a changed bring-up outcome is signalled ([`StartupWrite`]).
     hub: Arc<SessionHub>,
     /// Bumped when a wallet's bring-up outcome changes or a rerun a flow
@@ -200,6 +204,7 @@ pub(crate) struct PlatformRuntime {
     /// The moves' background shielded passes asked for and not ended: the
     /// sync reads say syncing from an ask on, before its pass starts.
     pub(crate) shielded_refreshes: ShieldedRefreshes,
+    pub(super) shielded_receive_check: Arc<tokio::sync::Mutex<()>>,
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
@@ -316,6 +321,8 @@ pub(crate) struct PlatformRuntime {
     /// The shield locks of unknown consumption marked this session, kept
     /// also in `app.sqlite` (`shielded_pool::ShieldedLib::unknown_locks`).
     pub(crate) shield_unknown: std::sync::Mutex<std::collections::HashSet<dashcore::Txid>>,
+    pub(super) payment_scans:
+        std::sync::Mutex<HashMap<WalletId, super::shielded_pool::PaymentScan>>,
     pub(super) key_work: Arc<KeyWork>,
     /// Wallets a restore has begun storing and has not committed or rolled
     /// back (review r2 M4).
@@ -626,12 +633,14 @@ impl PlatformRuntime {
             supervisor: Mutex::new(None),
             lifecycle: tokio::sync::Mutex::new(()),
             startup: RwLock::new(HashMap::new()),
+            looked_unverifiable: Mutex::default(),
             hub,
             startup_seen: watch::Sender::new(0),
             bring_up_waiters: AtomicUsize::new(0),
             cadence: Mutex::new(PlatformCadence::default()),
             lock: watch::Sender::new(LockView {
-                state: lock,
+                prompt_free: prompt_free(lock),
+                scan_ready: prompt_free(lock),
                 locks: 0,
             }),
             tasks: Mutex::new(HashMap::new()),
@@ -643,6 +652,7 @@ impl PlatformRuntime {
             drained_held: Mutex::default(),
             shielded_checked_at: AtomicU64::new(0),
             shielded_refreshes: ShieldedRefreshes::default(),
+            shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
@@ -690,6 +700,7 @@ impl PlatformRuntime {
             registration_faults: std::sync::Mutex::default(),
             pool_notes: std::sync::Mutex::default(),
             shield_unknown: std::sync::Mutex::default(),
+            payment_scans: std::sync::Mutex::default(),
             key_work: Arc::default(),
             restoring: Mutex::new(HashMap::new()),
             events: AtomicU64::new(0),
@@ -846,14 +857,21 @@ impl PlatformRuntime {
     }
 
     /// Called by the session whenever it reports a lock-state change.
-    pub(crate) fn note_lock_state(&self, before: LockState, after: LockState) {
-        self.lock.send_modify(|view| {
-            view.state = after;
-            if prompt_free(before) && !prompt_free(after) {
+    pub(crate) fn note_lock_state(&self, state: LockState, device_unlocked: bool) {
+        let ready = prompt_free(state);
+        let scan_ready = ready && !device_unlocked;
+        let changed = self.lock.send_if_modified(|view| {
+            if view.prompt_free == ready && view.scan_ready == scan_ready {
+                return false;
+            }
+            if !ready || (view.scan_ready && !scan_ready) {
                 view.locks += 1;
             }
+            view.prompt_free = ready;
+            view.scan_ready = scan_ready;
+            true
         });
-        if prompt_free(after) && !prompt_free(before) {
+        if changed && ready {
             self.signal(PlatformSignal::Unlocked);
         }
     }
@@ -1299,6 +1317,15 @@ impl NetworkSession {
             .startup_of(wallet)
             .unwrap_or_else(|| DashPayStartup::new(StartupStatus::NotRun, read_only));
         startup.read_only = read_only;
+        // Strict trust: a look the bring-up could not answer before SPV runs
+        // again at masternode sync (`supervise`); until then, while SPV runs
+        // or is starting, it is starting.
+        if self.trust.awaits_spv()
+            && startup.startup.is_incomplete()
+            && guard(&self.platform.supervisor).is_some()
+        {
+            startup.startup = StartupStatus::Starting;
+        }
         Ok(startup)
     }
 
@@ -1363,6 +1390,28 @@ impl NetworkSession {
         let _op = self.try_enter()?;
         let manager = self.manager()?;
         self.kick_dashpay_sync(&manager);
+        Ok(())
+    }
+
+    pub fn shielded_receive_check(self: &Arc<Self>) -> Result<(), EngineError> {
+        let _op = self.try_enter()?;
+        let epoch = self.platform.recovery.names_runs.epoch();
+        if !self.platform.loops_run(epoch) {
+            return Ok(());
+        }
+        let Ok(check) = Arc::clone(&self.platform.shielded_receive_check).try_lock_owned() else {
+            return Ok(());
+        };
+        let manager = self.manager()?;
+        if manager.shielded_sync().is_syncing() {
+            return Ok(());
+        }
+        let session = Arc::clone(self);
+        self.rt.spawn(async move {
+            let _check = check;
+            let runs = move |session: &Self| session.platform.loops_run(epoch);
+            super::shielded_pool::poll_pass(session, manager, runs, true).await;
+        });
         Ok(())
     }
 

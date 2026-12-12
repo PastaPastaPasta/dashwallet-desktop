@@ -320,7 +320,7 @@ function measure(page: Page) {
       const s = getComputedStyle(el);
       return s.borderTopWidth !== "0px" || s.borderLeftWidth !== "0px" || (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent");
     };
-    const main = document.querySelector(".app-body > main, main.page");
+    const main = document.querySelector(".app-pages main, main.page");
     const column = main?.querySelector(".page-column") ?? main;
     const blocks: { name: string; depth: number; left: number; right: number; width: number; top: number }[] = [];
     const walk = (el: Element, depth: number) => {

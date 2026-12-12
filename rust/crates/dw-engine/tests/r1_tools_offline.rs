@@ -500,6 +500,10 @@ fn test_qt_114_watch_only_wallet_from_an_account_xpub() {
     let first = engine.block_on(s.current_receive_address(id)).unwrap();
     assert_eq!(first.derivation_path, "m/44'/1'/0'/0/0");
     assert_eq!(first.address, address_at(ABANDON_12, "m/44'/1'/0'/0/0"));
+    assert!(matches!(
+        engine.block_on(s.trezor_account()),
+        Err(EngineError::Hardware(dw_engine::HardwareError::Unsupported))
+    ));
 
     // Survives a restart (rebuilt from wallet.sqlite like any wallet).
     engine
@@ -524,6 +528,124 @@ fn test_qt_114_watch_only_wallet_from_an_account_xpub() {
     assert_eq!(
         csv,
         "\"Confirmed\",\"Watch-only\",\"Date\",\"Type\",\"Label\",\"Address\",\"Amount (tDASH)\",\"ID\"\n"
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+#[test]
+fn trezor_rejects_invalid_signing_requests_before_usb() {
+    use dashcore::{Address, Network, OutPoint, Transaction, TxIn, TxOut};
+    use dw_engine::{HardwareError, PsbtFailure, SendFailure};
+
+    let dir = dw_testutil::private_tempdir();
+    let engine = new_engine(dir.path(), Arc::default(), Arc::new(MemoryOsStore::new()));
+    let session = engine
+        .block_on(engine.open_network(DashNetwork::Testnet, local_opts()))
+        .unwrap();
+    engine
+        .block_on(session.vault_op(|vault| vault.create(None)))
+        .unwrap();
+    let id = engine
+        .block_on(session.import_watch_only(account_tpub(ABANDON_12), WatchOnlyOptions::default()))
+        .unwrap();
+    let address = engine
+        .block_on(session.current_receive_address(id))
+        .unwrap()
+        .address;
+    let missing = engine.block_on(session.trezor_sign_message(
+        id,
+        address.clone(),
+        b"fixture".to_vec(),
+        "missing".into(),
+    ));
+    assert!(matches!(missing, Err(EngineError::Vault(_))), "{missing:?}");
+    let seed = import(&engine, &session, LEGAL_12);
+    assert!(matches!(
+        engine.block_on(session.trezor_verify_address(seed, address.clone())),
+        Err(EngineError::Hardware(HardwareError::Unsupported))
+    ));
+    let grant = engine
+        .block_on(session.vault_op(move |vault| {
+            vault.authorize(
+                GrantPurpose::Spend {
+                    max_duffs: 20_000_000,
+                },
+                Some(&id.0),
+                Credential::None,
+            )
+        }))
+        .unwrap();
+    let script = |text: &str| {
+        Address::from_str(text)
+            .unwrap()
+            .require_network(Network::Testnet)
+            .unwrap()
+            .script_pubkey()
+    };
+    let recipient = engine
+        .block_on(session.current_receive_address(seed))
+        .unwrap()
+        .address;
+    let attempt = |source: &str, fee: u64| {
+        let prev_tx = Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![TxIn::default()],
+            output: vec![TxOut {
+                value: 20_000_000,
+                script_pubkey: script(source),
+            }],
+            special_transaction_payload: None,
+        };
+        let tx = Transaction {
+            input: vec![TxIn {
+                previous_output: OutPoint::new(prev_tx.txid(), 0),
+                ..Default::default()
+            }],
+            output: vec![TxOut {
+                value: 20_000_000 - fee,
+                script_pubkey: script(&recipient),
+            }],
+            version: 2,
+            lock_time: 0,
+            special_transaction_payload: None,
+        };
+        let psbt = dw_psbt::create_unsigned(
+            tx,
+            vec![dw_psbt::InputData {
+                prev_tx,
+                derivation: None,
+            }],
+            vec![None],
+        )
+        .unwrap();
+        let analysis = engine
+            .block_on(session.analyze_psbt(Some(id), psbt.clone()))
+            .unwrap();
+        assert_eq!(analysis.signability, dw_engine::PsbtSignability::WatchOnly);
+        engine
+            .block_on(session.trezor_sign_psbt(id, psbt, grant.id.clone()))
+            .unwrap_err()
+    };
+    assert!(matches!(
+        attempt(&address, 12_000_000),
+        EngineError::Psbt(PsbtFailure::AbsurdFee { .. })
+    ));
+    assert!(matches!(
+        attempt(&address, 5_000_000),
+        EngineError::Psbt(PsbtFailure::FeeRateTooHigh { .. })
+    ));
+    assert!(matches!(
+        attempt(&recipient, 1000),
+        EngineError::Hardware(HardwareError::Unsupported)
+    ));
+    let unavailable = attempt(&address, 1000);
+    assert!(
+        matches!(
+            unavailable,
+            EngineError::Send(SendFailure::OutpointUnavailable(_))
+        ),
+        "{unavailable:?}"
     );
     engine.block_on(engine.shutdown()).unwrap();
 }

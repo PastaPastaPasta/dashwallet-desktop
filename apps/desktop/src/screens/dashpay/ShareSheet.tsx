@@ -1,7 +1,10 @@
 // Share my username (PRODUCT #4, #12): Add contact's My QR in a sheet, its code large enough to
 // scan across a table, under whose it is. The welcome and My Profile open it.
 
+import type { IdentitySummary } from "../../api/generated/types";
 import { Sheet } from "../../components/sheet";
+import { myQr } from "../../contacts/add";
+import { useMyUserLink } from "../../contacts/queries";
 import { shareTitle } from "../../dashpay/registration";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
@@ -14,6 +17,12 @@ import { MyCode } from "./MyCode";
 import { initials } from "../../contacts/model";
 
 export const SHARE_QR_SIZE = 280;
+
+export function useCanShareUsername(walletId: string, main: IdentitySummary | undefined, shareable: boolean) {
+  const enabled = shareable && !!main?.mainName;
+  const link = useMyUserLink(walletId, main?.identity ?? "", enabled);
+  return enabled && myQr(link, main.mainName).kind === "link";
+}
 
 /** Whose code the sheet shows: the display name if any, and the username without its "@". */
 export interface ShareWho {

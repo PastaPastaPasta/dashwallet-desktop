@@ -1,7 +1,7 @@
 # U-04: Settings and Options, Security, Wallets, About, backups, imports and exports (Tauri)
 
-ROADMAP U-04 for the Tauri renderer. Settings is one route (`settings`, ⌘/Ctrl+,) with five tabs:
-**General · Security · Wallets · Backups · About**. It merges dash-qt's Options dialog (QT-135…141), its
+ROADMAP U-04 for the Tauri renderer. Settings is one route (`settings`, ⌘/Ctrl+,) with seven tabs:
+**General · Security · Wallets · CoinJoin · Backups · Advanced · About**. It merges dash-qt's Options dialog (QT-135…141), its
 Settings and File menus' wallet actions (QT-015/016, QT-101…117) and the iOS Settings, Security and
 Wallets screens (IOS-104…111) into the mobile information architecture (DASHPAY §4, R11; UX-SPEC §4.12,
 §4.13, §4.17, §4.18). As in U-02 and U-03, every engine call goes through dw-app's generated commands
@@ -51,9 +51,9 @@ The QT and IOS rows keep their status in `docs/parity.md` (D20).
 | Encrypt wallet… (unencrypted vault) | `authorize(changeCredential, null, unencrypted)`, `encryptVault` (D9) | QT-111 |
 | Change passphrase… | `changePassphrase(old, new)` under the lockout policy (D10) | QT-111, IOS-108 |
 | Show recovery phrase… | U-02's sheet (`dialog: "recoveryPhrase"`) | QT-113, IOS-108 |
-| Touch ID / Windows Hello quick unlock | **not yet (U-08 after B4; W-02)**: "Not available on this computer" (D11) | IOS-011 |
+| Touch ID / Windows Hello quick unlock | `quickUnlockProvider`, `enrollQuickUnlock`, `removeQuickUnlock` (D11) | IOS-011 |
 | Auto lock: Never, 1 minute, 5 minutes, 1 hour, 24 hours | renderer inactivity timer → `lock` (D12) | IOS-015 |
-| Ask for my passphrase for every payment (off: the signing window), and the spending limit | `paymentAuthentication`, `setPaymentAuthentication(on, changeCredential grant)`; `quickUnlockPolicy`, `setQuickUnlockSpendLimit` (D13) | IOS-016 |
+| Ask for authentication for every payment (off: the signing window), and the spending limit | `paymentAuthentication`, `setPaymentAuthentication(on, changeCredential grant)`; `quickUnlockPolicy`, `setQuickUnlockSpendLimit` (D13) | IOS-016 |
 | Autohide balance | `set_ui_settings.autohideBalance`: discreet mode at launch (D14) | IOS-020, IOS-108 |
 | Forgot passphrase? | U-02's `ForgotPassphraseSheet` (D15) | IOS-014 |
 | Wipe wallet… | typed sentence, `authorize(wipe)` + `removeWallet` per wallet, `destroyVault` (D16) | IOS-109 |
@@ -71,7 +71,7 @@ The QT and IOS rows keep their status in `docs/parity.md` (D20).
 | Extended public key… (QR, Copy) | `accountXpub(walletId, 0)`, `qrMatrix` | IOS-111 |
 | Remove… | `authorize(wipe, walletId)`, `removeWallet` (D18) | IOS-110 |
 
-### Backups (QT-106…110, QT-116)
+### Backups (QT-106…108, QT-110, QT-116)
 
 | Row | Binds to | Parity |
 |---|---|---|
@@ -80,7 +80,12 @@ The QT and IOS rows keep their status in `docs/parity.md` (D20).
 | Show folder | **not yet**: the app has no opener (U-03 D15); the path has Copy (D19) | QT-116 |
 | Import a wallet file… (`.dwbackup`, `dumpwallet`, `wallet.dat`) | `inspectWalletFile` → `restoreBackup` / `importDumpWallet` / `importWalletDat` (D19, D21) | QT-106, QT-107, QT-110 |
 | Import keys… (HD seed hex, xprv, `listdescriptors true`) | `importKeyMaterial` | QT-108 |
-| Export for Dash Core… (`dumpwallet` file, `importdescriptors` JSON) | `coreMnemonicCompatibility`, `authorize(revealSecret)`, `exportForCore` (D19) | QT-109 |
+
+### Advanced (QT-109)
+
+| Row | Binds to | Parity |
+|---|---|---|
+| Export for Dash Core… (`dumpwallet` file, `importdescriptors` JSON, `wallet.dat`) | `coreMnemonicCompatibility`, `authorize(revealSecret)`, `exportForCore` (D19) | QT-109 |
 
 ### About (QT-018, QT-153, IOS-107)
 
@@ -99,7 +104,7 @@ Help ▸ About keeps U-01's small About sheet.
 3. The Settings route with its tabs; General (with Reset Options) and About; `NOT_YET.settings` removed.
 4. Security: encrypt, change passphrase, payment authentication, auto lock, autohide, Forgot, Wipe.
 5. Wallets: list, open/close, startup, rename, remove, xpub, watch-only, add.
-6. Backups: back up, automatic backups, import a file, import keys, export for Dash Core.
+6. Backups: back up, automatic backups, import a file, import keys. Advanced: export for Dash Core.
 7. The display unit and decimal digits everywhere; subtract fee by default in Pay.
 8. Playwright flows, axe and visual baselines; T1 on regtest; evidence and the test map.
 
@@ -113,11 +118,11 @@ Help ▸ About keeps U-01's small About sheet.
 | D4 | The display unit applies to every amount the renderer formats (`format/amount.ts` takes a unit, `useDisplay()` gives the screens the unit and its name), to Pay's amount field (typed in the display unit, parsed by dw-units' `parseAmount(text, unit)`) and to Max. Coin control's fee rate stays DASH/kB, as dash-qt's. The decimal digits apply to Home's hero and breakdown (UX-SPEC §5.2), everything else keeps its unit's full or compact decimals. | QT-139/152: dash-qt's unit is everywhere at once; a unit that changed some amounts would mislabel the rest. |
 | D5 | "Subtract fee from amount by default" sets the box's initial state of each new Pay form; Max still turns it on (U-03 D8). dash-qt's other Wallet-tab options are not built: coin control is U-03's collapsed Advanced disclosure (U-03 D7), PSBT controls come with U-05, "Keep custom change address" has no engine setting. "Spend unconfirmed change" became "Spend unconfirmed funds" (QT-065; owner ruling 2026-12-12): on by default, a normal payment spends Dash still confirming once the confirmed Dash falls short. | QT-137's options where they mean something on this wallet; no setting that changes nothing. |
 | D6 | Switching networks is **not yet** (follow-up U-04b). General shows the window's network and data directory, and how to open another: launch DashPay Desktop with `--network`. | E0-13 D9: the launch flags (DAPI, SPV peers, the quorum service, CA) are the launch network's trust settings; `openNetwork` on another network would carry them over. A switch needs dw-app to scope those flags to their network and remember the last network for the next launch, and the renderer to drop every query and store keyed to the old one. That is a task of its own, not a Settings row. |
-| D7 | Rows with no engine or shell support are listed with "Not available yet" and their owning task: language (MP-14), local currency (MP-01), notifications (DP2-09, W-02), start on login and the tray options (W-02, PK), the proxy (no engine setting; follow-up), quick unlock (U-08 after B4, W-02). An info note lists dash-qt's node-only options as not applicable to an SPV wallet (UX-SPEC §4.12). | ROADMAP §0 and the brief: a row that does nothing must say so, and say who brings it. |
+| D7 | Rows with no engine or shell support are listed with "Not available yet" and their owning task: language (MP-14), local currency (MP-01), notifications (DP2-09, W-02), start on login and the tray options (W-02, PK), the proxy (no engine setting; follow-up). An info note lists dash-qt's node-only options as not applicable to an SPV wallet (UX-SPEC §4.12). | ROADMAP §0 and the brief: a row that does nothing must say so, and say who brings it. |
 | D8 | Reset Options asks first (dash-qt's "Confirm options reset", without "Client will be shut down"), then writes the defaults. The file holds nothing else, so no backup copy is kept and no restart is needed: the settings apply at once. Dust protection is the engine's, not the file's, and is not reset. | dash-qt quits because its options apply at start-up; ours apply live. |
 | D9 | Encrypt wallet (QT-111) on an unencrypted vault: dash-qt's warning ("If you encrypt your wallet and lose your passphrase, you will LOSE ALL OF YOUR DASH!"), the new passphrase twice (U-02's `NewPassphraseForm`, QT-111 rules), then `authorize(changeCredential, null, unencrypted)` and `encryptVault`. The vault ends locked (the engine revokes every lease), so the lock screen follows; the sheet says so when it is unlocked again. | The engine's rule: encrypting needs a `changeCredential` grant and leaves the vault locked. |
 | D10 | Change passphrase: one form with the current passphrase and the new one twice, as dash-qt's dialog. The new one is checked first (equal, not empty, at most 1024 characters); then `changePassphrase(old, new)` runs as one `LockModel.attempt` (U-02 D12): a wrong current passphrase counts a failure, shows the attempts left and the wait, and stops at eight. Every field is cleared after each submit. | dw-vault counts a failure on every passphrase check. |
-| D11 | Quick unlock (Touch ID, Windows Hello): one row, "Not available on this computer", with the reason. *Amended (#173 item 7):* the spending limit is no longer part of this row; it is the signing window's, chosen in the Payments card whatever biometrics can do (D13). dw-app's `quickUnlockPolicy` and `enrollQuickUnlock` exist, but no build has an OS biometric store yet: macOS stays off until B4 (ROADMAP U-08) and Windows Hello is W-02. | A toggle that cannot be turned on is worse than a plain note. |
+| D11 | Quick unlock requires an unlocked encrypted vault, a passphrase-issued credential-change grant and confirmation on the device. Without a provider show the reason, but keep existing enrollment removable. Changing the passphrase turns it off. Payments uses one limit (D13): per device confirmation including fees, cumulative for the passphrase signing window. | The provider returns status, never a key. Unavailable, canceled and stale prompts leave the passphrase available. |
 | D12 | Auto lock (IOS-015): Never (default), 1 minute, 5 minutes, 1 hour, 24 hours; iOS's "Immediately" is left out (a desktop window has no background state to lock on). The timer runs in the renderer (`settings/autoLock.ts`), is armed only while an encrypted vault holds its key (`unlocked` or `unlockedMixingOnly`), restarts on keyboard, pointer and wheel input in the window, and on expiry calls `lock` (the Lock button's call) and says "Locked automatically.". A screen showing a flow's progress is not activity. | E0-04 §4.8: auto lock is `lock_vault`, armed only while the key is held; Q23. The engine's own relock timer (`unlockFor`) counts from the unlock, not from the last input. |
 | D13 | Ask for my passphrase for every payment: the toggle reads `paymentAuthentication`; changing it either way asks for the passphrase (`LockModel.attempt` over `authorize(changeCredential)`) and calls `setPaymentAuthentication(on, grant)`. On an unencrypted vault it is off and disabled, with "Encrypt the wallet first." *Amended for the signing window (#173 item 7):* off is the signing window, not "never ask": for five minutes after a passphrase unlock, payments that add up to no more than the sealed spending limit need no passphrase (DESIGN-opus §1.8). An encrypted vault this build creates starts off (on the window) unless storing that default failed, when it asks every time; so does a vault with no stored choice, and one encrypted after it was made without a passphrase. The spending limit is its own selector in the Payments card (`setQuickUnlockSpendLimit`, a `changeCredential` grant). Turning the setting on, or lowering the limit, ends the open window. | E0-13 D11: the engine stores and enforces it per vault and takes a `changeCredential` grant for a change; `vault.not_encrypted` otherwise. |
 | D14 | Autohide balance (IOS-020): discreet mode is on when the app starts. The toolbar's Discreet toggle still shows and hides at will; it does not change the setting. | iOS: "Autohide balance" hides the balance on every launch. |
@@ -255,14 +260,14 @@ dw-app's `settings.rs`). The screens' flows by the same IDs are `e2e/settings.sp
 | `WalletManagementViewModelTests.QT109_exportForCoreNeedsARevealGrantAndReportsWarnings` | same name, `QT109_aLockedVaultStillOffersTheExport`, `QT109_aClosedSheetWritesNoKeys` (D31), `QT109_aSheetMountedAgainStillExports` (D37) |
 | `WalletManagementViewModelTests.IOS111_xpubWithQRCode` | `wallets.test.ts` same name |
 | `WalletManagementViewModelTests.IOS009_existingDataPromptAndDeleteAllWithTypedSentence` | `security.test.ts` same name |
-| `SecurityViewModelTests.IOS011_quickUnlockEnrollsWithAChangeCredentialGrantAndDefaultLimit`, `IOS011_quickUnlockIsHiddenWithoutBiometricsOrEncryption`, `IOS016_spendLimitOptionsAreTheIOSOnes` | not ported: quick unlock and its spending limit are not yet (U-08 after B4, W-02; D7); e2e `quick unlock is not yet, and says who brings it` |
+| `SecurityViewModelTests.IOS011_quickUnlockEnrollsWithAChangeCredentialGrantAndDefaultLimit`, `IOS011_quickUnlockIsHiddenWithoutBiometricsOrEncryption`, `IOS016_spendLimitOptionsAreTheIOSOnes` | `e2e/device.spec.ts`, `e2e/settings.spec.ts`, `settings/security.test.ts` |
 | `SecurityViewModelTests.IOS015_autoLockDefaultsToNeverAndIsSet` | same name |
 | `SecurityViewModelTests.IOS016_requireAuthenticationAndAutohideBalance` | same name, `IOS016_theQuestionStaysWhileThePassphraseIsChecked` (D31); e2e `IOS016_paymentAuthenticationAsksForThePassphrase`, `IOS016_theQuestionCannotCloseWhileThePassphraseIsChecked`, `IOS020_autohideBalanceIsSavedForTheNextStart`; e2e `IOS020_theSwitchMovesBeforeTheSettingIsSaved` (D36) |
 | `SecurityViewModelTests.IOS108_revealPhraseOfAChosenWalletRecordsTheBackup` | U-02's `recovery.test.ts` `IOS108_revealPhraseOfAChosenWalletNeedsThePassphrase` (each wallet row opens it for its wallet) |
 | `SecurityViewModelTests.IOS014_forgotPassphraseChecksThePhraseThenReplacesTheVault`, `IOS014_aPhraseOfAnotherWalletIsAMismatch` | U-02's `forgot.test.ts` same names (Settings reuses the flow) |
 | `SecurityViewModelTests.IOS109_wipeNeedsTheSentenceThenRemovesEveryWalletAndDestroysTheVault` | `IOS009_existingDataPromptAndDeleteAllWithTypedSentence`, `IOS109_wipeRemovesClosedWalletsToo`, `IOS109_anUnencryptedVaultNeedsNoPassphrase`; e2e `IOS009_deleteAllWithTypedSentence` |
 | `SecurityViewModelTests.IOS109_aFailedRemovalStopsBeforeTheVaultIsDestroyed` | same name, `IOS109_aClosedWalletThatCannotOpenStopsTheWipeBeforeAnyRemoval`, `IOS109_aStoppedWipeSaysWhatItAlreadyRemoved`, `IOS109_aWipeNeedsTheListOfEveryWallet` (D32), `IOS109_aVaultThatCannotBeDeletedStopsTheWipeAndATryAgainFinishesIt`, `IOS109_theWipeIsDoneOnlyWhenTheDeletionAnswersNoVault` (D33), `IOS109_aFailedStatusReadAfterTheDeletionStillEndsTheWipe` (D43), `IOS109_aSecondFailedDeletionStopsAgainAndSaysWhy` (D44), `IOS109_aClosedSheetDuringThePassphraseDeletesNothing` (D31), `IOS109_theWarningSaysHowEachKindOfWalletComesBack` (D34); e2e `IOS009_aVaultThatCannotBeDeletedIsSaidNotCoveredByOnboarding`, `IOS009_IOS110_destructiveConfirmationsTakeNoFocus`; `IOS109_aSheetMountedAgainStillWipes` (D37), `IOS109_aSecondClickStartsNoSecondWipe` (D41); `shellBridge.test.ts` `IOS109_aMenuCommandLeavesThePageInPlace`, `IOS109_aLinkIsNotOpened` (D38) |
-| `QuickUnlockServiceTests.IOS011_*`, `IOS016_spendLimitOptionsOnly`, `IOS014_IOS109_recoveryAndDestroyDropTheStoredKey` | not ported: no stored key without quick unlock (D7) |
+| `QuickUnlockServiceTests.IOS011_*`, `IOS016_spendLimitOptionsOnly`, `IOS014_IOS109_recoveryAndDestroyDropTheStoredKey` | `dw-vault/tests/quick_unlock.rs` with an injected provider; physical-device checks in H-08 |
 | `AutoLockTests.IOS015_defaultIsNeverAndTheIntervalPersists` | `IOS015_autoLockDefaultsToNeverAndIsSet`; dw-app `settings.rs` `a_written_file_reads_back` |
 | `AutoLockTests.IOS015_inactivityLocksOnceUntilActivity` | `autoLock.test.ts` `IOS015_locksAfterTheWaitWithoutInput`, `IOS015_inputRestartsTheWait`, `IOS015_disarmingStopsIt`, `IOS015_armedOnlyWhileAnEncryptedVaultHoldsItsKey`; e2e `IOS015_autoLockLocksAfterTheChosenIdleTime` |
 | `AutoLockTests.IOS015_sleepScreenLockAndIdleEvents` | not ported: the OS's sleep and screen-lock events are W-02's; this window's own input is the idle signal (D12) |

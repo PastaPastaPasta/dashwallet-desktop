@@ -48,6 +48,7 @@ fn vault(dir: &tempfile::TempDir) -> Vault {
         os_store: Arc::new(MemoryOsStore::new()),
         clock: Arc::new(SystemClock),
         grant_ttl_secs: 120,
+        device_auth: None,
     };
     let v = Vault::open(
         dir.path().join("vault"),

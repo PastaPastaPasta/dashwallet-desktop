@@ -945,7 +945,7 @@ test.describe("Move to Dash wallet", () => {
     // An empty Platform is not offered as Transfer's source.
     expect(await platformMoveWhy(page)).toBeNull();
     await expectFundOpens(page);
-    await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
+    await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     await expect(page.getByText("Moved to Dash wallet")).toBeVisible();

@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { CompactOnly } from "../../components/adaptive";
 import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
-import { BackupsTab } from "./Backups";
+import { BackupsTab, CoreExportCard } from "./Backups";
 import { CoinJoinTab } from "./CoinJoin";
 import { GeneralAdvanced, GeneralTab, PhoneResetCard } from "./General";
 import { AdvancedTab } from "./Identities";
@@ -35,6 +35,7 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
               <GeneralAdvanced network={network} />
             </CompactOnly>
             <AdvancedTab network={network} />
+            <CoreExportCard activeWalletId={activeWalletId} />
             <CompactOnly>
               <PhoneResetCard />
             </CompactOnly>

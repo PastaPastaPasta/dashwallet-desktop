@@ -5,7 +5,7 @@ import { useEffect, useId } from "react";
 import type { MoveToCoreQuote, NetworkInfo } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
-import { navigate, useUi } from "../app/ui";
+import { openActivity, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
@@ -104,7 +104,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           {C.back}
         </DashButton>
         {block === "pending" ? (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-move-blocked-view" onClick={() => { flow.close(); navigate("activity"); }}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-move-blocked-view" onClick={() => { flow.close(); openActivity(); }}>
             {C.waiting.action}
           </DashButton>
         ) : (

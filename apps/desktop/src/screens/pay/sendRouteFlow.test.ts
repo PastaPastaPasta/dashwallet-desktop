@@ -3,8 +3,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
+import { fakeVault } from "../../tools/testApi";
 import { appError } from "../../onboarding/testWorld";
-import { autoRefusalText, confirmNote, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -27,22 +28,22 @@ const refused = (reason: string) => appError("send.route_refused", { kind: "reas
 
 describe("two-step payment words", () => {
   it("says each state, and that a cancel keeps moved funds in the Dash wallet", () => {
-    expect(routeText(view({ kind: "moving" }), amount)).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
-    expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
-    expect(routeText(view({ kind: "sent", txid: "ab" }), amount)).toBe("Sent. The recipient was paid from your Dash wallet.");
-    expect(routeText(view({ kind: "notMoved" }), amount)).toBe("Step 1 didn't go through. Nothing was sent.");
-    expect(routeText(view({ kind: "cancelled", moved: true }), amount)).toBe("Cancelled. Nothing was sent to the recipient. Moved funds go to your Dash wallet.");
+    expect(routeText(view({ kind: "moving" }), amount)).toBe("Payment pending. This can take a few minutes.");
+    expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("Resume this payment to send it to the recipient.");
+    expect(routeText(view({ kind: "sent", txid: "ab" }), amount)).toBe("Payment sent.");
+    expect(routeText(view({ kind: "notMoved" }), amount)).toBe("Payment failed. Nothing was sent.");
+    expect(routeText(view({ kind: "cancelled", moved: true }), amount)).toBe("Payment cancelled. Any funds already withdrawn stay in your Dash wallet.");
     expect(routeText(view({ kind: "cancelled", moved: false }), amount)).toBe("Cancelled. Nothing was moved or sent.");
   });
 
   it("says the funds are in the Dash wallet only while enough of them is at the route's address", () => {
     const ready = (arrivedDuffs: number) => routeText({ ...view({ kind: "ready" }), arrivedDuffs }, amount);
     const short =
-      "Less arrived than this payment needs. Finish can still pay 0.25 tDASH if your Dash wallet covers the rest.";
+      "There are fewer funds available than expected. Resuming will use other funds in your Dash wallet to pay 0.25 tDASH.";
     // The amount and step 2's fee: enough; the amount alone too (a delivery a little under the
     // quote leaves only the fee to other coins).
-    expect(ready(25_001_000)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
-    expect(ready(25_000_000)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
+    expect(ready(25_001_000)).toBe("Resume this payment to send it to the recipient.");
+    expect(ready(25_000_000)).toBe("Resume this payment to send it to the recipient.");
     // Spent since they arrived, or arrived short: step 2 draws on other coins.
     expect(ready(24_999_999)).toBe(short);
     expect(ready(0)).toBe(short);
@@ -50,17 +51,17 @@ describe("two-step payment words", () => {
 
   it("says only what is known of step 1 while its source can't be read or held no record", () => {
     const unknown = (state: SendRouteView["state"], arrivedDuffs = 0) => routeText({ ...view(state, "shielded"), step1Known: false, arrivedDuffs }, amount);
-    expect(unknown({ kind: "cancelled", moved: true })).toBe("Cancelled. Nothing was sent to the recipient. Any funds that moved go to your Dash wallet.");
-    expect(unknown({ kind: "cancelled", moved: false })).toBe("Cancelled. Nothing was sent to the recipient. Your Shielded balance shows no record of step 1; anything from it that does reach your Dash wallet stays there.");
+    expect(unknown({ kind: "cancelled", moved: true })).toBe("Payment cancelled. Any funds that arrive will stay in your Dash wallet.");
+    expect(unknown({ kind: "cancelled", moved: false })).toBe("Payment cancelled. Check your Shielded balance for any withdrawals.");
     expect(unknown({ kind: "notMoved" })).toBe(
-      "Nothing was sent to the recipient. Your Shielded balance shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there.",
+      "Nothing was sent to the recipient. Check your Shielded balance before trying again.",
     );
     // Coins at the route's address after all: they are in the Dash wallet.
-    expect(unknown({ kind: "notMoved" }, 5_000)).toBe("Nothing was sent to the recipient. The moved funds are in your Dash wallet.");
-    expect(routeText({ ...view({ kind: "notMoved" }), arrivedDuffs: 5_000 }, amount)).toBe("Nothing was sent to the recipient. The moved funds are in your Dash wallet.");
+    expect(unknown({ kind: "notMoved" }, 5_000)).toBe("Nothing was sent to the recipient. The funds are in your Dash wallet.");
+    expect(routeText({ ...view({ kind: "notMoved" }), arrivedDuffs: 5_000 }, amount)).toBe("Nothing was sent to the recipient. The funds are in your Dash wallet.");
     // Known: the plain words.
     expect(routeText(view({ kind: "cancelled", moved: false }), amount)).toBe("Cancelled. Nothing was moved or sent.");
-    expect(routeText(view({ kind: "notMoved" }), amount)).toBe("Step 1 didn't go through. Nothing was sent.");
+    expect(routeText(view({ kind: "notMoved" }), amount)).toBe("Payment failed. Nothing was sent.");
   });
 
   it("never says credits", () => {
@@ -70,23 +71,25 @@ describe("two-step payment words", () => {
     }
   });
 
-  const fmt = { credits: (c: string) => c, chain: "test" as const, unit: "DASH" as const };
+  const fmt = { credits: (credits: string) => credits, duffs: amount, chain: "test" as const, unit: "DASH" as const };
 
   it("reads each refusal", () => {
-    expect(routeErrorText(refused("open"), "start", fmt)).toBe("Another two-step payment is still open. Finish or cancel it first.");
+    expect(routeErrorText(refused("open"), "start", fmt)).toBe("Another payment is pending. Wait for it to finish or cancel it first.");
     expect(routeErrorText(refused("changed"), "start", fmt)).toBe("The fees changed. Check the amounts and start again.");
-    expect(routeErrorText(refused("moving"), "finish", fmt)).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
-    expect(routeErrorText(refused("sent"), "cancel", fmt)).toBe("Sent. The recipient was paid from your Dash wallet.");
-    expect(routeErrorText(refused("whatever"), "finish", fmt)).toBe("This step can't run now. Try again in a moment.");
+    expect(routeErrorText(refused("moving"), "finish", fmt)).toBe("Payment pending. This can take a few minutes.");
+    expect(routeErrorText(refused("sent"), "cancel", fmt)).toBe("Payment sent.");
+    expect(routeErrorText(refused("whatever"), "finish", fmt)).toBe("Payment unavailable. Try again in a moment.");
   });
 
   it("reads a start refused for an ordinary send reason in the Send screen's words", () => {
     expect(routeErrorText(appError("send.dust_amount"), "start", fmt)).toBe("The amount is too small to send: it is below the dust threshold.");
     expect(routeErrorText(appError("send.invalid_address"), "start", fmt)).toBe("The recipient address is not valid. Please recheck.");
+    expect(routeErrorText(appError("shielded.shield_pending"), "start", fmt, "core")).toBe("An earlier move into Shielded is still pending.");
+    expect(routeErrorText(appError("shielded.funding_insufficient", { kind: "duffs", needed: 200000000, available: 0 }), "start", fmt, "core")).toContain("2 tDASH");
   });
 
-  it("reads a Finish that fails for an ordinary send reason in plain words, never as a code", () => {
-    const short = "Your Dash wallet doesn't have enough to pay the recipient. Add funds and Finish again, or Cancel.";
+  it("reads a Resume that fails for an ordinary send reason in plain words, never as a code", () => {
+    const short = "Add funds to your Dash wallet to resume this payment, or cancel it.";
     expect(routeErrorText(appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 10 }), "finish", fmt)).toBe(short);
     expect(routeErrorText(appError("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 1_000, available: 10 }), "finish", fmt)).toBe(short);
     expect(routeErrorText(appError("send.no_peers"), "finish", fmt)).toBe("No connection to the Dash network. The payment was not sent.");
@@ -94,57 +97,40 @@ describe("two-step payment words", () => {
     // A code with no words of its own, a bare error: still words.
     for (const e of [appError("send.something_new" as never), appError("internal" as never), new Error("boom")]) {
       const text = routeErrorText(e, "finish", fmt);
-      expect(text).toBe("Step 2 didn't go through. Finish to try again, or Cancel.");
+      expect(text).toBe("Payment failed. Try again or cancel the payment.");
     }
     for (const code of ["send.amount_exceeds_balance", "send.no_peers", "send.tx_too_large", "send.grant_exceeded", "send.something_new", "storage"]) {
       expect(routeErrorText(appError(code as never), "finish", fmt)).not.toMatch(/send\.|_|stopped with/);
     }
   });
 
-  it("says step 2 runs on its own on the confirm sheet only once every read it rests on said so", () => {
-    const q = { amountDuffs: 25_000_000, step2FeeDuffs: 1_000 };
-    const ok = <T,>(data: T) => ({ data, isError: false });
-    const loading = { data: undefined, isError: false };
-    const failed = { data: undefined, isError: true };
-    const encrypted = ok({ encrypted: true });
-    const limit = ok({ spendLimitDuffs: finishCap(q) });
-    expect(confirmNote(q, ok({ encrypted: false }), loading, loading)).toBe("autoOpen");
-    expect(confirmNote(q, encrypted, ok(false), limit)).toBe("auto");
-    // Still loading: Start waits, nothing is promised either way.
-    expect(confirmNote(q, loading, loading, loading)).toBe("checking");
-    expect(confirmNote(q, encrypted, loading, limit)).toBe("checking");
-    expect(confirmNote(q, encrypted, ok(false), loading)).toBe("checking");
-    // A failed read: Finish sends step 2, never automatic.
-    expect(confirmNote(q, failed, loading, loading)).toBe("unknown");
-    expect(confirmNote(q, encrypted, failed, limit)).toBe("unknown");
-    expect(confirmNote(q, encrypted, ok(false), failed)).toBe("unknown");
-    // A failed read wins over a cached value from before.
-    expect(confirmNote(q, encrypted, { data: false, isError: true }, limit)).toBe("unknown");
-    // Asks every payment, or a limit below step 2's cap: Finish.
-    expect(confirmNote(q, encrypted, ok(true), limit)).toBe("finish");
-    expect(confirmNote(q, encrypted, ok(false), ok({ spendLimitDuffs: finishCap(q) - 1 }))).toBe("finish");
-  });
-
-  it("says step 2 sends on its own while it is armed, and Finish otherwise", () => {
+  it("says step 2 sends on its own while it is armed, and Resume otherwise", () => {
     const armed = (state: SendRouteView["state"], arrivedDuffs = 25_001_000, encrypted = true) => routeText({ ...view(state), arrivedDuffs, auto: { kind: "armed" } }, amount, encrypted);
-    expect(armed({ kind: "moving" }, 0)).toBe("Moving the funds to your Dash wallet. They're sent when they arrive.");
+    expect(armed({ kind: "moving" }, 0)).toBe("Sending… This can take a few minutes.");
     // Still armed once ready: an encrypted wallet's signing window didn't cover it, so the next unlock sends it.
-    expect(armed({ kind: "ready" })).toBe("The funds are in your Dash wallet. They're sent when you next unlock, or Finish to send now.");
-    expect(armed({ kind: "ready" }, 25_001_000, false)).toBe("The funds are in your Dash wallet and are sent shortly, or Finish to send now.");
-    // Short of the amount: never sent on its own, Finish asks.
-    expect(armed({ kind: "ready" }, 1_000)).toMatch(/^Less arrived than this payment needs/);
-    // After a restart (nothing armed before the unlock), or a wallet that asks every payment: Finish.
-    expect(routeText({ ...view({ kind: "moving" }) }, amount)).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
-    expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
+    expect(armed({ kind: "ready" })).toBe("Sending… Keep your wallet unlocked and connected.");
+    expect(armed({ kind: "ready" }, 25_001_000, false)).toBe("Sending… Waiting for a network connection.");
+    // Short of the amount: never sent on its own, Resume asks.
+    expect(armed({ kind: "ready" }, 1_000)).toMatch(/^There are fewer funds available/);
+    // After a restart (nothing armed before the unlock), or a wallet that asks every payment: Resume.
+    expect(routeText({ ...view({ kind: "moving" }) }, amount)).toBe("Payment pending. This can take a few minutes.");
+    expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("Resume this payment to send it to the recipient.");
   });
 
-  it("gives a refused automatic step 2's reason in Finish's plain words, only while Finish is offered", () => {
+  it("offers Resume instead of claiming a device unlock is sending an older payment", () => {
+    const waiting = { ...view({ kind: "ready" }), auto: { kind: "awaitingPassphrase" } as const, arrivedDuffs: 25_001_000 };
+    expect(routeText(waiting, amount)).toContain("Choose Resume to send now, or unlock with your wallet passphrase");
+    expect(routeText({ ...waiting, state: { kind: "moving" } }, amount)).toMatch(/^Payment pending/);
+    expect(routeText({ ...waiting, arrivedDuffs: 0 }, amount)).toMatch(/^There are fewer funds/);
+  });
+
+  it("gives a refused automatic step 2's reason in Resume's plain words, only while Resume is offered", () => {
     const refusedAuto = (state: SendRouteView["state"], code: string): SendRouteView => ({ ...view(state), auto: { kind: "refused", error: appError(code as never) } });
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.amount_with_fee_exceeds_balance"), fmt)).toBe(
-      "Couldn't send automatically. Your Dash wallet doesn't have enough to pay the recipient. Add funds and Finish again, or Cancel.",
+      "Couldn't send automatically. Add funds to your Dash wallet to resume this payment, or cancel it.",
     );
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.no_peers"), fmt)).toBe("Couldn't send automatically. No connection to the Dash network. The payment was not sent.");
-    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).toBe("Couldn't send automatically. Step 2 needs your passphrase. Finish to send it, or Cancel.");
+    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).toBe("Couldn't send automatically. Enter your passphrase to resume this payment.");
     expect(autoRefusalText(refusedAuto({ kind: "sent", txid: "a" }, "send.no_peers"), fmt)).toBeNull();
     expect(autoRefusalText({ ...view({ kind: "ready" }), auto: { kind: "armed" } }, fmt)).toBeNull();
   });
@@ -160,6 +146,16 @@ describe("two-step payment words", () => {
 });
 
 describe("SendRouteFlow", () => {
+  it("does not offer a second payment when a Core to Shielded reply is lost", async () => {
+    const { api, calls } = fakeVault({ encrypted: false });
+    const shieldPayment = vi.fn().mockRejectedValue(new Error("connection lost"));
+    const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
+    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" } });
+    expect(outcome).toBe("unknown");
+    expect(shieldPayment).toHaveBeenCalledTimes(1);
+    expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
   it("runs one call at a time and keeps a refusal for its route", async () => {
     let release: () => void = () => {};
     const api = {

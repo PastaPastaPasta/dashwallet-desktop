@@ -16,15 +16,15 @@ import type { Tree } from "../core";
 export const storeUpgrade = {
   recover: {
     confirm: {
-      title: "Set up from a recovery phrase?",
-      text: "DashPay Desktop restarts with a new, empty data folder, and you enter a wallet's recovery phrase. It doesn't change or delete anything in {folder}.",
+      title: "Set up your wallets again?",
+      text: "DashPay Desktop restarts with a new, empty data folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never type your device’s recovery words here. Nothing in {folder} will change.",
       confirm: "Restart and set up",
       cancel: "Cancel",
     },
     /** The Restore screen's way out once Restore earlier data was refused for a shielded hold and the
      * screen offers Set up from recovery phrase; it replaces `refused.wayOut.restore` there. */
     restoreHeld:
-      "DashPay Desktop can't restore your earlier wallet data, because it doesn't know yet whether a Shielded payment from one of your wallets went through. To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves {folder} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first. If you restart DashPay Desktop, choose Restore earlier data again to get this choice back.",
+      "DashPay Desktop can't restore your earlier wallet data, because it doesn't know yet whether a Shielded payment from one of your wallets went through. Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first. If you restart DashPay Desktop, choose Restore earlier data again to get this choice back.",
   },
   notPrivate: {
     title: "DashPay Desktop can't use this data folder",
@@ -74,7 +74,7 @@ export const storeUpgrade = {
       unverified:
         "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. A backup from before the upgrade exists, but it doesn't check out, so DashPay Desktop won't restore from it. Choose Report a problem.",
       retired:
-        "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. DashPay Desktop retired the backup from before the upgrade as part of removing a wallet. Choose Set up from recovery phrase to start again in a new data folder. Add each wallet from its own recovery phrase. DashPay Desktop leaves {folder} as it is. Payment holds, in-progress operations, imported keys and other local records stay in that folder. If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.",
+        "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. DashPay Desktop retired the backup from before the upgrade as part of removing a wallet. Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is. Payment holds, in-progress operations, imported keys and other local records stay in that folder. If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.",
       support: "Choose Report a problem.",
       supportMigrated:
         "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. Choose Report a problem.",
@@ -83,7 +83,7 @@ export const storeUpgrade = {
       selfCheckNotMigrated:
         "Quit DashPay Desktop and open it again. If you see this again, free up some disk space and try once more. If it still happens, install the latest version of DashPay Desktop, or keep using the version you used before. If you do, don't send anything until it has finished syncing. An earlier version may offer coins this version is holding back, and a payment that uses them can fail.",
       damaged:
-        "Choose Set up from recovery phrase to set up a wallet again in a new data folder, then add any other wallets, each from its own recovery phrase. DashPay Desktop leaves {folder} as it is and doesn't delete anything. Balances, history, Shielded funds, identities, usernames and DashPay contacts are rebuilt from the network. Imported keys, watch-only wallets and masternode keys aren't, so add them again. Other things saved only in this wallet data, such as labels and your address book, aren't brought across, but they stay in {folder}. If a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.",
+        "Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is and doesn't delete anything. Balances, history, Shielded funds, identities, usernames and DashPay contacts are rebuilt from the network. Imported keys, watch-only wallets and masternode keys aren't, so add them again. Other things saved only in this wallet data, such as labels and your address book, aren't brought across, but they stay in {folder}. If a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.",
     },
   },
   retry: {
@@ -154,7 +154,7 @@ export const storeUpgrade = {
     held: {
       text: "Nothing was restored. DashPay Desktop doesn't know yet whether a Shielded payment from one of your wallets went through, and restoring earlier data would lose track of it.",
       inFlight: "That payment was still in progress, and DashPay Desktop can check it only once it can open your current wallet data.",
-      next: "To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves {folder} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.",
+      next: "Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.",
     },
     notStarted: {
       title: "DashPay Desktop couldn't start restoring your wallet data",

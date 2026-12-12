@@ -19,7 +19,7 @@ import { dayTitle, detailDate, groupByDay, rowWhen } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
-import { eventLink, eventText, feedOf, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
+import { eventLink, eventText, feedOf, inbox, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
 import { useReceived } from "../../payments/received";
 import { useModel } from "../../onboarding/model";
@@ -184,6 +184,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
   const shown = compact ? withoutWaitingRequests(all) : all;
   const onDone = useRequestDone(walletId, shown.pending, root, () => root.current?.closest("main")?.querySelector("h1"));
   const hasPayments = useReceived(walletId).length > 0;
+  const { requests, fresh, earlier } = inbox(shown);
   if (feed.isPending) return <LoadingState testId="notifications-loading" text={t("notifications.loadingPage")} />;
   if (feed.isError && !feed.data)
     return (
@@ -216,15 +217,21 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
           }
         />
       )}
-      {shown.pending.length > 0 && <Requests contacts={shown.pending} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />}
-      {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
-      {shown.earlier.length > 0 &&
-        // A phone lists what was seen by day, as Activity does; a window keeps one Earlier list.
-        (compact ? (
-          <EarlierByDay events={shown.earlier} nameOf={nameOf} onOpen={openEvent} />
-        ) : (
-          <Events title={t("notifications.section.earlier")} events={shown.earlier} fresh={false} more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-earlier" />
-        ))}
+      {shown.pending.length > 0 && <Requests contacts={shown.pending} requests={compact ? undefined : requests} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />}
+      {compact ? (
+        // A phone lists each waiting request once, under Contact requests, and what was seen by day, as Activity does.
+        <>
+          {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
+          {shown.earlier.length > 0 && <EarlierByDay events={shown.earlier} nameOf={nameOf} onOpen={openEvent} />}
+        </>
+      ) : (
+        (fresh.length > 0 || earlier.length > 0) && (
+          <div className="inbox-history card-l1">
+            {fresh.length > 0 && <Events title={t("notifications.section.new")} events={fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
+            {earlier.length > 0 && <Events title={t("notifications.section.earlier")} events={earlier} fresh={false} more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-earlier" />}
+          </div>
+        )
+      )}
       {feed.hasNextPage && (
         <DashButton variant="tintedBlue" size="small" data-testid="notifications-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
           {feed.isFetchingNextPage ? t("notifications.loading") : t("notifications.showMore")}
@@ -239,6 +246,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
 /** "Contact requests": each with Accept and Ignore beside the row that opens its pane (D15). */
 function Requests({
   contacts,
+  requests,
   more,
   actions,
   hasKeys,
@@ -247,6 +255,7 @@ function Requests({
   testId,
 }: {
   contacts: ContactSummaryInfo[];
+  requests?: ReturnType<typeof inbox>["requests"];
   more: number;
   actions: ContactActions;
   hasKeys: boolean | undefined;
@@ -256,17 +265,21 @@ function Requests({
 }) {
   const t = useT();
   const titleId = useId();
+  const { locale } = useBackend();
   return (
-    <section className="bell-section" aria-labelledby={titleId} data-testid={testId}>
+    <section className={requests ? "bell-section card-l1" : "bell-section"} aria-labelledby={titleId} data-testid={testId}>
       <h3 className="bell-section-title" id={titleId}>
         {t("notifications.section.requests")}
+        {requests && <span className="inbox-count">{contacts.length.toLocaleString(locale)}</span>}
       </h3>
       <ul className="bell-rows">
         {contacts.map((c, i) => {
           const sub = subtitle(c);
+          const request = requests?.get(c.contact);
           return (
             <li key={c.contact} className="bell-row has-actions" data-testid="bell-request" data-contact={c.contact}>
               <button type="button" className="bell-row-open" onClick={() => onOpen(c.contact)}>
+                {request?.fresh && <span className="bell-dot" aria-label={t("notifications.section.new")} role="img" />}
                 <Avatar letters={avatarLetters(c)} identity={c.contact} />
                 <span className="bell-row-text">
                   <span className="bell-row-title">
@@ -278,6 +291,7 @@ function Requests({
                     </span>
                   )}
                 </span>
+                {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
               </button>
               <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
             </li>

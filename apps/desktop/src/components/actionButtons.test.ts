@@ -60,6 +60,7 @@ const ALLOWED_PLAIN_RED = new Set([
   "screens/masternodes/InProgress.tsx\0mn-op-discard-confirm",
   "screens/masternodes/RegisterSheet.tsx\0reg-discard-confirm",
   "screens/masternodes/ReleaseSheet.tsx\0mn-release-confirm",
+  "screens/masternodes/Rewards.tsx\0mn-withdraw-release",
   "screens/giftCards/OrderPane.tsx\0gift-order-delete-confirm",
   "screens/giftCards/OrderPane.tsx\0gift-order-delete",
   "screens/dashpay/TokensCard.tsx\0token-remove",

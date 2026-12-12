@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "./amount";
+import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "./amount";
 
 describe("dex amount parsing", () => {
   it("accepts leading-decimal and standard DASH inputs", () => {
@@ -24,6 +24,13 @@ describe("dex amount parsing", () => {
     for (const bad of ["", ".", "0", ".0", "0.00", "-0.5", "1e2", "abc"]) {
       expect(normalizeDecimalInput(bad), bad).toBeNull();
     }
+  });
+
+  it("fits an estimate to the receive token without rounding up or losing precision", () => {
+    expect(receiveInput("32.30512399", 6)).toBe("32.305123");
+    expect(receiveInput("0.00000099", 6)).toBe("");
+    expect(receiveInput("10.98", 0)).toBe("10");
+    expect(receiveInput("0.123456789012345678", 18)).toBe("0.123456789012345678");
   });
 
   it("says what is wrong with a typed swap amount", () => {

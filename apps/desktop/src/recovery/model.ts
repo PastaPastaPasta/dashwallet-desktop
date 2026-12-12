@@ -471,7 +471,7 @@ export class RecoveryModel extends Model {
     for (const lock of locks) {
       if (lock.kind === "platformAddress") touchedPlatform();
       const got = await this.grants.withGrant(
-        platformOp({ maxDuffs: 1, maxCredits: "0" }),
+        lock.recoveryPlan ? { kind: "shieldPayment", maxDuffs: 1, plan: lock.recoveryPlan } : platformOp({ maxDuffs: 1, maxCredits: "0" }),
         this.walletId,
         (grant) => (started(), this.preparing.start(), this.api.finishTransfer(this.walletId, lock.kind, lock.txid, lock.vout, grant.id)),
         since,

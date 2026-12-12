@@ -54,6 +54,7 @@ impl Fixture {
             os_store,
             clock: self.clock.clone(),
             grant_ttl_secs: 120,
+            device_auth: None,
         };
         Vault::open(root.join("vault"), Network::Regtest, "regtest", config).unwrap()
     }

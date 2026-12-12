@@ -113,6 +113,14 @@ describe("the catalogs", () => {
     "contacts.scan.screenUnavailable": "the Screen source is a computer's",
     "dex.buy.expired": "a deposit window is a time window",
     "masternodes.governance.numbersSheet.cycleValue": "a payout window is a block window",
+    "settings.security.quickUnlockUnavailable": "Settings shows Touch ID and Windows Hello quick unlock only on a computer (Security hides DeviceUnlock on a phone)",
+    "settings.security.helloSetup": "Settings shows Touch ID and Windows Hello quick unlock only on a computer (Security hides DeviceUnlock on a phone)",
+    "settings.security.helloUnsupported": "Settings shows Touch ID and Windows Hello quick unlock only on a computer (Security hides DeviceUnlock on a phone)",
+    "settings.security.helloRetry": "Settings shows Touch ID and Windows Hello quick unlock only on a computer (Security hides DeviceUnlock on a phone)",
+    "onboarding.hardware.local": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
+    "onboarding.hardware.recovery": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
+    "onboarding.hardware.noPassphrase": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
+    "onboarding.hardware.ready": "a Trezor is added only on a computer (Onboarding offers it only off the phone)",
   };
   it("give a phone its own words for a computer, a window, a click or a keyboard shortcut", () => {
     const desktopish = /\bthis computer\b|\byour computer\b|\bcomputer's\b|\bthis window\b|\bthe window\b|\bclick\b|\bkeyboard shortcut|\bscreenshot shortcut|\bdata folder\b|\bfile manager\b|Windows Hello|System Settings|\bsystem login\b|Touch ID|\bfolder\b|\bfile path\b|\bdisk\b/i;

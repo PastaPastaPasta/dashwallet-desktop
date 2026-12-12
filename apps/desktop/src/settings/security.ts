@@ -26,6 +26,7 @@ export const SecurityText = withTable(
     "oldKeyNotRemoved",
     "passphraseChanged",
     "sameAsOld",
+    "quickUnlockUnavailable",
     "requireAuthentication",
     "spendLimit",
     "encryptFirst",

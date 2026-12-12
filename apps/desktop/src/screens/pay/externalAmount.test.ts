@@ -3,7 +3,6 @@ import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import type { Fiat } from "../../fiat/rates";
 import { display } from "../../format/display";
 import {
-  assetAmountToDuffs,
   buildExternalPricing,
   duffsToAssetText,
   duffsToFiatFloorMinor,
@@ -113,13 +112,7 @@ describe("externalAmount", () => {
     expect(parseAssetAmount("abc", 8)).toEqual({ kind: "invalid" });
   });
 
-  it("converts between destination asset, fiat, and DASH duffs accurately", () => {
-    // 32.5 USDC at $1 when DASH = $32.50 -> exactly 1 DASH
-    expect(assetAmountToDuffs(32.5, 1, 32.5)).toEqual({ kind: "ok", duffs: 100_000_000 });
-    // 0.01 BTC at $95,000 when DASH = $32.50 -> $950 / 32.5 = 29.23076923 DASH
-    expect(assetAmountToDuffs(0.01, 95_000, 32.5)).toEqual({ kind: "ok", duffs: 2_923_076_923 });
-    expect(assetAmountToDuffs(1e15, 95_000, 32.5)).toEqual({ kind: "tooLarge" });
-
+  it("converts fiat to DASH duffs accurately", () => {
     expect(fiatAmountToDuffs("32.50", "32.50", "USD")).toEqual({ kind: "ok", duffs: 100_000_000 });
     expect(fiatAmountToDuffs("0", "32.50", "USD")).toEqual({ kind: "zero" });
     expect(fiatAmountToDuffs("nope", "32.50", "USD")).toEqual({ kind: "invalid" });
@@ -164,7 +157,5 @@ describe("externalAmount", () => {
     expect(parseDisplayUnitAmount("5.5", "duffs")).toEqual({ kind: "invalid" });
     expect(parseDisplayUnitAmount("0", "dash")).toEqual({ kind: "zero" });
     expect(parseDisplayUnitAmount("", "dash")).toEqual({ kind: "empty" });
-    expect(assetAmountToDuffs("0.3", 1, 30)).toEqual({ kind: "ok", duffs: 1_000_000 });
-    expect(assetAmountToDuffs("1.005", 1, 10)).toEqual({ kind: "ok", duffs: 10_050_000 });
   });
 });

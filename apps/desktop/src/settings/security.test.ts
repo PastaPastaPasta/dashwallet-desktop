@@ -135,7 +135,7 @@ describe("the spending limit", () => {
     fixture.world.lock = { ...fixture.world.lock, state: "unlockedMixingOnly", quickUnlockEnrolled: true };
     const policy = await b.quickUnlockPolicy();
     expect([policy.spendLimitDuffs, policy.spendLimitUnreadable]).toEqual([0, true]);
-    await expect(b.authorize({ kind: "spend", maxDuffs: 1 }, fixture.world.wallets[0].summary.walletId, { kind: "quickUnlock", wrapKey: "00".repeat(32) })).rejects.toMatchObject({
+    await expect(b.authorize({ kind: "spend", maxDuffs: 1 }, fixture.world.wallets[0].summary.walletId, { kind: "quickUnlock" })).rejects.toMatchObject({
       code: "vault.credential_required",
     });
   });

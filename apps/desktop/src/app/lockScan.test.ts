@@ -29,7 +29,7 @@ describe("scan to pay on the lock screen", () => {
 
   it("takes a bare address the wallet's network reads as one", async () => {
     const b = backend({ kind: "pay" } as LinkRoute, "core");
-    expect(await paymentOf(b, "testnet", [` ${ADDR} `])).toEqual({ kind: "pay", prefill: { address: ADDR, amount: null, label: null, message: null, username: null } });
+    expect(await paymentOf(b, "testnet", [` ${ADDR} `])).toEqual({ kind: "pay", prefill: { address: ADDR, amount: null, label: null, message: null, username: null, memo: null } });
   });
 
   it("never routes another kind of link, and says none for it", async () => {

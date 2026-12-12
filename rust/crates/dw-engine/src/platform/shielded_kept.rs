@@ -134,15 +134,22 @@ impl Stored {
 /// no recipient, memo or kind of its own ([`super::shielded_pool::keep_spend_rows`]).
 /// The status and the height are the library's.
 fn refine(kept: &ShieldedActivityEntry, row: &ShieldedActivityEntry) -> ShieldedActivityEntry {
+    let payment = kept.kind == Kind::ShieldFromAssetLock
+        && row.kind == Kind::Sent
+        && row.direction == Direction::Out;
     let pick = |k: &[[u8; 32]], r: &[[u8; 32]]| if k.is_empty() { r } else { k }.to_vec();
     ShieldedActivityEntry {
         id: row.id,
-        kind: if kept.kind == Kind::ShieldedSpend {
+        kind: if payment || kept.kind == Kind::ShieldedSpend {
             row.kind.clone()
         } else {
             kept.kind.clone()
         },
-        direction: kept.direction,
+        direction: if payment {
+            row.direction
+        } else {
+            kept.direction
+        },
         amount: if kept.amount == 0 {
             row.amount
         } else {
@@ -766,6 +773,28 @@ pub(crate) async fn own_withdrawals(
         .collect())
 }
 
+pub(super) fn write_payment(
+    db: &dw_appdb::AppDb,
+    wallet: WalletId,
+    txid: dashcore::Txid,
+    row: &ShieldedActivityEntry,
+) -> Result<(), dw_appdb::AppDbError> {
+    let value = serde_json::to_string(&Stored::of(row))
+        .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
+    db.set_scoped_settings_durable(&[
+        (
+            &dw_appdb::local_scope(&wallet.to_string()),
+            &key(&row.id),
+            Some(&value),
+        ),
+        (
+            &format!("shield-dispatch:{wallet}"),
+            &format!("activity:{txid}"),
+            Some(&hex::encode(row.id)),
+        ),
+    ])
+}
+
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.
 pub(crate) fn write(
     db: &dw_appdb::AppDb,
@@ -775,16 +804,36 @@ pub(crate) fn write(
     if rows.is_empty() {
         return Ok(());
     }
-    let values: Vec<(String, String)> = (rows.iter())
-        .filter_map(|e| {
-            let value = serde_json::to_string(&Stored::of(e)).ok()?;
-            Some((key(&e.id), value))
-        })
-        .collect();
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let mut values = Vec::with_capacity(rows.len());
+    for row in rows {
+        let name = key(&row.id);
+        let value = serde_json::to_string(&Stored::of(row))
+            .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
+        if row.kind == Kind::ShieldFromAssetLock {
+            let stored = db.setting(&scope, &name)?;
+            if let Some(previous) = stored
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<Stored>(text).ok())
+                && previous.kind == Kind::Sent.tag()
+            {
+                continue;
+            }
+            db.set_scoped_settings_if_durable(
+                Some((&scope, &name, stored.as_deref())),
+                &[(&scope, &name, Some(&value))],
+            )?;
+        } else {
+            values.push((name, value));
+        }
+    }
+    if values.is_empty() {
+        return Ok(());
+    }
     let writes: Vec<(&str, Option<&str>)> = (values.iter())
         .map(|(k, v)| (k.as_str(), Some(v.as_str())))
         .collect();
-    db.set_settings_durable(&dw_appdb::local_scope(&wallet.to_string()), &writes)
+    db.set_settings_durable(&scope, &writes)
 }
 
 /// Keeps `row`, a spend's row as the library holds it before its first

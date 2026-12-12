@@ -155,8 +155,6 @@ test("a new wallet on Mainnet is not asked about prices: they are on once it ope
   // Restoring is the shortest path to the last step.
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").click();
-  await page.getByTestId("onboarding-restoreOptions").waitFor();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-choosePassphrase").waitFor();
   await page.getByTestId("onboarding-passphrase-new").fill("restored pass");

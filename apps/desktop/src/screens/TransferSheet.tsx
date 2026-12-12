@@ -9,7 +9,7 @@ import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
-import { navigate, useUi } from "../app/ui";
+import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
 import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
@@ -565,7 +565,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
             data-testid="platform-move-view"
             onClick={() => {
               t.close();
-              navigate("activity");
+              openActivity();
             }}
           >
             {MOVE_COPY.waiting.action}
@@ -770,7 +770,7 @@ function TransferSheetDialog({
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
           <>
-            {stepName !== "confirm" && <RouteHeader route={steps} />}
+            {stepName !== "confirm" && !(steps === "coreToShielded" && t.flows.shielded.request?.kind === "resume" && t.flows.shielded.request.recipient) && <RouteHeader route={steps} />}
             <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
           </>
         ) : (
@@ -839,7 +839,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           testId: "sheet-error-activity",
           onClick: () => {
             t.hideAfterError();
-            navigate("activity");
+            openActivity();
           },
         }}
         onReload={null}

@@ -8,7 +8,7 @@
 #            packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
 #            on a candidate, macos-sign then signs, notarizes and staples it with CI's Developer ID;
 #   windows  an unsigned NSIS .exe installer;
-#   linux    an x86_64 AppImage and .deb;
+#   linux    an x86_64 AppImage and .deb, built on ubuntu-22.04 so they need glibc 2.35 at most;
 #   flatpak  a Flatpak bundle (GNOME runtime) repackaging the linux job's .deb.
 # Each job then launches the built app for 30 s and uploads a screenshot (`launch-<os>`). The
 # launch uses an empty private data dir and `--network regtest --no-platform` with an unreachable
@@ -159,6 +159,7 @@ jobs:
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
+      - run: ci/github/linux-glibc-floor-test.sh
       - run: python3 -I ci/github/download-retries-test.py
       - run: ci/github/tauri-bundler-tools-test.sh
       - run: python3 -I ci/github/appimage-runtime-test.py
@@ -260,6 +261,7 @@ jobs:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
           DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
+          DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
         run: ../../ci/github/tauri-build.sh --target universal-apple-darwin --bundles dmg
       - name: Stage the dmg
         run: |
@@ -521,9 +523,11 @@ jobs:
           path: ${{ runner.temp }}/launch/
           if-no-files-found: warn
 
+  # Ubuntu 22.04, not 24.04: the AppImage and .deb then need glibc 2.35 at most, so they start on Ubuntu
+  # 22.04 and Debian 12 (PK-01) as well as newer systems (#2155). The AppImage bundles 22.04's WebKitGTK.
   linux:
     name: Linux AppImage and .deb
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 120
@@ -572,6 +576,7 @@ jobs:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
           DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
+          DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
         run: |
           python3 -I ../../ci/github/appimage-runtime.py file "${LDAI_RUNTIME_FILE:-}"
           ../../ci/github/tauri-build.sh --bundles appimage,deb
@@ -600,6 +605,8 @@ jobs:
           echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
       - name: The AppImage embeds the pinned runtime
         run: python3 -I ci/github/appimage-runtime.py appimage "$APPIMAGE"
+      - name: The binary and the AppImage need glibc 2.35 at most (Ubuntu 22.04, Debian 12)
+        run: ci/github/linux-glibc-floor.sh 2.35 rust/target/release/dashpay-desktop "$APPIMAGE"
       - name: Launch the AppImage under Xvfb and take a screenshot
         run: |
           read -ra args <<<"$LAUNCH_ARGS"

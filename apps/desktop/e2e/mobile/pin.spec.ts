@@ -412,7 +412,7 @@ test.describe("onboarding", () => {
     const c = counter(page);
     await c.tap("onboarding-restore");
     await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-    await c.tap("restore-continue");
+    await c.tap("restore-finish");
     const before = await world<number>(page, "phone.prompts");
     await c.pin(PIN);
     await c.pin(PIN);
@@ -433,7 +433,7 @@ test.describe("onboarding", () => {
     await openPhone(page, "no-wallet", "light", "&prompt=cancel");
     await page.getByTestId("onboarding-restore").tap();
     await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-    await page.getByTestId("restore-continue").tap();
+    await page.getByTestId("restore-finish").tap();
     await enterPin(page, "onboarding-pin", PIN);
     await enterPin(page, "onboarding-pin", PIN);
     await onboarded(page);
@@ -446,7 +446,7 @@ test.describe("onboarding", () => {
     await openPhone(page, "no-wallet", "light", "&prompt=hold");
     await page.getByTestId("onboarding-restore").tap();
     await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-    await page.getByTestId("restore-continue").tap();
+    await page.getByTestId("restore-finish").tap();
     await enterPin(page, "onboarding-pin", PIN);
     await enterPin(page, "onboarding-pin", PIN);
     // The prompt is up and unanswered; nothing waits on it.

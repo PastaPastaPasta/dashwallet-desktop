@@ -205,30 +205,32 @@ test("Switching wallets clears an ordinary recipient draft", async ({ page }) =>
 test("PAY-6 a wallet switch after a payment link keeps the linked address", async ({ page }) => {
   await openPay(page, "dashpay-two-wallets");
   const address = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
-  await page.evaluate((a) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: a, amount: null, label: null, message: null }, username: null }]), address);
+  await page.evaluate((a) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: a, amount: null, label: null, message: null, memo: null }, username: null }]), address);
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
   await selectWallet(page, { index: 1 });
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
 });
 
-test("PAY-6 a link's form is gone once Pay is left; wallet switches keep the form empty", async ({ page }) => {
+test("a link's form stays when Pay is left and shown again (#2165)", async ({ page }) => {
   await openPay(page, "dashpay-two-wallets");
-  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null }, username: null }]));
+  const address = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+  await page.evaluate((a) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: a, amount: null, label: null, message: null, memo: null }, username: null }]), address);
+  await expect(page.getByTestId("pay-address")).toHaveValue(address);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
   await goToPay(page);
-  await expect(page.getByTestId("pay-address")).toHaveValue("");
-  await selectWallet(page, { index: 1 });
+  await expect(page.getByTestId("pay-address")).toHaveValue(address);
 });
 
-test("PAY-6 a contact picked on Pay is gone once Pay is left; the next visit has an empty field", async ({ page }) => {
+test("a contact picked on Pay stays when Pay is left and shown again (#2165)", async ({ page }) => {
   await openPay(page, "dashpay-registered");
   await page.getByTestId("pay-contacts").click();
   await page.getByTestId("pay-picker-row").first().click();
   await expect(page.getByTestId("pay-payee-change")).toBeVisible();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
-  await goToPay(page);
-  await expect(page.getByTestId("pay-address")).toBeVisible();
   await expect(page.getByTestId("pay-payee-change")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await expect(page.getByTestId("pay-payee-change")).toBeVisible();
+  await expect(page.getByTestId("page-pay").getByRole("heading", { level: 1 })).toBeFocused();
 });
 
 test("PAY-6 a payment link that arrives while Pay is open drops the contact picked", async ({ page }) => {
@@ -238,7 +240,7 @@ test("PAY-6 a payment link that arrives while Pay is open drops the contact pick
   await expect(page.getByTestId("pay-payee-change")).toBeVisible();
   await page.evaluate(() =>
     window.__dwFixture!.deliverLinks([
-      { kind: "pay", uri: { address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null }, username: null },
+      { kind: "pay", uri: { address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null, memo: null }, username: null },
     ]),
   );
   await page.getByTestId("pay-contacts").click();

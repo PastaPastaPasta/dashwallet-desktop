@@ -22,7 +22,7 @@ use super::withdrawal_records::{
     CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
-    WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
+    WithdrawalProofFacts, WithdrawalQuote, WithdrawalReview, WithdrawalRules,
 };
 use super::{Masternodes, MasternodesError, display_hex, parse_pro_tx_hash};
 use crate::platform::WithdrawAmount;
@@ -56,6 +56,17 @@ impl Masternodes {
         .await
     }
 
+    pub async fn withdrawal_expected_duffs(&self, credits: u64) -> Result<u64, MasternodesError> {
+        self.op(move |session| async move {
+            let sdk = session.manager()?.sdk_arc();
+            Ok(crate::platform::withdrawal::expected_duffs(
+                credits,
+                sdk.version(),
+            )?)
+        })
+        .await
+    }
+
     /// Withdraws `amount` of the evonode identity's credits, signed by the
     /// wallet's `key` under a `MasternodeWithdraw` grant (P3, P12): an owner
     /// key takes no `destination` (Drive pays the payout address); a payout
@@ -66,7 +77,7 @@ impl Masternodes {
         &self,
         wallet: WalletId,
         pro_tx_hash: String,
-        key: WithdrawalKeyChoice,
+        review: WithdrawalReview,
         amount: WithdrawAmount,
         destination: Option<String>,
         grant: String,
@@ -76,7 +87,7 @@ impl Masternodes {
             s.require_wallet(&wallet)?;
             let call = WithdrawCall {
                 pro_tx_hash,
-                key,
+                review,
                 amount,
                 destination,
             };
@@ -100,7 +111,7 @@ impl Masternodes {
         wallet: WalletId,
         pro_tx_hash: String,
         id: String,
-        key: WithdrawalKeyChoice,
+        review: WithdrawalReview,
         amount: WithdrawAmount,
         destination: Option<String>,
         grant: String,
@@ -115,7 +126,7 @@ impl Masternodes {
             }
             let call = WithdrawCall {
                 pro_tx_hash,
-                key,
+                review,
                 amount,
                 destination,
             };
@@ -207,7 +218,7 @@ fn behind(quote: &Quote) -> bool {
         })
 }
 
-fn held_of(k: &KeyView) -> HeldWithdrawalKey {
+pub(super) fn held_of(k: &KeyView) -> HeldWithdrawalKey {
     let (kind, source) = match &k.key {
         WithdrawalKey::KeychainOwner { index } => (
             WithdrawalKeyChoice::Owner,

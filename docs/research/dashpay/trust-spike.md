@@ -1,6 +1,6 @@
 # E0-10a trust spike: can dash-spv anchor Platform proofs?
 
-Status: research (DASHPAY §2.2 gate). Measured 2026-10-09 → 2026-10-10 on agentbox, read-only on testnet and mainnet.
+Status: research (DASHPAY §2.2 gate). Measured 2026-10-09 → 2026-10-10 on agentbox, read-only on testnet and mainnet. Re-run at the desktop's pin on 2026-12-12 for strict mode: §9.
 Probe code: `tools/trust-spike/` (README there). Raw data: `/work/scratch/e0-10a/run1/` (agentbox, not tracked).
 `trust-spike-data/` beside this file holds `summary.json` (`tools/trust-spike/analysis/summary.py` over run1) and
 the quorum base-block heights.
@@ -403,3 +403,58 @@ measured that pins down its requirements:
   fresh `dev` install on testnet also had 1569072 `Skipped(MissedList(1569064))` at its 0.25 h tick.
 - Mainnet quorum heights come from the public Insight API, because the mainnet oracle has not reached the tip.
 - `verified_rate` reports dash-spv's own status field.
+
+---
+
+## 9. Re-run at the desktop's pin: strict mode (2026-12-12)
+
+The owner ruled that the wallet always verifies Platform proofs with quorum keys its own SPV verified, with no trusted
+fallback. Before making that the default (E0-10b §2), the gate metrics were measured again at the pin the desktop
+links: platform `5c86e7d5`, rust-dashcore `6d86b334`. That rust-dashcore revision contains #1200 (`c9b3c0ec`, coinbase
+anchoring of every masternode-list diff, fixing #1117) and #1150 (`d0c936f7`, the work-block list of a quorum a tip
+update adds, §6 item 3). platform-wallet's `get_quorum_public_key_with_status` reports the status (§6 item 4).
+Production engines are built with the validator: `MasternodeListEngine::new_without_validation` needs `test-utils`,
+which only dev-dependencies enable.
+
+**Method.** `tools/trust-spike/strict/trust_probe.rs` runs platform-wallet's `SpvRuntime` as a session does
+(masternode sync on, anchored at the latest checkpoint like a wallet created now, filters on, no wallet), and every
+30 s (15 s for restarts) makes three proved reads: the current epoch, the DPNS contract and the DashPay contract, each
+from a random evonode. For every quorum key a proof asks for it logs SPV's answer and status and the trusted service's
+key, and **serves the key only when SPV holds it `Verified`**, so a read succeeds only on SPV-verified keys. Read-only,
+public peers and DAPI. Four clients ran at once from one host (the long runs and the restart series), which slows
+first syncs (§4.4).
+
+| Run | Length | Masternode sync | First verified key | First verified read | Live tuples, `Verified` on first ask | Reads after sync | Misses / mismatches |
+|---|---|---|---|---|---|---|---|
+| testnet, fresh install | 6.0 h | 30 s | 34 s | 34 s | 101/101 (16 quorums) | 2 127/2 127 | 0 / 0 |
+| mainnet, fresh install | 6.0 h | 10 s | 8 s | 8 s | 86/87 (3 quorums) | 2 100/2 100 | 1 stale-node tuple (below) / 0 |
+| testnet, fresh install, then 2 restarts (15 min each) | 3 × 15 min | 35 s; 10 s; 10 s | 38 s; 0.7 s; 0.4 s | 38 s; 1.1 s; 0.8 s | 100 % each | 168, 174, 171, all verified | 0 / 0 |
+| mainnet, fresh install, then 2 restarts (15 min each) | 3 × 15 min | 15 s; 10 s; 5 s | 23 s; 0.8 s; 0.7 s | 24 s; 1.3 s; 1.3 s | 100 % each | 168, 171, 171, all verified | 0 / 0 |
+| restart after the 6 h run (testnet; mainnet) | 10 min each | 10 s; 5 s | 0.3 s; 0.7 s | 0.5 s; 1.2 s | 100 % | 114; 114 | 0 / 0 |
+| restart after 5 h offline (testnet; mainnet) | 10 min each | 10 s; 5 s | 0.3 s; 0.7 s | 0.5 s; 1.5 s | 100 % | 117; 114 | 0 / 0 |
+
+Times are from the process start; the sync column is read every 5 s. Alone, a fresh testnet client reached
+masternode sync after 20 s and its first verified read after 21 s.
+
+**The first quorum after the start (§4.2) is closed.** Testnet's Platform type rotates every 24 blocks; the run cited
+16 quorums. The one whose work block (base − 8) predates the start (base 1 608 600, start tip 1 608 597) was first
+cited after 2.9 h and was `Verified` on first ask, as was the next one (base 1 608 624). No live proof on either
+network cited a quorum SPV held unverified.
+
+**A stale evonode, as in §2.** Mainnet once cited a quorum at core height 2 578 928 while SPV's tip was 2 587 362
+(8 434 blocks behind). Neither SPV nor the trusted service holds it. The probe refused it as `InvalidQuorum`, the
+SDK asked another node, and the read succeeded. The engine does the same: after masternode sync, a quorum SPV's
+synced lists do not hold at a height they reach refuses at once as the node's fault (E0-10b §3).
+
+**The engine itself.** dwcli at the strict default, restoring a testnet wallet with an identity, a username and contacts
+on a fresh data root: the session answered 22 s after start (the bring-up ran before SPV, its reads refused at once,
+and its restore budget ran out), DashPay showed "starting" until masternode sync, and 31 s later the bring-up's rerun
+had the identity (`unverified: false`), its contacts and profile. On the same data root a restart served its first
+verified key 0.2 s after the bring-up and was `ready` 1.5 s after start; 111 quorum keys were served, all verified,
+none refused.
+
+**Verdict.** Strict mode works at the pin: verified Platform reads within about half a minute of a fresh install and
+about a second after a restart, every live proof verified on first ask, no misses beyond a stale node, and no
+mismatches. Sessions open in it (`TrustMode::Enforcing`, E0-10b).
+
+Raw logs are not tracked; `tools/trust-spike/strict/analyze.py` produced the figures.

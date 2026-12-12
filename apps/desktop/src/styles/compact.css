@@ -92,7 +92,7 @@
 /* The page is the containing block of what it positions: an absolute element with no positioned
    ancestor (a screen reader's label in an amount) is clipped by the page's own scroll instead of
    making the document taller than the screen, which let the top bar scroll out of sight. */
-[data-layout="compact"] .app-body > main {
+[data-layout="compact"] .app-page > main {
   position: relative;
   grid-area: 1 / 1;
 }
@@ -405,7 +405,7 @@
 }
 
 /* A page stacked on a tab has no tab bar under it: its end clears the home indicator. */
-[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > main .page-column {
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > .app-pages > .app-page > main .page-column {
   padding-bottom: calc(var(--dw-layout-section-gap) + var(--safe-bottom));
 }
 
@@ -421,7 +421,7 @@
   line-height: var(--dw-type-title1-line);
 }
 
-[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro-title {
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-page > main .top-intro-title {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -430,11 +430,11 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro:not(:has(.top-intro-actions)) {
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-page > main .top-intro:not(:has(.top-intro-actions)) {
   padding: 0;
 }
 
-[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-body > main .top-intro:has(.top-intro-actions) {
+[data-layout="compact"]:has(.compact-topbar[data-pushed]) .app-page > main .top-intro:has(.top-intro-actions) {
   padding-top: var(--dw-space-s);
 }
 
@@ -1059,26 +1059,26 @@
 }
 
 /* The page keeps its last lines clear of the pinned bar. */
-[data-layout="compact"] .app-body > main:has(.action-bar) > .page-column {
+[data-layout="compact"] .app-page > main:has(.action-bar) > .page-column {
   padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap)); /* one row of 50 pt buttons */
 }
 
-[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > main:has(.action-bar) > .page-column {
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > .app-pages > .app-page > main:has(.action-bar) > .page-column {
   padding-bottom: calc(50px + var(--dw-space-m) + max(var(--dw-space-m), var(--safe-bottom)) + var(--dw-layout-section-gap));
 }
 
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-[data-layout="compact"][data-nav="push"] .app-body > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="push"] .app-page > main:not(:has(.action-bar)) {
   animation: compact-push 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-body > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="pop"] .app-page > main:not(:has(.action-bar)) {
   animation: compact-pop 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="tab"] .app-body > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="tab"] .app-page > main:not(:has(.action-bar)) {
   animation: compact-fade 140ms ease-out;
 }
 
@@ -1096,12 +1096,12 @@
   }
 }
 
-[data-layout="compact"][dir="rtl"][data-nav] .app-body > main {
+[data-layout="compact"][dir="rtl"][data-nav] .app-page > main {
   animation-name: compact-fade;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"][data-nav] .app-body > main {
+  [data-layout="compact"][data-nav] .app-page > main {
     animation: none;
   }
 }
@@ -1131,7 +1131,7 @@
   box-shadow: none;
 }
 
-[data-layout="compact"] .app-body > main.page-pay > .page-column {
+[data-layout="compact"] .app-page > main.page-pay > .page-column {
   padding-bottom: 0;
 }
 

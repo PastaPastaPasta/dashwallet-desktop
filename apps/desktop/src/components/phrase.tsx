@@ -1,6 +1,5 @@
 // The recovery phrase on screen (IOS-003) and typed (IOS-007, U-02 D7, D18), with the BIP39
-// passphrase and the wallet choice of the flows that take one. The grid has no copy button; the
-// input is checked live and turns spell checking, autocorrect and autofill off.
+// passphrase and the wallet choice of the flows that take one.
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
@@ -112,6 +111,64 @@ function markedWords(text: string, unknown: ReadonlySet<number>) {
       part
     );
   });
+}
+
+/** Copies the phrase after a warning that clipboard managers keep what is copied. */
+export function PhraseCopy({ words }: { words: string[] }) {
+  const t = useT();
+  const warning = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [state, setState] = useState<"idle" | "confirm" | "writing" | "copied" | "failed">("idle");
+  const cancel = () => {
+    setState("idle");
+    trigger.current?.focus();
+  };
+  const copy = async () => {
+    setState("writing");
+    trigger.current?.focus();
+    try {
+      await navigator.clipboard.writeText(words.join(" "));
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <div
+      className="onboarding-actions"
+      onKeyDown={(event) => {
+        if (state !== "confirm" || event.key !== "Escape") return;
+        event.stopPropagation();
+        cancel();
+      }}
+    >
+      <DashButton
+        ref={trigger}
+        variant="tintedGray"
+        data-testid="phrase-copy"
+        aria-expanded={state === "confirm"}
+        aria-disabled={state === "writing"}
+        onClick={() => state !== "writing" && setState(state === "confirm" ? "idle" : "confirm")}
+      >
+        {t("components.phrase.copy")}
+      </DashButton>
+      {state === "confirm" && (
+        <>
+          <p className="sheet-warning" id={warning}>{t("components.phrase.copyWarning")}</p>
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" autoFocus aria-describedby={warning} onClick={cancel}>
+              {t("common.cancel")}
+            </DashButton>
+            <DashButton variant="filledBlue" data-testid="phrase-copy-confirm" aria-describedby={warning} onClick={copy}>
+              {t("components.phrase.copyAnyway")}
+            </DashButton>
+          </div>
+        </>
+      )}
+      {state === "copied" && <p className="form-ok" role="status">{t("components.phrase.copied")}</p>}
+      {state === "failed" && <p className="form-problem" role="alert">{t("components.copy.failed")}</p>}
+    </div>
+  );
 }
 
 /** A textarea for a recovery phrase with the engine's verdict, the word suggestions (click, or

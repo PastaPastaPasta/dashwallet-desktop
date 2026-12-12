@@ -13,6 +13,7 @@ import type { NodeNames } from "../governance/model";
 import { nodeNames } from "./model";
 
 const m = keys.masternodesAll;
+const withdrawalQuotes = ["mnPlatform", "quote"] as const;
 /** Platform reads while shown (§3.5). */
 export const PLATFORM_REFRESH_MS = 60_000;
 
@@ -28,6 +29,9 @@ export const mnKeys = {
   keychain: (walletId: string, role: MasternodeKeyRoleName, start: number, count: number) => [...m, "keychain", walletId, role, start, count] as const,
   operations: (walletId: string) => [...m, "operations", walletId] as const,
   credits: (hash: string) => ["mnPlatform", hash, "credits"] as const,
+  withdrawalQuotes,
+  quote: (walletId: string, hash: string) => [...withdrawalQuotes, walletId, hash] as const,
+  withdrawals: (hash: string) => [...m, "withdrawals", hash] as const,
   sharedCapability: (walletId: string) => [...m, "sharedCapability", walletId] as const,
   sharedSessions: (walletId: string) => [...m, "sharedSessions", walletId] as const,
   sharedUnreadable: (walletId: string) => [...m, "sharedUnreadable", walletId] as const,

@@ -1243,6 +1243,15 @@ impl Lease {
         view_of(&inner, &self.id, now)
     }
 
+    pub(crate) fn can_sign(&self) -> bool {
+        self.table.with_j(|inner, _| {
+            inner
+                .leases
+                .get(&self.id)
+                .is_some_and(|entry| entry.state.signs())
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn state(&self) -> Option<LeaseState> {
         self.table

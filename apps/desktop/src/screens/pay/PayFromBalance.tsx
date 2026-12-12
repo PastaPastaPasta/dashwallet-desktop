@@ -5,16 +5,17 @@
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
-import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
+import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
-import { navigate, useUi } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
 import { useT } from "../../i18n";
+import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
@@ -301,6 +302,9 @@ export function BalancePaySheet({
   const state = step === "lost" ? "pending" : outcome?.state;
   const text = state ? outcomeText(state, name) : null;
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
+  // A Shielded payment refused because one from before a restart may still go through: the user
+  // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
+  const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
   return (
     <>
       <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" closable={!flow.running && !retrying} onClose={close}>
@@ -354,7 +358,7 @@ export function BalancePaySheet({
                   <div className="transfer-outcome-details">
                     <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
                       close();
-                      navigate("activity");
+                      openActivity();
                     }}>
                       {t("pay.result.show")}
                     </DashButton>
@@ -365,7 +369,7 @@ export function BalancePaySheet({
                 {state === "pending" && (
                   <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
                     close();
-                    navigate("activity");
+                    openActivity();
                   }}>
                     {t("pay.result.show")}
                   </DashButton>
@@ -397,10 +401,16 @@ export function BalancePaySheet({
                 {fromErrorText(flow.error, quote?.credits ?? null, credit)}
               </p>
               <p className="sheet-text">{t("pay.contact.nothingPaid")}</p>
+              {unrecorded && <p className="sheet-text" data-testid="pay-balance-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
               <div className="sheet-actions">
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-close" onClick={() => onClose(false)}>
+                <DashButton variant={unrecorded ? "tintedGray" : "filledBlue"} size="large" data-testid="pay-balance-close" onClick={() => onClose(false)}>
                   {t("pay.result.close")}
                 </DashButton>
+                {unrecorded && (
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                    {SHIELDED_COPY.unrecorded.go.send}
+                  </DashButton>
+                )}
               </div>
             </>
           )}

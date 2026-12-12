@@ -29,6 +29,8 @@
 pub mod autostart;
 pub mod capture;
 mod desktop_entry;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod device;
 mod frame;
 pub mod instance;
 pub mod logs;

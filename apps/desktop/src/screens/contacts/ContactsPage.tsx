@@ -44,6 +44,7 @@ import { headerModel } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
 import { SelectMenu } from "../../components/SelectMenu";
+import { currentPage } from "../../app/currentPage";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
 const openAdd = (addContact: AddContactIntent) => ui.set({ addContact, contact: null, contactPrefill: null });
@@ -233,7 +234,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const select = (contact: string) => ui.set({ contact, addContact: null, contactPrefill: null });
   const toast = useActionToast(walletId);
   const requests = groups.find((g) => g.section === "requests")?.contacts ?? [];
-  const pageHeading = () => document.querySelector<HTMLElement>(".app-body > main h1");
+  const pageHeading = () => currentPage()?.querySelector<HTMLElement>("h1") ?? null;
   const arm = useRefocus(
     (contact) => requests.some((c) => c.contact === contact),
     (i) => document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row')[i] ?? pageHeading(),

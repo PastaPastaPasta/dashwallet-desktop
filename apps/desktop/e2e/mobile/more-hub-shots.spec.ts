@@ -106,7 +106,7 @@ for (const theme of THEMES) {
       await settle(page);
       if (shot.scroll) {
         await page.evaluate(() => {
-          for (const m of document.querySelectorAll<HTMLElement>(".app-body > main")) m.scrollTo({ top: m.scrollHeight, behavior: "auto" });
+          for (const m of document.querySelectorAll<HTMLElement>(".app-page > main")) m.scrollTo({ top: m.scrollHeight, behavior: "auto" });
         });
         await settle(page);
       }

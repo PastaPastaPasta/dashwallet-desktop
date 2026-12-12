@@ -281,7 +281,6 @@ test("Welcome entry (D2): an invitation opened before the wallet opens its claim
   const errors = await open(page, "no-wallet-invitation");
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-open").click();
   await expect(claim(page)).toHaveAttribute("data-entry", "welcome");

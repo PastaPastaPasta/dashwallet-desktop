@@ -177,6 +177,26 @@ for (const theme of THEMES) {
     // Unified My gift cards tab shows the CTX order cleanly.
     await openMyCards(page);
     await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
+    await page.getByTestId("gift-tab-shop").click();
+    const pinned = page.getByTestId("gift-pinned-grid");
+    await expect(pinned.getByTestId("gift-merchant-fixture groceries")).toBeVisible();
+    const coffee = page.getByRole("button", { name: "Favorite Fixture Coffee" });
+    await coffee.click();
+    await expect(page.getByTestId("gift-purchase-pane")).toHaveCount(0);
+    await expect(pinned.locator("li")).toHaveCount(1);
+    await expect(pinned.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-fixture coffee")).toHaveCount(1);
+    await page.getByTestId("sidebar-home").click();
+    await page.getByTestId("sidebar-explore").click();
+    await expect(coffee).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("gift-search").fill("groceries");
+    await expect(pinned).toHaveCount(0);
+    await expect(coffee).toHaveCount(0);
+    await page.getByTestId("gift-search").clear();
+    await coffee.press("Space");
+    await expect(coffee).toBeFocused();
+    await expect(coffee).toHaveAttribute("aria-pressed", "false");
+    await expect(pinned.getByTestId("gift-merchant-fixture groceries")).toBeVisible();
   });
 }
 
@@ -444,10 +464,11 @@ for (const network of ["testnet", "regtest"]) {
     await page.getByTestId("sidebar-settings").click();
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
-    // PiggyCards works on mainnet only: Stores lists no gift cards and offers no My gift cards.
+    // PiggyCards works on mainnet only: Stores lists its gift cards nowhere else. Testnet has CardsRelay's
+    // test cards on by default, so My gift cards shows there; regtest has none.
     await toStores(page);
     await expect(page.getByTestId("explore-merchants")).toBeVisible();
-    await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
+    await expect(page.getByTestId("explore-my-cards")).toHaveCount(network === "testnet" ? 1 : 0);
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("sidebar-settings").click();
     await piggyToggle(page).uncheck();

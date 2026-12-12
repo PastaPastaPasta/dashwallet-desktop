@@ -9,15 +9,15 @@ describe("the send matrix", () => {
     const table = Object.fromEntries(SOURCES.flatMap((s) => DESTS.map((d) => [`${s}→${d}`, pairRoute(s, d)])));
     expect(table).toEqual({
       "core→core": { kind: "direct" },
-      "core→shielded": { kind: "moveFirst", via: "shielded", move: "coreToShielded" },
+      "core→shielded": { kind: "coreToShielded" },
       "core→platform": { kind: "moveFirst", via: "platform", move: "coreToPlatform" },
       "mixed→core": { kind: "direct" },
       "mixed→shielded": { kind: "moveFirst", via: "shielded", move: "mixedToShielded" },
       "mixed→platform": { kind: "mixedToPlatform" },
-      "shielded→core": { kind: "twoStep", direct: true },
+      "shielded→core": { kind: "twoStep" },
       "shielded→shielded": { kind: "direct" },
       "shielded→platform": { kind: "moveFirst", via: "platform", move: "shieldedToPlatform" },
-      "platform→core": { kind: "twoStep", direct: false },
+      "platform→core": { kind: "twoStep" },
       "platform→shielded": { kind: "moveFirst", via: "shielded", move: "platformToShielded" },
       "platform→platform": { kind: "direct" },
     });
@@ -29,7 +29,7 @@ describe("the send matrix", () => {
         const route = pairRoute(s, d);
         const move = nextMove(route);
         const note = pairNote(route, "X");
-        if (route.kind === "direct" || route.kind === "twoStep") {
+        if (route.kind === "direct" || route.kind === "twoStep" || route.kind === "coreToShielded") {
           expect([move, note]).toEqual([null, null]);
         } else {
           expect(move).not.toBeNull();

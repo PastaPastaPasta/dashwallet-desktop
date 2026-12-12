@@ -37,6 +37,7 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 
 /// The wallet's shield locks as a [`LockKind`].
 pub(crate) struct ShieldLocks<'a, L> {
+    deposits_only: bool,
     session: &'a NetworkSession,
     wallet: WalletId,
     lib: &'a L,
@@ -45,10 +46,16 @@ pub(crate) struct ShieldLocks<'a, L> {
 impl<'a, L: ShieldedLib> ShieldLocks<'a, L> {
     pub(crate) fn new(session: &'a NetworkSession, wallet: WalletId, lib: &'a L) -> Self {
         Self {
+            deposits_only: false,
             session,
             wallet,
             lib,
         }
+    }
+
+    pub(crate) fn deposits_only(mut self) -> Self {
+        self.deposits_only = true;
+        self
     }
 }
 
@@ -62,7 +69,26 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
     }
 
     async fn locks(&self) -> Vec<KindLock> {
-        self.lib.shield_lock_rows().await
+        let mut rows = self.lib.shield_lock_rows().await;
+        let Some(payments) = self.session.leases.shield_payment_txids(self.wallet) else {
+            return Vec::new();
+        };
+        let remaining = if self.deposits_only || payments.is_empty() {
+            HashSet::new()
+        } else {
+            self.marks(Mark::Remaining).await
+        };
+        let own = self.lib.own_locks();
+        rows.retain(|row| {
+            if payments.contains(&row.info.outpoint.txid) {
+                return remaining.contains(&row.info.outpoint);
+            }
+            !self.deposits_only
+                || own
+                    .as_ref()
+                    .is_some_and(|signed| locks::origin(row, signed) == LockOrigin::ThisDevice)
+        });
+        rows
     }
 
     /// The shield funding steps' signed locks (`shield/<k>/funding`).
@@ -212,7 +238,15 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
         outpoint: OutPoint,
         signer: &LockKeySigner<'_>,
     ) -> Result<ApplyReply, PlatformError> {
-        let applied = self.lib.apply(outpoint, signer).await;
+        if self
+            .session
+            .leases
+            .shield_payment_step(self.wallet, outpoint.txid)?
+            .is_some()
+        {
+            return Err(PlatformError::GrantInvalid);
+        }
+        let applied = self.lib.apply(outpoint, None, signer).await;
         (self.session.hub.pump).mark_platform(self.wallet, [PlatformChange::Shielded]);
         let taken = matches!(applied, Ok(Applied::Taken));
         let (session, wallet, kind) = (self.session, self.wallet, LockKindId::Shielded);

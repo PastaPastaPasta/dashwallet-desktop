@@ -468,7 +468,7 @@ export function authRefusal(e: AppError): AuthRefusal {
   }
   if (e.code === "app.pin_wait") return { kind: "wrongPassphrase", text: "", waitSecs: retryAfterSecs(e) };
   if (e.code === "app.pin_required" || e.code === "app.pin_biometric_changed" || e.code === "app.pin_biometric_unavailable") return { kind: "wrongPassphrase", text: "", waitSecs: 0 };
-  if (e.code === "vault.credential_required") return { kind: "needsPassphrase" };
+  if (e.code === "vault.credential_required" || e.code === "vault.quick_unlock_limit_exceeded") return { kind: "needsPassphrase" };
   // The phone's prompt was cancelled or failed (docs/design/MOBILE-UNLOCK.md): nothing was
   // authorized, and the same button asks again; no attempt is counted. A lost key, or a wallet the
   // phone does not protect, cannot be retried that way.

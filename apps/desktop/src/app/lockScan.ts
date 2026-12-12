@@ -27,12 +27,12 @@ export async function paymentOf(b: Pick<Backend, "routeLink" | "classifyAddress"
         const route = await b.routeLink(network, code);
         if (route.kind === "pay") {
           const { uri, username } = route;
-          return { kind: "pay", prefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username } };
+          return { kind: "pay", prefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username, memo: uri.memo } };
         }
         if (route.kind === "paymentRequest") return { kind: "request", request: route.request };
       } else if (!ANY_LINK.test(code)) {
         const kind = (await b.classifyAddress(network, code)).kind;
-        if (kind === "core" || kind === "platform") return { kind: "pay", prefill: { address: code, amount: null, label: null, message: null, username: null } };
+        if (kind === "core" || kind === "platform") return { kind: "pay", prefill: { address: code, amount: null, label: null, message: null, username: null, memo: null } };
       }
     } catch {
       // Not readable as a payment: the next code, else "not a payment request".

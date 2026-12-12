@@ -110,9 +110,9 @@ export const BUY_OPTIONS: readonly BuyOption[] = [
 ];
 
 /** A gift card seller as the directory names it (`CTX`, `PiggyCards`), as Gift cards knows it. */
-export function sellerId(provider: string): "ctx" | "piggy" | "bitrefill" | null {
+export function sellerId(provider: string): "ctx" | "piggy" | "bitrefill" | "cardsrelay" | null {
   const p = provider.toLowerCase();
-  return p === "ctx" ? "ctx" : p === "piggycards" ? "piggy" : p === "bitrefill" ? "bitrefill" : null;
+  return p === "ctx" ? "ctx" : p === "piggycards" ? "piggy" : p === "bitrefill" ? "bitrefill" : p === "cardsrelay" ? "cardsrelay" : null;
 }
 
 /** A provider merchant's offers as seller rows: CTX's best, PiggyCards' and Bitrefill's (which
@@ -127,5 +127,11 @@ export function liveSellers(m: UnifiedMerchant): ProviderOffer[] {
     });
   if (m.piggy) out.push({ provider: "PiggyCards", discountBps: m.piggy.summary?.discountBps ?? 0, denominations: m.piggy.summary?.hasRange ? "min-max" : m.piggy.summary ? "fixed" : "" });
   if (m.bitrefill) out.push({ provider: "Bitrefill", discountBps: 0, denominations: "" });
+  if (m.cardsrelayOffers.length > 0)
+    out.push({
+      provider: "CardsRelay",
+      discountBps: Math.max(...m.cardsrelayOffers.map((o) => o.discountBps)),
+      denominations: m.cardsrelayOffers.some((o) => o.min !== null && o.max !== null) ? "min-max" : "fixed",
+    });
   return out;
 }

@@ -1,10 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, CurrencyRate, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
+import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CardsRelayMerchant, CardsRelayOrder, CardsRelayOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, CurrencyRate, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { formatMinor, minorToDuffs, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
-export type ProviderId = "ctx" | "piggy" | "bitrefill";
+export type ProviderId = "ctx" | "piggy" | "bitrefill" | "cardsrelay";
+
+/** The networks CardsRelay serves: its production server on mainnet, its staging server on testnet. */
+export const CARDSRELAY_NETWORKS: readonly string[] = ["mainnet", "testnet"];
 
 export interface CountryOption {
   code: string;
@@ -61,6 +64,7 @@ export interface UnifiedMerchant {
     summary: GiftBrandSummary | null;
   } | null;
   bitrefill: BitrefillMerchant | null;
+  cardsrelayOffers: CardsRelayMerchant[];
 }
 
 export interface MerchantAmountOptions {
@@ -103,6 +107,14 @@ export type ProviderOffer =
       instantDelivery: boolean;
       signedIn: boolean;
       accountSignedIn: boolean;
+    }
+  | {
+      provider: "cardsrelay";
+      merchantId: string;
+      discountBps: number;
+      paymentCents: number;
+      instantDelivery: boolean;
+      signedIn: boolean;
     };
 
 export interface UnifiedOrder {
@@ -117,7 +129,7 @@ export interface UnifiedOrder {
   createdAt: number;
   hasTxid: boolean;
   paymentUnknown: boolean;
-  statusHint: "awaitingPayment" | "paymentSubmitted" | "processing" | "complete" | "cancelled" | "unknown" | null;
+  statusHint: "awaitingPayment" | "paymentSubmitted" | "processing" | "complete" | "cancelled" | "refunding" | "refunded" | "unknown" | null;
 }
 
 const MANUAL_ALIASES: Record<string, string> = {
@@ -250,6 +262,7 @@ export function mergeMerchants(
   piggyBrands: readonly GiftBrand[],
   piggySummaries: readonly GiftBrandSummary[],
   bitrefillMerchants: readonly BitrefillMerchant[] = [],
+  cardsrelayMerchants: readonly CardsRelayMerchant[] = [],
 ): UnifiedMerchant[] {
   const summaryByBrand = new Map<string, GiftBrandSummary>();
   for (const s of piggySummaries) {
@@ -281,6 +294,7 @@ export function mergeMerchants(
         ctxOffers: [m],
         piggy: null,
         bitrefill: null,
+        cardsrelayOffers: [],
       });
       continue;
     }
@@ -324,6 +338,7 @@ export function mergeMerchants(
         ctxOffers: [],
         piggy: { brand, summary },
         bitrefill: null,
+        cardsrelayOffers: [],
       });
     }
   }
@@ -355,6 +370,7 @@ export function mergeMerchants(
         ctxOffers: [],
         piggy: null,
         bitrefill: br,
+        cardsrelayOffers: [],
       });
     } else {
       const rowKey = `${key}#bitrefill:${br.id}`;
@@ -371,6 +387,40 @@ export function mergeMerchants(
         ctxOffers: [],
         piggy: null,
         bitrefill: br,
+        cardsrelayOffers: [],
+      });
+    }
+  }
+
+  for (const cr of cardsrelayMerchants) {
+    const cleaned = cleanMerchantName(cr.name);
+    const key = merchantMatchKey(cleaned);
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (existing && existing.currency === "USD") {
+      if (existing.cardsrelayOffers.length === 0 && (existing.ctxOffers.length > 0 || existing.piggy || existing.bitrefill)) {
+        existing.minCents = null;
+        existing.maxCents = null;
+      }
+      existing.cardsrelayOffers.push(cr);
+      existing.bestDiscountBps = Math.max(existing.bestDiscountBps, cr.discountBps);
+      existing.hasFixed = existing.hasFixed || !cr.range;
+      existing.hasRange = existing.hasRange || cr.range;
+    } else if (!existing) {
+      byKey.set(key, {
+        key,
+        name: cleaned,
+        currency: "USD",
+        bestDiscountBps: cr.discountBps,
+        minCents: null,
+        maxCents: null,
+        hasFixed: !cr.range,
+        hasRange: cr.range,
+        ctx: null,
+        ctxOffers: [],
+        piggy: null,
+        bitrefill: null,
+        cardsrelayOffers: [cr],
       });
     }
   }
@@ -389,6 +439,7 @@ export function resolveAmountOptions(
   ctxOffers: CtxOffers,
   piggyProducts: readonly GiftCardProduct[] | null,
   bitrefill: BitrefillMerchantDetails | null = null,
+  cardsrelay: readonly CardsRelayMerchant[] = [],
 ): MerchantAmountOptions {
   const fixedSet = new Set<number>();
   let rangeMin: number | null = null;
@@ -397,7 +448,7 @@ export function resolveAmountOptions(
   let anyWholeRange = false;
   let bestDiscountBps = 0;
 
-  for (const ctx of ctxList(ctxOffers)) {
+  for (const ctx of [...ctxList(ctxOffers), ...cardsrelay]) {
     bestDiscountBps = Math.max(bestDiscountBps, ctx.discountBps);
     for (const v of ctx.values) fixedSet.add(v);
     if (ctx.min !== null && ctx.max !== null) {
@@ -456,7 +507,19 @@ function formatPackageValueFromCents(cents: number): string {
 function providerRank(p: ProviderId): number {
   if (p === "ctx") return 0;
   if (p === "piggy") return 1;
-  return 2;
+  if (p === "bitrefill") return 2;
+  return 3;
+}
+
+/** Whether `listing` sells `cents`: one of its fixed values, or inside its range. */
+function listingSells(listing: CtxMerchant | CardsRelayMerchant, cents: number): boolean {
+  return listing.values.includes(cents) || (
+    listing.min !== null &&
+    listing.max !== null &&
+    cents >= listing.min &&
+    cents <= listing.max &&
+    (!listing.wholeDollarsOnly || cents % 100 === 0)
+  );
 }
 
 export function pickOffersForAmount(
@@ -464,8 +527,9 @@ export function pickOffersForAmount(
   ctxOffers: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
-  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean },
+  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean; cardsrelay?: boolean },
   bitrefill: BitrefillMerchantDetails | null = null,
+  cardsrelay: readonly CardsRelayMerchant[] = [],
 ): ProviderOffer[] {
   const offers: ProviderOffer[] = [];
 
@@ -544,10 +608,24 @@ export function pickOffersForAmount(
     }
   }
 
+  const relayed = cardsrelay
+    .filter((listing) => listingSells(listing, cents))
+    .sort((a, b) => b.discountBps - a.discountBps)[0];
+  if (relayed) {
+    offers.push({
+      provider: "cardsrelay",
+      merchantId: relayed.id,
+      discountBps: relayed.discountBps,
+      paymentCents: discountedCents(cents, relayed.discountBps),
+      instantDelivery: !relayed.delayed,
+      signedIn: Boolean(signedIn.cardsrelay),
+    });
+  }
+
+  // A known saving first, then an unknown one, then a card sold above face value.
+  const tier = (o: ProviderOffer) => (o.discountBps === null ? 1 : o.discountBps < 0 ? 2 : 0);
   offers.sort((a, b) => {
-    const aKnown = a.discountBps !== null;
-    const bKnown = b.discountBps !== null;
-    if (aKnown !== bKnown) return aKnown ? -1 : 1;
+    if (tier(a) !== tier(b)) return tier(a) - tier(b);
     if (a.discountBps !== null && b.discountBps !== null && b.discountBps !== a.discountBps) {
       return b.discountBps - a.discountBps;
     }
@@ -613,6 +691,7 @@ export function providerCatalogs(
   ctxOffers: CtxOffers,
   piggyProducts: readonly GiftCardProduct[] | null,
   bitrefill: BitrefillMerchantDetails | null,
+  cardsrelay: readonly CardsRelayMerchant[] = [],
 ): ProviderCatalog[] {
   const out: ProviderCatalog[] = [];
   const ctx = ctxList(ctxOffers);
@@ -630,8 +709,11 @@ export function providerCatalogs(
       : [];
     out.push(catalogOf("bitrefill", [...packages, ...range]));
   }
+  const relayed = cardsrelay.filter((l) => l.values.length > 0 || (l.min !== null && l.max !== null));
+  if (relayed.length > 0) out.push(catalogOf("cardsrelay", relayed));
+  const tier = (c: ProviderCatalog) => (c.discountBps === null ? 1 : c.discountBps < 0 ? 2 : 0);
   return out.sort((a, b) => {
-    if ((a.discountBps === null) !== (b.discountBps === null)) return a.discountBps === null ? 1 : -1;
+    if (tier(a) !== tier(b)) return tier(a) - tier(b);
     if (a.discountBps !== null && b.discountBps !== null && a.discountBps !== b.discountBps) return b.discountBps - a.discountBps;
     return providerRank(a.provider) - providerRank(b.provider);
   });
@@ -859,8 +941,9 @@ export function computeDiscountBreakdown(
   ctx: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
-  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean },
+  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean; cardsrelay?: boolean },
   bitrefill: BitrefillMerchantDetails | null = null,
+  cardsrelay: readonly CardsRelayMerchant[] = [],
 ): DiscountBreakdown {
   const fixedIndex = new Map<number, number>();
   const recordFixed = (cents: number, bps: number) => {
@@ -871,7 +954,7 @@ export function computeDiscountBreakdown(
   const wholeRanges: RangeBand[] = [];
   let rangeMaxOpt: number | null = null;
 
-  for (const m of ctxList(ctx)) {
+  for (const m of [...ctxList(ctx), ...cardsrelay]) {
     for (const v of m.values) recordFixed(v, m.discountBps);
     if (m.min !== null && m.max !== null) {
       const band = { min: m.min, max: m.max, bps: m.discountBps };
@@ -947,6 +1030,11 @@ export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
   return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null, barcode: null, extras: [], invoiceProblem: null };
 }
 
+/** A listed CardsRelay order shown until its first read returns; Pay and Delete wait for that read. */
+export function cardsrelayPlaceholder(order: CardsRelayOrder): CardsRelayOrderDetails {
+  return { order, invoiceVerifiable: false, finished: false, cards: [], refund: null, partialRefund: null };
+}
+
 /** A listed Bitrefill order shown until its first read returns; Pay and Delete wait for that read. */
 export function bitrefillPlaceholder(order: BitrefillOrder): BitrefillOrderDetails {
   return { order, invoiceVerifiable: false, finished: false, cards: [] };
@@ -1005,32 +1093,51 @@ export function quotedShortfall(error: unknown): Shortfall | null {
   return shortfall(data.needed, data.available, true);
 }
 
-const QUERY_ROOT: Record<ProviderId, string> = {
+export const QUERY_ROOT: Record<ProviderId, string> = {
   piggy: "giftCards",
   ctx: "ctxGiftCards",
   bitrefill: "bitrefillGiftCards",
+  cardsrelay: "cardsrelayGiftCards",
 };
 
 /** Drops the cached order details, codes and PINs included, of each provider the wallet is signed out of; true when the open order is one of theirs. */
 export function forgetSignedOutOrders(
   client: QueryClient,
   walletId: string,
-  signedIn: { piggy: boolean; ctx: boolean; bitrefill?: boolean },
+  signedIn: { piggy: boolean; ctx: boolean; bitrefill?: boolean; cardsrelay?: boolean },
   openProvider: ProviderId | null,
 ): boolean {
   for (const provider of ["piggy", "ctx"] as const) {
     if (!signedIn[provider]) client.removeQueries({ queryKey: [QUERY_ROOT[provider], walletId, "detail"] });
   }
-  if (signedIn.bitrefill === false) {
-    client.removeQueries({ queryKey: [QUERY_ROOT.bitrefill, walletId, "detail"] });
+  for (const provider of ["bitrefill", "cardsrelay"] as const) {
+    if (signedIn[provider] === false) client.removeQueries({ queryKey: [QUERY_ROOT[provider], walletId, "detail"] });
   }
   return openProvider !== null && signedIn[openProvider] === false;
+}
+
+export function cardsrelayStatusHint(o: CardsRelayOrder): UnifiedOrder["statusHint"] {
+  switch (o.status) {
+    case "unpaid":
+      return o.txid !== null ? "paymentSubmitted" : o.paymentUnknown ? "unknown" : "awaitingPayment";
+    case "paid":
+      return "processing";
+    case "fulfilled":
+      return "complete";
+    case "rejected":
+      if (o.reason === "refunded") return "refunded";
+      if (o.reason === "refundPending") return "refunding";
+      return o.reason === "underpaid" || o.txid !== null ? "paymentSubmitted" : "cancelled";
+    default:
+      return "unknown";
+  }
 }
 
 export function combineOrders(
   piggyOrders: readonly GiftOrder[],
   ctxOrders: readonly CtxOrder[],
   bitrefillOrders: readonly BitrefillOrder[] = [],
+  cardsrelayOrders: readonly CardsRelayOrder[] = [],
 ): UnifiedOrder[] {
   const out: UnifiedOrder[] = [];
   for (const o of piggyOrders) {
@@ -1107,6 +1214,22 @@ export function combineOrders(
       hasTxid: o.txid !== null,
       paymentUnknown: o.paymentUnknown,
       statusHint,
+    });
+  }
+  for (const o of cardsrelayOrders) {
+    out.push({
+      key: `cardsrelay:${o.id}`,
+      provider: "cardsrelay",
+      id: o.id,
+      merchantName: cleanOrderMerchantName(o.merchantName || o.id),
+      currency: "USD",
+      cents: o.cents,
+      paymentCents: o.paymentCents,
+      expiresAt: o.expiresAt,
+      createdAt: o.createdAt,
+      hasTxid: o.txid !== null,
+      paymentUnknown: o.paymentUnknown,
+      statusHint: cardsrelayStatusHint(o),
     });
   }
   out.sort((a, b) => b.createdAt - a.createdAt);

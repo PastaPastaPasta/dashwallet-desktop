@@ -12,7 +12,7 @@ import type { NetworkInfo, ProTxOperation, SharedImport, SharedSession, Unreadab
 import { useBackend, useSyncStatus } from "../../api/queries";
 import { runWithSharedGrant } from "../../masternodes/sharedGrant";
 import { saveText } from "../../app/files";
-import { navigate } from "../../app/ui";
+import { openActivity } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -486,7 +486,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
         {ownFirst && (
           <div className="mg-notice mg-notice-info" role="alert" data-testid={`${testId}-own-first`}>
             <span>{t(`${P}.abandon.ownFirst`)}</span>
-            <DashButton variant="tintedGray" size="small" data-testid={`${testId}-open-activity`} onClick={() => navigate("activity")}>
+            <DashButton variant="tintedGray" size="small" data-testid={`${testId}-open-activity`} onClick={() => openActivity()}>
               {t(`${P}.abandon.openActivity`)}
             </DashButton>
           </div>
@@ -1056,7 +1056,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                   data-testid="sh-way-out-activity"
                   onClick={() => {
                     onClose();
-                    navigate("activity", { activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
+                    openActivity({ activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
                   }}
                 >
                   {t(`${P}.abandon.openActivity`)}

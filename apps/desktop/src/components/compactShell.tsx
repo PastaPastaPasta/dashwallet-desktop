@@ -132,7 +132,7 @@ const TAB_ICONS: Record<"home" | "activity" | "contacts" | "more", { line: Vecto
 /** Scrolls the open page to its top: a tap on the tab already open, as the OSes do. */
 function scrollPageToTop() {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  for (const el of document.querySelectorAll<HTMLElement>(".app-body > main, .app-body > main .home-scroll")) el.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+  for (const el of document.querySelectorAll<HTMLElement>(".app-page > main, .app-page > main .home-scroll")) el.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
 }
 
 export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boolean; requests: number; moreBadge: number; onMoney: () => void }) {

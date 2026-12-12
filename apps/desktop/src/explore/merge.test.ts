@@ -29,6 +29,7 @@ const gift = (key: string, name: string, bestDiscountBps = 0): UnifiedMerchant =
   ctxOffers: [],
   piggy: null,
   bitrefill: null,
+  cardsrelayOffers: [],
 });
 
 const q = (over: Partial<MergeQuery> = {}): MergeQuery => ({ text: "", scope: "online", payment: "any", sort: "name", located: false, territory: null, ...over });

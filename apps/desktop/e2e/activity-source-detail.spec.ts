@@ -12,6 +12,31 @@ async function activity(page: Page, scenario = "funded", theme: Theme = "light")
 }
 
 test.describe("Activity: details of a Shielded or Platform-address row", () => {
+  test("a new shielded receipt beyond the first page appears in All and Received", async ({ page }) => {
+    const errors = await activity(page);
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      const pool = fixture.world.pending.shielded!;
+      const [receipt, sent] = pool.activity;
+      pool.activity = [
+        ...Array.from({ length: 500 }, (_, index) => ({ ...sent, id: `sent-${index}`, createdAt: sent.createdAt! - index })),
+        { ...receipt, id: "fresh", blockHeight: null, createdAt: Math.floor(fixture.now.getTime() / 1000) },
+      ];
+      fixture.emit({ kind: "platform", network: fixture.world.launch.network.dirName, walletId: fixture.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+    });
+    const receipt = page.locator('button[data-txid="shielded:received:fresh"]');
+    await expect(receipt).toHaveCount(1);
+    await page.getByTestId("tx-category-received").click();
+    await expect(receipt).toContainText("Received in Shielded");
+    await expect(page.locator('button[data-txid^="shielded:sent:"]')).toHaveCount(0);
+    await receipt.click();
+    await expect(page.getByTestId("source-detail-amount")).toContainText("0.5");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("tx-min-amount").fill("0.6");
+    await expect(receipt).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   for (const theme of THEMES) {
     test(`a received Shielded payment opens its details with the memo (${theme})`, async ({ page }) => {
       const errors = await activity(page, "funded", theme);

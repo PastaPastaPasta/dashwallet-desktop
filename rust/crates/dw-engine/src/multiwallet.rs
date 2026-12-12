@@ -781,6 +781,37 @@ impl NetworkSession {
         crate::store_upgrade::refuse_while_restored(self.data_dir())?;
         let network = self.network.core_network();
         let (key, account) = parse_account_xpub(&xpub, network)?;
+        self.register_watch_only(key, account, options).await
+    }
+
+    pub async fn import_trezor_account(
+        self: &Arc<Self>,
+        xpub: String,
+    ) -> Result<WalletId, EngineError> {
+        let (key, _) = self
+            .pending_trezor
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|(_, paired)| paired.elapsed() < std::time::Duration::from_secs(600))
+            .ok_or(crate::HardwareError::PairingExpired)?;
+        if key.network != self.network.core_network()
+            || key.child_number != (ChildNumber::Hardened { index: 0 })
+            || key.to_string() != xpub
+        {
+            return Err(crate::HardwareError::Mismatch.into());
+        }
+        self.register_watch_only(key, 0, WatchOnlyOptions::default())
+            .await
+    }
+
+    async fn register_watch_only(
+        self: &Arc<Self>,
+        key: ExtendedPubKey,
+        account: u32,
+        options: WatchOnlyOptions,
+    ) -> Result<WalletId, EngineError> {
+        let network = self.network.core_network();
         let name = options.name.as_deref().map(validate_name).transpose()?;
         let lookahead = options.lookahead.unwrap_or(WATCH_ONLY_DEFAULT_LOOKAHEAD);
         if !(1..=MAX_LOOKAHEAD).contains(&lookahead) {
@@ -803,6 +834,7 @@ impl NetworkSession {
                 index: account,
                 standard_account_type: StandardAccountType::BIP44Account,
             };
+            let default_name = this.next_default_name();
             let changeset = watch_only_registration(id, account_type, key, network, birth_height)?;
             // DEC-210: before the first write, as an import of a seed.
             let readmit = id.to_string();
@@ -896,7 +928,6 @@ impl NetworkSession {
                 this.set_wide_scan(id, Some(crate::keys::WideScan::Done)).await;
             }
             this.refresh_wallet_state(&live.manager, id).await;
-            let default_name = this.next_default_name();
             let custom_name = name.clone();
             if let Err(e) = this
                 .store_name(id, name.unwrap_or(default_name), custom_name, None, true)

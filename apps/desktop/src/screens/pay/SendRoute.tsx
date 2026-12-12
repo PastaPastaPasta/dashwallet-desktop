@@ -1,44 +1,21 @@
-// Pay ▸ a payment from the Shielded or Platform balance to a Dash address (sendRoute.ts): the warning
-// above Review, and the confirm that starts it. The payment then lives in history (RoutePending.tsx).
+// Pay ▸ a payment the address's own balance cannot make (sendRoute.ts): the Shielded or Platform
+// balance paying a Dash address, or the Dash wallet paying a Shielded one, authorized once and
+// routed by destination. The confirm starts it; a route then lives in history (RoutePending.tsx).
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { NetworkInfo, SendRouteQuote } from "../../api/generated/types";
-import { creditsToDuffsUp } from "../../api/pending";
-import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useSendRoutes } from "../../api/queries";
+import type { NetworkInfo } from "../../api/generated/types";
+import { keys, useBackend, useSendRoutes, useShieldedStatus } from "../../api/queries";
+import { SHIELDED_CODES } from "../../api/pending";
+import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
-import { confirmNote, routeErrorText, routeOpen, sendRouteFor } from "./sendRouteFlow";
-
-/** The large warning when the Shielded or Platform balance pays a Dash address: the two-step route
- * first. Shielded's direct send is the form's own Review below it, the second choice; Platform has
- * none (the engine pays its withdrawals only to the wallet's own addresses). */
-export function RouteWarning({ source, routeWhy }: {
-  source: "shielded" | "platform";
-  /** Why the route cannot start yet (no amount, its quote refused), else `null`. */
-  routeWhy: string | null;
-}) {
-  const t = useT();
-  const sourceName = source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
-  return (
-    <section className="pay-route-warning" role="note" aria-labelledby="pay-route-warning-title" data-testid="pay-route-warning" data-source={source}>
-      <h3 className="pay-route-warning-title" id="pay-route-warning-title">
-        {t("pay.route.warning.title")}
-      </h3>
-      <p className="pay-route-warning-text">{t("pay.route.warning.text", { source: sourceName })}</p>
-      <div className="pay-route-warning-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="pay-route-start" type="submit" disabled={routeWhy !== null} why={routeWhy ?? undefined}>
-          {t("pay.route.warning.route")}
-        </DashButton>
-      </div>
-      {source === "platform" && <p className="field-hint" data-testid="pay-route-direct-off">{t("pay.route.warning.directOff")}</p>}
-    </section>
-  );
-}
+import { sourceLabel } from "./fromBalance";
+import { paymentTotal, routeErrorText, routeOpen, sendRouteFor, type PaymentQuote } from "./sendRouteFlow";
 
 function Row({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
@@ -51,13 +28,14 @@ function Row({ label, testId, children }: { label: string; testId: string; child
   );
 }
 
-/** Confirm ▸ what is paid, to whom, from where, the fee and the total, and Send: step 1 under its
- * grant (the prompt is Pay's `RouteSheet`). Once started, the payment's own sheet takes over. */
+/** Confirm ▸ what is paid, to whom, from where, the fee and the total, and Send: the payment under
+ * one grant bound to its quote (the prompt is Pay's `RouteSheet`). A route once started has its own
+ * sheet; a payment to a Shielded address says how it went here. */
 export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
-  quote: SendRouteQuote;
+  quote: PaymentQuote;
   walletId: string;
   network: NetworkInfo;
-  /** `started`: step 1 was handed off. */
+  /** `started`: the payment was handed off. */
   onClose: (started: boolean) => void;
 }) {
   const t = useT();
@@ -66,32 +44,40 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
   const routes = useSendRoutes(walletId).data;
-  const sourceName = quote.source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
-  // Start sends whether step 2 may run on its own (dw-engine `route_auto_usable` checks it again).
-  // Start waits while the reads it rests on load; a failed read leaves step 2 to Finish.
-  const lock = useLockStatus();
-  const encrypted = lock.data?.encrypted === true;
-  const note = confirmNote(quote, lock, usePaymentAuthentication(encrypted), useQuickUnlockPolicy(encrypted));
-  const auto = note === "auto" || note === "autoOpen";
-  const fee = creditsToDuffsUp(quote.step1FeeCredits) + quote.step2FeeDuffs;
+  const total = paymentTotal(quote);
+  const status = useShieldedStatus(walletId);
+  // A Shielded spend from before a restart may still go through: Send says so and sends anyway (DEC-1057).
+  const warning = quote.source === "shielded" && (!!status.data?.unrecordedSpends.length || isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend));
+  const [result, setResult] = useState<"sent" | "pending" | "unknown" | null>(null);
   // A refusal of an earlier Start is not this one's; a route's own refusal stays (Home says it).
   useEffect(() => {
     if (flow.error?.call === "start") flow.clearError();
   }, [flow]);
+  const close = () => {
+    if (flow.busy !== null) return;
+    flow.clearError();
+    onClose(result !== null);
+  };
   const failed = flow.error !== null && flow.error.id === null ? flow.error.error : null;
-  const refused = failed !== null ? routeErrorText(failed, "start", { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
+  const refused = failed !== null ? routeErrorText(failed, flow.error!.call, { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }, quote.source) : null;
   // Refused while a payment is open (another one, or this one recorded before its move failed): its
   // sheet finishes or cancels it.
   const other = failed !== null ? (routes?.find(routeOpen) ?? null) : null;
   const start = async () => {
-    const view = await flow.start(quote, auto);
+    const view = await flow.start(quote, warning);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
     if (view === null) return;
-    onClose(true);
-    flow.show(view.id);
+    if (view === "unknown") setResult("unknown");
+    else if ("txid" in view) {
+      void client.invalidateQueries({ queryKey: keys.shieldedStatus(walletId) });
+      setResult(view.state.kind === "applied" ? "sent" : "pending");
+    } else {
+      onClose(true);
+      flow.show(view.id);
+    }
   };
   return (
-    <Sheet title={t("pay.confirm.title")} width="small" testId="pay-route-sheet" onClose={() => onClose(false)}>
+    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" onClose={close}>
       <div className="form-stack">
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to">
@@ -101,49 +87,46 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
             <bdi dir="ltr">{fmt.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
-            {sourceName}
+            {sourceLabel(quote.source)}
           </Row>
-          <Row label={t("pay.confirm.networkFee")} testId="pay-route-confirm-fee">
-            <bdi dir="ltr">{fmt.duffs(fee)}</bdi>
+          <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
+            <bdi dir="ltr">{fmt.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
-          <Row label={t("pay.confirm.total")} testId="pay-route-confirm-total">
-            <bdi dir="ltr">{fmt.duffs(quote.amountDuffs + fee)}</bdi>
+          <Row label={t("pay.confirm.total")} testId="pay-route-total">
+            <bdi dir="ltr">{fmt.duffs(total)}</bdi>
           </Row>
         </dl>
-        {refused && (
+        {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pendingNote")}</p>}
+        {result === "unknown" && <p role="status" className="sheet-text">{t("pay.route.unknown")}</p>}
+        {warning && !result && <p className="sheet-text" role="alert" data-testid="pay-route-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
+        {refused && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
           </p>
         )}
         <div className="sheet-actions">
-          {other ? (
-            <DashButton
-              variant="tintedGray"
-              size="large"
-              data-testid="pay-route-show-open"
-              disabled={flow.busy !== null}
-              onClick={() => {
-                flow.clearError();
-                onClose(false);
-                flow.show(other.id);
-              }}
-            >
-              {t("pay.route.refused.show")}
-            </DashButton>
-          ) : (
-            <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={flow.busy !== null} onClick={() => onClose(false)}>
-              {t("pay.route.confirm.back")}
-            </DashButton>
-          )}
-          <DashButton
-            variant="filledBlue"
-            size="large"
-            data-testid="pay-route-go"
-            data-note={note}
-            disabled={flow.busy !== null || note === "checking"}
-            onClick={() => void start()}
-          >
-            {flow.busy === "start" ? t("pay.confirm.sending") : t("pay.confirm.send")}
+          {result === null &&
+            (other ? (
+              <DashButton
+                variant="tintedGray"
+                size="large"
+                data-testid="pay-route-show-open"
+                disabled={flow.busy !== null}
+                onClick={() => {
+                  flow.clearError();
+                  onClose(false);
+                  flow.show(other.id);
+                }}
+              >
+                {t("pay.route.refused.show")}
+              </DashButton>
+            ) : (
+              <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={flow.busy !== null} onClick={close}>
+                {t("pay.route.confirm.back")}
+              </DashButton>
+            ))}
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={flow.busy !== null} onClick={() => (result ? close() : void start())}>
+            {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.confirm.sending") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
           </DashButton>
         </div>
       </div>

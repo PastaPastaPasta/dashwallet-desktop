@@ -15,6 +15,7 @@ import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
 import { navigate, openPayForm, openPaymentRequest, switchWallet, ui } from "./ui";
+import { currentPage } from "./currentPage";
 
 const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
@@ -108,7 +109,7 @@ export function focusPage() {
   let frames = PAGE_WAIT_FRAMES;
   const land = () => {
     if (!waiting) return; // replaced by a newer call, its frame not cancelled in time
-    const page = document.querySelector<HTMLElement>(".app-body > main");
+    const page = currentPage();
     if (!page && atInput === undefined && --frames > 0) return void (frame = requestAnimationFrame(land));
     stop();
     const active = document.activeElement;
@@ -138,7 +139,7 @@ export function applyLink(route: LinkRoute) {
   switch (route.kind) {
     case "pay": {
       const { uri, username } = route;
-      openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username } });
+      openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username, memo: uri.memo } });
       break;
     }
     // Fetched by Pay once it shows: the user opened the link.

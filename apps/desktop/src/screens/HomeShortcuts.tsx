@@ -8,7 +8,7 @@ import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/q
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { layoutClass, useCompact } from "../app/layout";
-import { navigate, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
+import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, moveShortcutTo, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
 import { DashButton, GlyphIcon, Icon } from "../components/basics";
@@ -48,8 +48,23 @@ export function shortcutTitle(t: Translate, id: ShortcutId): string {
   return t(`home.shortcuts.${id}`);
 }
 
+/** A window's line glyphs for the four first shortcuts (the desktop's redesign); a phone keeps LOOKS. */
+const LINES: Partial<Record<ShortcutId, string>> = {
+  receive: "M16 4 4 16m10 0H4V6",
+  send: "M4 16 16 4M6 4h10v10",
+  transfer: "M3 6h14l-4-4m4 12H3l4 4",
+  backup: "M10 2 3 5v4c0 4 3 7 7 9 4-2 7-5 7-9V5L10 2Zm-3 8 2 2 4-5",
+};
+
 function ShortcutIcon({ id }: { id: ShortcutId }) {
   const look = LOOKS[id];
+  const line = useCompact() ? undefined : LINES[id];
+  if (line)
+    return (
+      <svg className="shortcut-icon" viewBox="0 0 20 20" aria-hidden="true">
+        <path d={line} />
+      </svg>
+    );
   if ("icon" in look) return <Icon id={look.icon} size={46} className="shortcut-icon" />;
   return (
     <GlyphIcon vector={look.vector} size={46} className={`shortcut-icon shortcut-glyph is-${look.tone}`}>
@@ -124,7 +139,7 @@ function useRun(actions: ShortcutActions) {
       case "walletConnect":
         return navigate("walletConnect");
       case "activity":
-        return navigate("activity");
+        return openActivity();
       case "lock":
         return void guard?.lockNow("manual");
     }
@@ -194,6 +209,7 @@ function EditGlyph() {
 
 /** Home's bar: the wallet's four shortcuts and the button that edits them. */
 export function ShortcutCard({ walletId, network, shieldedActive, actions }: { walletId: string; network: NetworkInfo; shieldedActive: boolean; actions: ShortcutActions }) {
+  const compact = useCompact();
   const t = useT();
   const ctx = useShortcutContext(walletId, network, shieldedActive);
   const saved = useUi((s) => s.prefs.homeShortcuts?.[walletId]);
@@ -218,7 +234,7 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
           <button
             key={id}
             type="button"
-            className="shortcut-item"
+            className={compact ? "shortcut-item" : `shortcut-item shortcut-${id}`}
             data-testid={`shortcut-${id}`}
             data-slot={slot}
             {...press(slot)}

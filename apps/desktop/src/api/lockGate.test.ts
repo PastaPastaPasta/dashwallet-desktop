@@ -111,7 +111,7 @@ describe("the lock gate", () => {
     const client = new QueryClient();
     const asked: string[] = [];
     const ask = (name: string) => async () => (asked.push(name), name);
-    const backend = guardWhileLocked({ kind: "fixture", balance: ask("balance"), draftBroadcast: ask("draftBroadcast"), unlock: ask("unlock"), lockStatus: ask("lockStatus"), onEvent: ask("onEvent") } as unknown as Backend);
+    const backend = guardWhileLocked({ kind: "fixture", balance: ask("balance"), draftBroadcast: ask("draftBroadcast"), unlock: ask("unlock"), quickUnlockProvider: ask("provider"), quickUnlock: ask("device"), lockStatus: ask("lockStatus"), onEvent: ask("onEvent") } as unknown as Backend);
     expect(await backend.balance("w")).toBe("balance");
     closeWalletGate(client);
     const refused = await backend.draftBroadcast(1, 2).catch((e: unknown) => e);
@@ -119,9 +119,11 @@ describe("the lock gate", () => {
     expect(refused).toMatchObject({ code: "vault.locked" });
     await expect(backend.balance("w")).rejects.toMatchObject({ code: "vault.locked" });
     expect(await backend.unlock({ kind: "passphrase", passphrase: "p" } as never)).toBe("unlock");
+    expect(await backend.quickUnlockProvider()).toBe("provider");
+    expect(await backend.quickUnlock()).toBe("device");
     expect(await backend.lockStatus()).toBe("lockStatus");
     expect(backend.kind).toBe("fixture");
-    expect(asked).toEqual(["balance", "unlock", "lockStatus"]);
+    expect(asked).toEqual(["balance", "unlock", "provider", "device", "lockStatus"]);
     expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
   });
 

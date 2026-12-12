@@ -31,7 +31,7 @@ Get the installer for your operating system from the [latest release](https://gi
   <a href="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest"><img src="https://img.shields.io/badge/Download-Linux%20AppImage-111827?style=for-the-badge&logo=linux&logoColor=white" alt="Download Linux AppImage"></a>
 </p>
 
-The release page also includes Linux `.deb` and Flatpak bundles when published. On current 1.0 release candidates, the macOS app is signed with a Developer ID and notarized by Apple, while the Windows installer is not yet code-signed (Windows shows a first-run SmartScreen warning). See the [release notes](docs/release/1.0.0-notes.md#install) for per-OS install steps.
+The release page also includes Linux `.deb` and Flatpak bundles when published. The AppImage and `.deb` need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later). On current 1.0 release candidates, the macOS app is signed with a Developer ID and notarized by Apple, while the Windows installer is not yet code-signed (Windows shows a first-run SmartScreen warning). See the [release notes](docs/release/1.0.0-notes.md#install) for per-OS install steps.
 
 ## Feature tour
 
@@ -44,6 +44,8 @@ View your Dash wallet, Shielded balance and Platform balance together with sync 
 ### Send
 
 Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a QR code read from an image or your screen. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
+
+For a Trezor Model T, see [hardware wallet setup and limitations](docs/hardware-wallets.md). Your first Dash account stays watch-only on this computer. The device can verify receive addresses and sign ordinary Core payments and messages.
 
 <p><img src="docs/screenshots/readme/pay-dark.png" alt="Send screen in the dark theme" width="900"></p>
 
@@ -93,7 +95,8 @@ Keep separate wallets in one app, switch between them from the toolbar and choos
 
 - **Recovery phrase:** Write down your 12- or 24-word recovery phrase, verify it during setup and keep a copy offline. The phrase restores your wallet, DashPay identity and balances, but it does not restore imported masternode keys or shared-masternode standby files.
 - **Passphrase lock and auto-lock:** Protect the vault with a passphrase or your operating system's secret store where supported, and configure auto-lock plus the payment authorization spending limit in **Settings → Security**. (Touch ID and Windows Hello unlock are not in 1.0.)
-- **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades. Automatic backups are on by default and keep the last 10 for each wallet; change how many to keep in **Settings → Backups → Automatic backups**. You can also import from and export for Dash Core (`wallet.dat`, `dumpwallet`, `importdescriptors`).
+- **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades. Automatic backups are on by default and keep the last 10 for each wallet; change how many to keep in **Settings → Backups → Automatic backups**. You can also import a Dash Core wallet here.
+- **Dash Core export:** **Settings → Advanced → Export for Dash Core** writes an unencrypted file (`wallet.dat`, `dumpwallet`, or `importdescriptors` JSON) containing private keys.
 - **Security status:** No security review has been completed yet. Use small amounts only, and check the [1.0 release notes](docs/release/1.0.0-notes.md#off-on-mainnet-in-10) for features that stay off on mainnet.
 - **Verify downloads:** Every release file and `SHA256SUMS` carries a GitHub build attestation proving where and from what commit it was built (not that the code is safe). Verify both before installing:
 

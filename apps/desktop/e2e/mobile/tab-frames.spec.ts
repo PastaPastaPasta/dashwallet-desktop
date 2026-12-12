@@ -12,7 +12,7 @@ async function recordFrames(page: Page) {
     w.__frames = [];
     w.__recording = true;
     const drawn = () => {
-      const page = document.querySelector<HTMLElement>('.app-body > main, [data-testid="page-skeleton"], [data-testid="page-more"]');
+      const page = document.querySelector<HTMLElement>('.app-page > main, [data-testid="page-skeleton"], [data-testid="page-more"]');
       return !!page && page.getBoundingClientRect().height > 120 && page.querySelector("*") !== null;
     };
     const tick = () => {

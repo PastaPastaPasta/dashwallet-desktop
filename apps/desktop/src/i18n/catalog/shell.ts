@@ -79,6 +79,8 @@ export const shell = {
     /** The sidebar's toggle; `shortcut` is Ctrl+B or ⌘B. */
     collapse: "Collapse sidebar ({shortcut})",
     expand: "Expand sidebar ({shortcut})",
+    updateAvailable: "Update available",
+    restartToUpdate: "Restart to update",
     waiting: { one: "{count} waiting", other: "{count} waiting" },
   },
   toolbar: {

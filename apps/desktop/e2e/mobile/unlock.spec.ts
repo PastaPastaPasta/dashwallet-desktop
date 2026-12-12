@@ -315,11 +315,11 @@ test("restore on a phone: a word not in the list is underlined and named under t
   // The phone's own spelling help stays off: no red underline of its own, no capital, no correction.
   const input = page.getByTestId("restore-input");
   for (const [name, value] of [["spellcheck", "false"], ["autocorrect", "off"], ["autocapitalize", "off"], ["autocomplete", "off"]]) await expect(input).toHaveAttribute(name, value);
-  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await expect(page.getByTestId("restore-finish")).toBeDisabled();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await expect(page.getByTestId("restore-count")).toHaveText("12 of 12");
   await expect(page.getByTestId("restore-marks")).toHaveCount(0);
-  await expect(page.getByTestId("restore-continue")).toBeEnabled();
+  await expect(page.getByTestId("restore-finish")).toBeEnabled();
 });
 
 test("restore on a phone: the creation date is the app's own date control, not the browser's", async ({ page }) => {
@@ -346,7 +346,7 @@ test("restore on a phone: one screen with the options under Advanced, then the P
   expect(await page.getByTestId("restore-input").boundingBox()).toEqual(field);
   await page.getByTestId("restore-advanced-sheet").locator(".sheet-close").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").tap();
+  await page.getByTestId("restore-finish").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "2");
   await protectWallet(page);
   await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
@@ -357,7 +357,7 @@ test("restore on a phone: Back from Protect returns to the phrase, not to a sepa
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").tap();
+  await page.getByTestId("restore-finish").tap();
   await page.getByTestId("onboarding-choosePassphrase").waitFor();
   await page.getByTestId("onboarding-back").tap();
   await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();

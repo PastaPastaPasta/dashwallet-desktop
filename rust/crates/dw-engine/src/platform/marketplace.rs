@@ -12,7 +12,7 @@ use platform_wallet::wallet::identity::network::{
 };
 
 use super::dashpay::DashPay;
-use super::errors::PlatformError;
+use super::errors::{IdentityError, PlatformError};
 use super::flows::{BudgetPurpose, DOCUMENT_10K_CREDITS};
 use super::lease::CallQuote;
 use super::registration_flow::parse_identity;
@@ -122,7 +122,49 @@ pub(super) fn purchase_credits(price: Credits) -> Result<Credits, PlatformError>
         })
 }
 
+async fn verify_username_refresh(
+    has_main_name: bool,
+    owns_name: impl Future<Output = Result<bool, PlatformWalletError>>,
+) -> Result<(), NameError> {
+    if !has_main_name && owns_name.await.map_err(pw)? {
+        return Err(PlatformError::Unavailable.into());
+    }
+    Ok(())
+}
+
 impl DashPay {
+    pub async fn refresh_usernames(&self, identity: String) -> Result<(), NameError> {
+        let wallet_id = self.wallet_id();
+        self.on_wallet(move |session, _, wallet| async move {
+            let owner = parse_identity(&identity)?;
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                wallet
+                    .identity()
+                    .sync_dpns_marketplace()
+                    .await
+                    .map_err(pw)?;
+                let current = session
+                    .identity_summaries_live(wallet_id)
+                    .await
+                    .map_err(PlatformError::from)?
+                    .into_iter()
+                    .find(|summary| summary.identity == identity)
+                    .ok_or(PlatformError::Identity(IdentityError::NotFound))?;
+                verify_username_refresh(current.main_name.is_some(), async {
+                    let states = wallet
+                        .identity()
+                        .dpns_domain_states_for_identity(&owner, Some(1))
+                        .await?;
+                    Ok(!states.is_empty())
+                })
+                .await
+            })
+            .await
+            .map_err(|_| PlatformError::Timeout)?
+        })
+        .await
+    }
+
     /// Browse DPNS names by prefix, returning marketplace state.
     /// An empty prefix browses alphabetically. `start_after` is the last
     /// returned document id for cursor pagination.
@@ -371,6 +413,29 @@ impl DashPay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_skipped_marketplace_page_is_not_evidence_of_an_empty_identity() {
+        use std::future::ready;
+
+        let failed = PlatformWalletError::InvalidIdentityData("page unavailable".into());
+        assert!(
+            verify_username_refresh(false, ready(Err(failed)))
+                .await
+                .is_err()
+        );
+        assert!(
+            verify_username_refresh(false, ready(Ok(true)))
+                .await
+                .is_err()
+        );
+        verify_username_refresh(false, ready(Ok(false)))
+            .await
+            .unwrap();
+        verify_username_refresh(true, async { panic!("name is already visible") })
+            .await
+            .unwrap();
+    }
 
     #[test]
     fn a_purchase_charges_the_price_plus_one_document_reserve() {

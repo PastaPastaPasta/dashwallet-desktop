@@ -8,6 +8,13 @@ import type { LinkRoute, StashedLinkInfo, StashedLinkKindName, UriRejected } fro
 
 /** A Base58 testnet address (P2PKH `y`, P2SH `8`). */
 const TESTNET_ADDRESS = /^[y8][1-9A-HJ-NP-Za-km-z]{25,34}$/;
+const TESTNET_BECH32 = /^tdash1[02-9ac-hj-np-z]+$/;
+
+/** The raw value of the last `key=` item, split as dash-qt splits the query. */
+function rawParam(query: string, key: string): string | null {
+  const item = query.split("&").filter((i) => i.split("=")[0] === key).pop();
+  return item === undefined ? null : item.slice(key.length + 1);
+}
 
 const rejected = (reason: UriRejected): LinkRoute => ({ kind: "rejected", reason: { kind: "payment", reason } });
 
@@ -28,7 +35,22 @@ function payment(rest: string): LinkRoute {
     }
     return { kind: "paymentRequest", request: { uri: `dash:${rest}`, host } };
   }
-  if (!TESTNET_ADDRESS.test(address)) return rejected({ kind: "invalidAddress", problem: { kind: "invalidBase58Prefix" } });
+  const bech32 = TESTNET_BECH32.test(address === address.toUpperCase() ? address.toLowerCase() : address);
+  const shielded = bech32 && address.toLowerCase().startsWith("tdash1z");
+  if (!bech32 && !TESTNET_ADDRESS.test(address)) return rejected({ kind: "invalidAddress", problem: { kind: "invalidBase58Prefix" } });
+  // A Shielded address's memo: percent-decoded UTF-8, `+` kept, never cut; one that does not decode, or holds a
+  // control character the field would not show, refuses the link.
+  let memo: string | null = null;
+  const rawMemo = shielded ? rawParam(q < 0 ? "" : rest.slice(q + 1).split("#")[0], "memo") : null;
+  if (rawMemo !== null) {
+    try {
+      memo = decodeURIComponent(rawMemo) || null;
+    } catch {
+      return rejected({ kind: "unparsable" });
+    }
+    // eslint-disable-next-line no-control-regex
+    if (memo !== null && /[\u0000-\u001f\u007f-\u009f]/.test(memo)) return rejected({ kind: "unparsable" });
+  }
   let amount: number | null = null;
   const a = params.get("amount");
   if (a !== null) {
@@ -38,7 +60,7 @@ function payment(rest: string): LinkRoute {
   }
   return {
     kind: "pay",
-    uri: { address, amount, label: params.get("label") || null, message: params.get("message") || null },
+    uri: { address: bech32 ? address.toLowerCase() : address, amount, label: params.get("label") || null, message: params.get("message") || null, memo },
     username: params.get("user") || null,
   };
 }

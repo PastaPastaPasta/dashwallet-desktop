@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { navigate, ui } from "../../app/ui";
+import { navigate, openActivity, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
@@ -51,7 +51,7 @@ export function PayBanner({
         <span className="add-contact-actions">
           {/* A payout's reference is no Core transaction: there is none to show yet. */}
           {banner.source === "core" && (
-            <DashButton key="show" variant="tintedGray" size="small" data-testid="pay-banner-show" onClick={() => navigate("activity", { detail: banner.txid })}>
+            <DashButton key="show" variant="tintedGray" size="small" data-testid="pay-banner-show" onClick={() => openActivity({ detail: banner.txid })}>
               {t("pay.contact.showTransaction")}
             </DashButton>
           )}

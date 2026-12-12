@@ -172,15 +172,17 @@ test.describe("Shielded spends off", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Pay a contact's Shielded row says this version can't pay from it", async ({ page }) => {
+  test("Pay a contact's Shielded row says this version can't pay from it only where spends are off", async ({ page }) => {
     const errors = trackPageErrors(page);
-    for (const scenario of ["dashpay-registered-spends-off", "dashpay-registered"] as const) {
+    for (const [scenario, reasons] of [["dashpay-registered-spends-off", 1], ["dashpay-registered", 0]] as const) {
       await page.goto(fixtureUrl(scenario, "light"));
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
       await page.getByTestId("pay-contacts").click();
       await page.getByTestId("pay-frequent-chip").first().click();
-      await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
+      await page.getByTestId("pay-from").waitFor();
+      await expect(page.getByTestId("pay-from-shielded-reason")).toHaveCount(reasons);
+      if (reasons) await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
       await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
     }
     expect(errors).toEqual([]);

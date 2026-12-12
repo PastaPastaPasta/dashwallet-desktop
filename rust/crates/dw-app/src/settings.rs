@@ -83,10 +83,9 @@ pub struct UiSettings {
     /// A new payment starts with "Subtract fee from amount" checked (QT-137).
     pub subtract_fee_by_default: bool,
     /// Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
-    /// MG-10 Q5): the Masternodes sidebar item and route. Auto shows it when
-    /// the wallet holds masternode keys, a collateral-shaped coin, a tracked
-    /// masternode or a proposal in progress. A file from before this setting
-    /// reads `showMasternodes: true` as On and anything else as Auto.
+    /// MG-10 Q5): the Masternodes sidebar item and route, On unless the user
+    /// picks otherwise. Auto shows it when the wallet holds masternode keys, a
+    /// collateral-shaped coin, a tracked masternode or a proposal in progress.
     #[serde(deserialize_with = "MasternodesItem::lenient")]
     pub masternodes_item: MasternodesItem,
     /// The Masternodes page's open tab (MG-10 D1); a tab this build doesn't
@@ -118,6 +117,9 @@ pub struct UiSettings {
     /// Networks on which the user enabled experimental Bitrefill gift cards.
     /// Bitrefill spends wallet funds and remains opt-in independently.
     pub bitrefill_gift_cards_networks: Vec<String>,
+    /// Networks on which CardsRelay gift cards are on: testnet until the
+    /// user turns them off, mainnet only once the user turns them on.
+    pub cardsrelay_gift_cards_networks: Vec<String>,
     /// Networks on which the user enabled experimental WalletConnect.
     pub wallet_connect_networks: Vec<String>,
     /// Home's shortcut bar as each wallet's user arranged it: wallet id to
@@ -138,7 +140,7 @@ impl Default for UiSettings {
             // (renderer: settings/autoLock.ts `defaultAutoLockSecs`); a computer never.
             auto_lock_secs: if cfg!(mobile) { Some(60) } else { None },
             subtract_fee_by_default: false,
-            masternodes_item: MasternodesItem::Auto,
+            masternodes_item: MasternodesItem::On,
             masternodes_tab: MasternodesTab::MyMasternodes,
             pre_release_notice_dismissed: false,
             language: None,
@@ -147,6 +149,7 @@ impl Default for UiSettings {
             gift_cards_networks: Vec::new(),
             ctx_gift_cards_networks: Vec::new(),
             bitrefill_gift_cards_networks: Vec::new(),
+            cardsrelay_gift_cards_networks: vec!["testnet".into()],
             wallet_connect_networks: Vec::new(),
             home_shortcuts: BTreeMap::new(),
         }
@@ -195,8 +198,8 @@ impl MasternodesItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MasternodesItem {
-    #[default]
     Auto,
+    #[default]
     On,
     Off,
 }
@@ -301,7 +304,7 @@ pub fn read(root: &Path) -> UiSettings {
 }
 
 /// The file's settings. A `language` of the wrong type reads as `null`
-/// (follow the system) and a `masternodesItem` of the wrong type as Auto,
+/// (follow the system) and a `masternodesItem` of the wrong type as On,
 /// rather than failing the whole file: the other settings, auto-lock among
 /// them, stay as saved. The fields are split as raw text, so a value of any
 /// shape or depth in either is set aside unparsed. IPC writes deserialize
@@ -319,17 +322,10 @@ fn from_file(text: &str) -> serde_json::Result<UiSettings> {
             .map(|s| MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default())
             .unwrap_or_default()
     });
-    let legacy_on = masternodes_item.is_none()
-        && fields
-            .remove("showMasternodes")
-            .is_some_and(|raw| raw.get() == "true");
     let mut settings: UiSettings = serde_json::from_str(&serde_json::to_string(&fields)?)?;
     settings.language = language;
     if let Some(item) = masternodes_item {
         settings.masternodes_item = item;
-    }
-    if legacy_on {
-        settings.masternodes_item = MasternodesItem::On;
     }
     Ok(settings)
 }
@@ -378,6 +374,7 @@ mod tests {
             gift_cards_networks: vec!["mainnet".into()],
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
+            cardsrelay_gift_cards_networks: vec!["mainnet".into()],
             wallet_connect_networks: vec!["testnet".into()],
             home_shortcuts: BTreeMap::from([(
                 "ab".repeat(32),
@@ -412,28 +409,26 @@ mod tests {
     }
 
     #[test]
-    fn show_masternodes_from_an_older_file_reads_as_on_and_anything_else_as_auto() {
+    fn show_masternodes_is_on_unless_the_file_picks_auto_or_off() {
         let dir = root();
         let cases = [
             (r#"{"showMasternodes":true}"#, MasternodesItem::On),
-            (r#"{"showMasternodes":false}"#, MasternodesItem::Auto),
-            (r#"{"showMasternodes":"yes"}"#, MasternodesItem::Auto),
-            (r#"{"unit":"duffs"}"#, MasternodesItem::Auto),
+            (r#"{"showMasternodes":false}"#, MasternodesItem::On),
+            (r#"{"showMasternodes":"yes"}"#, MasternodesItem::On),
+            (r#"{"unit":"duffs"}"#, MasternodesItem::On),
             (
                 r#"{"showMasternodes":true,"masternodesItem":"off"}"#,
                 MasternodesItem::Off,
             ),
+            (r#"{"masternodesItem":"auto"}"#, MasternodesItem::Auto),
             (r#"{"masternodesItem":"on"}"#, MasternodesItem::On),
-            (r#"{"masternodesItem":"sometimes"}"#, MasternodesItem::Auto),
+            (r#"{"masternodesItem":"sometimes"}"#, MasternodesItem::On),
         ];
         for (file, want) in cases {
             std::fs::write(path(dir.path()), file).unwrap();
             assert_eq!(read(dir.path()).masternodes_item, want, "{file}");
         }
-        assert_eq!(
-            UiSettings::default().masternodes_item,
-            MasternodesItem::Auto
-        );
+        assert_eq!(UiSettings::default().masternodes_item, MasternodesItem::On);
     }
 
     #[test]
@@ -442,7 +437,7 @@ mod tests {
         write(dir.path(), &UiSettings::default()).unwrap();
         let text = std::fs::read_to_string(path(dir.path())).unwrap();
         assert!(!text.contains("showMasternodes"), "{text}");
-        assert!(text.contains(r#""masternodesItem": "auto""#), "{text}");
+        assert!(text.contains(r#""masternodesItem": "on""#), "{text}");
     }
 
     #[test]
@@ -602,7 +597,7 @@ mod tests {
             assert_eq!(s.auto_lock_secs, Some(300), "{item}");
             assert!(s.autohide_balance, "{item}");
             assert_eq!(s.unit, DisplayUnit::Duffs, "{item}");
-            assert_eq!(s.masternodes_item, MasternodesItem::Auto, "{item}");
+            assert_eq!(s.masternodes_item, MasternodesItem::On, "{item}");
         }
     }
 

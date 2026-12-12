@@ -7,11 +7,10 @@
 //! the ones that end the vault's epoch on purpose go through
 //! `revoking_vault_op` or `change_passphrase`, as dw-ffi's `Vault` does.
 //!
-//! Secrets the renderer sends (passphrases, the quick-unlock wrap key,
+//! Secrets the renderer sends (passphrases,
 //! phrases) are moved into `Zeroizing` buffers as soon as the command body
 //! starts; the renderer's own copies (DOM values, JS strings) cannot be
-//! zeroed (G-01 H-01). Secrets returned to the renderer (a revealed phrase,
-//! a fresh quick-unlock key) are plain strings for the same reason.
+//! zeroed (G-01 H-01). Quick-unlock key material never crosses IPC.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -213,6 +212,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `Vault::status` carries the state",
     ),
     (
+        "Vault::lock_state_with_origin",
+        "internal: the engine separates passphrase and device unlocks for identity discovery",
+    ),
+    (
+        "Vault::retry_device_removals",
+        "internal: network session startup retries removal of retired device credentials",
+    ),
+    (
         "Vault::change_passphrase",
         "internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134)",
     ),
@@ -274,7 +281,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::masternode_withdrawal_signer",
-        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12); the withdrawal calls are deferred (MG-10)",
+        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12)",
     ),
     (
         "Vault::masternode_withdrawal_signer_held",
@@ -357,6 +364,12 @@ const MAX_RELOCK_SECS: u64 = 100_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GrantPurposeSpec {
+    ShieldPayment {
+        max_duffs: u64,
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        plan: [u8; 32],
+    },
     /// `TxDraft::prepare`; the transaction may debit at most `max_duffs`.
     Spend { max_duffs: u64 },
     /// Revealing the recovery phrase.
@@ -382,6 +395,17 @@ pub enum GrantPurposeSpec {
     /// Masternode transactions (ProRegTx, ProUpRegTx): each may take at most
     /// `max_duffs` out of the wallet, fee included.
     MasternodeOp { max_duffs: u64 },
+    MasternodeWithdraw {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        pro_tx_hash: [u8; 32],
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        max_credits: u64,
+        #[ts(type = "string | null")]
+        #[serde(with = "crate::dto::hex_array::option")]
+        destination_hash: Option<[u8; 32]>,
+    },
     /// One App Connect login (`app_connect_approve`): the request and plan
     /// its quote named, credits up to `max_credits`. Needs the passphrase
     /// every time: never quick unlock or a cached unlock.
@@ -426,6 +450,7 @@ impl From<GrantPurposeSpec> for GrantPurpose {
         use GrantPurposeSpec as S;
         match p {
             S::Spend { max_duffs } => GrantPurpose::Spend { max_duffs },
+            S::ShieldPayment { max_duffs, plan } => GrantPurpose::ShieldPayment { max_duffs, plan },
             S::RevealSecret => GrantPurpose::RevealSecret,
             S::SignMessage => GrantPurpose::SignMessage,
             S::ChangeCredential => GrantPurpose::ChangeCredential,
@@ -440,6 +465,13 @@ impl From<GrantPurposeSpec> for GrantPurpose {
             S::IdentityScan => GrantPurpose::IdentityScan,
             S::Governance => GrantPurpose::Governance,
             S::MasternodeOp { max_duffs } => GrantPurpose::MasternodeOp { max_duffs },
+            S::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination_hash } => {
+                pro_tx_hash.reverse();
+                GrantPurpose::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination: destination_hash.map(dw_vault::WithdrawalDestination::from_bytes),
+                }
+            }
             S::AppConnect {
                 max_credits,
                 request,
@@ -473,6 +505,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
         use GrantPurpose as P;
         match p {
             P::Spend { max_duffs } => Self::Spend { max_duffs },
+            P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
             P::ChangeCredential => Self::ChangeCredential,
@@ -511,13 +544,13 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                 confirmed_legacy_keys,
                 prior_conflict,
             },
-            // The host cannot request a masternode withdrawal yet (MG-13 is
-            // engine-only; MG-10 binds it): an engine-issued one shows as the
-            // Platform credits it caps, as dw-ffi shows purposes it lacks.
-            P::MasternodeWithdraw { max_credits, .. } => Self::PlatformOp {
-                max_duffs: 0,
-                max_credits,
-            },
+            P::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination } => {
+                pro_tx_hash.reverse();
+                Self::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination_hash: destination.map(|bound| bound.to_bytes()),
+                }
+            }
         }
     }
 }
@@ -528,12 +561,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
 pub enum CredentialSpec {
     /// The vault passphrase.
     Passphrase { passphrase: String },
-    /// The 32-byte key the OS biometric store released, base64.
-    QuickUnlock {
-        #[ts(type = "string")]
-        #[serde(with = "crate::dto::base64")]
-        wrap_key: Vec<u8>,
-    },
+    QuickUnlock,
     /// No credential: an unencrypted vault, or a full-scope unlocked one for
     /// purposes that do not need the passphrase.
     Unencrypted,
@@ -555,7 +583,7 @@ impl std::fmt::Debug for CredentialSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             CredentialSpec::Passphrase { .. } => "Passphrase(<redacted>)",
-            CredentialSpec::QuickUnlock { .. } => "QuickUnlock(<redacted>)",
+            CredentialSpec::QuickUnlock => "QuickUnlock",
             CredentialSpec::Unencrypted => "Unencrypted",
             CredentialSpec::Device { .. } => "Device",
             CredentialSpec::Pin { .. } => "Pin(<redacted>)",
@@ -567,7 +595,7 @@ impl std::fmt::Debug for CredentialSpec {
 /// The credential with its bytes in a zeroing buffer.
 enum OwnedCredential {
     Passphrase(Zeroizing<Vec<u8>>),
-    QuickUnlock(Zeroizing<Vec<u8>>),
+    QuickUnlock,
     None,
     /// A device secret, as the passphrase of the vault it was read for.
     Device {
@@ -591,9 +619,7 @@ impl From<CredentialSpec> for CredentialInput {
             CredentialSpec::Passphrase { passphrase } => {
                 OwnedCredential::Passphrase(Zeroizing::new(passphrase.into_bytes()))
             }
-            CredentialSpec::QuickUnlock { wrap_key } => {
-                OwnedCredential::QuickUnlock(Zeroizing::new(wrap_key))
-            }
+            CredentialSpec::QuickUnlock => OwnedCredential::QuickUnlock,
             CredentialSpec::Unencrypted => OwnedCredential::None,
             CredentialSpec::Device { prompt } => return Self::Device(prompt),
             CredentialSpec::Pin { pin } => return Self::Pin(Zeroizing::new(pin)),
@@ -1093,6 +1119,7 @@ fn pays(purposes: &[GrantPurpose]) -> bool {
             p,
             GrantPurpose::Spend { .. }
                 | GrantPurpose::PlatformOp { .. }
+                | GrantPurpose::ShieldPayment { .. }
                 | GrantPurpose::MasternodeOp { .. }
                 | GrantPurpose::MasternodeWithdraw { .. }
                 | GrantPurpose::Governance
@@ -1104,7 +1131,7 @@ impl OwnedCredential {
     fn as_credential(&self) -> Credential<'_> {
         match self {
             Self::Passphrase(p) | Self::Device { passphrase: p, .. } => Credential::Passphrase(p),
-            Self::QuickUnlock(k) => Credential::QuickUnlock(k),
+            Self::QuickUnlock => Credential::Device,
             Self::None => Credential::None,
         }
     }
@@ -1620,25 +1647,35 @@ commands! {
         RevealedMnemonic::from_vault(revealed)
     }
 
-    /// Enrols the biometric slot (IOS-011) and returns the 32-byte wrap key,
-    /// base64, for the host to keep in the OS biometric store. Needs an
-    /// encrypted vault and a `changeCredential` grant. Only macOS has such
-    /// a store today; elsewhere `vault.quick_unlock_unavailable`.
-    #[facade("NetworkSession::vault_op", "Vault::enroll_quick_unlock")]
-    fn enroll_quick_unlock(state, grant_id: String) -> String {
-        use ::base64::Engine as _;
+    #[facade("NetworkSession::vault_op", "Vault::device_available")]
+    fn quick_unlock_provider(state) -> Option<String> {
         let session = state.session().await?;
-        if !cfg!(target_os = "macos") {
-            return Err(dw_vault::VaultError::QuickUnlockUnavailable.into());
-        }
-        let key = session
-            .vault_op(move |v| v.enroll_quick_unlock(&grant_id))
-            .await?;
-        Ok(::base64::engine::general_purpose::STANDARD.encode(&key[..]))
+        let available = session.vault_op(|vault| Ok(vault.device_available())).await?;
+        Ok(available.then(|| if cfg!(windows) { "Windows Hello".into() } else { "Touch ID".into() }))
+    }
+
+    #[facade("NetworkSession::vault", "Vault::device_approval_eligible")]
+    fn device_approval_eligible(state, purposes: Vec<GrantPurposeSpec>) -> bool {
+        let purposes: Vec<_> = purposes.into_iter().map(GrantPurpose::from).collect();
+        Ok(state.session().await?.vault().device_approval_eligible(&purposes))
+    }
+
+    #[facade("NetworkSession::vault_op", "Vault::enroll_device")]
+    fn enroll_quick_unlock(state, grant_id: String) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(move |vault| vault.enroll_device(&grant_id)).await?.into())
+    }
+
+    /// Unlocks with Touch ID or Windows Hello (the desktop's device key in
+    /// slot B). A phone's device-protected wallet unlocks with
+    /// `unlock_with_device` instead.
+    #[facade("NetworkSession::vault_op", "Vault::unlock_device")]
+    fn quick_unlock(state) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(dw_vault::Vault::unlock_device).await?.into())
     }
 
     /// Deletes the biometric slot. Idempotent; the spending limit is kept.
-    /// The host deletes its OS item.
     #[facade("NetworkSession::vault_op", "Vault::remove_quick_unlock")]
     fn remove_quick_unlock(state) -> LockStatus {
         let session = state.session().await?;
@@ -2441,6 +2478,10 @@ mod tests {
             destination: None,
         };
         assert!(pays(&[withdraw]));
+        assert!(pays(&[GrantPurpose::ShieldPayment {
+            max_duffs: 123,
+            plan: [7; 32],
+        }]));
         assert!(pays(&[GrantPurpose::SignMessage, withdraw]));
         assert!(!pays(&[GrantPurpose::SignMessage, GrantPurpose::IdentityScan]));
     }
@@ -2473,6 +2514,10 @@ mod tests {
             GrantPurposeSpec::ChangeCredential,
             GrantPurposeSpec::Wipe,
             platform,
+            GrantPurposeSpec::ShieldPayment {
+                max_duffs: 123,
+                plan: [7; 32],
+            },
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {
@@ -2505,11 +2550,10 @@ mod tests {
             owned(c).as_credential(),
             Credential::Passphrase(p) if p == b"hunter2"
         ));
-        let c: CredentialSpec =
-            serde_json::from_str(r#"{"kind":"quickUnlock","wrapKey":"AQID"}"#).unwrap();
+        let c: CredentialSpec = serde_json::from_str(r#"{"kind":"quickUnlock"}"#).unwrap();
         assert!(matches!(
             owned(c).as_credential(),
-            Credential::QuickUnlock(k) if k == [1, 2, 3]
+            Credential::Device
         ));
         let c: CredentialSpec = serde_json::from_str(r#"{"kind":"unencrypted"}"#).unwrap();
         assert!(matches!(

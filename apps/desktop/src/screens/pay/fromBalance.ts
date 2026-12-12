@@ -7,13 +7,14 @@
 import { createElement, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AppError, AuthGrant, CoinJoinStatus, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import type { AppError, AuthGrant, CoinJoinStatus, ContactActivityItem, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentLockInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import { SHIELDED_CODES } from "../../api/pending";
 import type { ShieldedHold } from "../../api/queries";
 import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";
 import { failureText, Model } from "../../onboarding/model";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
-import { outsideShieldedSpend, tooManyNotesText } from "../../shielded/flow";
+import { outsideShieldedSpend, shieldedErrorText } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
@@ -22,15 +23,12 @@ import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
 
 export type PaySource = PaymentSourceName | "mixed";
 
-/** The sources this build's engine pays a contact from. Shielded reads "Not available in this
- * version" while it is not a live source for contact payments. */
-export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform"]);
+/** The sources this build's engine pays a contact from. */
+export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded", "platform"]);
 
-const CORE_ONLY: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
+const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded"]);
 
-/** The sources a network pays from: mainnet keeps the balances off until their funds review (the
- * engine refuses them there as `platform.feature_off`). */
-export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? CORE_ONLY : LIVE_SOURCES);
+export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? MAINNET_SOURCES : LIVE_SOURCES);
 
 /** What Pay offers from any coins (Max and the available line): while the mixer runs, no more than
  * the Dash wallet row, which leaves out the funds Home shows set aside as Mixing. */
@@ -123,9 +121,8 @@ export function fromRows(i: FromInputs): FromRow[] {
   const poolReason = (source: "shielded" | "platform", duffs: number | undefined): string | null => {
     const route = routed(source).reason;
     if (route !== null) return route;
-    if (source === "shielded") {
-      if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
-    } else if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
+    if (source === "shielded" && i.shieldedSpendsOff) return SHIELDED_SPENDS_COPY.source;
+    if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
     if (i.acceptsToo) return t("pay.contact.from.acceptsToo");
     if (duffs !== 0) return null;
     return source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");
@@ -173,11 +170,9 @@ export function fromErrorText(e: unknown, credits: string | null, amount: (credi
   const held = platformHoldText(e);
   if (held) return held;
   if (!isAppError(e)) return failureText(e);
+  if (e.code === SHIELDED_CODES.insufficientFunds && heldShort(e, hold)) return t("pay.contact.from.shieldedHeld");
+  if (e.code.startsWith("shielded.")) return shieldedErrorText(e, amount, (d) => amount(String(BigInt(d) * 1000n)), "out");
   switch (e.code) {
-    case "shielded.insufficient_funds":
-      return heldShort(e, hold) ? t("pay.contact.from.shieldedHeld") : moveErrorText(e, amount);
-    case "shielded.too_many_notes":
-      return tooManyNotesText(e, amount);
     case "credits.withdrawal_out_of_range":
       if (e.data?.kind === "creditRange" && credits !== null && BigInt(credits) < BigInt(e.data.min)) return t("pay.contact.from.belowMinimum", { min: amount(e.data.min) });
       return moveErrorText(e, amount);
@@ -204,13 +199,15 @@ export function outcomeText(state: ContactPayOutcomeInfo["state"], name: string)
   }
 }
 
-export type ContactPayApi = Pick<Backend, "contactPay" | "platformActivity" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
+export type ContactPayApi = Pick<Backend, "contactPay" | "platformActivity" | "dashpayContact" | "contactActivity" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
 /** `lost`: the call failed after it was sent, without a definitive refusal: it may have paid. */
 export type FromStep = "confirm" | "running" | "done" | "refused" | "lost";
 
-/** Codes that say the payment may already be out: the engine could not confirm its outcome. */
-const MAYBE_OUT: ReadonlySet<string> = new Set(["internal", "platform.broadcast_unknown", "platform.will_be_sent"]);
+/** Codes that say the payment may already be out: the engine could not confirm its outcome. A
+ * Shielded payout refused for the pool's note floor is held by the engine unless its journal proves
+ * the spend never went out (shielded_payout.rs). */
+const MAYBE_OUT: ReadonlySet<string> = new Set(["internal", "platform.broadcast_unknown", "platform.will_be_sent", SHIELDED_CODES.poolTooSmall]);
 
 /** A refusal the engine answered before anything was signed (every coded refusal but `MAYBE_OUT`'s). */
 const definitive = (e: unknown) => isAppError(e) && !MAYBE_OUT.has(e.code);
@@ -220,10 +217,11 @@ export class ContactPayFlow extends Model {
   step: FromStep = "confirm";
   outcome: ContactPayOutcomeInfo | null = null;
   /** A payment whose reply was lost: the contact stays held, after the sheet closes too, until a
-   * read taken after the loss settles it (`reconcile`). `known`: the payout rows to this contact
-   * the last read before the attempt listed (none of them is this payment); `null` when there was no
-   * such read, and then a row from `since` on (seconds) counts. `lostAt`: when the reply was lost (ms). */
-  unresolved: { known: ReadonlySet<string> | null; since: number; lostAt: number } | null = null;
+   * read taken after the loss settles it (`reconcile`, `reconcileShielded`). `source`: the balance it
+   * paid from. `known`: the payout rows to this contact the last read before the attempt listed (none
+   * of them is this payment); `null` when there was no such read, and then a row from `since` on
+   * (seconds) counts. `lostAt`: when the reply was lost (ms). */
+  unresolved: { source: PaymentSourceName; known: ReadonlySet<string> | null; since: number; lostAt: number } | null = null;
   error: unknown = null;
   running = false;
   /** A read for `recheck` is running. */
@@ -248,12 +246,33 @@ export class ContactPayFlow extends Model {
    * still land, or the read started before the loss or failed, the contact stays held: `null`. */
   reconcile(rows: readonly PlatformActivity[] | null | undefined, startedAt: number): Exclude<LockResolutionName, "unknown"> | null {
     const u = this.unresolved;
-    if (u === null || !rows || startedAt < u.lostAt) return null;
+    if (u === null || u.source !== "platform" || !rows || startedAt < u.lostAt) return null;
     const mine = rows.filter((r) => this.isMine(r) && (u.known ? !u.known.has(r.id) : r.at >= u.since));
     if (mine.some(isHeldOp)) return null;
     this.unresolved = null;
     this.changed();
     return mine.some((r) => r.state === "done") ? "sent" : "notSent";
+  }
+
+  /** Settles a lost Shielded reply from reads that started at `startedAt` (ms): the contact's lock
+   * and its payments (Shielded payouts are never Platform activity). The engine claims the lock
+   * before anything is signed and keeps it while the payout may still land, so while it holds, so
+   * does the form. With the lock gone, a payout row the read before the attempt did not list was
+   * sent, and none was not (a payout never sent is left out of the contact's payments). A failed
+   * read, or one started before the loss, settles nothing: `null`. */
+  reconcileShielded(lock: PaymentLockInfo | null | undefined, items: readonly ContactActivityItem[] | null | undefined, startedAt: number): Exclude<LockResolutionName, "unknown"> | null {
+    const u = this.unresolved;
+    if (u === null || u.source !== "shielded" || u.known === null || lock === undefined || !items || startedAt < u.lostAt || lock !== null) return null;
+    const known = u.known;
+    const mine = items.filter((i) => i.source === "shielded" && i.direction === "sent" && !known.has(i.reference));
+    this.unresolved = null;
+    this.changed();
+    return mine.length > 0 ? "sent" : "notSent";
+  }
+
+  /** This contact's Shielded payouts as read now. */
+  private async shieldedPayouts(): Promise<ContactActivityItem[]> {
+    return (await this.api.contactActivity(this.walletId, this.identity, this.contact, null, "sent")).items.filter((i) => i.source === "shielded");
   }
 
   /** A payout row of this contact; one the engine could not name may be this one too. */
@@ -266,7 +285,10 @@ export class ContactPayFlow extends Model {
     this.checking = true;
     this.changed();
     try {
-      return this.reconcile(await this.api.platformActivity(this.walletId), startedAt);
+      if (this.unresolved.source !== "shielded") return this.reconcile(await this.api.platformActivity(this.walletId), startedAt);
+      const detail = await this.api.dashpayContact(this.walletId, this.identity, this.contact);
+      const lock = detail ? detail.paymentLock : undefined;
+      return this.reconcileShielded(lock, lock === null ? await this.shieldedPayouts().catch(() => null) : null, startedAt);
     } catch {
       return null;
     } finally {
@@ -285,23 +307,28 @@ export class ContactPayFlow extends Model {
     this.changed();
   }
 
-  /** `before`: the Platform activity as last read, to tell this payment's row from earlier ones. */
-  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null): Promise<void> {
+  /** `before`: the Platform activity as last read, to tell this payment's row from earlier ones (a
+   * Shielded payment reads the contact's payments itself). `confirmUnrecorded`: the user chose to
+   * send although a Shielded payment from before a restart may still go through. */
+  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false): Promise<void> {
     if (this.running || this.unresolved !== null) return;
     let ran = false;
-    const known = before ? new Set(before.filter(this.isMine).map((r) => r.id)) : null;
+    const shielded = quote.source === "shielded";
     const since = Math.floor(Date.now() / 1000) - 1;
     this.running = true;
     this.error = null;
     this.changed();
+    let known: ReadonlySet<string> | null = before ? new Set(before.filter(this.isMine).map((r) => r.id)) : null;
     try {
+      // A lost reply is settled against the payouts listed now: without that read, nothing is sent.
+      if (shielded) known = new Set((await this.shieldedPayouts()).map((i) => i.reference));
       const grant = { kind: "platformOp" as const, maxDuffs: quote.grant.maxDuffs, maxCredits: quote.grant.maxCredits };
       const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
         this.changed();
-        const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded: false }, g.id);
-        return quote.source === "shielded" ? outsideShieldedSpend(this.walletId, pay) : pay();
+        const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded }, g.id);
+        return shielded ? outsideShieldedSpend(this.walletId, pay) : pay();
       });
       if (got) {
         this.outcome = got.value;
@@ -310,7 +337,7 @@ export class ContactPayFlow extends Model {
     } catch (e) {
       this.error = e;
       this.step = ran && !definitive(e) ? "lost" : "refused";
-      if (this.step === "lost") this.unresolved = { known, since, lostAt: Date.now() };
+      if (this.step === "lost") this.unresolved = { source: quote.source, known, since, lostAt: Date.now() };
     } finally {
       this.running = false;
       // Balances, Activity and the contact's lock follow a payment as they follow a move.

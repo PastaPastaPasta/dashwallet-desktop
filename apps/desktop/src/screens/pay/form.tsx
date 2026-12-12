@@ -8,7 +8,7 @@ import { errorMessage } from "../../api/backend";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
 import { device } from "../../app/device";
-import { navigate, ui, useUi } from "../../app/ui";
+import { openActivity, ui, useUi } from "../../app/ui";
 import { useFiat } from "../../fiat/rates";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
@@ -255,7 +255,7 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
         void draft.close();
         void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
       }
-      if (show && o.kind === "sent") navigate("activity", { detail: o.txid });
+      if (show && o.kind === "sent") openActivity({ detail: o.txid });
     },
   };
 }

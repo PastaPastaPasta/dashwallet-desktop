@@ -37,7 +37,7 @@ use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
-use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard, prompt_free};
+use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
 use super::{VaultContactCrypto, VaultIdentitySigner, VaultScanKey};
@@ -50,6 +50,10 @@ use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 /// and are on file. Restored and imported wallets get the library's
 /// `DEFAULT_STARTUP_BUDGET` (20 s).
 pub const CREATED_HERE_BUDGET: Duration = Duration::from_secs(3);
+/// How often masternode sync runs an unanswered bring-up (strict trust):
+/// the look at sync and five more on the held-flow backoff, about a quarter
+/// of an hour in all.
+const LOOKS_AFTER_SYNC: u32 = 6;
 /// How long past the budget the engine waits before it stops waiting: the
 /// library bounds its awaits by the budget, not its synchronous work (the
 /// vault's derivations, a few milliseconds each).
@@ -208,6 +212,9 @@ impl NetworkSession {
     /// which seals it: draining twice would wait twice for a pass stuck on
     /// the network.
     async fn stop_platform(&self, manager: &Manager) -> Result<(), EngineError> {
+        // A lookup waiting for SPV ends now, not at its deadline: the drain
+        // below waits for the work blocked in it.
+        self.trust.note_spv_running(false);
         self.platform.deactivate(false).await;
         let keys_idle = self.platform.key_work.wait_idle().await;
         let mut stuck = undrained_loops(manager).await;
@@ -316,6 +323,14 @@ impl NetworkSession {
         // No pass before this, whatever asks for one: one a second at most.
         let mut contests_floor = Instant::now();
 
+        // Strict trust: the bring-up ran before SPV, when nothing on Platform
+        // could verify. Masternode sync runs it again for each wallet it left
+        // unanswered.
+        let mut synced = self.trust.subscribe_synced();
+        let mut look_again = self.trust.requires_spv();
+        // A rerun that still found Platform unanswered runs again later.
+        let (mut looks, mut look_at) = (0u32, tokio::time::Instant::now());
+        let mut looking = std::collections::HashSet::new();
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         drop(self);
@@ -354,6 +369,53 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_shielded_pass(&manager, epoch);
                     shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
+                    continue;
+                }
+                () = async {
+                    until(&mut synced, |s| *s).await;
+                    tokio::time::sleep_until(look_at).await;
+                }, if look_again => {
+                    let Some(this) = session.upgrade() else { return };
+                    if looks == 0 {
+                        this.kick_protocol_refresh();
+                    }
+                    // The first look reruns what a bring-up before sync left
+                    // unanswered; later ones only what still awaits a rerun.
+                    let rerun = |s: StartupStatus| {
+                        if looks == 0 { s.is_incomplete() } else { s.awaits_rerun() && s != StartupStatus::NotRun }
+                    };
+                    if looks == 0 {
+                        looking = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
+                    }
+                    let mut ids = Vec::new();
+                    for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(s.startup));
+                        if unanswered && looking.contains(&id) {
+                            ids.push(id);
+                        }
+                    }
+                    looking = ids.iter().copied().collect();
+                    looks += 1;
+                    if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
+                        look_again = false;
+                        continue;
+                    }
+                    let stamp = this.platform.stamp();
+                    admitted.extend(ids.iter().map(|id| (*id, stamp)));
+                    if !this
+                        .for_wallets(&manager, ids.clone(), Job::BringUp, Instant::now(), &mut cancel)
+                        .await
+                    {
+                        return;
+                    }
+                    // Contacts it found after SPV's first filter scan.
+                    for id in &ids {
+                        this.reconcile_rescan(&manager, *id).await;
+                    }
+                    if !this.names_passes(&manager, ids, epoch, &mut cancel).await {
+                        return;
+                    }
+                    look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
                     continue;
                 }
                 // The balance pass (DP1-06, `balances.rs`), in the
@@ -686,6 +748,11 @@ impl NetworkSession {
             }
             Some(true) => {}
         }
+        // Begun before SPV could verify Platform (strict trust): masternode
+        // sync runs it again if it ends unanswered, whenever it ends.
+        if self.trust.awaits_spv() {
+            guard(&self.platform.looked_unverifiable).insert(id);
+        }
         // A rerun repeats no notice of an outcome it only confirms.
         let last = rerun
             .then(|| self.platform.startup_of(&id).map(|s| s.startup))
@@ -768,6 +835,9 @@ impl NetworkSession {
             }
             Ended::Done(Err(e)) => {
                 tracing::warn!(wallet_id = %id, error = %e, "DashPay bring-up refused");
+                if self.trust.awaits_spv() {
+                    guard(&self.platform.looked_unverifiable).insert(id);
+                }
                 self.platform.write_startup().remove(&id);
                 return;
             }
@@ -791,7 +861,7 @@ impl NetworkSession {
             StartupStatus::Ready | StartupStatus::NoIdentity
         );
         if !settled && (refused || locked_since) {
-            startup.startup = if refused && prompt_free(lock.state) && !locked_since {
+            startup.startup = if refused && lock.scan_ready && !locked_since {
                 // The vault served no key although it needs no prompt:
                 // nothing an unlock would change.
                 StartupStatus::DiscoveryFailed
@@ -858,6 +928,9 @@ impl NetworkSession {
         }
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
+        }
+        if self.trust.awaits_spv() {
+            guard(&self.platform.looked_unverifiable).insert(id);
         }
         self.platform.record(id, startup);
     }
@@ -948,14 +1021,15 @@ impl NetworkSession {
         let admitted = self
             .platform
             .admit(&id, || self.vault.has_wallet_secret(&id.0));
-        if admitted != Some(true) || !prompt_free(self.platform.lock.borrow().state) {
+        let lock = *self.platform.lock.borrow();
+        if admitted != Some(true) || !lock.prompt_free {
             return;
         }
         let unsettled = self
             .platform
             .startup_of(&id)
             .is_some_and(|s| s.startup == StartupStatus::IdentityUnsettled);
-        if unsettled {
+        if unsettled && lock.scan_ready {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
@@ -982,7 +1056,7 @@ impl NetworkSession {
         let admitted = self
             .platform
             .admit(&id, || self.vault.has_wallet_secret(&id.0));
-        if admitted != Some(true) || !prompt_free(self.platform.lock.borrow().state) {
+        if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
         let drained = self.drain_contact_crypto(manager, id, false).await;
@@ -1079,7 +1153,7 @@ impl NetworkSession {
 
     /// [`Self::contact_crypto`]; `None` while it would need a prompt.
     pub(super) async fn prompt_free_crypto(&self, id: WalletId) -> Option<VaultContactCrypto> {
-        if !prompt_free(self.platform.lock.borrow().state) {
+        if !self.platform.lock.borrow().prompt_free {
             return None;
         }
         self.contact_crypto(id).await

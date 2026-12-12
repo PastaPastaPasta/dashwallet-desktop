@@ -380,13 +380,15 @@ export function dexHandlers(send: Handlers): Handlers {
         const err = validateDexAddress(asset.chain, request.address ?? "");
         if (err) throw fail(err);
       }
-      const usd = amt * DASH_PRICE_USD;
-      const expectedOut = (usd / asset.priceUsd) * 0.994;
+      if (request.exactOutput && !asset.nearAssetId) throw fail("Fixed receive amounts require a NEAR Intents route.");
+      const rate = DASH_PRICE_USD / asset.priceUsd * 0.994;
+      const fromAmount = request.exactOutput ? fmtAmount(Math.ceil(amt / rate * 1.02 * 1e8) / 1e8, 8) : fmtAmount(amt, 8);
+      const expectedOut = amt * rate;
       const minOut = expectedOut * 0.99;
-      const useMaya = asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya");
+      const useMaya = !request.exactOutput && (asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya"));
       const min = useMaya ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
       const max = asset.id.startsWith("ARB.USDC-") ? 100 * 100_000_000 : null;
-      const amountDuffs = toDuffs(request.amount);
+      const amountDuffs = toDuffs(fromAmount);
       if (amountDuffs < min || (max !== null && amountDuffs > max)) {
         throw {
           ...fail("Swap amount outside the provider limits."),
@@ -397,15 +399,15 @@ export function dexHandlers(send: Handlers): Handlers {
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
       const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
       const depositAddress = useMaya ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
-      if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, toDuffs(fmtAmount(amt, 8)), memo, expiresAt));
+      if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt));
 
       return {
         direction: "sell",
         provider,
         assetId: asset.id,
-        fromAmount: fmtAmount(amt, 8),
-        expectedToAmount: fmtAmount(expectedOut, 6),
-        minToAmount: fmtAmount(minOut, 6),
+        fromAmount,
+        expectedToAmount: request.exactOutput ? request.amount : fmtAmount(expectedOut, 6),
+        minToAmount: request.exactOutput ? request.amount : fmtAmount(minOut, 6),
         estimatedSeconds: useMaya ? 120 : 35,
         feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,

@@ -11,6 +11,7 @@ import { failureText, Model } from "../onboarding/model";
 import type { GrantModel } from "./grant";
 
 export const SignVerifyText = messageTable("tools.signVerify", [
+  "deviceFormat",
   "invalidAddress",
   "addressNoKey",
   "privateKeyUnavailable",
@@ -24,6 +25,8 @@ export const SignVerifyText = messageTable("tools.signVerify", [
 export function signErrorText(e: unknown): string {
   if (!isAppError(e)) return SignVerifyText.signingFailed;
   switch (e.code) {
+    case "hardware":
+      return failureText(e);
     case "invalid_address":
       return SignVerifyText.invalidAddress;
     // `sign` refuses a P2SH address before asking, so the engine's `address_no_key` here is one of
@@ -41,7 +44,7 @@ export function signErrorText(e: unknown): string {
 
 export type SignResult = { ok: true; text: string } | { ok: false; text: string };
 
-type Api = Pick<Backend, "classifyAddress" | "signMessage" | "verifyMessage">;
+type Api = Pick<Backend, "classifyAddress" | "signMessage" | "trezorMessageSupported" | "trezorSignMessage" | "verifyMessage">;
 
 export class SignVerifyModel extends Model {
   signature = "";
@@ -65,7 +68,7 @@ export class SignVerifyModel extends Model {
     return this.verifyResult?.outcome === "verified";
   }
 
-  async sign(address: string, message: string) {
+  async sign(address: string, message: string, device = false) {
     if (this.signing) return;
     const a = address.trim();
     // Busy before the first await: a second submit meanwhile must not sign twice.
@@ -81,6 +84,8 @@ export class SignVerifyModel extends Model {
       if (kind.scriptHash) return this.#signed(inputs, { ok: false, text: SignVerifyText.addressNoKey });
       let grant;
       try {
+        if (device && !(await this.api.trezorMessageSupported(message))) return this.#signed(inputs, { ok: false, text: SignVerifyText.deviceFormat });
+        if (inputs !== this.#signInputs) return;
         grant = await this.grants.obtain({ kind: "signMessage" }, this.walletId, since);
       } catch (e) {
         return this.#signed(inputs, { ok: false, text: failureText(e) });
@@ -92,7 +97,9 @@ export class SignVerifyModel extends Model {
         return this.#signed(inputs, { ok: false, text: SignVerifyText.changedWhileSigning });
       }
       try {
-        const signature = await this.api.signMessage(this.walletId, a, message, grant.id);
+        const signature = device
+          ? await this.api.trezorSignMessage(this.walletId, a, message, grant.id)
+          : await this.api.signMessage(this.walletId, a, message, grant.id);
         this.#signed(inputs, { ok: true, text: SignVerifyText.signed }, signature);
       } catch (e) {
         this.grants.revoke(grant);

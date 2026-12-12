@@ -40,7 +40,7 @@ export type ShieldedRequest =
   /** `to`: the Dash address Pay sends to; without it, the wallet's next receive address (Transfer). */
   | { kind: "out"; credits: string; to?: string }
   | { kind: "toPlatform"; credits: string }
-  | { kind: "resume"; txid: string };
+  | { kind: "resume"; txid: string; recipient?: string; paymentPlan?: string };
 
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
@@ -720,14 +720,15 @@ export class ShieldedFlow extends Model {
   }
 
   /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm. */
-  async resume(txid: string): Promise<void> {
+  async resume(txid: string, recipient?: string, paymentPlan?: string): Promise<void> {
+    if (!!recipient !== !!paymentPlan) return;
     this.open = true;
     if (this.running) return this.changed();
     this.kind = "resume";
     this.step = "form";
     this.result = null;
     this.error = null;
-    this.request = { kind: "resume", txid };
+    this.request = { kind: "resume", txid, ...(recipient && paymentPlan && { recipient, paymentPlan }) };
     this.changed();
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }
@@ -782,7 +783,8 @@ export class ShieldedFlow extends Model {
     this.awaitingFinalProgress = false;
     this.changed();
     try {
-      const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
+      const purpose = request.kind === "resume" && request.paymentPlan ? { kind: "shieldPayment" as const, maxDuffs: 1, plan: request.paymentPlan } : platformOp(grant);
+      const got = await this.grants.withGrant(purpose, this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];

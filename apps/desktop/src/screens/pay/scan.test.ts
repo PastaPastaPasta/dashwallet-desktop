@@ -6,6 +6,7 @@ import type { LinkRoute } from "../../api/generated/types";
 import { PayScanModel, type PayScanApi } from "./scan";
 
 const ADDRESS = "yQ5k111111111111111111111111111111";
+const SHIELDED = "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
 
 function setup() {
   const api: PayScanApi = {
@@ -14,22 +15,41 @@ function setup() {
     scanQrScreen: vi.fn(async () => null),
     cancelScreenScan: vi.fn(async () => null),
     routeLink: vi.fn(async (_n: string, text: string): Promise<LinkRoute> =>
-      text.startsWith("dash:")
-        ? { kind: "pay", uri: { address: ADDRESS, amount: 150000000, label: "Coffee", message: null }, username: null }
-        : { kind: "rejected", reason: { kind: "notALink" } },
+      text.startsWith(`dash:${SHIELDED}`)
+        ? { kind: "pay", uri: { address: SHIELDED, amount: 10000000, label: null, message: null, memo: "Für Ana" }, username: null }
+        : text.startsWith("dash:")
+          ? { kind: "pay", uri: { address: ADDRESS, amount: 150000000, label: "Coffee", message: null, memo: null }, username: null }
+          : { kind: "rejected", reason: { kind: "notALink" } },
     ),
-    classifyAddress: vi.fn(async (_n: string, text: string) => (text === ADDRESS ? { kind: "core" as const, scriptHash: false } : { kind: "invalid" as const, problem: { kind: "notBech32mOrBase58" as const } })),
+    classifyAddress: vi.fn(async (_n: string, text: string) =>
+      text === ADDRESS ? { kind: "core" as const, scriptHash: false }
+      : text === SHIELDED ? { kind: "shielded" as const }
+      : { kind: "invalid" as const, problem: { kind: "notBech32mOrBase58" as const } }),
   };
   const onScanned = vi.fn();
   return { api, onScanned, model: new PayScanModel(api, "testnet", onScanned) };
 }
 
 describe("Pay ▸ Scan with Camera", () => {
+  it("a read dropped as the form goes leaves the scanner idle for when it shows again", async () => {
+    const { api, model, onScanned } = setup();
+    let answer: (v: string | null) => void = () => undefined;
+    api.scanQrFile = vi.fn(() => new Promise<string | null>((r) => (answer = r))) as PayScanApi["scanQrFile"];
+    const reading = model.openImage();
+    expect(model.busy).toBe(true);
+    model.dispose();
+    expect(model.state).toEqual({ kind: "idle" });
+    answer(`dash:${ADDRESS}`);
+    await reading;
+    expect(model.state).toEqual({ kind: "idle" });
+    expect(onScanned).not.toHaveBeenCalled();
+  });
+
   it("fills the form from a payment link through the link router, as a pasted link", async () => {
     const { api, model, onScanned } = setup();
     await model.codes([`dash:${ADDRESS}?amount=1.5&label=Coffee`]);
     expect(api.routeLink).toHaveBeenCalledWith("testnet", `dash:${ADDRESS}?amount=1.5&label=Coffee`);
-    expect(onScanned).toHaveBeenCalledWith({ address: ADDRESS, amount: 150000000, label: "Coffee", message: null });
+    expect(onScanned).toHaveBeenCalledWith({ address: ADDRESS, amount: 150000000, label: "Coffee", message: null, memo: null });
     expect(model.state).toEqual({ kind: "idle" });
     expect(api.scanQrImage).not.toHaveBeenCalled();
   });
@@ -38,10 +58,19 @@ describe("Pay ▸ Scan with Camera", () => {
     const { api, model, onScanned } = setup();
     await model.codes([ADDRESS]);
     expect(api.classifyAddress).toHaveBeenCalledWith("testnet", ADDRESS);
-    expect(onScanned).toHaveBeenCalledWith({ address: ADDRESS, amount: null, label: null, message: null });
+    expect(onScanned).toHaveBeenCalledWith({ address: ADDRESS, amount: null, label: null, message: null, memo: null });
     onScanned.mockClear();
     await model.codes(["not an address"]);
     expect(onScanned).not.toHaveBeenCalled();
     expect(model.state).toEqual({ kind: "failed", text: "There is no Dash address or payment link in this QR code." });
+  });
+
+  it("fills a Shielded address, bare or as a link with its amount and memo", async () => {
+    const { model, onScanned } = setup();
+    await model.codes([SHIELDED]);
+    expect(onScanned).toHaveBeenCalledWith({ address: SHIELDED, amount: null, label: null, message: null, memo: null });
+    onScanned.mockClear();
+    await model.codes([`dash:${SHIELDED}?amount=0.1&memo=F%C3%BCr%20Ana`]);
+    expect(onScanned).toHaveBeenCalledWith({ address: SHIELDED, amount: 10000000, label: null, message: null, memo: "Für Ana" });
   });
 });

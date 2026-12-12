@@ -10,6 +10,14 @@ export function normalizeDecimalInput(text: string): string | null {
   return withLeadingZero.endsWith(".") ? withLeadingZero.slice(0, -1) : withLeadingZero;
 }
 
+export function receiveInput(estimate: string, decimals: number): string {
+  const normalized = normalizeDecimalInput(estimate);
+  if (!normalized) return "";
+  const [whole = "", fraction = ""] = normalized.split(".");
+  const digits = fraction.slice(0, decimals).replace(/0+$/, "");
+  return digits ? `${whole}.${digits}` : normalizeDecimalInput(whole) ?? "";
+}
+
 export function dashStringToDuffs(text: string): number | null {
   const s = text.trim();
   if (!DASH_DECIMAL_RE.test(s)) return null;

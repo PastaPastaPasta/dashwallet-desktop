@@ -18,6 +18,7 @@ const NAME_KEYS = {
   ctx: "giftCards.ctxName",
   piggy: "giftCards.piggyName",
   bitrefill: "giftCards.bitrefillName",
+  cardsrelay: "giftCards.cardsrelayName",
 } as const;
 
 export function useProviderName(): (provider: ProviderId) => string {
@@ -31,6 +32,7 @@ export function merchantProviders(merchant: UnifiedMerchant): ProviderId[] {
   if (merchant.ctxOffers.length > 0) out.push("ctx");
   if (merchant.piggy) out.push("piggy");
   if (merchant.bitrefill) out.push("bitrefill");
+  if (merchant.cardsrelayOffers.length > 0) out.push("cardsrelay");
   return out;
 }
 
@@ -117,7 +119,9 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
                 <span className="gift-offer-discount">
                   {discountBps > 0
                     ? t(upTo ? "giftCards.saveUpTo" : "giftCards.saveBadge", { percent: formatDiscountBps(discountBps) })
-                    : t("giftCards.noDiscount")}
+                    : discountBps < 0
+                      ? t("giftCards.premiumBadge", { percent: formatDiscountBps(discountBps) })
+                      : t("giftCards.noDiscount")}
                 </span>
               )}
               <span className="gift-offer-values">{denominations(catalog, currency)}</span>

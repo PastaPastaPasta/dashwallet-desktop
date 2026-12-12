@@ -8,9 +8,9 @@ import { checkArea, PSEUDO } from "./pseudo";
 // Onboarding, Forgot passphrase, Show Recovery Phrase and the first-run notice under the two
 // pseudo-locales (./pseudo.ts), reached as e2e/onboarding.spec.ts reaches them.
 
-/** The fixture's data: its second wallet's name and the phrase typed with an unknown word. */
+/** The fixture's data: its second wallet's name and the phrases typed into the restore field. */
 const TYPED = "enjoy congxx layer";
-const DATA = [/^Savings$/, new RegExp(`^${TYPED}$`)];
+const DATA = [/^Savings$/, new RegExp(`^${TYPED}$`), new RegExp(`^${SECOND_PHRASE}$`)];
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
 
@@ -87,8 +87,6 @@ const STATES: State[] = [
       await page.goto(fixtureUrl("fiat-first-run", theme, `&lang=${lang}`));
       await page.getByTestId("onboarding-restore").click();
       await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-      await page.getByTestId("restore-continue").click();
-      await page.getByTestId("onboarding-restoreOptions").waitFor();
       await page.getByTestId("restore-finish").click();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();
       await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
@@ -152,8 +150,8 @@ const STATES: State[] = [
       await restore(page, theme, lang);
       await page.getByTestId("restore-input").fill(SECOND_PHRASE);
       await page.getByTestId("restore-valid").waitFor();
-      await page.getByTestId("restore-continue").click();
-      await page.getByTestId("onboarding-restoreOptions").waitFor();
+      await page.getByTestId("restore-advanced").click();
+      await page.getByTestId("restore-options").waitFor();
       await page.getByTestId("restore-scan-height").check();
       await page.getByTestId("restore-height").fill("1200");
       await page.getByTestId("restore-scan-start").waitFor();
@@ -233,7 +231,7 @@ test("Restore options' block height keeps its digit groups in order under ar-XB"
   await restore(page, "light", "ar-XB");
   await page.getByTestId("restore-input").fill(SECOND_PHRASE);
   await page.getByTestId("restore-valid").waitFor();
-  await page.getByTestId("restore-continue").click();
+  await page.getByTestId("restore-advanced").click();
   await page.getByTestId("restore-scan-height").check();
   await page.getByTestId("restore-height").fill("1596000");
   const hint = page.getByTestId("restore-scan-start");

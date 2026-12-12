@@ -68,13 +68,20 @@ pub(crate) struct VaultFile {
     pub quick_unlock: Option<QuickUnlockSettings>,
 }
 
-/// Slot B: the DEK sealed under a 256-bit wrap key that only the OS
-/// biometric store holds (macOS keychain item with `.biometryCurrentSet`).
-/// AAD = "dw-vault/slot-b/v1" ‖ vault_id ‖ network.
+/// Slot B: the DEK sealed under the device's 256-bit wrapping key.
+/// Device enrollments additionally bind the generation and passphrase slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct QuickUnlockSlot {
     pub wrapped_dek: Sealed,
     pub enrolled_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DeviceSlot {
+    pub generation: [u8; 16],
+    pub wrapped_backup: Sealed,
 }
 
 /// The quick-unlock policy. The plain fields are for display while the

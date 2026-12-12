@@ -12,7 +12,7 @@ import { useSubPage } from "../app/navigation";
 /** Makes the page around `pane` inert, up to the page's <main>; returns the undo. */
 export function holdPageUnder(pane: HTMLElement): () => void {
   const held: HTMLElement[] = [];
-  for (let at = pane; at.parentElement && !at.matches(".app-body > main"); at = at.parentElement)
+  for (let at = pane; at.parentElement && !at.matches(".app-page > main"); at = at.parentElement)
     for (const sibling of at.parentElement.children)
       if (sibling !== at && sibling instanceof HTMLElement && !sibling.inert) {
         sibling.inert = true;

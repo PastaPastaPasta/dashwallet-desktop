@@ -26,7 +26,7 @@ for (const [name, sc, go] of CASES) test(`${name} ends clear of the tab bar`, as
     return new Promise<{ bar: number; last: number; text: string; scrim: boolean }>((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
       const bar = document.querySelector('[data-testid="tab-bar"]')!.getBoundingClientRect();
       let worst = { b: 0, t: "" };
-      const main = document.querySelector(".app-body > main") ?? document.body;
+      const main = document.querySelector(".app-page > main") ?? document.body;
       for (const el of main.querySelectorAll<HTMLElement>("h1,h2,h3,p,span,button,a,li")) {
         const rr = el.getBoundingClientRect();
         if (!rr.height || !(el.textContent ?? "").trim() || el.closest('[data-testid="tab-bar"]')) continue;

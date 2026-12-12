@@ -12,6 +12,7 @@ import { DashButton } from "./button";
 import { lastSheetOpened, newestOpenSheet, watchSheets } from "./sheetOrder";
 import { t, useT } from "../i18n";
 import { motion } from "../styles/tokens.generated";
+import { currentPage } from "../app/currentPage";
 
 /** `text` is what the toast says; a toast with `discreetText` names an amount, and says that
  * instead whenever Discreet mode is on, the toast already on screen too. */
@@ -132,7 +133,7 @@ export function ToastHost() {
     const hadFocus = host.current?.contains(document.activeElement) ?? false;
     clearAlert(a.key);
     if (!hadFocus) return;
-    const back = a.back instanceof HTMLElement && a.back.isConnected && a.back !== document.body ? a.back : document.querySelector<HTMLElement>(".app-body > main h1");
+    const back = a.back instanceof HTMLElement && a.back.isConnected && a.back !== document.body ? a.back : currentPage()?.querySelector<HTMLElement>("h1");
     if (back && !back.matches("button, a[href], input, select, textarea, [tabindex]")) back.tabIndex = -1;
     back?.focus({ preventScroll: true });
   };

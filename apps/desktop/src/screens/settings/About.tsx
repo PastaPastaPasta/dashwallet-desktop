@@ -5,7 +5,7 @@
 // where problems are reported.
 
 import { device } from "../../app/device";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
 import { Model, useModel } from "../../onboarding/model";
@@ -16,6 +16,8 @@ import { DashButton } from "../../components/basics";
 import { CopiedLabel } from "../../components/copy";
 import { copyWithToast } from "../../components/toast";
 import { useLaunch } from "../../app/App";
+import { currentPage } from "../../app/currentPage";
+import { ui, useUi } from "../../app/ui";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
 import { pendingText, SettingsCard } from "./parts";
@@ -239,6 +241,17 @@ export function AboutTab() {
   const node = useNodeInfo();
   const backups = useBackupDirectory();
   const [support, setSupport] = useState(false);
+  const focusUpdates = useUi((state) => state.focusUpdates);
+  useLayoutEffect(() => {
+    if (!focusUpdates) return;
+    const card = currentPage()?.querySelector<HTMLElement>('[data-testid="settings-updates"]');
+    if (card) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "center" });
+    }
+    ui.set({ focusUpdates: false });
+  }, [focusUpdates]);
   const [licenses, setLicenses] = useState(false);
   return (
     <>

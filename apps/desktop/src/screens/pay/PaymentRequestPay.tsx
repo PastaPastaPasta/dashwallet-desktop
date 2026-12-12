@@ -25,6 +25,7 @@ import { ackNote, expiryText, failureText, requestLive, type RequestFacts } from
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
+import { NotKept } from "../../app/KeptPage";
 
 type Shown = ReturnType<typeof useDisplay>;
 
@@ -379,6 +380,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
 
   return (
     <>
+      <NotKept when={sheets.inFlight} />
       <RequestPanel
         view={view}
         shown={shown}
@@ -395,7 +397,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         onRetry={() => setAttempt((n) => n + 1)}
         onFallback={() => {
           const fallback = opened.data?.kind === "failed" ? opened.data.fallback : null;
-          if (fallback) openPayForm({ payPrefill: { address: fallback.address, amount: fallback.amount, label: fallback.label, message: fallback.message, username: null } });
+          if (fallback) openPayForm({ payPrefill: { address: fallback.address, amount: fallback.amount, label: fallback.label, message: fallback.message, username: null, memo: fallback.memo } });
         }}
         onBack={() => openPayForm()}
       />

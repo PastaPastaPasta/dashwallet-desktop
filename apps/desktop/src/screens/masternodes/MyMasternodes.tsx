@@ -2,12 +2,12 @@
 // pane with Release collateral / Lock it again (S2), Change keys or payout (S3) and the operator
 // explanation sheet, Track, Add keys, Keys you added and Stop tracking (tracking.tsx), and the
 // page's states. A shared masternode's pane reads its shares instead of the 30-day payouts, with
-// its maintenance (§2.4, S6). Withdraw comes with another slice.
+// its maintenance (§2.4, S6).
 
 import { Fragment, useEffect, useState } from "react";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { navigate, ui } from "../../app/ui";
+import { openActivity, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
 import { CopyIconButton } from "../../components/copy";
@@ -50,6 +50,7 @@ import { ChangeKeysSheet, OperatorSheet } from "./ChangeKeysSheet";
 import { MoreMenu, Notice, StatusChip } from "./common";
 import type { OpenSession } from "./Shared";
 import { SharedSection } from "./SharedPane";
+import { Rewards } from "./Rewards";
 import { AddKeySheet, KeysYouAdded, MAX_LABEL, SheetFooter, TrackSheet, UntrackSheet } from "./tracking";
 
 const DAY = 86_400;
@@ -226,7 +227,7 @@ function MyMasternodesBody({
                 {amount(s.unattributed)}
               </span>
               <span className="mg-summary-note">{t("masternodes.myMasternodes.summary.unattributedNote", { note: s.unattributedNote ?? "" })}</span>
-              <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-activity" onClick={() => navigate("activity", { activityFilter: { kind: "generated" } })}>
+              <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-activity" onClick={() => openActivity({ activityFilter: { kind: "generated" } })}>
                 {MnText.seeInActivity}
               </DashButton>
             </>
@@ -418,6 +419,9 @@ export function MasternodePane({
         <dl className="mg-facts" data-testid="mn-facts">
           <Facts row={row} detail={d} shown={shown} />
         </dl>
+        {!row.sharedUnsupported && !row.shares && row.kind === "evonode" && (
+          <Rewards key={wallet.walletId} row={row} wallet={wallet} shown={shown} />
+        )}
         {isSharedRow(row) ? <SharedSection wallet={wallet} network={network} row={row} shown={shown} operatorReward={d?.registration?.operatorReward ?? null} onOpenSession={onOpenSession} /> : <Payouts payouts={payouts} row={row} rows={rows} name={name} shown={shown} />}
         <div>
           <h3 className="mg-section-title">{t("masternodes.myMasternodes.inWallet")}</h3>
@@ -531,7 +535,7 @@ function Payouts({ payouts, row, rows, name, shown }: { payouts: ReturnType<type
               variant="tintedBlue"
               size="small"
               data-testid={g.flagged ? "mn-flagged-activity" : "mn-payouts-activity"}
-              onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: activityChip(name, g.flagged), txids: g.txids } })}
+              onClick={() => openActivity({ activityFilter: { kind: "txids", title: activityChip(name, g.flagged), txids: g.txids } })}
             >
               {MnText.seeInActivity}
             </DashButton>

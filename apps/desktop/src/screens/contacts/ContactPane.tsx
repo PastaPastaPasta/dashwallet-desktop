@@ -14,7 +14,7 @@ import { CompactOnly, FoldOnPhone } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
-import { navigate, ui } from "../../app/ui";
+import { openActivity, openPayContact, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle } from "../../contacts/model";
 import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, paneActions, type DetailsForm } from "../../contacts/pane";
@@ -179,7 +179,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
     if (o?.ok) arm(offer.kind);
   };
   const accepted = actions.isSettling(c.contact);
-  const pay = () => navigate("pay", { payContact: { walletId: pane.walletId, identity: pane.identity, contact: c.contact } });
+  const pay = () => openPayContact({ walletId: pane.walletId, identity: pane.identity, contact: c.contact });
   let buttons;
   let note: string | null = null;
   switch (offer.kind) {
@@ -392,7 +392,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
   const at = activityDate(item);
   return (
     <li className="tx-row-item">
-      <button type="button" className="tx-row" data-testid="contact-activity-row" data-txid={item.txid} onClick={() => (item.source === "core" ? ui.set({ detail: item.txid }) : item.coreTxid ? ui.set({ detail: item.coreTxid }) : navigate("activity"))}>
+      <button type="button" className="tx-row" data-testid="contact-activity-row" data-txid={item.txid} onClick={() => (item.source === "core" ? ui.set({ detail: item.txid }) : item.coreTxid ? ui.set({ detail: item.coreTxid }) : openActivity())}>
         <Icon id={item.direction === "sent" ? "txSent" : "txReceived"} size={30} className="tx-row-icon" />
         <span className="tx-row-text">
           <span className="tx-row-title">{row.title}</span>

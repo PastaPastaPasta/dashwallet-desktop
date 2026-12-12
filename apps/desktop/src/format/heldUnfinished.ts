@@ -33,7 +33,7 @@ export function heldWayOutText(walletId: string, wallets: readonly WayOutWallet[
     walletTab: t("settings.wallets.title"),
     addWallet: t("settings.wallets.addWallet"),
     addWatchOnly: t("settings.wallets.addWatchOnly"),
-    optionsTitle: t("onboarding.options.title"),
+    optionsTitle: t("onboarding.advanced"),
     scanFrom: t("onboarding.options.scanFrom"),
     coreCompat: t("onboarding.options.coreCompat"),
     welcomeTitle: t("onboarding.welcome.title"),

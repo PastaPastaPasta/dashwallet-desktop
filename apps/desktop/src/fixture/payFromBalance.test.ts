@@ -42,10 +42,10 @@ describe("fixture contact payment from a balance", () => {
     expect(q.grant.maxCredits).toBe(String(BigInt(CREDITS) + 3n * 2_000_000n));
   });
 
-  it("refuses the Dash wallet, Shielded until its slice, a zero amount and below the minimum", async () => {
+  it("refuses the Dash wallet, a zero amount and below the minimum", async () => {
     expect(await refusal(cmd.contactPayQuote(W, ME, BOB, CREDITS, "core"))).toBe("invalid_argument");
     expect(await refusal(cmd.contactPayQuote(W, ME, BOB, "0", "platform"))).toBe("invalid_argument");
-    expect(await refusal(cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded"))).toBe("platform.feature_off");
+    expect(await refusal(cmd.contactPayQuote(W, ME, BOB, "0", "shielded"))).toBe("invalid_argument");
     expect(await refusal(cmd.contactPayQuote(W, ME, BOB, "1000", "platform"))).toBe("credits.withdrawal_out_of_range");
   });
 
@@ -61,7 +61,7 @@ describe("fixture contact payment from a balance", () => {
     const grace = IDENTITY.grace;
     const q = await cmd.contactPayQuote(W, ME, grace, CREDITS, "platform");
     expect(q.credits).toBe(CREDITS);
-    expect(await refusal(cmd.contactPayQuote(W, ME, grace, CREDITS, "shielded"))).toBe("platform.feature_off");
+    expect((await cmd.contactPayQuote(W, ME, grace, CREDITS, "shielded")).credits).toBe(CREDITS);
     const [grant] = await cmd.authorizeSet([{ kind: "platformOp", maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits }], W, PASS);
     expect(await refusal(cmd.contactPay(W, ME, grace, { credits: CREDITS, source: "platform", note: null, confirmUnrecorded: false }, grant.id))).toBe("contact.ineligible");
   });
@@ -117,6 +117,31 @@ describe("fixture contact payment from a balance", () => {
     expect(await refusal(pay())).toBe("internal");
     const [row] = (await cmd.platformActivity(W))!;
     expect(row).toMatchObject({ kind: "contactPayment", state: "done", contact: { identity: BOB } });
+  });
+
+  it.each(["testnet", "mainnet"] as const)("pays from Shielded directly to the contact on %s", async (network) => {
+    if (network === "mainnet") fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
+    const before = BigInt((await cmd.shieldedStatus(W)).balance);
+    const q = await cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded");
+    expect(q).toMatchObject({ source: "shielded", credits: CREDITS });
+    expect(BigInt(q.grant.maxCredits)).toBe(BigInt(CREDITS) + BigInt(q.feeCredits));
+    const [grant] = await cmd.authorizeSet([{ kind: "platformOp", maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits }], W, PASS);
+    const out = await cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, grant.id);
+    expect(out.state).toBe("sent");
+    const [row] = await cmd.shieldedHistory(W, 0, 1);
+    expect(row).toMatchObject({ id: out.reference, kind: "withdrawal", status: "confirmed", credits: CREDITS, contact: { identity: BOB } });
+    expect(before - BigInt(fixture.world.pending.shielded!.balance)).toBe(BigInt(CREDITS) + BigInt(q.feeCredits));
+    expect((await cmd.dashpayContact(W, ME, BOB))?.paymentLock).toBeNull();
+    expect(await refusal(cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, grant.id))).toBe("platform.grant_invalid");
+  });
+
+  it("an unknown Shielded payout locks the contact as Shielded's", async () => {
+    fixture.world.pending.shielded!.next = "unknown";
+    const q = await cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded");
+    const [grant] = await cmd.authorizeSet([{ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }], W, PASS);
+    const out = await cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, grant.id);
+    expect(out.state).toBe("pending");
+    expect((await cmd.dashpayContact(W, ME, BOB))?.paymentLock).toMatchObject({ source: "shielded", reference: out.reference });
   });
 
   it("refuses a grant smaller than the quote's", async () => {

@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
-import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus } from "../api/queries";
+import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus, useQuickUnlockProvider } from "../api/queries";
 import { device } from "../app/device";
 import { useStatusBarOver } from "../app/statusBar";
 import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
@@ -129,8 +129,12 @@ function LockReportBody({ report }: { report: LockOutcome }) {
 export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
   const t = useT();
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
-  const mixingContinues = useLockStatus().data?.mixingContinues === true;
-  const model = useLockModel(useBackend());
+  const status = useLockStatus().data;
+  const enrolled = status?.quickUnlockEnrolled === true && !status.legacyQuickUnlock;
+  const provider = useQuickUnlockProvider(enrolled).data;
+  const mixingContinues = status?.mixingContinues === true;
+  const backend = useBackend();
+  const model = useLockModel(backend);
   // System back leaves the app from the lock screen; the pages it hides never take it.
   useBackSuspended(true);
   useStatusBarOver("light");
@@ -415,7 +419,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 enterKeyHint="go"
                 autoFocus={!keyboardWaits}
                 value={passphrase}
-                disabled={blocked}
+                disabled={blocked || model.working}
                 aria-invalid={model.message !== null}
                 aria-describedby={model.message ? "lock-error" : undefined}
                 onChange={(e) => setPassphrase(e.target.value)}
@@ -435,7 +439,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </>
           )}
           <label className="check-row lock-check">
-            <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked} onChange={(e) => setMixingOnly(e.target.checked)} />
+            <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
             {t("lock.mixingOnly")}
           </label>
           <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
@@ -469,6 +473,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {biometric && !typing && (
             <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={typePassphrase}>
               {t("lock.device.usePassphrase")}
+            </DashButton>
+          )}
+          {enrolled && provider && !mixingOnly && !disabled && (
+            <DashButton type="button" variant="tintedWhite" fill size="large" data-testid="lock-device" disabled={model.working || blocked}
+              onClick={() => { setPassphrase(""); void model.device(() => backend.quickUnlock()); }}>
+              {t("settings.security.deviceUse", { provider })}
             </DashButton>
           )}
         </form>

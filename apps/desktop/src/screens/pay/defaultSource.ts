@@ -1,12 +1,3 @@
-// Pay ▸ From: which source the form starts on. A source the user picked stays. Otherwise a Shielded or
-// Platform address starts on its own balance, the one that pays it directly (every other source pays
-// it through a move first, sendMatrix.ts).
-// Otherwise the form starts on the first source in the design order that can pay and holds funds,
-// except Shielded, which this walk never chooses, so it never opens on an empty Dash wallet while
-// Mixed or the Platform balance could pay. While a balance that could decide it is still unread,
-// nothing is decided yet. Once decided, the form keeps it (Pay.tsx): a balance read or emptied later
-// never moves the choice by itself.
-
 import type { FromRow, PaySource } from "./fromBalance";
 
 export type SourceChoice = { source: PaySource; by: "user" | "recipient" | "funded" | "fallback" };
@@ -16,6 +7,12 @@ export type SourceChoice = { source: PaySource; by: "user" | "recipient" | "fund
  * either. `null`: not decided yet (a source that could pay has no balance read). */
 export function defaultSource(rows: readonly FromRow[], recipientPool: "platform" | "shielded" | undefined, chosen: PaySource | null, address = false): SourceChoice | null {
   if (chosen !== null) return { source: chosen, by: "user" };
+  if (recipientPool === "shielded" && address) {
+    const shielded = rows.find((row) => row.source === "shielded");
+    const core = rows.find((row) => row.source === "core");
+    if (shielded?.duffs === undefined || (shielded.duffs === 0 && core?.duffs === undefined)) return null;
+    if (shielded.duffs === 0 && core && core.reason === null && (core.duffs ?? 0) > 0) return { source: "core", by: "funded" };
+  }
   if (recipientPool) return { source: recipientPool, by: "recipient" };
   // Shielded is never this start. A contact payment must not spend the private balance by habit
   // (C-funding P16), and paying a Dash address from it unshields, which the form does not choose.

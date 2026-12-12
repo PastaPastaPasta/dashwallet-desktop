@@ -49,6 +49,8 @@ pub struct VaultStatus {
     pub encrypted: bool,
     /// Slot B (quick unlock) is enrolled.
     pub quick_unlock_enrolled: bool,
+    pub legacy_quick_unlock: bool,
+    pub device_unlocked: bool,
     pub failed_attempts: u32,
     /// Seconds until the next passphrase attempt is accepted, when throttled.
     pub retry_after_secs: Option<u64>,
@@ -84,6 +86,7 @@ pub enum Credential<'a> {
     /// [`PASSPHRASE_MAX_AGE_SECS`]. Like `Passphrase`, it does not change the
     /// lock state.
     QuickUnlock(&'a [u8]),
+    Device,
     /// No credential: accepted when the vault is unencrypted, or unlocked
     /// with scope Full for purposes other than
     /// [`GrantPurpose::requires_credential`] ones. Whether the app allows
@@ -98,6 +101,7 @@ impl std::fmt::Debug for Credential<'_> {
         f.write_str(match self {
             Credential::Passphrase(_) => "Passphrase(<redacted>)",
             Credential::QuickUnlock(_) => "QuickUnlock(<redacted>)",
+            Credential::Device => "Device",
             Credential::None => "None",
         })
     }
@@ -121,6 +125,10 @@ pub enum GrantPurpose {
     PlatformOp {
         max_duffs: u64,
         max_credits: u64,
+    },
+    ShieldPayment {
+        max_duffs: u64,
+        plan: [u8; 32],
     },
     /// The identity scan (E0-04 design §3.2): the only grant that releases
     /// the wallet's master key ([`crate::Vault::scan_key`]). Uncapped.
@@ -190,6 +198,7 @@ pub enum GrantKind {
     ChangeCredential,
     Wipe,
     PlatformOp,
+    ShieldPayment,
     IdentityScan,
     Governance,
     MasternodeOp,
@@ -210,6 +219,7 @@ impl GrantPurpose {
             GrantPurpose::ChangeCredential => GrantKind::ChangeCredential,
             GrantPurpose::Wipe => GrantKind::Wipe,
             GrantPurpose::PlatformOp { .. } => GrantKind::PlatformOp,
+            GrantPurpose::ShieldPayment { .. } => GrantKind::ShieldPayment,
             GrantPurpose::IdentityScan => GrantKind::IdentityScan,
             GrantPurpose::Governance => GrantKind::Governance,
             GrantPurpose::MasternodeOp { .. } => GrantKind::MasternodeOp,
@@ -267,9 +277,9 @@ impl GrantPurpose {
     /// Saturates at `u64::MAX`, which is above every spending limit.
     pub fn quick_unlock_value(&self) -> Option<u64> {
         match *self {
-            GrantPurpose::Spend { max_duffs } | GrantPurpose::MasternodeOp { max_duffs } => {
-                Some(max_duffs)
-            }
+            GrantPurpose::Spend { max_duffs }
+            | GrantPurpose::ShieldPayment { max_duffs, .. }
+            | GrantPurpose::MasternodeOp { max_duffs } => Some(max_duffs),
             GrantPurpose::PlatformOp {
                 max_duffs,
                 max_credits,
@@ -487,6 +497,7 @@ impl GrantToken {
         match self.purpose {
             GrantPurpose::Spend { max_duffs }
             | GrantPurpose::PlatformOp { max_duffs, .. }
+            | GrantPurpose::ShieldPayment { max_duffs, .. }
             | GrantPurpose::MasternodeOp { max_duffs } => Some(max_duffs),
             _ => None,
         }
@@ -588,6 +599,29 @@ impl Clock for SystemClock {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceOperation {
+    Enroll,
+    Open,
+}
+
+#[derive(Debug)]
+pub struct DeviceFailure {
+    pub error: VaultError,
+    pub created: bool,
+}
+
+pub trait DeviceAuth: Send + Sync {
+    fn available(&self) -> bool;
+    fn derive(
+        &self,
+        dir: &std::path::Path,
+        label: &str,
+        operation: DeviceOperation,
+    ) -> Result<Zeroizing<[u8; 32]>, DeviceFailure>;
+    fn remove(&self, dir: &std::path::Path, label: &str) -> Result<(), VaultError>;
+}
+
 /// Vault construction options.
 #[derive(Clone)]
 pub struct VaultConfig {
@@ -595,6 +629,7 @@ pub struct VaultConfig {
     pub kdf: KdfPolicy,
     /// Slot O backend.
     pub os_store: Arc<dyn OsSecretStore>,
+    pub device_auth: Option<Arc<dyn DeviceAuth>>,
     pub clock: Arc<dyn Clock>,
     /// Lifetime of issued grants.
     pub grant_ttl_secs: u64,
@@ -605,6 +640,7 @@ impl Default for VaultConfig {
         Self {
             kdf: KdfPolicy::Calibrated,
             os_store: Arc::new(KeyringOsStore::new()),
+            device_auth: None,
             clock: Arc::new(SystemClock),
             grant_ttl_secs: DEFAULT_GRANT_TTL_SECS,
         }

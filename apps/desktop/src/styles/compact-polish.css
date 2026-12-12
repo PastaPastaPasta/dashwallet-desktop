@@ -712,8 +712,8 @@
 
 /* A large phone in landscape or a small tablet window stays in the compact layout up to 700 px:
    its pages keep a phone's reading width, centred, instead of stretching rows and buttons. */
-[data-layout="compact"] .app-body > main > .page-column,
-[data-layout="compact"] .app-body > main > .home-scroll > .page-column {
+[data-layout="compact"] .app-page > main > .page-column,
+[data-layout="compact"] .app-page > main > .home-scroll > .page-column {
   box-sizing: border-box;
   width: 100%;
   max-width: 600px;

@@ -83,7 +83,8 @@ for (const theme of THEMES) {
 test("a payment delivered while Home is open updates the balance and the row in place", async ({ page }) => {
   const errors = await openHome(page, "catching-up-nothing-yet", "light");
   const hero = page.getByTestId("hero");
-  await expect(hero.getByTestId("breakdown-core")).toContainText("0.00", { timeout: 15_000 });
+  await expect(hero.getByTestId("hero-amount")).toContainText("1.65", { timeout: 15_000 });
+  await expect(hero.getByTestId("breakdown-core")).toHaveCount(0);
   await expectLine(page, SYNCING);
   await expect(page.getByTestId(ROW)).toHaveCount(0);
   const url = page.url();

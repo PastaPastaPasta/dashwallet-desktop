@@ -102,7 +102,11 @@ pub(crate) fn issue(
     platform_address: bool,
 ) -> Result<Issued, LeaseError> {
     let epoch_before = vault.epoch();
-    let allowed = kinds_for(flow);
+    let allowed = if flow == FlowKind::Shield && source == Some(PaymentSource::Core) {
+        &[GrantKind::ShieldPayment][..]
+    } else {
+        kinds_for(flow)
+    };
     let mut kinds = Vec::with_capacity(grants.len());
     for g in grants {
         let kind = allowed
@@ -215,6 +219,11 @@ pub(crate) fn issue(
                 };
                 out.signers.shielded = Some(spend_key.map_err(issuing)?);
                 out.signers.crypto = Some(scoped(SignerScope::DashPayCrypto).map_err(issuing)?);
+            }
+            GrantPurpose::ShieldPayment { max_duffs, .. } => {
+                out.funding = max_duffs;
+                out.signers.funding =
+                    Some(scoped(SignerScope::PlatformFunding { max_duffs }).map_err(issuing)?);
             }
             GrantPurpose::PlatformOp { max_duffs, .. } if flow == FlowKind::PlatformAddressFund => {
                 // "Add from Dash wallet" (0.2): the asset-lock credit keys
@@ -378,6 +387,29 @@ impl NetworkSession {
     ) -> Result<Lease, LeaseError> {
         self.begin_issuing((wallet, flow, None), grants, None, false)
             .await
+    }
+
+    pub(crate) async fn shield_payment_lease(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        grant: &str,
+        max_duffs: u64,
+        plan: [u8; 32],
+    ) -> Result<Lease, LeaseError> {
+        let approved = self
+            .vault
+            .grant_purpose(grant, GrantKind::ShieldPayment, Some(&wallet.0))
+            .map_err(|_| LeaseError::Invalid)?;
+        if approved != (GrantPurpose::ShieldPayment { max_duffs, plan }) {
+            return Err(LeaseError::Invalid);
+        }
+        self.begin_issuing(
+            (wallet, FlowKind::Shield, Some(PaymentSource::Core)),
+            &[grant.to_owned()],
+            None,
+            false,
+        )
+        .await
     }
 
     /// A `Registration` lease; `from_platform`: it also carries the
@@ -576,7 +608,7 @@ impl NetworkSession {
     /// [`Self::vault_gate`] for auto-lock: keeps the key for mixing while a
     /// wallet mixes toward its target.
     fn auto_lock_gate(&self) -> VaultStatus {
-        let before = self.vault.lock_state();
+        let before = self.vault.lock_state_with_origin();
         let status = if self.mixing_toward_target() {
             self.vault.lock_for_mixing()
         } else {
@@ -677,7 +709,7 @@ impl NetworkSession {
     /// One lock request's vault gate: ends the epoch and every grant issued
     /// before it (E0-03 `Vault::lock`).
     fn vault_gate(&self) -> VaultStatus {
-        let before = self.vault.lock_state();
+        let before = self.vault.lock_state_with_origin();
         let status = self.vault.lock();
         self.platform.note_lock();
         self.emit_lock_state_change(before);
@@ -745,7 +777,7 @@ impl NetworkSession {
             let out = this
                 .rt
                 .spawn_blocking(move || {
-                    let before = gate.vault.lock_state();
+                    let before = gate.vault.lock_state_with_origin();
                     let out = f(&gate.vault, checked);
                     gate.emit_lock_state_change(before);
                     gate.leases.observe_epoch(gate.vault.epoch());

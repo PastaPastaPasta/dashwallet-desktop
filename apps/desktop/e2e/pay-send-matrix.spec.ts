@@ -2,10 +2,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
-// it pays. Shielded or Platform to a Dash address warns and offers the two-step route; a source that
-// pays an address through that address's own balance offers the move first. A started two-step payment
-// opens its own sheet; after that it lives in history and Home (route-pending.spec.ts), never as a card
-// on Pay.
+// it pays. Shielded or Platform to a Dash address, or the Dash wallet to a Shielded one, is one payment
+// under one authorization, routed by destination; a source that pays an address through that address's
+// own balance offers the move first. A started route opens its own sheet; after that it lives in history
+// and Home (route-pending.spec.ts), never as a card on Pay.
 
 const ADDRESSES = {
   core: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf",
@@ -18,7 +18,7 @@ type Source = (typeof SOURCES)[number];
 
 /** How the form pays `source` → `dest` (sendMatrix.ts). */
 const HOW: Record<`${Source}→${Dest}`, "direct" | "twoStep" | "moveFirst"> = {
-  "core→core": "direct", "core→shielded": "moveFirst", "core→platform": "moveFirst",
+  "core→core": "direct", "core→shielded": "direct", "core→platform": "moveFirst",
   "mixed→core": "direct", "mixed→shielded": "moveFirst", "mixed→platform": "moveFirst",
   "shielded→core": "twoStep", "shielded→shielded": "direct", "shielded→platform": "moveFirst",
   "platform→core": "twoStep", "platform→shielded": "moveFirst", "platform→platform": "direct",
@@ -52,7 +52,7 @@ for (const theme of THEMES) {
         await radio.check();
         await expect(radio).toBeChecked();
         const how = HOW[`${source}→${dest}`];
-        await expect(page.getByTestId("pay-route-warning")).toHaveCount(how === "twoStep" ? 1 : 0);
+        await expect(page.getByTestId("pay-route-warning")).toHaveCount(0);
         await expect(page.getByTestId(`pay-from-${source}-next`)).toHaveCount(how === "moveFirst" ? 1 : 0);
         if (how === "moveFirst") await expect(page.getByTestId(`pay-from-${source}-reason`)).toContainText("directly");
         await fontsReady(page);
@@ -62,103 +62,104 @@ for (const theme of THEMES) {
     });
   }
 
-  test(`SEND-MATRIX Platform to a Dash address: the warning, then the two-step route under one passphrase (${theme})`, async ({ page }, info) => {
-    const errors = trackPageErrors(page);
-    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
-    await page.getByTestId("pay-from-platform").getByRole("radio").check();
-    const warning = page.getByTestId("pay-route-warning");
-    await expect(warning.getByRole("heading")).toHaveText("Many merchants and exchanges won't recognize this payment");
-    await expect(page.getByTestId("pay-route-direct-off")).toBeVisible();
-    await expect(page.getByTestId("pay-continue")).toHaveCount(0);
-    await expect(page.getByTestId("pay-route-start")).toBeEnabled();
-    await fontsReady(page);
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-warning-platform.png`), fullPage: true });
-    await page.getByTestId("pay-route-start").click();
-    const sheet = page.getByTestId("pay-route-sheet");
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
-    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.core);
-    await expect(page.getByTestId("pay-route-confirm-amount")).toContainText("0.1");
-    await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Platform balance");
-    await expect(page.getByTestId("pay-route-confirm-fee")).toContainText("tDASH");
-    await expect(page.getByTestId("pay-route-confirm-total")).toContainText("0.1");
-    // What is paid, to whom, the fee and the total: nothing about steps.
-    await expect(sheet).not.toContainText(/credit|step|two-step|Finish|automatic|cancel/i);
-    await expect(page.getByTestId("pay-route-go")).toHaveText("Send");
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm.png`), fullPage: true });
+  for (const source of ["shielded", "platform"] as const) {
+    test(`SEND-MATRIX ${source} to a Dash address takes one authorization, and its sheet follows it (${theme})`, async ({ page }, info) => {
+      const errors = trackPageErrors(page);
+      await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+      await page.getByTestId(`pay-from-${source}`).getByRole("radio").check();
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+      await expect(page.getByTestId("pay-address-form")).not.toContainText(/directly|step [12]|merchant/i);
+      if (source === "shielded") await page.getByTestId("pay-amount").press("Enter");
+      else await page.getByTestId("pay-continue").click();
+      const sheet = page.getByTestId("pay-route-sheet");
+      await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
+      await expect(page.getByTestId("pay-route-confirm-to").locator(`[title="${ADDRESSES.core}"]`)).toHaveCount(1);
+      await expect(page.getByTestId("pay-route-confirm-amount")).toContainText("0.1");
+      await expect(page.getByTestId("pay-route-fee")).toContainText("tDASH");
+      await expect(page.getByTestId("pay-route-total")).toContainText("0.1");
+      // What is paid, to whom, the fee and the total: nothing about steps.
+      await expect(sheet).not.toContainText(/credit|step [12]|two-step|finish|automatic/i);
+      await expect(page.getByTestId("pay-route-go")).toHaveText("Send");
+      await fontsReady(page);
+      await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-${source}.png`), fullPage: true });
+      await page.getByTestId("pay-route-go").click();
+      await authorize(page);
+      await expect(sheet).toHaveCount(0);
+      // The started payment opens its own sheet, the same one its history row opens; one
+      // authorization covered both steps, so the second runs on its own.
+      const facts = page.getByTestId("route-sheet-facts");
+      await expect(facts).toHaveAttribute("data-state", "moving");
+      await expect(facts).toHaveAttribute("data-auto", "armed");
+      await expect(page.getByTestId("route-sheet-pending")).toHaveText("Pending");
+      await expect(page.getByTestId("route-sheet-finish")).toHaveCount(0);
+      await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+      const calls = await page.evaluate(() => window.__dwFixture!.calls);
+      expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);
+      expect(calls.filter((call) => call === "send_route_start")).toHaveLength(1);
+      await page.getByTestId("route-sheet").getByRole("button", { name: "Close" }).click();
+      await expect(page.getByTestId("route-sheet")).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText(/two-step/i);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test(`SEND-MATRIX Dash wallet pays a Shielded address with no Shielded balance (${theme})`, async ({ page }) => {
+    await payTo(page, "shielded-empty", theme, ADDRESSES.shielded, "0.1");
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+    await expect(page.getByTestId("pay-from-core-next")).toHaveCount(0);
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to").locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
+    await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
     await page.getByTestId("pay-route-go").click();
     await authorize(page);
-    await expect(sheet).toHaveCount(0);
-    // The started payment opens its own sheet, the same one its history row opens.
-    const facts = page.getByTestId("route-sheet-facts");
-    await expect(facts).toHaveAttribute("data-state", "moving");
-    await expect(page.getByTestId("route-sheet-to")).toHaveText(ADDRESSES.core);
-    await expect(page.getByTestId("route-sheet-pending")).toHaveText("Pending");
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
+    expect(pool.balance).toBe("0");
+    expect(pool.activity[0]).toMatchObject({ counterparty: ADDRESSES.shielded, credits: "10000000000", direction: "out" });
+  });
+
+  for (const outcome of ["pending", "unknown"]) test(`SEND-MATRIX a Shielded payment with ${outcome} status cannot be submitted twice (${theme})`, async ({ page }) => {
+    await payTo(page, "shielded-empty", theme, ADDRESSES.shielded, "0.1", outcome === "unknown" ? "&fail=shield_payment:none" : "");
+    if (outcome === "pending") await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.shield = "proofWaiting"; });
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("pay-route-sheet")).toContainText(outcome === "pending" ? "Payment pending" : "Payment status unknown");
+    await expect(page.getByTestId("pay-route-back")).toHaveCount(0);
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "shield_payment"))).toHaveLength(1);
+    if (outcome === "pending") {
+      // Home's Shielded row holds the payment, to its recipient, with the Finish that pays it under its plan.
+      await page.getByTestId("sidebar-home").click();
+      await page.getByTestId("breakdown-shielded").click();
+      const row = page.getByTestId("pending-shielded").getByTestId("pending-row");
+      await expect(row.locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
+      await row.getByTestId("pending-finish").click();
+      await authorize(page);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Payment sent");
+      const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
+      expect(pool.balance).toBe("0");
+      expect(pool.activity[0]).toMatchObject({ kind: "sent", counterparty: ADDRESSES.shielded, direction: "out" });
+    }
+  });
+
+  test(`SEND-MATRIX a refused automatic payment says why and can be resumed (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("two-step-auto-refused", theme));
+    await page.getByTestId("hero-amount").waitFor();
+    await page.getByTestId("route-refused-action").click();
+    const refused = page.getByTestId("route-sheet-refused");
+    await expect(refused).toHaveText("Couldn't send automatically. The network rejected the transaction. The payment was not sent.");
+    await expect(refused).not.toContainText("send.");
     await expect(page.getByTestId("route-sheet-cancel")).toBeEnabled();
-    // This wallet asks for the passphrase every payment: nothing runs on its own, Finish sends step 2.
-    await expect(facts).toHaveAttribute("data-auto", "off");
-    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-moving.png`), fullPage: true });
-    await page.getByTestId("route-sheet").getByRole("button", { name: "Close" }).click();
-    await expect(page.getByTestId("route-sheet")).toHaveCount(0);
-    await expect(page.locator("main")).not.toContainText(/two-step/i);
-    expect(errors).toEqual([]);
-  });
-
-  test(`SEND-MATRIX with the signing window, step 2 is set to send on its own when the funds arrive (${theme})`, async ({ page }, info) => {
-    const errors = trackPageErrors(page);
-    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1");
-    await page.getByTestId("pay-from-platform").getByRole("radio").check();
-    await page.getByTestId("pay-route-start").click();
-    const go = page.getByTestId("pay-route-go");
-    await expect(go).toHaveAttribute("data-note", "auto");
     await fontsReady(page);
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-auto.png`), fullPage: true });
-    await go.click();
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-auto-refused.png`), fullPage: true });
+    await page.getByTestId("route-sheet-finish").click();
     const facts = page.getByTestId("route-sheet-facts");
-    await grantIfAsked(page, facts);
-    await expect(facts).toHaveAttribute("data-state", "moving");
-    await expect(facts).toHaveAttribute("data-auto", "armed");
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-moving-auto.png`), fullPage: true });
-    expect(errors).toEqual([]);
-  });
-
-  test(`SEND-MATRIX Send waits for the reads step 2 rests on without moving, then consents to step 2 on its own (${theme})`, async ({ page }, info) => {
-    const errors = trackPageErrors(page);
-    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1", "&hold=quick_unlock_policy");
-    await page.getByTestId("pay-from-platform").getByRole("radio").check();
-    await page.getByTestId("pay-route-start").click();
-    const go = page.getByTestId("pay-route-go");
-    await expect(go).toHaveAttribute("data-note", "checking");
-    await expect(go).toBeDisabled();
-    await fontsReady(page);
-    const before = await go.boundingBox();
-    const facts = await page.getByTestId("pay-route-confirm").boundingBox();
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-checking.png`), fullPage: true });
-    await page.evaluate(() => window.__dwFixture!.release("quick_unlock_policy"));
-    await expect(go).toHaveAttribute("data-note", "auto");
-    await expect(go).toBeEnabled();
-    expect(await go.boundingBox()).toEqual(before);
-    expect(await page.getByTestId("pay-route-confirm").boundingBox()).toEqual(facts);
-    expect(errors).toEqual([]);
-  });
-
-  test(`SEND-MATRIX a failed read leaves step 2 to Finish, and Send records that (${theme})`, async ({ page }, info) => {
-    const errors = trackPageErrors(page);
-    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1", "&fail=quick_unlock_policy:none");
-    await page.getByTestId("pay-from-platform").getByRole("radio").check();
-    await page.getByTestId("pay-route-start").click();
-    const go = page.getByTestId("pay-route-go");
-    await expect(go).toHaveAttribute("data-note", "unknown");
-    await expect(go).toBeEnabled();
-    await fontsReady(page);
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-unknown.png`), fullPage: true });
-    await go.click();
-    const facts = page.getByTestId("route-sheet-facts");
-    await grantIfAsked(page, facts);
-    await expect(facts).toHaveAttribute("data-state", "moving");
-    // The wallet's settings would allow it, but the read failed: step 2 is not armed.
-    await expect(facts).toHaveAttribute("data-auto", "off");
+    await grantIfAsked(page, page.locator('[data-testid="route-sheet-facts"][data-state="sent"]'));
+    await expect(facts).toHaveAttribute("data-state", "sent");
+    await expect(refused).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -166,11 +167,11 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await payTo(page, "two-step-moving", theme, ADDRESSES.core, "0.1");
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
-    await page.getByTestId("pay-route-start").click();
+    await page.getByTestId("pay-continue").click();
     await page.getByTestId("pay-route-go").click();
     const refused = page.getByTestId("pay-route-refused");
     await grantIfAsked(page, refused);
-    await expect(refused).toHaveText("Another two-step payment is still open. Finish or cancel it first.");
+    await expect(refused).toHaveText("Another payment is pending. Wait for it to finish or cancel it first.");
     await expect(page.getByTestId("pay-route-back")).toHaveCount(0);
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-refused-open.png`), fullPage: true });
@@ -182,30 +183,14 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`SEND-MATRIX Shielded to a Dash address: the warning leads, the direct send is the second choice (${theme})`, async ({ page }, info) => {
-    const errors = trackPageErrors(page);
-    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
-    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
-    await expect(page.getByTestId("pay-route-warning")).toBeVisible();
-    await expect(page.getByTestId("pay-route-direct-off")).toHaveCount(0);
-    await expect(page.getByTestId("pay-continue")).toHaveText("Send directly anyway");
-    await fontsReady(page);
-    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-warning-shielded.png`), fullPage: true });
-    // Enter in a field takes the route, not the direct send.
-    await page.getByTestId("pay-amount").press("Enter");
-    await expect(page.getByTestId("pay-route-sheet")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Send from Shielded" })).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
-
   test(`SEND-MATRIX the two-step route pays one recipient, and says to remove the others (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
     await page.getByTestId("pay-add-recipient").click();
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
-    await expect(page.getByTestId("pay-route-start")).toBeDisabled();
-    await expect(page.getByTestId("pay-route-warning")).toContainText("Two-step sends go to one recipient. Remove the others to send from your Platform balance.");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await expect(page.getByTestId("pay-address-form")).toContainText("Remove the other recipients to send from your Platform balance.");
     await page.getByTestId("pay-amount").press("Enter");
     await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -286,8 +271,8 @@ for (const theme of THEMES) {
   });
 
   const KNOWN: [string, string, string, string][] = [
-    ["two-step-ready-short", "route-short-action", "ready", "Less arrived than this payment needs. Finish can still pay"],
-    ["two-step-not-moved-unknown", "route-notMoved-action", "notMoved", "Nothing was sent to the recipient. Your Shielded balance shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there."],
+    ["two-step-ready-short", "route-short-action", "ready", "There are fewer funds available than expected."],
+    ["two-step-not-moved-unknown", "route-notMoved-action", "notMoved", "Nothing was sent to the recipient. Check your Shielded balance before trying again."],
   ];
   for (const [scenario, action, state, text] of KNOWN) {
     test(`SEND-MATRIX a two-step payment says only what is known: ${scenario} (${theme})`, async ({ page }, info) => {

@@ -1,7 +1,7 @@
 // Incoming payments in the shell (DEC-1058 #6): the app-wide "Received X DASH" toast, and the
 // bell's Payments section (popover and page). The rows are payments/received.ts's.
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
@@ -79,8 +79,16 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
   const { locale } = backend;
   const now = backend.now();
   // The payments seen before the view opened: any other, including one that arrives while it is
-  // open, is marked new until the view closes.
-  const [seen] = useState<ReadonlySet<string>>(() => new Set(payments.filter((p) => p.read).map((p) => p.id)));
+  // open, is marked new until the view closes. A kept page that shows again opens again.
+  const readIds = () => new Set(payments.filter((p) => p.read).map((p) => p.id));
+  const [seen, setSeen] = useState<ReadonlySet<string>>(readIds);
+  const latestRead = useRef(readIds);
+  latestRead.current = readIds;
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (opened.current) setSeen(latestRead.current());
+    opened.current = true;
+  }, []);
   const rows: readonly ReceivedPayment[] = limit ? payments.slice(0, limit) : payments;
   // Seen means shown, to someone: the rows on screen, with the wallet unlocked and no inert ancestor
   // (a transaction's sheet, a dialog). A locked window has no pages: the lock screen replaces them.

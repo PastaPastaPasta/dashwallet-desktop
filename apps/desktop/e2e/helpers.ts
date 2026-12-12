@@ -133,7 +133,7 @@ export async function openToolsTab(page: Page, tab: ToolsTab) {
   }, tab);
   await expect(page.getByTestId(`tools-tabs-${tab}`)).toHaveAttribute("aria-selected", "true");
   await page.waitForFunction(() => {
-    const main = document.querySelector<HTMLElement>(".app-body > main");
+    const main = document.querySelector<HTMLElement>(".app-pages main");
     return document.activeElement !== null && document.activeElement === (main?.querySelector("h1") ?? main);
   });
 }

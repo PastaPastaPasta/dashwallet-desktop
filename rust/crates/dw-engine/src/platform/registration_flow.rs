@@ -2132,7 +2132,8 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             return Ok(hold_step(wait));
         }
         // DP5-02 D7, again once the bring-up has found the seed's identities.
-        if matches!(funding, Funding::Invitation { .. }) && !self.lib.identities().await?.is_empty()
+        if (matches!(funding, Funding::Invitation { .. }) || row.label.is_empty())
+            && !self.lib.identities().await?.is_empty()
         {
             return Ok(Step::Fail(
                 InvitationError::AlreadyHasIdentity.code(),

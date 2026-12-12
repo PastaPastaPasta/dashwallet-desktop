@@ -214,5 +214,5 @@ function SellerMark({ provider }: { provider: string }) {
   const t = useT();
   const id = sellerId(provider);
   if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt={t("giftCards.ctxName")} />;
-  return <span className="explore-seller-mark">{id === "piggy" ? t("giftCards.piggyName") : id === "bitrefill" ? t("giftCards.bitrefillName") : provider}</span>;
+  return <span className="explore-seller-mark">{id === "piggy" ? t("giftCards.piggyName") : id === "bitrefill" ? t("giftCards.bitrefillName") : id === "cardsrelay" ? t("giftCards.cardsrelayName") : provider}</span>;
 }

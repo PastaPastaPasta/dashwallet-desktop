@@ -300,6 +300,30 @@ async function toReview(page: Page, name = "desktop-translations") {
   await expect(page.getByTestId("create-review")).toBeVisible();
 }
 
+for (const theme of THEMES) {
+  test(`proposal review keeps actions visible and credentials reachable (${theme})`, async ({ page }) => {
+    await open(page, "governance", theme);
+    await toReview(page);
+    const sheet = page.getByTestId("create-sheet");
+    const footer = sheet.locator("footer");
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    const field = page.getByTestId("create-passphrase");
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 920, height: 600 });
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await sheet.locator("summary").click();
+    await expect(page.getByTestId("create-json")).toBeVisible();
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    const input = (await field.boundingBox())!;
+    expect(input.y + input.height).toBeLessThanOrEqual((await footer.boundingBox())!.y);
+    await expect(page.getByTestId("create-back")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("create-pay")).toBeInViewport({ ratio: 1 });
+  });
+}
+
 for (const theme of THEMES)
   test(`create waits for the payment amount parse, ${theme}`, async ({ page }) => {
     await open(page, "governance", theme);

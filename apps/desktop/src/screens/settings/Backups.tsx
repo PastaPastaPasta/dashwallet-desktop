@@ -1,6 +1,4 @@
-// Settings ▸ Backups (QT-106…110, QT-116): back up a wallet, the automatic backups, import a
-// wallet file (D21) or keys, and export for Dash Core. No file chooser (D19): files are written
-// into the backup folder and read from a typed path.
+// Settings ▸ Backups and Advanced ▸ Export for Dash Core (QT-106…110, QT-116).
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -33,71 +31,101 @@ type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kin
  * is still said (app/acrossLock.ts). */
 type Kept<M> = { sheet: NonNullable<BackupsSheet>; model: M };
 const SLOT = "settings-backups";
+const EXPORT_SLOT = "settings-core-export";
 
 function useKeptSheet<M>(sheet: NonNullable<BackupsSheet>, make: () => M, holds: (m: M) => boolean, end?: (m: M) => void): M {
-  return useAcrossLock<Kept<M>>(SLOT, () => ({ sheet, model: make() }), (k) => holds(k.model), end && ((k) => end(k.model))).model;
+  const slot = sheet.kind === "export" ? EXPORT_SLOT : SLOT;
+  return useAcrossLock<Kept<M>>(slot, () => ({ sheet, model: make() }), (k) => holds(k.model), end && ((k) => end(k.model))).model;
 }
 
 const KEEP_CHOICES = Array.from({ length: 11 }, (_, i) => i);
+
+function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
+  kind: "backup" | "export";
+  own: WalletSummary[];
+  activeWalletId: string | null;
+  onOpen: (wallet: WalletSummary) => void;
+}) {
+  const t = useT();
+  const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
+  if (selection.activeWalletId !== activeWalletId) setSelection({ activeWalletId, walletId: null });
+  const id = useId();
+  const chosen = own.find((w) => w.walletId === selection.walletId) ?? own.find((w) => w.walletId === activeWalletId) ?? own[0];
+  const backup = kind === "backup";
+  return (
+    <SettingsCard title={backup ? "Back up" : "Dash Core"} testId={`settings-${kind}-card`}>
+      {own.length > 1 && (
+        <ChoiceOnPhone
+          title={t("settings.backups.wallet")}
+          icon="wallet"
+          tone="green"
+          choices={own.map((w) => ({ value: w.walletId, label: walletDisplayName(w), testId: `settings-${kind}-wallet-${w.walletId.slice(0, 8)}` }))}
+          current={chosen?.walletId ?? ""}
+          onPick={(walletId) => setSelection({ activeWalletId, walletId })}
+          testId={`settings-${kind}-wallet`}
+        >
+        <div className="settings-row">
+          <label className="settings-row-title" htmlFor={id}>
+            Wallet
+          </label>
+          <select
+            id={id}
+            className="settings-select verbatim"
+            data-testid={`settings-${kind}-wallet`}
+            value={chosen?.walletId ?? ""}
+            onChange={(event) => setSelection({ activeWalletId, walletId: event.target.value })}
+          >
+            {own.map((wallet) => (
+              <option key={wallet.walletId} value={wallet.walletId}>
+                {walletDisplayName(wallet)}
+              </option>
+            ))}
+          </select>
+        </div>
+        </ChoiceOnPhone>
+      )}
+      {chosen ? (
+        <div className="card-actions">
+          {backup ? (
+            <ActionOnPhone icon="backup" variant="filledBlue" data-testid="settings-backup" onClick={() => onOpen(chosen)}>
+              {t("settings.backups.backUp")}
+            </ActionOnPhone>
+          ) : (
+            <ActionOnPhone icon="fileOut" tone="gray" variant="tintedBlue" data-testid="settings-export" onClick={() => onOpen(chosen)}>
+              {t("settings.backups.exportCore")}
+            </ActionOnPhone>
+          )}
+        </div>
+      ) : (
+        <Hint>{backup ? "No wallet on this network has keys to back up." : "No wallet on this network has keys to export."}</Hint>
+      )}
+    </SettingsCard>
+  );
+}
+
+export function CoreExportCard({ activeWalletId }: { activeWalletId: string | null }) {
+  const own = (useWallets().data ?? []).filter((wallet) => !wallet.watchOnly);
+  const [wallet, setWallet] = useState(() => {
+    const sheet = keptAcrossLock<Kept<unknown>>(EXPORT_SLOT)?.sheet;
+    return sheet?.kind === "export" ? sheet.wallet : null;
+  });
+  return (
+    <>
+      <WalletFileCard kind="export" own={own} activeWalletId={activeWalletId} onOpen={setWallet} />
+      {wallet && <ExportSheet wallet={wallet} onClose={() => setWallet(null)} />}
+    </>
+  );
+}
 
 export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
   const t = useT();
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
-  const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
-  if (selection.activeWalletId !== activeWalletId) setSelection({ activeWalletId, walletId: null });
-  const id = useId();
   const restoreOnly = useRestored().data === true;
   const own = (wallets.data ?? []).filter((w) => !w.watchOnly);
-  const chosen = own.find((w) => w.walletId === selection.walletId) ?? own.find((w) => w.walletId === activeWalletId) ?? own[0];
   return (
     <>
-      <SettingsCard title="Back up and export" testId="settings-backup-card">
-        {own.length === 0 ? (
-          <Hint>No wallet on this network has keys to back up.</Hint>
-        ) : (
-          <>
-            {own.length > 1 && (
-              <ChoiceOnPhone
-                title={t("settings.backups.wallet")}
-                icon="wallet"
-                tone="green"
-                choices={own.map((w) => ({ value: w.walletId, label: walletDisplayName(w), testId: `settings-backup-wallet-${w.walletId.slice(0, 8)}` }))}
-                current={chosen?.walletId ?? ""}
-                onPick={(walletId) => setSelection({ activeWalletId, walletId })}
-                testId="settings-backup-wallet"
-              >
-              <div className="settings-row">
-                <label className="settings-row-title" htmlFor={`${id}-wallet`}>
-                  Wallet
-                </label>
-                <select
-                  id={`${id}-wallet`}
-                  className="settings-select verbatim"
-                  data-testid="settings-backup-wallet"
-                  value={chosen?.walletId ?? ""}
-                  onChange={(e) => setSelection({ activeWalletId, walletId: e.target.value })}
-                >
-                  {own.map((w) => (
-                    <option key={w.walletId} value={w.walletId}>
-                      {walletDisplayName(w)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              </ChoiceOnPhone>
-            )}
-            <div className="card-actions">
-              <ActionOnPhone icon="backup" variant="filledBlue" data-testid="settings-backup" onClick={() => chosen && setSheet({ kind: "backup", wallet: chosen })}>
-                {t("settings.backups.backUp")}
-              </ActionOnPhone>
-              <ActionOnPhone icon="fileOut" tone="gray" variant="tintedBlue" data-testid="settings-export" onClick={() => chosen && setSheet({ kind: "export", wallet: chosen })}>
-                {t("settings.backups.exportCore")}
-              </ActionOnPhone>
-            </div>
-          </>
-        )}
-      </SettingsCard>
+      <WalletFileCard kind="backup" own={own} activeWalletId={activeWalletId} onOpen={(wallet) => setSheet({ kind: "backup", wallet })} />
       <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
@@ -112,7 +140,6 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
         </SettingsCard>
       )}
       {sheet?.kind === "backup" && <BackupSheet wallet={sheet.wallet} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "export" && <ExportSheet wallet={sheet.wallet} onClose={() => setSheet(null)} />}
       {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet onClose={() => setSheet(null)} />}
       {sheet?.kind === "importKeys" && !restoreOnly && <ImportKeysSheet onClose={() => setSheet(null)} />}
     </>

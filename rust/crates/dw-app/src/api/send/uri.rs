@@ -9,7 +9,10 @@ use std::collections::BTreeSet;
 
 use dashcore::Network;
 use dw_units::MAX_MONEY;
-use dw_uri::core::{SendCoinsRecipient, UriRejection, format_request_uri, handle_uri};
+use dw_uri::core::{
+    SendCoinsRecipient, UriRejection, format_request_uri, handle_uri, parse_bitcoin_uri,
+    raw_query_value,
+};
 use dw_uri::keyio::{self, AddressKind, Destination, DestinationError};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -68,16 +71,21 @@ pub enum AddressClass {
     Invalid { problem: AddressProblem },
 }
 
-/// A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`).
+/// A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentUri {
-    /// A valid L1 address on the network.
+    /// A valid address on the network. Platform and Shielded addresses are lower-cased.
     pub address: String,
     /// Duffs; `null` when absent or zero.
     pub amount: Option<u64>,
     pub label: Option<String>,
     pub message: Option<String>,
+    /// The shielded memo, as the user would type it: `memo=` fully
+    /// percent-decoded as UTF-8 (`+` stays `+`), not cut to the memo's
+    /// size. Only for a shielded address; `null` otherwise or when empty.
+    #[serde(default)]
+    pub memo: Option<String>,
 }
 
 /// Why dash-qt's URI handler did not accept a string.
@@ -223,9 +231,19 @@ pub(crate) fn parse_plain_payment_uri(network: Network, text: &str) -> Result<Ur
 }
 
 /// dash-qt's handler and then the supply check; `Err(None)` for an amount
-/// that is negative or above the maximum supply.
+/// that is negative or above the maximum supply. An address the handler
+/// refuses is read once more as a Platform or Shielded one.
 fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejection>> {
-    let r = handle_uri(text, network).map_err(Some)?;
+    let (r, memo) = match handle_uri(text, network) {
+        Ok(r) => (r, None),
+        Err(e @ (UriRejection::InvalidAddress(_) | UriRejection::Bip70Unsupported)) => {
+            match pool_uri(network, text) {
+                Some(payment) => payment.map_err(Some)?,
+                None => return Err(Some(e)),
+            }
+        }
+        Err(e) => return Err(Some(e)),
+    };
     // dash-qt accepts a negative amount and fails later, at send.
     let amount = u64::try_from(r.amount)
         .ok()
@@ -236,7 +254,34 @@ fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejec
         amount: (amount > 0).then_some(amount),
         label: non_empty(r.label),
         message: non_empty(r.message),
+        memo,
     })
+}
+
+/// `text` as a payment to a Platform or Shielded address on `network`: the recipient as
+/// dash-qt's parser reads it, its address lower-cased, and for Shielded its memo
+/// (`memo=`, the last one, percent-decoded as UTF-8). `None` when the
+/// address is neither on `network`; `Unparsable` for a memo
+/// that does not decode or holds a control character, which the memo
+/// field would not show.
+fn pool_uri(
+    network: Network,
+    text: &str,
+) -> Option<Result<(SendCoinsRecipient, Option<String>), UriRejection>> {
+    let mut r = parse_bitcoin_uri(text)?;
+    let kind = keyio::classify_address(&r.address, network);
+    r.address.make_ascii_lowercase();
+    match kind {
+        AddressKind::Platform(_) => return Some(Ok((r, None))),
+        AddressKind::Shielded(_) => {}
+        _ => return None,
+    }
+    let memo = match raw_query_value(text, "memo").map(dw_uri::ext::remove_percent_encoding) {
+        None => None,
+        Some(Some(memo)) if !memo.chars().any(char::is_control) => non_empty(memo),
+        Some(_) => return Some(Err(UriRejection::Unparsable)),
+    };
+    Some(Ok((r, memo)))
 }
 
 /// Writes a `dash:` URI as dash-qt's `formatBitcoinURI` (QT-085). The
@@ -353,6 +398,177 @@ mod tests {
             parse_payment_uri("moon", ADDR).unwrap_err().code_str(),
             "invalid_argument"
         );
+    }
+
+    /// "abandon … about"'s shielded address (the dw-vault shielded key tests),
+    /// and the same address on testnet.
+    const SHIELDED: &str =
+        "dash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s4l67rj";
+    const TSHIELDED: &str =
+        "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
+
+    fn accepted(network: &str, text: &str) -> PaymentUri {
+        match parse_payment_uri(network, text).unwrap() {
+            UriParse::Accepted { uri } => uri,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    fn rejected(network: &str, text: &str) -> UriRejected {
+        match parse_payment_uri(network, text).unwrap() {
+            UriParse::Rejected { reason } => reason,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn platform_request_round_trips_only_on_its_network() {
+        let address = "tdash1kpauhq3lu52qdjqzxtx34wr4zsxangwrg5ddkfkq";
+        let link = build_payment_uri(
+            address.into(),
+            Some(12345),
+            Some("A & B".into()),
+            Some("Dinner".into()),
+            None,
+        )
+        .unwrap();
+        let payment = accepted("testnet", &link);
+        assert_eq!(payment.address, address);
+        assert_eq!(payment.amount, Some(12345));
+        assert_eq!(payment.label.as_deref(), Some("A & B"));
+        assert_eq!(payment.message.as_deref(), Some("Dinner"));
+        assert_eq!(payment.memo, None);
+        assert!(matches!(
+            rejected("mainnet", &link),
+            UriRejected::InvalidAddress { .. }
+        ));
+        assert_eq!(
+            rejected("testnet", &format!("{link}&req-extra=1")),
+            UriRejected::Unparsable
+        );
+    }
+
+    #[test]
+    fn a_shielded_address_is_a_payment_with_its_amount_and_memo() {
+        let uri = accepted(
+            "mainnet",
+            &format!("dash:{SHIELDED}?amount=0.25&memo=For%20the%20roof&label=Roof%20fund"),
+        );
+        assert_eq!(
+            uri,
+            PaymentUri {
+                address: SHIELDED.into(),
+                amount: Some(25_000_000),
+                label: Some("Roof fund".into()),
+                message: None,
+                memo: Some("For the roof".into()),
+            }
+        );
+        for network in ["testnet", "devnet-fund", "regtest"] {
+            let uri = accepted(network, &format!("dash:{TSHIELDED}"));
+            assert_eq!(uri.address, TSHIELDED);
+            assert_eq!((uri.amount, uri.memo), (None, None));
+        }
+        // `message` stays the message; only `memo` fills the memo.
+        let uri = accepted("testnet", &format!("dash:{TSHIELDED}?message=hi"));
+        assert_eq!((uri.message.as_deref(), uri.memo), (Some("hi"), None));
+        // An all-capitals address (as a QR code may carry it) reads lower-cased.
+        let upper = TSHIELDED.to_ascii_uppercase();
+        assert_eq!(accepted("testnet", &format!("dash:{upper}")).address, TSHIELDED);
+    }
+
+    #[test]
+    fn a_memo_is_percent_decoded_utf8_and_never_cut() {
+        let memo = |m: &str| accepted("testnet", &format!("dash:{TSHIELDED}?memo={m}")).memo;
+        assert_eq!(memo("%E2%9D%A4%EF%B8%8F%20gracias"), Some("❤️ gracias".into()));
+        assert_eq!(memo("caf%C3%A9"), Some("café".into()));
+        assert_eq!(memo("Gr%C3%BC%C3%9Fe"), Some("Grüße".into()));
+        // What dash-qt's decoding keeps encoded is decoded here; `+` stays a plus.
+        assert_eq!(memo("why%3F%20a%2Bb%26c%3Dd%23e%25"), Some("why? a+b&c=d#e%".into()));
+        assert_eq!(memo("a+b"), Some("a+b".into()));
+        assert_eq!(memo(""), None);
+        // The last `memo` wins, as for every other key.
+        let uri = accepted("testnet", &format!("dash:{TSHIELDED}?memo=one&memo=two"));
+        assert_eq!(uri.memo.as_deref(), Some("two"));
+        // Longer than a memo holds: kept whole for the form to say so.
+        let long = "x".repeat(100);
+        assert_eq!(memo(&long), Some(long));
+        // A raw `#` ends the query, as for every key.
+        assert_eq!(memo("a#b"), Some("a".into()));
+        // A memo that is not percent-encoded UTF-8, or holds a control character, refuses the link.
+        for bad in ["%FF", "%E2%9D", "50%", "%zz", "a%0Ab", "a%00", "%7F"] {
+            assert_eq!(
+                rejected("testnet", &format!("dash:{TSHIELDED}?memo={bad}")),
+                UriRejected::Unparsable,
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shielded_link_keeps_the_handlers_rules() {
+        for network in ["testnet", "devnet-fund", "regtest"] {
+            assert!(matches!(
+                rejected(network, &format!("dash:{SHIELDED}?amount=1")),
+                UriRejected::InvalidAddress { .. }
+            ));
+        }
+        assert!(matches!(
+            rejected("mainnet", &format!("dash:{TSHIELDED}")),
+            UriRejected::InvalidAddress { .. }
+        ));
+        assert_eq!(
+            rejected("testnet", &format!("dash:{TSHIELDED}?req-memo=x")),
+            UriRejected::Unparsable
+        );
+        assert_eq!(
+            rejected("testnet", &format!("dash:{TSHIELDED}?memo=x&req-flux=1")),
+            UriRejected::Unparsable
+        );
+        assert_eq!(
+            rejected("testnet", &format!("dash:{TSHIELDED}?amount=-1")),
+            UriRejected::InvalidAmount
+        );
+        assert_eq!(
+            rejected("testnet", &format!("dash:{TSHIELDED}?amount=abc")),
+            UriRejected::Unparsable
+        );
+        assert_eq!(rejected("testnet", &format!("dash://{TSHIELDED}")), UriRejected::DoubleSlash);
+    }
+
+    #[test]
+    fn a_shielded_link_with_a_request_keeps_its_address_as_the_fallback() {
+        let text = format!("dash:{TSHIELDED}?amount=0.1&memo=hi&r=https%3A%2F%2Fshop.example%2Fpr");
+        match parse_payment_uri("testnet", &text).unwrap() {
+            UriParse::PaymentRequest { request } => assert_eq!(request.uri, text),
+            other => panic!("{other:?}"),
+        }
+        let (_, fallback) = request_uri(Network::Testnet, &text).unwrap();
+        let fallback = fallback.unwrap();
+        assert_eq!((fallback.address.as_str(), fallback.memo.as_deref()), (TSHIELDED, Some("hi")));
+        // An empty `r=` is no request.
+        assert_eq!(accepted("testnet", &format!("dash:{TSHIELDED}?r=")).address, TSHIELDED);
+        // A mainnet one beside a request on testnet stays a request with no address.
+        let (_, fallback) =
+            request_uri(Network::Testnet, &format!("dash:{SHIELDED}?r=https://shop.example/pr")).unwrap();
+        assert_eq!(fallback, None);
+    }
+
+    #[test]
+    fn a_core_address_ignores_a_memo() {
+        let uri = accepted("mainnet", &format!("dash:{ADDR}?amount=1&memo=hi&message=m"));
+        assert_eq!(
+            uri,
+            PaymentUri {
+                address: ADDR.into(),
+                amount: Some(100_000_000),
+                label: None,
+                message: Some("m".into()),
+                memo: None,
+            }
+        );
+        // A bad memo on a Core address is an unknown key, as before.
+        assert_eq!(accepted("mainnet", &format!("dash:{ADDR}?memo=%FF")).memo, None);
     }
 
     #[test]

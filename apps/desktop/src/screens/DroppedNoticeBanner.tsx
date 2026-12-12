@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
 import { keys, useBackend, useDroppedNotices } from "../api/queries";
-import { navigate, ui, useUi } from "../app/ui";
+import { openActivity, ui, useUi } from "../app/ui";
 import { AmountText, DashButton } from "../components/basics";
 import { VectorIcon } from "../components/icons/vector";
 import { useDisplay } from "../format/display";
@@ -64,7 +64,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
           variant="tintedBlue"
           size="small"
           data-testid="dropped-notice-details"
-          onClick={() => (one ? ui.set({ detail: one.txid }) : navigate("activity"))}
+          onClick={() => (one ? ui.set({ detail: one.txid }) : openActivity())}
         >
           {tr("activity.invalidSource.details")}
         </DashButton>

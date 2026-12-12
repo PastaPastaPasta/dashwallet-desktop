@@ -684,6 +684,10 @@ mirror_struct!(engine::ProTxOperation => ProTxOperation {
 mod shared;
 pub use shared::*;
 
+#[path = "masternodes_withdrawal.rs"]
+mod withdrawal;
+pub use withdrawal::*;
+
 #[cfg(test)]
 mod tests {
     use zeroize::Zeroizing;

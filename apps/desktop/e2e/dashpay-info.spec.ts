@@ -25,7 +25,8 @@ const calls = (page: Page, cmd: string) => page.evaluate((c) => window.__dwFixtu
 /** Each state's scenario and headline (design note §2). */
 const STATES: [scenario: string, state: string, headline: string][] = [
   ["dashpay-info-spv", "running", "Quorum keys verified by SPV"],
-  ["dashpay-registered", "degraded", "Quorum keys from a trusted service"],
+  ["dashpay-registered", "running", "Quorum keys verified by SPV"],
+  ["dashpay-info-degraded", "degraded", "Quorum keys from a trusted service"],
   ["dashpay-info-fallback", "degraded", "Trusted quorum keys until masternode sync finishes"],
   ["dashpay-info-trusted-only", "degraded", "SPV quorum checks are off (developer setting)"],
   ["dashpay-look-failed", "failed", "Couldn't find your DashPay account"],
@@ -136,7 +137,7 @@ test("D3: without a known identity Sync now is held with the reason", async ({ p
 });
 
 test("D5: a failed toggle read claims neither the degraded mode nor the developer setting", async ({ page }) => {
-  await card(page, "dashpay-registered", "light", "&fail=trusted_quorums_only:none");
+  await card(page, "dashpay-info-degraded", "light", "&fail=trusted_quorums_only:none");
   await expect(state(page)).toHaveAttribute("data-state", "degraded");
   const row = page.getByTestId("information-dashpay-rows").locator(".detail-row", { hasText: "Quorum keys" });
   await expect(row).toContainText("Could not read whether SPV checks of quorum keys are off.");
@@ -198,7 +199,7 @@ test("D6: SPV stopping re-reads the card", async ({ page }) => {
 });
 
 test("D6: a Platform signal re-reads the card", async ({ page }) => {
-  await card(page, "dashpay-registered");
+  await card(page, "dashpay-info-degraded");
   await expect(state(page)).toHaveAttribute("data-state", "degraded");
   await page.evaluate(() => {
     const f = window.__dwFixture!;
@@ -210,7 +211,7 @@ test("D6: a Platform signal re-reads the card", async ({ page }) => {
 
 test("D2: no wallet shows the session's quorum source", async ({ page }) => {
   const { c } = await card(page, "no-wallet");
-  await expect(page.getByTestId("information-dashpay-rows")).toHaveText(/Quorum keys\s*Trusted service \(degraded mode\)/);
+  await expect(page.getByTestId("information-dashpay-rows")).toHaveText(/Quorum keys\s*SPV \(verified masternode list\)/);
   await expect(c.getByTestId("information-dashpay-sync-now")).toHaveCount(0);
 });
 

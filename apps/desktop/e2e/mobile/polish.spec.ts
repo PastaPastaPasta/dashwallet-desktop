@@ -386,7 +386,7 @@ for (const size of [
       await openPhone(page, screen.scenario ?? "funded", "light");
       await screen.go(page);
       expect(await horizontalOverflow(page), screen.name).toEqual([]);
-      const column = await page.locator(".app-body > main .page-column").first().boundingBox();
+      const column = await page.locator(".app-page > main .page-column").first().boundingBox();
       if (column) expect(column.width, screen.name).toBeLessThanOrEqual(601);
     }
   });

@@ -109,6 +109,8 @@ pub enum EngineError {
     /// Not a BIP44 account-level extended public key of this network.
     #[error("invalid xpub: {0}")]
     InvalidXpub(String),
+    #[error(transparent)]
+    Hardware(#[from] dw_hw::Error),
     /// The transaction's state forbids abandon or resend.
     #[error("{}", .0.message())]
     TxActionRefused(crate::TxActionRefusal),
@@ -213,11 +215,9 @@ pub enum EngineError {
     /// for its first full sync (the money gate, `restore_gate`).
     #[error("funds actions wait for the first sync after a restore")]
     Restored,
-    /// The network's wallet data is a restore not yet cleared (its RESTORED
-    /// mark, Q107 C1): until its first full sync a wallet is added only from
-    /// its recovery phrase, so a new wallet, a file or key import and a
-    /// watch-only wallet are refused, nothing changed.
-    #[error("the wallet data is a restore not yet synced; add a wallet from its recovery phrase")]
+    #[error(
+        "the wallet data is a restore not yet synced; reconnect a hardware wallet or restore a software wallet from its recovery phrase"
+    )]
     RestoreOnly,
 }
 
@@ -262,6 +262,7 @@ impl EngineError {
             EngineError::RescanInProgress => "rescan_in_progress",
             EngineError::RescanInterrupted => "rescan_interrupted",
             EngineError::InvalidXpub(_) => "invalid_xpub",
+            EngineError::Hardware(_) => "hardware",
             EngineError::TxActionRefused(_) | EngineError::RescanFirst(_) => "tx_action_refused",
             EngineError::NoPeers => "no_peers",
             EngineError::HeightOutOfRange(_) => "height_out_of_range",

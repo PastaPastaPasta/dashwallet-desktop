@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("renders the same three cells with pending on each reporting pool and when it clears", async () => {
+it("keeps an empty pool's cell while it has something pending and drops the strip, Core alone, when that clears", async () => {
   vi.stubGlobal("window", globalThis);
   const { world } = installFixture({ scenario: "funded" });
   const backend = new IpcBackend("fixture");
@@ -41,15 +41,14 @@ it("renders the same three cells with pending on each reporting pool and when it
   const settled = render(false);
   expect(arriving).toContain('title="30.29698287 tDASH"');
   expect(settled).toContain('title="30.19698287 tDASH"');
-  for (const html of [arriving, settled]) {
-    expect(html).toContain('data-testid="hero-breakdown"');
-    expect(html.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toHaveLength(3);
-  }
+  expect(arriving.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toEqual(['data-testid="breakdown-core"', 'data-testid="breakdown-shielded"']);
+  expect(arriving).not.toContain("data-no-strip");
+  expect(settled).not.toContain('data-testid="hero-breakdown"');
+  expect(settled).toContain('data-no-strip="true"');
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
   expect(cell("core")).toMatch(/role="tooltip"[^>]*>Included in your balance while it confirms</);
   expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
-  expect(cell("platform")).toContain('<span class="breakdown-subtitle"></span>');
   expect(settled).not.toContain("Pending history (in + out): 0.4960919");
 });

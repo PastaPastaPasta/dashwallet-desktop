@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from "../../api/generated/types";
+import type { ShieldedSpendOutcome, ContactActivityItem, ContactDetailInfo, ContactPayQuoteInfo, PaymentLockInfo, PlatformActivity } from "../../api/generated/types";
 import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
@@ -68,7 +68,7 @@ describe("the From step (C-funding P16)", () => {
     expect(rows()).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("core")).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("shielded")).toEqual([
-      ["core", "Dash wallet can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "coreToShielded"],
+      ["core", null, null],
       ["mixed", "Mixed can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "mixedToShielded"],
       ["shielded", null, null],
       ["platform", "Platform balance can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "platformToShielded"],
@@ -84,24 +84,27 @@ describe("the From step (C-funding P16)", () => {
   });
 
   it("lists a source that cannot pay with its reason, never hides it", () => {
-    const rows = fromRows({ ...base, platform: "absent" });
-    expect(rows.find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
+    const rows = fromRows({ ...base, platform: "absent", shielded: 0 });
+    expect(rows.find((r) => r.source === "shielded")?.reason).toBe("No balance to send from.");
     expect(rows.find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
     expect(rows.find((r) => r.source === "core")?.reason).toBeNull();
     expect(rows).toHaveLength(4);
   });
 
-  it("says Shielded is not in this version even when Shielded spends are on", () => {
-    expect(fromRows(base).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
-    expect(fromRows({ ...base, shieldedSpendsOff: false }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
+  it("pays a contact from Shielded where this build can spend from it", () => {
+    expect(fromRows(base).find((r) => r.source === "shielded")?.reason).toBeNull();
+    expect(fromRows({ ...base, shieldedSpendsOff: false }).find((r) => r.source === "shielded")?.reason).toBeNull();
     expect(fromRows({ ...base, shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
   });
 
-  it("keeps the balances off on mainnet", () => {
+  it("offers Shielded but not Platform for a mainnet contact", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available in this version", "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", null, "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
+    expect(chosenReason(rows, "shielded")).toBeNull();
+    expect(fromRows({ ...base, live: liveSources("mainnet"), shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "platform")?.reason).toBeNull();
+    expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "shielded")?.reason).toBeNull();
   });
 
   it("offers Platform on mainnet for a pasted Platform address: the engine sends address to address there", () => {
@@ -130,7 +133,7 @@ describe("the From step (C-funding P16)", () => {
     // A balance read late, or refreshed to nothing, after Platform was chosen.
     expect(chosenReason(fromRows({ ...base, platform: "loading" }), "platform")).toBeNull();
     expect(chosenReason(fromRows({ ...base, platform: 0 }), "platform")).toBe("No balance to send from.");
-    expect(chosenReason(fromRows(base), "shielded")).toBe("Not available in this version");
+    expect(chosenReason(fromRows({ ...base, shielded: 0 }), "shielded")).toBe("No balance to send from.");
     expect(chosenReason(fromRows({ ...base, platform: 0 }), "core")).toBeNull();
   });
 });
@@ -181,6 +184,17 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
     expect(fromErrorText({ code: "platform.feature_off", message: "", data: null }, "1", credits)).toBe("Not available on this network yet.");
   });
 
+  it("says a Shielded refusal in Shielded's words, never as a bare code", () => {
+    const err = (code: string, data: Record<string, unknown> | null = null) => ({ code, message: "", data }) as never;
+    const below = fromErrorText(err("shielded.below_minimum", { kind: "number", value: 1_000_000_000 }), "1000", credits);
+    expect(below).toContain("0.01 tDASH");
+    expect(fromErrorText(err("shielded.insufficient_funds", { kind: "credits", needed: "20000000000", available: "10000000000" }), "20000000000", credits)).toContain("0.1 tDASH");
+    for (const code of ["shielded.insufficient_funds", "shielded.below_minimum", "shielded.not_synced", "shielded.pool_too_small", "shielded.spend_refused", "shielded.unrecorded_spend"]) {
+      expect(fromErrorText(err(code), "1000", credits)).not.toContain(code);
+    }
+    expect(fromErrorText(err("shielded.unrecorded_spend"), "1000", credits)).toBe("A shielded payment from before the restart may still go through. Confirm to send anyway.");
+  });
+
   it("names no amount a masked formatter hides (discreet mode)", () => {
     const short = { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "10002000000", available: "4000000000" } };
     expect(fromErrorText(short, "10000000000", credits)).toContain("0.04 tDASH");
@@ -191,16 +205,22 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
 });
 
 const QUOTE: ContactPayQuoteInfo = { source: "platform", credits: "10000000000", expectedDuffs: 9_999_774, feeCredits: "2000000", grant: { maxDuffs: 0, maxCredits: "10006000000" } };
+const SHIELDED_QUOTE: ContactPayQuoteInfo = { ...QUOTE, source: "shielded", feeCredits: "41000000", grant: { maxDuffs: 0, maxCredits: "10041000000" } };
+
+const noContactReads = { dashpayContact: vi.fn(() => Promise.resolve(null)), contactActivity: vi.fn(() => Promise.resolve({ items: [], nextCursor: null })) };
 
 function payFlow(contactPay: () => Promise<never>, lock = { encrypted: false }, platformActivity: () => Promise<PlatformActivity[] | null> = () => Promise.resolve([])) {
   const vault = fakeVault(lock);
-  return new ContactPayFlow({ ...vault.api, contactPay: vi.fn(contactPay), platformActivity: vi.fn(platformActivity) }, WALLET_A, "me", "bob");
+  return new ContactPayFlow({ ...vault.api, ...noContactReads, contactPay: vi.fn(contactPay), platformActivity: vi.fn(platformActivity) }, WALLET_A, "me", "bob");
 }
 
 const payout = (over: Partial<PlatformActivity>): PlatformActivity =>
   ({ id: "move-9", kind: "contactPayment", state: "done", credits: "10002000000", address: null, to: null, expectedDuffs: 9_999_774, feeCredits: "2000000", at: 0, mayLand: false, estimated: false, contact: { identity: "bob", username: null, displayName: null, avatarUrl: null }, ...over }) as PlatformActivity;
 
 describe("a payment from a balance's flow", () => {
+  // A payment from Shielded marks an outside spend (shielded/flow.ts): forget it after each test.
+  afterEach(() => resetShielded());
+
   it("a failure after the call was sent may have paid: unknown, never 'nothing was paid'", async () => {
     const lost = payFlow(() => Promise.reject(new Error("the connection to the engine closed")));
     await lost.pay(QUOTE, null);
@@ -272,11 +292,82 @@ describe("a payment from a balance's flow", () => {
 
   it("no payment starts while a lost reply is unsettled", async () => {
     const contactPay = vi.fn(() => Promise.reject(appError("internal")));
-    const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
+    const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
     await flow.pay(QUOTE, null);
     flow.reset();
     await flow.pay(QUOTE, null);
     expect(contactPay).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lost Shielded reply never settles from Platform activity, which never lists Shielded payouts", async () => {
+    const flow = payFlow(() => Promise.reject(appError("platform.broadcast_unknown")));
+    await flow.pay(SHIELDED_QUOTE, null);
+    expect(flow.unresolved?.source).toBe("shielded");
+    expect(flow.reconcile([], flow.unresolved!.lostAt + 1)).toBeNull();
+    expect(flow.unresolved).not.toBeNull();
+  });
+
+  it("a lost Shielded reply is held while the engine holds the contact, then settles from the contact's payments", async () => {
+    const item = (reference: string): ContactActivityItem => ({ txid: reference, direction: "sent", amount: 9_999_774, height: null, timestamp: null, source: "shielded", reference, coreTxid: null });
+    const LOCK: PaymentLockInfo = { txid: "sh-new", since: 0, source: "shielded", reference: "sh-new" };
+    let lock: PaymentLockInfo | null = LOCK;
+    let items: ContactActivityItem[] = [item("sh-old")];
+    const reads = {
+      dashpayContact: vi.fn(() => Promise.resolve({ paymentLock: lock } as ContactDetailInfo)),
+      contactActivity: vi.fn(() => Promise.resolve({ items, nextCursor: null })),
+    };
+    const make = () => new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...reads, contactPay: vi.fn(() => Promise.reject(appError("internal"))), platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
+    const flow = make();
+    await flow.pay(SHIELDED_QUOTE, null);
+    // The engine's lock holds: so does the form, whatever the payments say.
+    items = [item("sh-new"), item("sh-old")];
+    expect(await flow.recheck()).toBeNull();
+    expect(flow.unresolved).not.toBeNull();
+    // The lock gone and a payout row new since the attempt: sent.
+    lock = null;
+    expect(await flow.recheck()).toBe("sent");
+    // The lock gone and only the payouts listed before the attempt: not sent.
+    items = [item("sh-old")];
+    const again = make();
+    await again.pay(SHIELDED_QUOTE, null);
+    expect(await again.recheck()).toBe("notSent");
+    // A read that fails, or one that started before the loss, settles nothing.
+    const failed = make();
+    await failed.pay(SHIELDED_QUOTE, null);
+    reads.dashpayContact.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+    expect(await failed.recheck()).toBeNull();
+    expect(failed.reconcileShielded(null, [], failed.unresolved!.lostAt - 1)).toBeNull();
+    expect(failed.reconcileShielded(undefined, [], failed.unresolved!.lostAt + 1)).toBeNull();
+    expect(failed.unresolved).not.toBeNull();
+  });
+
+  it("refuses a Shielded payment before its grant when the contact's payments can't be read first", async () => {
+    const contactPay = vi.fn(() => Promise.reject(appError("internal")));
+    const contactActivity = vi.fn(() => Promise.reject(appError("platform.unavailable")));
+    const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactActivity, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
+    await flow.pay(SHIELDED_QUOTE, null);
+    expect([flow.step, flow.unresolved]).toEqual(["refused", null]);
+    expect(contactPay).not.toHaveBeenCalled();
+    // And a lost reply with no list from before the attempt never reads as not sent.
+    const lost = payFlow(() => Promise.reject(appError("internal")));
+    await lost.pay(SHIELDED_QUOTE, null);
+    lost.unresolved = { ...lost.unresolved!, known: null };
+    expect(lost.reconcileShielded(null, [], lost.unresolved.lostAt + 1)).toBeNull();
+  });
+
+  it("a Shielded payout refused for the pool's note floor may be held by the engine: lost, not refused", async () => {
+    const flow = payFlow(() => Promise.reject(appError("shielded.pool_too_small")));
+    await flow.pay(SHIELDED_QUOTE, null);
+    expect([flow.step, flow.unresolved?.source]).toEqual(["lost", "shielded"]);
+  });
+
+  it("passes the user's choice to send although an unrecorded Shielded payment may still go through", async () => {
+    const contactPay = vi.fn((_w: string, _i: string, _c: string, _p: { confirmUnrecorded: boolean }) => Promise.reject(appError("shielded.unrecorded_spend")));
+    const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactPay: contactPay as never, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
+    await flow.pay(SHIELDED_QUOTE, null);
+    expect(flow.step).toBe("refused");
+    await flow.pay(SHIELDED_QUOTE, null, null, true);
+    expect(contactPay.mock.calls.map((c) => c[3].confirmUnrecorded)).toEqual([false, true]);
   });
 
   it("a payout the engine never recorded was not sent", async () => {

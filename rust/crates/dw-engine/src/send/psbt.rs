@@ -23,6 +23,8 @@ use platform_wallet::broadcaster::{BroadcastError, SpvBroadcaster, TransactionBr
 use super::{ChangeTarget, TxDraft, check_against_plan, reason_means_no_peers, vault_failure};
 use crate::{EngineError, NetworkSession, WalletId};
 
+mod hardware;
+
 /// dw-appdb setting (wallet scope) holding the hex BIP32 fingerprint of the
 /// wallet's master key, written when the seed is imported.
 pub(crate) const FINGERPRINT_SETTING: &str = "bip32.master_fingerprint";
@@ -326,8 +328,25 @@ pub struct PsbtOutputInfo {
 pub enum PsbtSignability {
     NoWallet,
     WatchOnly,
+    Trezor,
     NoMatchingKeys,
     CanSign,
+}
+
+fn check_fee_rate(rate: u64) -> Result<(), EngineError> {
+    if rate > dw_psbt::MAX_BROADCAST_FEE_PER_KB {
+        return Err(PsbtFailure::FeeRateTooHigh { duffs_per_kb: rate }.into());
+    }
+    Ok(())
+}
+
+fn check_final_fee(psbt: &PartiallySignedTransaction, tx: &Transaction) -> Result<(), EngineError> {
+    let rate = dw_psbt::fee_rate_per_kb(psbt, tx).ok_or_else(|| {
+        PsbtFailure::Invalid(
+            "an input's previous transaction is missing or does not match it".into(),
+        )
+    })?;
+    check_fee_rate(rate)
 }
 
 /// The PSBT Operations dialog content (QT-079).
@@ -630,7 +649,15 @@ impl NetworkSession {
                 .count();
             let total = base.fee.and(owned.outflow(&psbt));
             let signability = if !this.vault.has_wallet_secret(&id.0) {
-                PsbtSignability::WatchOnly
+                if let Ok(key) = this.hardware_key(id).await
+                    && hardware::check_fee(&psbt, &base).is_ok()
+                    && dw_hw::validate_payment(&key, &psbt, &owned.paths, None).is_ok()
+                    && this.hardware_coins(id, &psbt).await.is_ok()
+                {
+                    PsbtSignability::Trezor
+                } else {
+                    PsbtSignability::WatchOnly
+                }
             } else if signable == 0 {
                 PsbtSignability::NoMatchingKeys
             } else {
@@ -769,14 +796,7 @@ impl NetworkSession {
                 return Err(PsbtFailure::NotComplete.into());
             }
             let tx: Transaction = dw_psbt::extract(&psbt).map_err(PsbtFailure::from)?;
-            let rate = dw_psbt::fee_rate_per_kb(&psbt, &tx).ok_or_else(|| {
-                PsbtFailure::Invalid(
-                    "an input's previous transaction is missing or does not match it".into(),
-                )
-            })?;
-            if rate > dw_psbt::MAX_BROADCAST_FEE_PER_KB {
-                return Err(PsbtFailure::FeeRateTooHigh { duffs_per_kb: rate }.into());
-            }
+            check_final_fee(&psbt, &tx)?;
             #[cfg(test)]
             let seam = this.psbt_broadcaster.lock().unwrap().clone();
             #[cfg(not(test))]

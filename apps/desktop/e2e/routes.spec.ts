@@ -84,7 +84,7 @@ test("a payment link opens Pay ▸ To an address, prefilled", async ({ page }) =
   await deliver(page, [
     {
       kind: "pay",
-      uri: { address: ADDRESS, amount: 150_000_000, label: "Coffee", message: "Thanks" },
+      uri: { address: ADDRESS, amount: 150_000_000, label: "Coffee", message: "Thanks", memo: null },
       username: "bob",
     },
   ]);
@@ -102,7 +102,7 @@ test("a payment link opens Pay ▸ To an address, prefilled", async ({ page }) =
   // The same link again starts a fresh form.
   await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-label").fill("Edited");
-  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: 150_000_000, label: "Coffee", message: "Thanks" }, username: "bob" }]);
+  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: 150_000_000, label: "Coffee", message: "Thanks", memo: null }, username: "bob" }]);
   await expect(page.getByTestId("pay-label")).toHaveValue("Coffee");
 });
 
@@ -143,7 +143,7 @@ test("overlapping link drains apply in drain order; the later link shows", async
   await page.evaluate(() => {
     (window as unknown as { release: () => void }).release = window.__dwFixture!.hold("take_links");
   });
-  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: null, label: null, message: null }, username: null }]);
+  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: null, label: null, message: null, memo: null }, username: null }]);
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.links.length)).toBe(0);
   await deliver(page, [{ kind: "invitation", linkId: "" }]);
   // Give a concurrent drain the time to take B and apply it before A's reply.
@@ -159,7 +159,7 @@ test("overlapping link drains apply in drain order; the later link shows", async
 
 test("a link that arrives while locked shows its page after unlocking", async ({ page }) => {
   await open(page, "locked");
-  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: null, label: null, message: null }, username: null }]);
+  await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: null, label: null, message: null, memo: null }, username: null }]);
   await page.getByTestId("lock-field").fill("demo");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);

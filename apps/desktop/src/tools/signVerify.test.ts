@@ -19,6 +19,8 @@ function signer(lock = {}) {
   const verifyOutcome: { current: VerifyOutcomeName } = { current: "verified" };
   const api = {
     classifyAddress: vi.fn(classify),
+    trezorMessageSupported: vi.fn(async () => true),
+    trezorSignMessage: vi.fn(async () => "device signature"),
     signMessage: vi.fn(async (_: string, address: string, message: string, grantId: string) => {
       signs.push([address, message, grantId]);
       return "H+signature==";
@@ -30,6 +32,21 @@ function signer(lock = {}) {
 }
 
 describe("Sign/Verify (QT-099, QT-100)", () => {
+  it("checks device message support before asking for a grant", async () => {
+    const { m, api, vault } = signer({ encrypted: true });
+    api.trezorMessageSupported.mockResolvedValueOnce(false);
+    await m.sign(ALICE, "café", true);
+    expect(m.signResult?.text).toBe(SignVerifyText.deviceFormat);
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.trezorSignMessage).not.toHaveBeenCalled();
+  });
+  it("uses only the device when requested", async () => {
+    const { m, api, signs } = signer({ encrypted: false });
+    await m.sign(ALICE, "hello", true);
+    expect(api.trezorSignMessage).toHaveBeenCalledWith(WALLET_A, ALICE, "hello", "grant-1");
+    expect(m.signature).toBe("device signature");
+    expect(signs).toEqual([]);
+  });
   it("QT099_signWithUnencryptedWallet", async () => {
     const { m, vault, signs } = signer({ encrypted: false });
     await m.sign(ALICE, "hello");

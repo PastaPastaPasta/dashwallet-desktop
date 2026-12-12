@@ -25,6 +25,8 @@ export interface RedeemCardProps {
   barcode?: GiftBarcode | null;
   instructions?: string | null;
   extras?: GiftCardField[];
+  /** What a provider adds below the rows (CardsRelay's redeem challenge and its own barcode). */
+  children?: ReactNode;
 }
 
 type Pick = "code128" | "qr";
@@ -86,7 +88,7 @@ function useTillScreen(on: boolean) {
   }, [on]);
 }
 
-export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenClaim, barcode, instructions, extras = [] }: RedeemCardProps) {
+export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenClaim, barcode, instructions, extras = [], children }: RedeemCardProps) {
   const t = useT();
   const scan = scannable(code, barcode);
   const [pick, setPick] = useState<Pick>(() => (scan && "value" in scan ? preferredPick(instructions, scan.code128) : "code128"));
@@ -161,6 +163,7 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
           </button>
         )}
       </div>
+      {children}
       {howTo && instructions && (
         <Sheet title={t("giftCards.howToUse")} onClose={() => setHowTo(false)} width="small" testId="gift-instructions">
           <p className="sheet-text gift-redeem-instructions">{instructions}</p>

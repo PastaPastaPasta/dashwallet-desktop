@@ -90,6 +90,7 @@ describe("fixture backend", () => {
       "identities.test.ts",
       "identities.ts",
       "index.ts",
+      "links.test.ts",
       "links.ts",
       "marketplace.test.ts",
       "marketplace.ts",

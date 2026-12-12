@@ -114,7 +114,7 @@ for (const shot of SHOTS.filter((s) => !FILTER || s.name.includes(FILTER)))
         expect.soft(await horizontalOverflow(page), `${shot.name} ${v.label}`).toEqual([]);
         if (shot.scroll) {
           await page.evaluate(() => {
-            for (const m of document.querySelectorAll<HTMLElement>(".app-body > main")) m.scrollTo({ top: m.scrollHeight, behavior: "auto" });
+            for (const m of document.querySelectorAll<HTMLElement>(".app-page > main")) m.scrollTo({ top: m.scrollHeight, behavior: "auto" });
           });
           await settle(page);
         }

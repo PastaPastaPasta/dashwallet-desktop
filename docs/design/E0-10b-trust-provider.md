@@ -1,8 +1,9 @@
 # E0-10b: the layered quorum provider (`platform/trust.rs`)
 
-Status: design notes for ROADMAP row E0-10b (DASHPAY §2.2 rules 1–4 and 6). It ships in the degraded mode of §2.2
-(DEC-168): E0-10a failed R7 at platform's pin, and full enforcement (DP3-04 / H-09) waits for chain anchoring of
-quorum lists (dashpay/rust-dashcore#1117).
+Status: design notes for ROADMAP row E0-10b (DASHPAY §2.2 rules 1–4 and 6). It shipped in the degraded mode of §2.2
+(DEC-168), since E0-10a failed R7 at platform's pin. Since 2026-12-12 sessions open in `Enforcing` with no trusted
+fallback at all (owner's ruling): the pin carries chain anchoring (#1200, fixing #1117) and #1150, and the re-run
+measurements are in `docs/research/dashpay/trust-spike.md` §9.
 
 Counterpart (ROADMAP §0, second-agent review): iOS builds its SDK with `TrustedHttpContextProvider`
 (`rs-sdk-ffi/src/sdk.rs`, `dash_sdk_create_trusted`) or a host callback provider (`rs-sdk-ffi/src/context_provider.rs`,
@@ -33,8 +34,8 @@ closed.
 
 | Mode | When | Quorum key source | `QuorumSource` |
 |---|---|---|---|
-| `Degraded` | **default** (DEC-168) | the trusted service; when SPV holds the quorum, its key is compared, and a mismatch refuses. A `Verified` SPV key is served when the service is unreachable | `Trusted` |
-| `Enforcing` | R7 full mode (H-09 makes it the default once #1117 lands); selectable in tests | SPV `Verified` only; the trusted service before masternode sync, for reads | `Spv`, or `TrustedFallback` before masternode sync |
+| `Enforcing` | **default** (strict mode, 2026-12-12) | SPV `Verified` only; the trusted service is never asked | `Spv` |
+| `Degraded` | DEC-168's 1.0 default; tests only now | the trusted service; when SPV holds the quorum, its key is compared, and a mismatch refuses. A `Verified` SPV key is served when the service is unreachable | `Trusted` |
 | trusted-only toggle | developer setting `trust.trusted_only` (global, app.sqlite; read when a session opens, applied at once to the session that sets it) | the trusted service only; SPV is not consulted | `Trusted` |
 
 The toggle wins over the mode. It exists to compare behaviour with iOS and to work around a broken SPV state during
@@ -57,33 +58,49 @@ A `Held` key is compared with the trusted key (rule 4 does not depend on the sta
 SPV-verified. So a lying peer can make Platform reads refuse (availability), and can never make data count as
 verified.
 
-**Degraded** (default):
+**Degraded** (tests only):
 
 1. `t` = trusted key (may fail: offline, DNS).
 2. `Verified(k)`: if `t` is known and `t != k`, refuse (mismatch). Otherwise serve `k`, SPV-verified.
 3. `Held(k, _)`: `t` is required; `k != t` refuses; otherwise serve `t` behind the latch, unverified.
 4. `Absent`: `t` is required; serve `t` behind the latch, unverified.
 
-**Enforcing**:
+**Enforcing** (default): the trusted service is never consulted, before masternode sync or after it.
 
-1. `Verified(k)`: serve `k`. The trusted service is not consulted (rule 2).
-2. Before masternode sync: `t` is required; a `Held(k)` with `k != t` refuses; serve `t` behind the latch, unverified.
-3. After masternode sync (rule 3): never the trusted service. Wait up to `unknown_quorum_wait` (default 2 minutes),
-   polling SPV once a second for `Verified`; serve it if it comes, otherwise fail closed. A quorum that failed closed
-   fails at once for `FAILED_CLOSED_FOR` (30 s), so the SDK's retries on other DAPI nodes (which cite the same quorum)
-   do not each wait another 2 minutes. Each waiting lookup polls on its own; a poll is a local storage read. "Rebuild
-   the lookup from storage" is not offered by platform-wallet's API at the pin; a follow-up if the wait proves too
-   short. If masternode sync completes while a lookup waits for the trusted service, the
-   lookup re-checks and applies rule 3 instead of the fallback.
+1. `Verified(k)`: serve `k`.
+2. Anything else while SPV runs (rule 3, before masternode sync too): wait up to `unknown_quorum_wait` (default 2
+   minutes), polling SPV once a second for `Verified`; serve it if it comes, otherwise fail closed. A quorum that
+   failed closed fails at once for `FAILED_CLOSED_FOR` (30 s), so the SDK's retries on other DAPI nodes (which cite
+   the same quorum) do not each wait another 2 minutes. Each waiting lookup polls on its own; a poll is a local
+   storage read. A wait ends early when SPV stops.
+3. Anything else while SPV does not run: fail at once. The DashPay bring-up runs before SPV starts (DASHPAY §3.2), so
+   its reads fail there; the supervisor runs it again at masternode sync for each wallet it left unanswered
+   (`bringup.rs` `supervise`), and until then `dashpay_startup` reports an unanswered outcome as `Starting`, so the
+   banner and Tools ▸ Information show DashPay starting rather than a failed look.
+
+Since nothing is compared in this mode, rule 4 (mismatch) cannot fire in it: a compromised trusted service can no
+longer be detected by the app, which no longer depends on it for keys. `QuorumSource::TrustedFallback` is no longer
+reported; it stays in the bindings.
 
 Every SPV lookup is bounded (5 s, or what is left of the rule-3 wait); one that takes longer counts as `Absent`.
+
+In every mode a proof citing a quorum type other than the network's Platform type is refused before either source is
+asked: SPV verifies the other LLMQ types too, and a smaller share of masternodes signs for some of them (LLMQ_50_60).
+A strict refusal (not verified, SPV not running, the wait ended) is `ContextProviderError::QuorumSourceUnavailable`:
+the SDK does not retry it on other nodes or ban the node, and it maps to `platform.context_unavailable`. A refusal
+that is the node's fault stays `InvalidQuorum`, which the SDK tries on another node: `Invalid`, a mismatch, and, after
+masternode sync, a quorum SPV does not hold at all although its synced list reaches the proof's height. That last one
+is an evonode behind the chain or on another one (the stale evonodes of `docs/research/dashpay/trust-spike.md` §2;
+the re-run in §9 met one 8 434 blocks behind on mainnet): it refuses at once instead of waiting, since another node
+answers and waiting would not. Stopping SPV or closing the session clears
+the running flag before draining, so a waiting lookup ends instead of holding the drain.
 
 **Trusted-only**: serve `t` behind the latch, unverified.
 
 "Masternode sync" is the headers and masternode phases of `SyncTracker` both done (`Synced`, or `WaitForEvents` with
 the target reached), fed by `SessionHub::on_progress`. Headers too: after time offline the masternode phase can report
 done against a stale tip. It is sticky for the session: once SPV has synced, a later restart of SPV
-does not reopen the fallback (rule 3: "once SPV is synced, an unknown quorum never falls back").
+does not reopen the window where writes wait.
 
 **Behind the latch** means `Provenance::fallback_in_use()` returned `Ok` first: the latch is committed and a full WAL
 checkpoint made it power-loss durable (DEC-135, DEC-139, DEC-143). On `Err` (a writer holds app.sqlite, a reader
@@ -147,7 +164,9 @@ sent from a QR with auto-accept never verifies (fails closed); an upstream fix b
 
 ## 5. Re-fetching unverified entities after sync
 
-Builds before E0-10b served every proof with the trusted service's quorum keys and never set the latch. The
+Builds before E0-10b served every proof with the trusted service's quorum keys and never set the latch. Under the
+strict default no lookup sets it, so a new install is never latched and nothing it fetches reads unverified; an
+install that ran the degraded mode keeps its latch, and this task converges it. The
 `trust_digest` migration therefore sets it when the database already holds wallets, so their data starts unverified
 and this task re-fetches it (Opus-high M1). A fresh database is left alone; the first fallback use latches it.
 
@@ -187,16 +206,19 @@ establishes the sender's ownership. Two copies of one record key with different 
 contact's profile) are each re-fetched; at most the one Platform holds verifies. `payment` records are left to DP3-04's gate, which re-fetches
 through the same `scoped`.
 
-In the degraded mode this works the same way: with #1150 the Platform quorums are `Verified` on first ask, so most
-re-fetches record.
+In strict mode every fetch that succeeds used SPV-verified keys, so a re-fetch of unchanged content records; one
+whose quorum SPV has not verified yet fails, records nothing, and is tried again at the next run.
 
 ## 6. Writes (rule 2)
 
-In the degraded mode writes proceed (rule 5 is suspended). In `Enforcing`, writes must wait for masternode sync.
+In `Enforcing` (the default), writes must wait for masternode sync. In the degraded mode they proceeded (rule 5 was
+suspended).
 `TrustProvider::writes_wait()` answers that. DP3-04 holds the registration and top-up fundings on it
-(`docs/design/DP3-04-trust-gate.md`); wiring it into the other write flows (profile and name writes, a funded
-registration's later steps) belongs to H-09, when `Enforcing` becomes reachable. A gate at the provider would come too late: the state
-transition is already broadcast when its result proof is verified.
+(`docs/design/DP3-04-trust-gate.md`). The other write flows (profile and name writes, a funded registration's later
+steps) are not held on it: the proved reads each makes before it broadcasts wait for SPV as every read does (§3), and a
+read that does not verify in time refuses the write as `platform.context_unavailable` before anything is sent. A
+dedicated hold for them is a follow-up. A gate at the provider would come too late: the state transition is already
+broadcast when its result proof is verified.
 
 ## 7. Status
 
@@ -209,8 +231,11 @@ the same value without a wallet.
 | Rule | Test |
 |---|---|
 | 1 | a `Verified` SPV key is served and cached (one SPV call for two lookups) |
-| 2 | Enforcing, before sync: the trusted key is served, the latch is on file, the source is `TrustedFallback` |
-| 2 | the fallback is used only before sync: after sync the trusted service is never called |
+| 2 | Enforcing, before sync with SPV not running: refused at once, the trusted service never called, no latch; with SPV running: waits for the verified key, or fails closed, and ends when SPV stops |
+| 2 | after sync the trusted service is never called |
+| default | a release-profile provider in the default mode serves no trusted key before SPV runs, while it syncs, after sync or once it stopped, with the toggle stored on; a new install's session is never latched, after a reopen too |
+| §5 | a latched install converges: the re-fetch records nothing while SPV holds the quorum unverified, then records it once SPV verifies |
+| §3.2 | the bring-up left unanswered before SPV runs reads `Starting`, and masternode sync runs it again, once |
 | 3 | after sync an unknown quorum waits, then fails closed; a retry within the window fails at once; a key that turns `Verified` during the wait is served; the same on a runtime worker |
 | 4 | a mismatch refuses in both modes, maps to `platform.trust_mismatch`, and emits one notice per quorum |
 | 4 | a forged trusted key with SPV holding the real one refuses every lookup, so every DashPay read refuses |

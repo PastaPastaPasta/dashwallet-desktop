@@ -87,7 +87,7 @@ for (const scenario of ["funded", "shielded-held"] as const) {
 
     for (const source of ["shielded", "platform"] as const) {
       await pick(source);
-      await expect(warning).toHaveAttribute("data-source", source);
+      await expect(warning).toHaveCount(0);
       await expect(page.getByTestId("pay-subtract-fee")).toHaveCount(0);
       expect(await boxes(page, tiles), `${source} picked`).toEqual(before);
       expect(await amountTop(), `the amount with ${source} picked`).toBe(top);
@@ -205,8 +205,9 @@ for (const [kind, own, address, scenario] of OWN_BALANCE) {
     for (const source of sources) {
       if (source === own) continue;
       await radio(source).check();
-      await expect(page.getByTestId(`pay-from-${source}-next`)).toBeVisible();
-      await expect(amount).toHaveCount(0);
+      const paysHere = source === "core" && own === "shielded";
+      await expect(page.getByTestId(`pay-from-${source}-next`)).toHaveCount(paysHere ? 0 : 1);
+      await expect(amount).toHaveCount(paysHere ? 1 : 0);
       expect(await boxes(page, kept), `${source} picked`).toEqual(before);
       await radio(own).check();
       await expect(amount).toBeVisible();

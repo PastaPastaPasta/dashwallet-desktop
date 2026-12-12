@@ -1,8 +1,8 @@
 // Pay ▸ To an address ▸ Scan QR (IOS-043). An image file, a pasted or dropped image, a screen region
 // or the camera's preview is decoded, and its codes are read in order. A `dash:` or
 // `pay:` link goes through the link router; a bare code is classified as a typed address is
-// (Core or Platform). The first that pays fills the open form in place: address, and a link's
-// amount, label and message. Other codes are skipped without side effects (an invitation is not
+// (Core, Platform or Shielded). The first that pays fills the open form in place: address, and a
+// link's amount, label, message and Shielded memo. Other codes are skipped without side effects (an invitation is not
 // stashed). Nothing is sent: Review and Confirm still run.
 
 import type { Backend } from "../../api/backend";
@@ -19,7 +19,9 @@ export type PayScanApi = Pick<Backend, "scanQrFile" | "scanQrImage" | "scanQrScr
 export type PayScanState = { kind: "idle" } | { kind: "reading" } | { kind: "capturing" } | { kind: "failed"; text: string };
 
 /** What a scan puts in the form. */
-export type Scanned = Pick<PaymentUri, "address" | "amount" | "label" | "message">;
+export type Scanned = Pick<PaymentUri, "address" | "amount" | "label" | "message" | "memo">;
+
+const bare = (address: string): Scanned => ({ address, amount: null, label: null, message: null, memo: null });
 
 const PAY_LINK = /^(dash|pay):/i;
 const ANY_LINK = /^[a-z][a-z0-9+.-]*:/i;
@@ -84,9 +86,11 @@ export class PayScanModel extends Model {
     this.#go({ kind: "idle" });
   }
 
-  /** The form went away: nothing pending may fill it, and a picker still open is closed. */
+  /** The form went away, or is hidden: nothing pending may fill it, and a picker still open is
+   * closed. A read it drops leaves the scanner idle for when the form shows again. */
   dispose() {
     this.#stop();
+    if (this.state.kind === "reading" || this.state.kind === "capturing") this.#go({ kind: "idle" });
   }
 
   /** Drops the request under way (a waiting screen capture too). */
@@ -117,15 +121,14 @@ export class PayScanModel extends Model {
           const route = await this.api.routeLink(this.network, code);
           if (route.kind === "pay") scanned = route.uri;
           // A payment request goes into the field as its link, which offers to open it.
-          else if (route.kind === "paymentRequest") scanned = { address: route.request.uri, amount: null, label: null, message: null };
+          else if (route.kind === "paymentRequest") scanned = bare(route.request.uri);
           // A payment link that can't be paid says why.
           else if (route.kind === "unsupported" || route.kind === "rejected") problem ??= linkProblem(route);
         } else if (!ANY_LINK.test(code)) {
           const kind = (await this.api.classifyAddress(this.network, code)).kind;
-          if (kind === "core" || kind === "platform") scanned = { address: code, amount: null, label: null, message: null };
-          else if (detectExternalCrypto(code)) scanned = { address: code, amount: null, label: null, message: null };
+          if (kind === "core" || kind === "platform" || kind === "shielded" || detectExternalCrypto(code)) scanned = bare(code);
         } else if (detectExternalCrypto(code)) {
-          scanned = { address: code, amount: null, label: null, message: null };
+          scanned = bare(code);
         }
       } catch (e) {
         if (seq !== this.#seq) return;

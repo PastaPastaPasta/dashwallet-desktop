@@ -33,7 +33,7 @@ use super::{
 };
 use crate::history::{Finality, SweptBy, TxEntry, block_beats, instant_locked};
 use crate::masternodes::protx_records::ProTxOperationState;
-use crate::masternodes::{MasternodesError, display_hex, parse_pro_tx_hash};
+use crate::masternodes::{MasternodesError, WithdrawalReview, display_hex, parse_pro_tx_hash};
 use crate::platform::trust::Rule5;
 use crate::platform::withdrawal::destination;
 use crate::platform::{BudgetPurpose, FlowKind};
@@ -690,7 +690,7 @@ impl Authorize for LeaseGrant {
 #[derive(Debug, Clone)]
 pub(crate) struct WithdrawCall {
     pub(crate) pro_tx_hash: String,
-    pub(crate) key: WithdrawalKeyChoice,
+    pub(crate) review: WithdrawalReview,
     pub(crate) amount: WithdrawAmount,
     /// A payout-key withdrawal's address; `None`: the signing key's.
     pub(crate) destination: Option<String>,
@@ -845,15 +845,43 @@ impl NetworkSession {
         call: &WithdrawCall,
     ) -> Result<Request, WithdrawalError> {
         let network: Network = self.network.core_network();
+        let (key, reviewed_payout, reviewed_key) = match &call.review {
+            WithdrawalReview::Owner {
+                address,
+                confirmed_not_p2sh,
+            } => {
+                let script = destination(network, address)
+                    .map_err(|_| EngineError::InvalidArgument("invalid reviewed payout".into()))?;
+                (
+                    WithdrawalKeyChoice::Owner,
+                    Some((script, *confirmed_not_p2sh)),
+                    None,
+                )
+            }
+            WithdrawalReview::Payout {
+                identity_key_id,
+                source,
+            } => (
+                WithdrawalKeyChoice::Payout,
+                None,
+                Some(crate::masternodes::HeldWithdrawalKey {
+                    kind: WithdrawalKeyChoice::Payout,
+                    source: source.clone(),
+                    identity_key_id: *identity_key_id,
+                }),
+            ),
+        };
         let destination = match &call.destination {
             Some(to) => Some(destination(network, to)?),
             None => None,
         };
         Ok(Request {
             pro_tx_hash: hash,
-            key: call.key,
+            key,
             amount: call.amount,
             destination,
+            reviewed_payout,
+            reviewed_key,
             created_by: wallet.to_string(),
         })
     }

@@ -94,7 +94,7 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
   await expect(page.getByTestId("tx-list")).toBeVisible();
   await expect(page.getByTestId("sidebar-activity")).toHaveAttribute("aria-current", "page");
   // Focus is not left on the page's body: it lands on the page's title, as a menu leaves it.
-  await expect(page.locator(".app-body > main h1")).toBeFocused();
+  await expect(page.locator(".app-pages main h1")).toBeFocused();
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   expect((await rowTexts(page)).filter(Boolean)).toEqual(rows);
   expect(errors).toEqual([]);
@@ -166,7 +166,7 @@ test("a payment that arrives between the lock event and the status read is looke
 /** Pay ▸ To an address, filled by a payment link and confirmed with the passphrase, its broadcast
  * held: returns its txid and the release. */
 async function payHeld(page: Page) {
-  await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null }, username: null }]), PAYEE);
+  await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null, memo: null }, username: null }]), PAYEE);
   await expect(page.getByTestId("pay-address")).toHaveValue(PAYEE);
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.50000000");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
@@ -273,7 +273,7 @@ test("an export the lock caught while it wrote the file says where it went after
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
-  await page.getByTestId("settings-tabs-backups").click();
+  await page.getByTestId("settings-tabs-advanced").click();
   await page.getByTestId("settings-export").click();
   await page.getByTestId("settings-export-descriptors").click();
   await page.getByTestId("settings-export-passphrase-field").fill(FIXTURE_PASSPHRASE);
@@ -583,7 +583,7 @@ test("Home after the unlock has its hidden title focused, with no ring", async (
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
   await expect(page.getByTestId("hero")).toBeVisible();
-  const title = page.locator(".app-body > main h1");
+  const title = page.locator(".app-pages main h1");
   await expect(title).toHaveText("Home");
   await expect(title).toBeFocused();
   expect(await title.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe("none");

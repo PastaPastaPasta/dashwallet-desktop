@@ -491,8 +491,22 @@
   justify-items: center;
 }
 
+/* The heading's capsule and caption are the band's own grid items; its label and the amount's eye
+   are the desktop's (a tap on the amount hides it). */
+[data-layout="compact"] .hero-amount > .toolbar-icon {
+  display: none;
+}
+
+[data-layout="compact"] .hero-band > .hero > .hero-heading {
+  display: contents;
+}
+
+[data-layout="compact"] .hero-band > .hero > .hero-heading > .hero-label {
+  display: none;
+}
+
 /* The caption stays the hero's live region for assistive tech; the pill says it on screen. */
-[data-layout="compact"] .hero-band > .hero > .hero-caption {
+[data-layout="compact"] .hero-band > .hero > .hero-heading > .hero-caption {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -506,7 +520,11 @@
   grid-column: 1 / -1;
 }
 
-[data-layout="compact"] .hero-band > .hero > :is(.network-capsule, .network-capsule-slot) {
+[data-layout="compact"] .hero-band > .hero > .hero-heading > .network-capsule-slot {
+  display: block;
+}
+
+[data-layout="compact"] .hero-band > .hero > .hero-heading > :is(.network-capsule, .network-capsule-slot) {
   grid-row: 1;
   grid-column: 2;
   align-self: center;
@@ -517,7 +535,7 @@
   grid-column: 3;
 }
 
-[data-layout="compact"] .hero-band > .hero > .network-capsule + .hero-caption + .hero-sync {
+[data-layout="compact"] .hero-band > .hero > .hero-heading:has(> .network-capsule) + .hero-sync {
   margin-inline-start: var(--dw-space-s);
 }
 
@@ -1154,12 +1172,12 @@
   padding-bottom: calc(var(--compact-chrome-bottom) + 50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main {
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > .app-pages > .app-page > main {
   scroll-padding-bottom: var(--compact-chrome-bottom);
 }
 
 /* The page runs under the capsule, ending clear of it and of the scrim's fade above it. */
-[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main::after {
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > .app-pages > .app-page > main::after {
   content: "";
   display: block;
   flex: none;
@@ -1440,7 +1458,7 @@
 }
 
 /* A testnet capsule or the sync pill above the balance: the amount keeps its distance from them. */
-[data-layout="compact"] .hero-band > .hero:has(> .network-capsule, > .hero-sync) > .hero-amount {
+[data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule, > .hero-sync) > .hero-amount {
   margin-top: var(--dw-space-xs);
 }
 

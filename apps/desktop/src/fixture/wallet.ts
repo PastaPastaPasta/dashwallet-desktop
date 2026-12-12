@@ -339,7 +339,7 @@ function matches(r: TxRow, f: Filter, needle: string | null): boolean {
         ? r.purpose.username.toLowerCase().includes(needle)
         : r.purpose?.kind === "shield"
           ? "added to shielded".includes(needle)
-          : false)
+          : r.purpose?.kind === "shieldPayment" && "sent to shielded".includes(needle))
     );
   return true;
 }

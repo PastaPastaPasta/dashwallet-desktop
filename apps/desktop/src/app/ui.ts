@@ -25,6 +25,8 @@ export interface PayPrefill {
   message: string | null;
   /** The DashPay username the link claims for the payee, unverified. */
   username: string | null;
+  /** A link's memo for a payment to a Shielded address, whole: Pay says when it is too long. */
+  memo: string | null;
 }
 
 /** What Pay hands off to Dash DEX when the user enters a non-Dash crypto address and amount. */
@@ -71,7 +73,7 @@ export interface UiState {
   route: Route;
   /** The compact layout's More hub covers the route (app/navigation.ts); every navigation closes it. */
   more: boolean;
-  /** Cleared by every navigation that doesn't set it. */
+  /** Kept until cleared on Activity, replaced by a navigation that sets one. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
   /** A payment request link (BIP70) Pay shows in place of its form; fetched once it shows. */
@@ -86,6 +88,8 @@ export interface UiState {
   payReview: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
+  /** Counts the entries that opened a fresh Activity (openActivity). */
+  activityLinks: number;
   contactPrefill: ContactPrefill | null;
   /** Coin Selection's "Pay with these coins" (U-05 D19): the `txid:vout` keys Pay ▸ To an
    * address starts with, under Advanced on "Selected coins". */
@@ -99,6 +103,7 @@ export interface UiState {
   settingsTab: SettingsTab;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
   exploreTab: ExploreTabId | null;
+  focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
   invitation: { linkId: string; entry: "welcome" | "join" } | null;
@@ -165,7 +170,7 @@ export const DEFAULT_PREFS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
-  masternodesItem: "auto",
+  masternodesItem: "on",
   masternodesTab: "myMasternodes",
   preReleaseNoticeDismissed: false,
   language: null,
@@ -174,6 +179,7 @@ export const DEFAULT_PREFS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
   homeShortcuts: {},
 };
@@ -201,6 +207,7 @@ let state: UiState = {
   scanner: false,
   payReview: false,
   payLinks: 0,
+  activityLinks: 0,
   contactPrefill: null,
   payCoins: null,
   payContact: null,
@@ -208,6 +215,7 @@ let state: UiState = {
   psbtPrefill: null,
   settingsTab: "general",
   exploreTab: null,
+  focusUpdates: false,
   invitation: null,
   appConnect: null,
   appConnectQueue: [],
@@ -261,15 +269,14 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
   };
 }
 
-/** The toolbar's wallet switch: a route filter (a node's payouts) belongs to the wallet it came from. */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null });
+/** The toolbar's wallet switch: a route filter (a node's payouts), the coins Coin Selection put in
+ * Pay and the contact picked on it belong to the wallet they came from; a payment link stays (PAY-6). */
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null });
 
-/** Opens `route`, closing the detail sheet. */
+/** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
+ * payee and form unless the caller names a contact or fills the form (openPayForm). */
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
-  // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
-  // unless the caller names a contact or fills the form (openPayForm).
-  const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, activityFilter: null, dexOrderId: null, exploreTab: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, dexOrderId: null, exploreTab: null, ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
 
@@ -292,6 +299,17 @@ export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoi
 /** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
 export function openScanner() {
   ui.set({ scanner: true });
+}
+
+/** Opens a fresh Pay form to a contact the user picked elsewhere. */
+export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
+}
+
+/** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
+ * the user left on it; `detail` opens a transaction over it. */
+export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityFilter"> = {}) {
+  navigate("activity", { activityFilter: null, activityLinks: ui.get().activityLinks + 1, ...patch });
 }
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */

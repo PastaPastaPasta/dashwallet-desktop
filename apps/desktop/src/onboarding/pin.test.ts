@@ -294,7 +294,6 @@ describe("a phone's backup can wait (create's Later)", () => {
     const { model, enrolled } = phone();
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("choosePassphrase");
     await model.choosePin(PIN, true);

@@ -23,7 +23,7 @@
     "heroStripMaxWidth": 600,
     "heroStackBelowWidth": 980,
     "shortcutCardMaxWidth": 520,
-    "shortcutIconSize": 46,
+    "shortcutIconSize": 20,
     "rowIconSize": 30,
     "sheetWidthSmall": 480,
     "sheetWidthMedium": 640,
@@ -58,7 +58,7 @@
     "toastCopiedDuration": 1.5
   },
   "DashElevation": {
-    "card": { "radius": 10, "y": 5, "borderInDark": false },
+    "card": { "radius": 5, "y": 2, "borderInDark": true },
     "menuCard": { "radius": 20, "y": 5, "borderInDark": false },
     "floating": { "radius": 10, "y": 5, "borderInDark": true }
   }

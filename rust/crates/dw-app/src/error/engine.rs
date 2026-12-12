@@ -35,6 +35,7 @@ codes! {
         RescanInProgress = "rescan_in_progress",
         RescanInterrupted = "rescan_interrupted",
         InvalidXpub = "invalid_xpub",
+        Hardware = "hardware",
         TxActionRefused = "tx_action_refused",
         NoPeers = "no_peers",
         HeightOutOfRange = "height_out_of_range",
@@ -73,6 +74,8 @@ codes! {
         MixingOnly = "vault.mixing_only",
         NoSecret = "vault.no_secret",
         QuickUnlockUnavailable = "vault.quick_unlock_unavailable",
+        AttestationUnsupported = "vault.attestation_unsupported",
+        AttestationFailed = "vault.attestation_failed",
         QuickUnlockLimitExceeded = "vault.quick_unlock_limit_exceeded",
         PassphraseStale = "vault.passphrase_stale",
         NotEmpty = "vault.not_empty",
@@ -116,6 +119,8 @@ impl From<VaultError> for AppError {
             V::MixingOnly => (VaultCode::MixingOnly.into(), None),
             V::NoSecret => (VaultCode::NoSecret.into(), None),
             V::QuickUnlockUnavailable => (VaultCode::QuickUnlockUnavailable.into(), None),
+            V::AttestationUnsupported => (VaultCode::AttestationUnsupported.into(), None),
+            V::AttestationFailed => (VaultCode::AttestationFailed.into(), None),
             V::QuickUnlockLimitExceeded { limit_duffs } => (
                 VaultCode::QuickUnlockLimitExceeded.into(),
                 Some(ErrorData::Limit { duffs: limit_duffs }),
@@ -228,6 +233,12 @@ impl From<EngineError> for AppError {
             E::RescanInProgress => (EngineCode::RescanInProgress.into(), None),
             E::RescanInterrupted => (EngineCode::RescanInterrupted.into(), None),
             E::InvalidXpub(_) => (EngineCode::InvalidXpub.into(), None),
+            E::Hardware(reason) => (
+                EngineCode::Hardware.into(),
+                Some(ErrorData::Hardware {
+                    reason: reason.into(),
+                }),
+            ),
             E::RescanFirst(_) => (
                 EngineCode::TxActionRefused.into(),
                 Some(ErrorData::TxAction {
@@ -556,6 +567,7 @@ mod tests {
             E::RescanInProgress,
             E::RescanInterrupted,
             E::InvalidXpub(s()),
+            E::Hardware(dw_engine::HardwareError::Cancelled),
             E::TxActionRefused(TxActionRefusal::Confirmed),
             E::NoPeers,
             E::HeightOutOfRange(7),

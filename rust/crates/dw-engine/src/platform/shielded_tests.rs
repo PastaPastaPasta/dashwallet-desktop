@@ -232,6 +232,54 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
     }
 }
 
+#[test]
+fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
+    use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
+    let rows = &mut [1, 2, 3].map(|index| ShieldedActivityEntry {
+        created_at_ms: 1,
+        direction: Direction::In,
+        note_cmxs: vec![[index; 32]],
+        ..entry(Kind::ShieldFromAssetLock, 50, Status::Confirmed)
+    });
+    let outgoing = [1, 2].map(|index| ShieldedOutgoingNote {
+        cmx: [index; 32],
+        recipient: vec![index; 43],
+        value: 50,
+        memo: Vec::new(),
+        block_height: 1,
+    });
+    let provisional = rows[1].clone();
+    pool::mark_shield_payments(rows, &[note(1, 50)], outgoing.into());
+    assert_eq!(rows[0].direction, Direction::In);
+    assert_eq!(rows[1].kind, Kind::Sent);
+    assert_eq!(rows[1].direction, Direction::Out);
+    assert_eq!(rows[1].counterparty, Some(vec![2; 43]));
+    assert_eq!(rows[2].direction, Direction::In);
+    let corrected = super::shielded_kept::to_keep(&rows[1..2], std::slice::from_ref(&provisional));
+    assert_eq!(corrected[0].direction, Direction::Out);
+    assert_eq!(corrected[0].kind, Kind::Sent);
+    let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let wallet = crate::WalletId([7; 32]);
+    let txid = Txid::from_byte_array([42; 32]);
+    super::shielded_kept::write(&db, wallet, std::slice::from_ref(&provisional)).unwrap();
+    super::shielded_kept::write_payment(&db, wallet, txid, &corrected[0]).unwrap();
+    assert_eq!(
+        db.setting(
+            &format!("shield-dispatch:{wallet}"),
+            &format!("activity:{txid}")
+        )
+        .unwrap(),
+        Some(hex::encode(corrected[0].id))
+    );
+    super::shielded_kept::write(&db, wallet, std::slice::from_ref(&provisional)).unwrap();
+    let saved = super::shielded_kept::read(&db, wallet).unwrap();
+    assert_eq!(saved[0].kind, Kind::Sent);
+    assert_eq!(saved[0].counterparty, Some(vec![2; 43]));
+    let merged = super::shielded_kept::merge(vec![provisional], corrected, &HashSet::new());
+    assert_eq!(merged[0].direction, Direction::Out);
+    assert_eq!(merged[0].counterparty, Some(vec![2; 43]));
+}
+
 /// The library's spend kinds the wallet does not make show as own spends,
 /// with credits only where the entry's amount is credits: a token amount
 /// (in the token's units) never reads as credits, and a private document's
@@ -399,6 +447,7 @@ pub(crate) struct FakeShielded {
     /// The unspent notes from now on, when set (a pass moved them).
     notes_now: Mutex<Option<Vec<ShieldedNote>>>,
     activity: Vec<ShieldedActivityEntry>,
+    kept: Vec<ShieldedActivityEntry>,
     locks: Vec<LockInfo>,
     /// The locks the wallet's shield steps signed; `None` while the
     /// journal is unread.
@@ -413,6 +462,7 @@ pub(crate) struct FakeShielded {
     queued: Mutex<std::collections::VecDeque<Result<Applied, PlatformError>>>,
     /// The outpoint of every apply, in order.
     applied: Mutex<Vec<OutPoint>>,
+    recipients: Mutex<Vec<Option<OrchardAddress>>>,
     /// The next proof wait holds here, as the library's does until its
     /// proof or its bound.
     proof_hold: Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -658,6 +708,7 @@ impl Default for FakeShielded {
             notes: vec![note(1, NOTE), note(2, NOTE)],
             notes_now: Mutex::default(),
             activity: Vec::new(),
+            kept: Vec::new(),
             locks: Vec::new(),
             own: Some(HashSet::new()),
             settled: Mutex::default(),
@@ -665,6 +716,7 @@ impl Default for FakeShielded {
             applies: Mutex::new(None),
             queued: Mutex::default(),
             applied: Mutex::default(),
+            recipients: Mutex::default(),
             proof_hold: Mutex::default(),
             proof_comes: AtomicBool::new(false),
             proof_waits: AtomicU32::new(0),
@@ -1036,6 +1088,14 @@ impl ShieldedLib for FakeShielded {
 
     async fn address(&self) -> Option<[u8; 43]> {
         self.bound.then(|| payee().to_raw_bytes())
+    }
+
+    async fn owns_address(&self, address: [u8; 43]) -> Option<bool> {
+        self.address().await.map(|own| own == address)
+    }
+
+    async fn kept_rows(&self) -> (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>) {
+        (self.kept.clone(), HashSet::new())
     }
 
     async fn ledger(&self) -> Result<Option<Ledger>, PlatformError> {
@@ -1506,13 +1566,22 @@ impl ShieldedLib for FakeShielded {
 
     /// Signs with `sign_next` through the shield's own `Witnessed` wrapper,
     /// as the library's transition does, then answers as scripted.
-    async fn apply<S>(&self, outpoint: OutPoint, signer: &S) -> Result<Applied, PlatformError>
+    async fn apply<S>(
+        &self,
+        outpoint: OutPoint,
+        recipient: Option<pool::ShieldRecipient>,
+        signer: &S,
+    ) -> Result<Applied, PlatformError>
     where
         S: key_wallet::ExtendedPubKeySigner
             + key_wallet::Signer<Error = dw_vault::SignerError>
             + Send
             + Sync,
     {
+        self.recipients
+            .lock()
+            .unwrap()
+            .push(recipient.map(|to| to.address));
         self.applied.lock().unwrap().push(outpoint);
         if self.real_rows {
             let after = std::mem::take(&mut *self.row_after.lock().unwrap());
@@ -2676,6 +2745,44 @@ fn resume_refuses_an_unknown_lock_and_waits_for_a_proof() {
     assert!(fx.unused(&grant));
 }
 
+pub(super) async fn record_deposit(
+    session: &NetworkSession,
+    wallet: crate::WalletId,
+    lease: &Lease,
+    outpoint: OutPoint,
+) -> String {
+    let step = "shield/0/funding".to_owned();
+    lease
+        .scope_step(Some(step.clone()), async {
+            let fence = session.coin_fence(wallet).await.unwrap();
+            let permit = session
+                .funding_call_permit(
+                    lease,
+                    step.clone(),
+                    1_000_000,
+                    step.clone(),
+                    pool::SHIELD_KEY,
+                    fence,
+                )
+                .await
+                .unwrap();
+            let sighash = outpoint.txid.to_byte_array();
+            permit.note_signed(sighash);
+            session.leases.record_signed_locks(
+                wallet,
+                &[super::lease::StoredLock {
+                    txid: outpoint.txid,
+                    inputs: vec![OutPoint::new(Txid::from_byte_array([0x66; 32]), 0)],
+                    sighashes: Some(vec![sighash]),
+                    built: true,
+                }],
+            );
+            permit.finish(true);
+        })
+        .await;
+    step
+}
+
 #[test]
 fn finish_lock_reports_broadcast_only_with_matching_fund_evidence() {
     use super::flows::PendingDispatch;
@@ -2688,41 +2795,13 @@ fn finish_lock_reports_broadcast_only_with_matching_fund_evidence() {
         locks: vec![pending],
         ..FakeShielded::default()
     });
-    let step = "shield/0/funding".to_owned();
     let (broadcast_out, queued_out) = run(&fx, &lib, move |s, lib| async move {
         let lease = s
             .begin_lease(wallet, FlowKind::Shield, &[grant])
             .await
             .unwrap();
         let signer = lease.uncounted_funding_signer().unwrap();
-        lease
-            .scope_step(Some(step.clone()), async {
-                let fence = s.coin_fence(wallet).await.unwrap();
-                let permit = s
-                    .funding_call_permit(
-                        &lease,
-                        step.clone(),
-                        1_000_000,
-                        step.clone(),
-                        pool::SHIELD_KEY,
-                        fence,
-                    )
-                    .await
-                    .unwrap();
-                let sighash = outpoint.txid.to_byte_array();
-                permit.note_signed(sighash);
-                s.leases.record_signed_locks(
-                    wallet,
-                    &[super::lease::StoredLock {
-                        txid: outpoint.txid,
-                        inputs: vec![OutPoint::new(Txid::from_byte_array([0x66; 32]), 0)],
-                        sighashes: Some(vec![sighash]),
-                        built: true,
-                    }],
-                );
-                permit.finish(true);
-            })
-            .await;
+        let step = record_deposit(&s, wallet, &lease, outpoint).await;
         let broadcast_out = pool::finish_lock(
             &s,
             wallet,
@@ -3659,10 +3738,23 @@ fn registration_facts_read_each_unsettled_source_and_the_newest_incoming_row() {
     let mut activity: Vec<_> = (0..520)
         .map(|n| row(n, Direction::Out, (at + 99) * 1000))
         .collect();
-    activity.push(row(520, Direction::In, at * 1000 + 999));
+    activity.push(ShieldedActivityEntry {
+        kind: Kind::ShieldFromAssetLock,
+        ..row(520, Direction::In, at * 1000 + 999)
+    });
+    let payment = ShieldedActivityEntry {
+        kind: Kind::ShieldFromAssetLock,
+        ..row(521, Direction::In, (at + 100) * 1000)
+    };
+    activity.push(payment.clone());
     let lib = Arc::new(FakeShielded {
         notes: Vec::new(),
         activity,
+        kept: vec![ShieldedActivityEntry {
+            kind: Kind::Sent,
+            direction: Direction::Out,
+            ..payment
+        }],
         rest: Mutex::new(Some(pool::RestClock {
             scanned: true,
             ..Default::default()
@@ -3855,8 +3947,7 @@ fn a_scanned_receive_has_no_time_but_its_commitment() {
 /// Ruling M2b: an unspent own note rests whatever row the library files it
 /// under, as platform-wallet's scan derives them: a shield from another
 /// device of a wallet that has spent (a `SelfTransfer`, not incoming), and a
-/// payment in the same batch as an own operation (no row of its own). What
-/// the incoming rows name was seen in the first scan (restored).
+/// payment in the same batch as an own operation.
 #[test]
 fn every_unspent_own_note_rests_whatever_row_it_has() {
     use platform_wallet::wallet::shielded::{
@@ -3901,13 +3992,19 @@ fn every_unspent_own_note_rests_whatever_row_it_has() {
         },
         &[(change.cmx, [0xAA; 32])].into_iter().collect(),
     );
-    assert!(batched.new_entries.is_empty(), "{batched:?}");
+    assert_eq!(batched.confirmations, [([0xAA; 32], 7)]);
+    assert_eq!(batched.new_entries.len(), 1);
+    let receipt = &batched.new_entries[0];
+    assert_eq!(receipt.kind, Kind::Received);
+    assert_eq!(receipt.note_cmxs, [theirs.cmx]);
+    assert_eq!(receipt.amount, theirs.value);
 
     let fx = Fixture::new(0);
     for (rows, fresh) in [(from_device, shield), (batched.new_entries, theirs)] {
         let restored = (rows.iter())
             .filter(|e| e.direction == Direction::In)
             .flat_map(|e| e.note_cmxs.iter().map(|cmx| (*cmx, 0)))
+            .filter(|(cmx, _)| *cmx != fresh.cmx)
             .collect();
         let lib = Arc::new(FakeShielded {
             notes: vec![fresh],
@@ -4523,6 +4620,7 @@ fn a_shielded_registration_refuses_before_the_pool_while_spends_are_off() {
             .await)
             .unwrap();
         let req = || RegistrationRequest {
+            identity_only: false,
             label: "spendsoff2".into(),
             temporary_label: None,
             funding: RegistrationFunding::Shielded { denomination: 0 },
@@ -5946,6 +6044,311 @@ fn shield_on(fx: &Fixture, lib: &Arc<FakeShielded>) -> (OutPoint, ShieldState) {
     let outpoint = lib.funded.lock().unwrap()[funded].outpoint;
     assert_eq!(shielded.txid, outpoint.txid.to_string());
     (outpoint, shielded.state)
+}
+
+pub(super) fn payment_grant(
+    session: &NetworkSession,
+    wallet: crate::WalletId,
+    max_duffs: u64,
+    plan: Option<[u8; 32]>,
+) -> String {
+    session
+        .vault
+        .authorize(
+            dw_vault::GrantPurpose::ShieldPayment {
+                max_duffs,
+                plan: plan.unwrap(),
+            },
+            Some(&wallet.0),
+            dw_vault::Credential::None,
+        )
+        .unwrap()
+        .id
+}
+
+#[test]
+fn shield_payments_reject_deposit_authority_substitution_and_replay() {
+    let fixture = Fixture::new(0);
+    let lib = real_rows(&fixture);
+    let wallet = fixture.wallet;
+    let deposit = shield_grant(&fixture, 2_000_000);
+    run(&fixture, &lib, move |session, lib| async move {
+        let to = stranger().to_bech32m_string(Network::Regtest);
+        let quote = pool::payment_quote(&session, &*lib, &to, 1_000_000)
+            .await
+            .unwrap();
+        let plan = quote.payment_plan.unwrap();
+        let total = quote.total_duffs;
+        let lease = pool::authority(&session, wallet, &deposit, FlowKind::Shield)
+            .await
+            .unwrap();
+        assert!(
+            session
+                .shield_payment_lease(wallet, &lease.id_string(), total, plan)
+                .await
+                .is_err()
+        );
+        let grant = payment_grant(&session, wallet, total, Some(plan));
+        for (destination, amount) in [(payee_text(), 1_000_000), (to, 999_999)] {
+            let changed = pool::payment_quote(&session, &*lib, &destination, amount)
+                .await
+                .unwrap();
+            assert!(
+                session
+                    .shield_payment_lease(wallet, &grant, total, changed.payment_plan.unwrap())
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            session
+                .shield_payment_lease(wallet, &grant, total + 1, plan)
+                .await
+                .is_err()
+        );
+        session
+            .shield_payment_lease(wallet, &grant, total, plan)
+            .await
+            .unwrap();
+        assert!(
+            session
+                .shield_payment_lease(wallet, &grant, total, plan)
+                .await
+                .is_err()
+        );
+        assert!(lib.funded.lock().unwrap().is_empty());
+    });
+}
+
+async fn pay_from_core(
+    session: &Arc<NetworkSession>,
+    wallet: crate::WalletId,
+    lib: &FakeShielded,
+    to: &str,
+) -> super::shielded::ShieldOutcome {
+    let quote = pool::payment_quote(session, lib, to, 1_000_000)
+        .await
+        .unwrap();
+    let grant = payment_grant(session, wallet, quote.total_duffs, quote.payment_plan);
+    pool::shield_to(
+        session,
+        wallet,
+        lib,
+        FundAmount::Duffs { duffs: 1_000_000 },
+        &grant,
+        Some(to),
+    )
+    .await
+    .unwrap()
+}
+
+#[test]
+fn core_payment_history_only_counts_a_foreign_recipient_as_spending() {
+    use crate::history::TxPurpose;
+    for (recipient, expected) in [
+        (payee(), TxPurpose::Shield),
+        (stranger(), TxPurpose::ShieldPayment { activity_id: None }),
+    ] {
+        let fixture = Fixture::new(0);
+        let lib = real_rows(&fixture);
+        let wallet = fixture.wallet;
+        *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+        run(&fixture, &lib, move |session, lib| async move {
+            let to = recipient.to_bech32m_string(Network::Regtest);
+            let result = pay_from_core(&session, wallet, &lib, &to).await;
+            assert!(matches!(result.state, ShieldState::Applied { .. }));
+            assert_eq!(*lib.recipients.lock().unwrap(), [Some(recipient)]);
+            let labels = session
+                .labels(&session.live().unwrap().appdb, wallet)
+                .await
+                .unwrap();
+            assert_eq!(labels.purpose.get(&result.txid), Some(&expected));
+            lib.real().await.recover_payment_rows().await.unwrap();
+            assert_eq!(
+                session
+                    .platform
+                    .payment_scans
+                    .lock()
+                    .unwrap()
+                    .contains_key(&wallet),
+                expected != TxPurpose::Shield
+            );
+        });
+    }
+}
+
+#[test]
+fn a_refused_shield_payment_only_exposes_its_proved_remainder() {
+    use super::platform_fund_tests::unfinished_remainder_tests::{recover_payment, shield_script};
+    use super::unfinished_locks::{LockKind, UnfinishedState, detect};
+    let fixture = Fixture::new(0);
+    let lib = real_rows(&fixture);
+    let wallet = fixture.wallet;
+    let input = OutPoint::new(Txid::from_byte_array([0x66; 32]), 0);
+    *lib.funds_next.lock().unwrap() = Some((vec![input], shield_script(&fixture)));
+    *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
+    let row = run(&fixture, &lib, move |session, lib| async move {
+        let to = stranger().to_bech32m_string(Network::Regtest);
+        let result = pay_from_core(&session, wallet, &lib, &to).await;
+        assert_eq!(result.state, ShieldState::ConsumptionUnknown);
+        let kind = super::unfinished_shields::ShieldLocks::new(&session, wallet, &*lib);
+        assert!(kind.locks().await.is_empty());
+        lib.real().await.recover_payment_rows().await.unwrap();
+        assert!(session.platform.payment_scans.lock().unwrap().is_empty());
+        let outpoint = lib.funded.lock().unwrap()[0].outpoint;
+        lib.spent_reads.lock().unwrap().insert(
+            outpoint,
+            SpentRead::Remaining {
+                credits: 600_000_000,
+            },
+        );
+        super::unfinished_shields::read_spent(&session, wallet, &*lib, outpoint).await;
+        assert!(
+            pool::status(&*lib)
+                .await
+                .unwrap()
+                .pending_shields
+                .is_empty()
+        );
+        let listed = detect(&kind).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].txid, result.txid);
+        assert_eq!(listed[0].state, UnfinishedState::Recoverable);
+        assert_eq!(listed[0].remaining_credits, Some(600_000_000));
+        assert!(kind.deposits_only().locks().await.is_empty());
+        lib.row(outpoint).await.unwrap()
+    });
+    let txid = row.out_point.txid;
+    recover_payment(&fixture, row, 600_000_000);
+    run(&fixture, &lib, move |session, lib| async move {
+        let db = session.live().unwrap().appdb;
+        db.delete_wallet(&wallet.to_string()).unwrap();
+        assert!(db.readmit_wallet(&wallet.to_string()).unwrap());
+        let settled = session.leases.top_ups_settled(wallet).await.unwrap();
+        assert!(settled.contains(&txid));
+        let labels = session.labels(&db, wallet).await.unwrap();
+        assert!(!labels.purpose.contains_key(&txid.to_string()));
+        lib.real().await.recover_payment_rows().await.unwrap();
+        assert!(session.platform.payment_scans.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn core_payment_funds_the_shielded_recipient_even_on_resume() {
+    let fixture = Fixture::new(0);
+    let lib = real_rows(&fixture);
+    let wallet = fixture.wallet;
+    let to = stranger().to_bech32m_string(Network::Regtest);
+    let grant = shield_grant(&fixture, 2_000_000);
+    *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
+    let result = run(&fixture, &lib, move |session, lib| async move {
+        let quote = pool::payment_quote(&session, &*lib, &to, 1_000_000)
+            .await
+            .unwrap();
+        assert_eq!(quote.credits / 1000, 1_000_000);
+        assert!(quote.total_duffs > 1_000_000);
+        assert!(
+            pool::shield_to(
+                &session,
+                wallet,
+                &*lib,
+                FundAmount::Duffs { duffs: 1_000_000 },
+                &grant,
+                Some(&to)
+            )
+            .await
+            .is_err()
+        );
+        let grant = payment_grant(&session, wallet, quote.total_duffs, quote.payment_plan);
+        pool::shield_to(
+            &session,
+            wallet,
+            &*lib,
+            FundAmount::Duffs { duffs: 1_000_000 },
+            &grant,
+            Some(&to),
+        )
+        .await
+    })
+    .unwrap();
+    assert_eq!(result.state, ShieldState::ConsumptionUnknown);
+    let grant = shield_grant(&fixture, 1);
+    *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+    run(&fixture, &lib, move |session, lib| async move {
+        assert!(
+            pool::resume(&session, wallet, &*lib, &result.txid, &grant)
+                .await
+                .is_err()
+        );
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        let grant = payment_grant(&session, wallet, 1, status.pending_shields[0].payment_plan);
+        pool::resume(&session, wallet, &*lib, &result.txid, &grant).await
+    })
+    .unwrap();
+    assert_eq!(lib.funded.lock().unwrap().len(), 1);
+    assert_eq!(
+        *lib.recipients.lock().unwrap(),
+        [Some(stranger()), Some(stranger())]
+    );
+}
+
+#[test]
+fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
+    let fixture = Fixture::new(0);
+    let lib = real_rows(&fixture);
+    let wallet = fixture.wallet;
+    *lib.fund_end.lock().unwrap() = Some(FundEnd::ProofTimeout);
+    run(&fixture, &lib, move |session, lib| async move {
+        let to = stranger().to_bech32m_string(Network::Regtest);
+        let outcome = pay_from_core(&session, wallet, &lib, &to).await;
+        assert_eq!(outcome.state, ShieldState::ProofWaiting);
+        let outpoint = lib.funded.lock().unwrap()[0].outpoint;
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            status.pending_shields[0].recipient.as_deref(),
+            Some(to.as_str())
+        );
+        let key = session
+            .leases
+            .shield_payment_step(wallet, outpoint.txid)
+            .unwrap()
+            .unwrap();
+        assert!(!key.contains(&to));
+        session
+            .appdb_op(move |db| db.delete_wallet(&wallet.to_string()))
+            .await
+            .unwrap();
+        assert_eq!(
+            pool::payment_recipient(&session, wallet, outpoint.txid)
+                .await
+                .unwrap(),
+            Some(stranger())
+        );
+        session
+            .appdb_op(move |db| {
+                db.set_setting_durable(&format!("shield-dispatch:{wallet}"), &key, None)
+            })
+            .await
+            .unwrap();
+        assert!(
+            pool::payment_recipient(&session, wallet, outpoint.txid)
+                .await
+                .is_err()
+        );
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        assert!(status.pending_shields[0].recipient_unavailable);
+        assert!(status.pending_shields[0].payment_plan.is_none());
+        use super::unfinished_locks::LockKind;
+        let kind = super::unfinished_shields::ShieldLocks::new(&session, wallet, &*lib);
+        assert!(kind.locks().await.is_empty());
+        assert!(kind.deposits_only().locks().await.is_empty());
+    });
 }
 
 #[test]

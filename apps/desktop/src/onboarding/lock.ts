@@ -131,6 +131,29 @@ export class LockModel extends Model {
     return this.attempt(passphrase, (p) => (mixingOnly ? this.api.unlockMixingOnly(p) : this.api.unlock(p)));
   }
 
+  async device(check: () => Promise<LockStatus | void>): Promise<boolean> {
+    this.refresh();
+    if (this.working || this.blocked) return false;
+    this.working = true;
+    this.#seq++;
+    this.message = null;
+    this.changed();
+    try {
+      const status = await check();
+      if (status) this.#apply(status);
+      return true;
+    } catch (error) {
+      if (hasCode(error, "vault.passphrase_stale")) this.message = t("settings.security.deviceStale");
+      else if (hasCode(error, "vault.quick_unlock_unavailable")) this.message = t("settings.security.deviceFailed");
+      else this.message = failureText(error);
+      return false;
+    } finally {
+      this.working = false;
+      this.#seq++;
+      this.changed();
+    }
+  }
+
   /** One check of the vault passphrase by `check` (which throws the engine's error when it is
    * wrong), under the policy: refused while waiting or disabled, a failure counted and worded as
    * on the lock screen. `check` may return the vault's new status. `true` on success. */
