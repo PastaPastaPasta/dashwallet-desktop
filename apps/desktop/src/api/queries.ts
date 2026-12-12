@@ -269,11 +269,12 @@ export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | nu
   hasPendingMove(data) || data?.some(isPendingPlatformCredit) ? PENDING_MOVE_REFETCH_MS : false;
 
 /** The Platform-address activity rows, newest first; `null` while dw-app has no such command. */
-export function usePlatformActivity(walletId: string) {
+export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.platformActivity(walletId),
     queryFn: () => b.platformActivity(walletId),
+    enabled,
     retry: false,
     refetchInterval: (q) => platformActivityRefetchMs(q.state.data),
   });

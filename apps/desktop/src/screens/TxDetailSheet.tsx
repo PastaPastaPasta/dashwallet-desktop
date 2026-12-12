@@ -6,7 +6,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
-import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, usePlatformActivity, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
 import { AmountText, DashButton, Icon } from "../components/basics";
@@ -18,6 +19,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
+import { isPlatformFund, platformFundId } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { readTxNote, writeTxNote } from "../history/notes";
@@ -458,23 +460,29 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const t = useT();
   const backend = useBackend();
   const row = d.rows[0];
+  const fundId = row && platformFundId(row);
+  const platform = usePlatformActivity(walletId, !!fundId);
+  const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
+  const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   const icon = row ? txIcon(row.txType, d.status, amount) : "received";
-  const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : amount < 0 ? "txDetailSent" : "txDetailReceived";
+  const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : fund ? "txInternalTransfer" : amount < 0 ? "txDetailSent" : "txDetailReceived";
   const date = rowDate(d);
   // The row's address; else, received: our own output, sent: the first output that is not ours.
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
-  const shown = shownAmount(amount, row?.txType ?? "other");
+  const shown = shownAmount(amount, fund ? "platformTransfer" : row?.txType ?? "other");
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
-  const what = dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
+  const what = fund && !isProblem(d.status) && !d.status.dropped
+    ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
+    : dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -511,7 +519,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </span>
           )}
           <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="tx-detail-status">
-            {statusText(d.status)}
+            {pendingFund ? t("activity.sourceDetail.status.pending") : statusText(d.status)}
           </span>
         </div>
         {d.status.dropped && (
@@ -525,6 +533,17 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <ExplorerButton txid={d.txid} kind={network.kind} />
       </div>
       <dl className="detail-list card-l1" data-testid="tx-detail-facts">
+        {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
+        {fund?.state === "done" && (
+          <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+          </DetailRow>
+        )}
+        {fund?.address && (
+          <DetailRow label={t("activity.sourceDetail.platformAddress")}>
+            <CopyValue value={fund.address} action={t("activity.sourceDetail.copyAddress")} mono truncate />
+          </DetailRow>
+        )}
         {dexOrder && (
           <DetailRow label={t("dex.history.rowLabel")} testId="tx-detail-swap">
             <span className="tx-detail-contact">

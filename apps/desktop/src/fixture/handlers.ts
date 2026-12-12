@@ -741,10 +741,7 @@ function paymentsChanged(ctx: Ctx, walletId: string, identity: string) {
 export function payeeOfPayout(w: World, walletId: string, pair: Pair, credits: string, source: PaymentSourceName, stage: "draft" | "prepare" = "prepare"): ContactDetailInfo {
   if (source === "core" || !/^[0-9]+$/.test(credits) || BigInt(credits) === 0n) throw fail("invalid_argument", "not a payment from a balance");
   checkContact(w, walletId, pair, stage);
-  if (source === "shielded") {
-    if (w.launch.network.kind !== "mainnet" && w.pending.shielded?.spendsAvailable === false) throw fail("platform.unavailable", "this build cannot spend from Shielded");
-    throw fail("platform.feature_off", "shielded_contact_payment", { kind: "feature", feature: "shielded_contact_payment" });
-  }
+  if (source === "shielded" && w.pending.shielded?.spendsAvailable === false) throw fail("platform.unavailable", "this build cannot spend from Shielded");
   return pairContact(w, walletId, pair);
 }
 
@@ -753,13 +750,13 @@ const payoutSettled = (w: World, reference: string) => w.pending.platform?.activ
 
 /** A payout's outcome on the contact (fixture/pending.ts pays it): unknown locks the pair; sent is
  * the contact's activity. */
-export function payoutOnContact(ctx: Ctx, walletId: string, pair: Pair, c: ContactDetailInfo, out: { reference: string; state: string }, credits: string) {
+export function payoutOnContact(ctx: Ctx, walletId: string, pair: Pair, c: ContactDetailInfo, out: { reference: string; state: string }, credits: string, source: PaymentSourceName) {
   const now = secs(FIXTURE_NOW);
-  if (out.state === "pending") sendDeps.setPaymentLock(ctx, walletId, pair, { txid: out.reference, since: now, source: "platform", reference: out.reference });
+  if (out.state === "pending") sendDeps.setPaymentLock(ctx, walletId, pair, { txid: out.reference, since: now, source, reference: out.reference });
   if (out.state !== "sent") return;
   const dp = dashpay(ctx.world, walletId, pair.identity);
   const amount = Number(BigInt(credits) / CREDITS_PER_DUFF);
-  (dp.activity[pair.contact] ??= []).push({ txid: out.reference, direction: "sent", amount, height: null, timestamp: now, source: "platform", reference: out.reference, coreTxid: null });
+  (dp.activity[pair.contact] ??= []).push({ txid: out.reference, direction: "sent", amount, height: null, timestamp: now, source, reference: out.reference, coreTxid: null });
   c.summary = { ...c.summary, lastActivityAt: now };
   paymentsChanged(ctx, walletId, pair.identity);
 }
