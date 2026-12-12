@@ -47,7 +47,8 @@ import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipien
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
-import { RouteConfirmSheet, RouteWarning, SendRoutesCard } from "./SendRoute";
+import { RouteConfirmSheet, RouteWarning } from "./SendRoute";
+import { RouteSheet } from "../RoutePending";
 import { routeErrorText } from "./sendRouteFlow";
 import { pairRoute } from "./sendMatrix";
 import { transferFor } from "../../transfer/model";
@@ -933,7 +934,7 @@ export function Pay({
         )}
       </form>
       {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
-      {contact === null && <SendRoutesCard walletId={walletId} network={network} />}
+      {contact === null && <RouteSheet walletId={walletId} network={network} />}
       {contact === null && <TransferSheet walletId={walletId} network={network} />}
       {routeConfirm && (
         <RouteConfirmSheet

@@ -156,7 +156,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   // On its way: no words but Pending. Otherwise what is known of the money.
   const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs);
   // A refusal after step 2's send was bound says what is known itself: never "Sent" beside it.
-  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted).text;
+  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted);
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
   // A refusal stays (Home's line keeps saying it) until the next call on the payment.
   const close = () => {
@@ -166,7 +166,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   };
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" onClose={close}>
-      <dl className="detail-list" data-testid="route-sheet-facts">
+      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className="detail-value" data-testid="route-sheet-to">
