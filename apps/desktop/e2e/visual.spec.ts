@@ -630,7 +630,6 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
     reach: async (page) => {
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-accept").check();
       await page.getByTestId("registration-pay").click();
       await authorize(page);
       await page.evaluate(() => {
@@ -646,7 +645,6 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.evaluate(() => (window.__dwFixture!.world.dashpay.temporaryRefused = true));
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-accept").check();
       await page.getByTestId("registration-pay").click();
       await authorize(page);
       await page.evaluate(() => {

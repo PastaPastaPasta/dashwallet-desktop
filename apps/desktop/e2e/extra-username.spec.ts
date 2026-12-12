@@ -161,9 +161,6 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
-  await expect(page.getByTestId("registration-pay")).toBeDisabled();
-
-  await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
@@ -200,8 +197,7 @@ test("contested extra username offers the instant name and quotes both from the 
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
-  await expect(page.getByTestId("registration-pay")).toBeDisabled();
-  await page.getByTestId("registration-accept").check();
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
   await page.evaluate(() => {
@@ -228,7 +224,6 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-quote-failed")).toHaveText("The DashPay balance does not cover this username.");
-  await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
   await page.getByTestId("registration-top-up").click();
@@ -238,7 +233,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
-  await expect(page.getByTestId("registration-accept")).not.toBeChecked();
+  await expect(page.getByTestId("registration-accept")).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
 

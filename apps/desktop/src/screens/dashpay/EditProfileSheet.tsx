@@ -2,11 +2,13 @@
 // its picture's sources, the crop step and the discard question; the model is
 // dashpay/editProfile.ts, one per wallet (D1).
 
-import { useId, useRef, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { MAX_ZOOM, MIN_ZOOM, PAN_STEP, ZOOM_STEP, cropRect, panBy, placement, zoomTo } from "../../dashpay/crop";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { charCount, EDIT_COPY, type EditProfileModel } from "../../dashpay/editProfile";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -62,7 +64,12 @@ function Counted({
     <div className="form-field edit-profile-field">
       <label htmlFor={id}>{label}</label>
       {multiline ? <textarea rows={3} {...props} /> : <input type="text" autoComplete="off" {...props} />}
-      <span className={over ? "field-hint edit-profile-count is-over" : "field-hint edit-profile-count"} id={`${id}-count`} data-testid={`${testId}-count`}>
+      <span
+        className={over ? "field-hint edit-profile-count is-over" : "field-hint edit-profile-count"}
+        id={`${id}-count`}
+        data-testid={`${testId}-count`}
+        data-near={charCount(value) >= Math.floor(max * 0.8) || undefined}
+      >
         {over ? C.countOver(charCount(value), max) : C.count(charCount(value), max)}
       </span>
     </div>
@@ -94,14 +101,78 @@ function ChosenPicture({ m, letters }: { m: EditProfileModel; letters: string })
   }
 }
 
+/** A phone's picture sources: the avatar with a pencil opens them in a sheet (Android's and
+ * iOS's pattern); a source closes it. The file source appears only with an upload host. */
+function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: string; take: (file: File | null) => void }) {
+  useT();
+  const [open, setOpen] = useState(false);
+  const busy = m.saving !== null;
+  const close = () => setOpen(false);
+  const row = (testId: string, label: string, onSelect: () => void, danger = false) => (
+    <li>
+      <button
+        type="button"
+        className={danger ? "overflow-row is-danger" : "overflow-row"}
+        data-testid={testId}
+        onClick={() => {
+          device.haptic("selection");
+          close();
+          onSelect();
+        }}
+      >
+        <span className="overflow-row-label">{label}</span>
+      </button>
+    </li>
+  );
+  return (
+    <>
+      <button type="button" className="edit-profile-avatar-button" data-testid="edit-profile-change" aria-label={C.picture.change} aria-haspopup="dialog" disabled={busy} onClick={() => setOpen(true)}>
+        <ChosenPicture m={m} letters={letters} />
+        <span className="edit-profile-avatar-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" />
+          </svg>
+        </span>
+      </button>
+      {open && (
+        <Sheet title={C.picture.change} width="small" testId="edit-profile-change-sheet" onClose={close}>
+          <ul className="overflow-list" role="list">
+            {m.canUse("file") && (
+              <li>
+                <label className="overflow-row" data-testid="edit-profile-file">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      take(e.target.files?.[0] ?? null);
+                      close();
+                    }}
+                  />
+                  <span className="overflow-row-label">{C.picture.chooseFile}</span>
+                </label>
+              </li>
+            )}
+            {m.canUse("url") && row("edit-profile-url", C.picture.url, () => m.openStep("url"))}
+            {m.canUse("gravatar") && row("edit-profile-gravatar", C.picture.gravatar, () => m.openStep("gravatar"))}
+            {m.hasPicture && m.picture.kind === "keep" && row("edit-profile-remove", C.picture.remove, () => m.removePicture(), true)}
+          </ul>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 /** The picture block of the form (E1, E2, E4, E9, E10). */
 function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
   useT();
   const p = m.picture;
   const busy = m.saving !== null;
+  const compact = useCompact();
   const take = (file: File | null) => {
     if (file) void m.takeFile(file);
   };
+  const menu = compact && m.picturesOn;
   return (
     <section
       className="edit-profile-picture"
@@ -126,7 +197,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
         take(file);
       }}
     >
-      <ChosenPicture m={m} letters={letters} />
+      {menu ? <PictureMenu m={m} letters={letters} take={take} /> : <ChosenPicture m={m} letters={letters} />}
       <div className="edit-profile-picture-side">
         {p.kind !== "keep" && (
           <p className="edit-profile-picture-state" data-testid="edit-profile-picture-state">
@@ -136,7 +207,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
             </DashButton>
           </p>
         )}
-        {m.picturesOn ? (
+        {menu ? null : m.picturesOn ? (
           <div className="edit-profile-sources">
             <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-file" disabled={!m.canUse("file")} onClick={() => void m.chooseFile()}>
               {C.picture.chooseFile}
@@ -156,12 +227,12 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
             </DashButton>
           </p>
         )}
-        {m.picturesOn && (
+        {m.picturesOn && !menu && (
           <p className="field-hint" data-testid="edit-profile-file-hint">
             {m.uploadAvailable ? C.picture.drop : C.picture.noUpload}
           </p>
         )}
-        {m.hasPicture && p.kind === "keep" && (
+        {m.hasPicture && p.kind === "keep" && !menu && (
           <DashButton variant="plainRed" size="small" data-testid="edit-profile-remove" disabled={busy} onClick={() => m.removePicture()}>
             {C.picture.remove}
           </DashButton>

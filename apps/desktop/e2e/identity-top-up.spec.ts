@@ -33,16 +33,10 @@ for (const { label, outcome, amount } of [
     await page.getByTestId("profile-choose-name").click();
     await page.getByTestId("registration-name-field").fill(label);
     await page.getByTestId("registration-next").click();
-    const accept = page.getByTestId("registration-accept");
-    if (outcome === "voting") await accept.check();
     const confirm = page.getByTestId("registration-pay");
     await confirm.click();
     await authorize(page);
     await topUp(page, "register_name", amount);
-    if (outcome === "voting") {
-      await expect(confirm).toBeDisabled();
-      await accept.check();
-    }
     await confirm.click();
     await authorize(page);
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", outcome);

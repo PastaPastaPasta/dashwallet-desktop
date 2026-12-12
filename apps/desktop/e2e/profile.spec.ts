@@ -53,6 +53,9 @@ for (const theme of THEMES) {
       const errors = await openProfile(page, scenario, theme, extra);
       await ready(page);
       await fontsReady(page);
+      // Add token is disabled until the token list loads; axe must not catch it changing colour.
+      const addToken = page.getByTestId("tokens-add");
+      if (await addToken.isVisible()) await expect(addToken).toBeEnabled();
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });
@@ -98,7 +101,7 @@ test("Share username shows a large DashPay QR and link; Copy Link copies it; Esc
   });
   const errors = await openProfile(page, "dashpay-registered");
   const share = page.getByTestId("profile-share");
-  await expect(share).toHaveText("Share Username");
+  await expect(share).toHaveText("Share");
   await share.click();
   const shareSheet = page.getByTestId("profile-share-sheet");
   await expect(shareSheet).toBeVisible();

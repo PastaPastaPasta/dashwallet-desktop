@@ -1338,16 +1338,6 @@
   gap: var(--dw-space-s);
 }
 
-[data-layout="compact"] .profile-qr .add-contact-qr-footer {
-  display: flex;
-  justify-content: center;
-  block-size: auto;
-}
-
-[data-layout="compact"] .profile-qr .add-contact-link-text {
-  display: none;
-}
-
 /* Edit, Share and Connect: three equal buttons, each a glyph over its label. */
 [data-layout="compact"] .profile-header > .profile-edit {
   display: grid;
@@ -1641,9 +1631,16 @@
   min-height: var(--compact-tap);
 }
 
+/* Without an upload host a phone offers only a link and Gravatar; the buttons name every source,
+   so no line under them lists them again. */
 [data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file"],
-[data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file-hint"] {
+[data-layout="compact"] [data-testid="edit-profile-file-hint"] {
   display: none;
+}
+
+/* A field's count shows once it nears its limit; its line stays, so nothing moves as it appears. */
+[data-layout="compact"] .edit-profile-count:not([data-near], .is-over) {
+  visibility: hidden;
 }
 
 /* An identity id, token id or key beside its copy icon (CopyValue `line`): one line that takes the
@@ -1661,24 +1658,167 @@
   font-size: inherit;
 }
 
-/* My QR's link: one line under the code, beside its copy icon, never wider than the pane. */
-[data-layout="compact"] .add-contact-my-qr:has(.address-line),
-[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-
-[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
+/* My QR: no link under the code; Share and the copy icon side by side, as tall as one button. */
+[data-layout="compact"] .add-contact-qr-footer {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: var(--dw-space-s);
   inline-size: 100%;
-  block-size: auto;
+  block-size: var(--compact-tap);
 }
 
-[data-layout="compact"] .add-contact-qr-footer .add-contact-link-text:has(> .address-line) {
-  display: block;
-  flex: 0 1 auto;
-  min-inline-size: 0;
-  overflow: hidden;
+/* ------------------------------------------------------------------ DashPay: says only what helps */
+
+/* A contact whose payments can't be sent: the list and the page say nothing of it; Pay, disabled
+   on the page, says why. */
+[data-layout="compact"] :is(.contacts-list, .contact-detail) [data-chip="unavailable"] {
+  display: none;
+}
+
+/* Details (the ID, the dates) is the page's last row: a grouped row like Settings'. */
+[data-layout="compact"] .contact-detail > .contact-detail-more {
+  order: 1;
+}
+
+/* Inside its sheet the facts are the sheet's own list, not a card on it. */
+[data-layout="compact"] .fold-sheet .contact-detail-facts {
+  padding: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .profile-details-more {
+  margin-top: var(--dw-space-s);
+}
+
+/* The join wizard's source step, while a phone picks the source itself: a quiet spinner. */
+[data-layout="compact"] .registration-auto-source {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--dw-space-xl);
+}
+
+/* The fee screen's "Pay with": one grouped row over the actions. */
+[data-layout="compact"] .registration-pay-with-row {
+  margin-top: var(--dw-space-m);
+}
+
+/* Withdraw's To: the address on one line over the field (its middle elided) until the field is
+   edited; then the field shows what is typed. */
+[data-layout="compact"] .withdraw-to-line {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--dw-space-m);
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-body-weight);
+  container-type: inline-size;
+  pointer-events: none;
+}
+
+[data-layout="compact"] .withdraw-to-line > .address-line {
+  justify-content: flex-start;
+  inline-size: 100%;
+}
+
+[data-layout="compact"] .withdraw-to-box:not(:focus-within) > input {
+  color: transparent;
+}
+
+[data-layout="compact"] .withdraw-to-box:focus-within > .withdraw-to-line {
+  display: none;
+}
+
+/* A username paid from a balance: Details is the card's last row, under a hairline like the Dash
+   offer's fee rows. */
+[data-layout="compact"] .registration-offer > .fold-row {
+  min-height: var(--compact-tap);
+  margin-top: var(--dw-space-l);
+  padding-inline: 0;
+  border-top: 1px solid var(--dw-role-separator);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .registration-cost-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+/* A row whose only chip is that hidden one reads as a row with none: its name centred. */
+[data-layout="compact"] .contacts-list .contact-row > .contact-row-trailing:not(:has(.contact-row-note, [data-chip]:not([data-chip="unavailable"]))) {
+  display: none;
+}
+
+[data-layout="compact"] .contacts-list .contact-row:not(:has(> .contact-row-trailing :is(.contact-row-note, [data-chip]:not([data-chip="unavailable"])))) > .contact-row-text {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+/* A phone's list is as tall as its cards: no card stretches to the screen's bottom. */
+[data-layout="compact"] .page-contacts .contacts-list > .tx-groups,
+[data-layout="compact"] .page-contacts .contacts-list > .tx-groups > .tx-group:last-child,
+[data-layout="compact"] .page-contacts .contacts-list > .contacts-network {
+  flex: 0 0 auto;
+}
+
+/* Edit Profile: the picture is the button that changes it, a pencil on its edge; its sources open
+   in a sheet. */
+[data-layout="compact"] .edit-profile-avatar-button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+[data-layout="compact"] .edit-profile-avatar-button > .contact-avatar {
+  width: 88px;
+  height: 88px;
+  font-size: var(--dw-type-title1-size);
+}
+
+[data-layout="compact"] .edit-profile-avatar-badge {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--dw-role-card);
+  border-radius: 50%;
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .edit-profile-avatar-badge > svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .edit-profile-avatar-button:disabled {
+  opacity: 0.6;
+}
+
+[data-layout="compact"] .edit-profile-picture-side:empty {
+  display: none;
+}
+
+/* The photo row is a label over a hidden file input: the input's focus shows on the row. */
+[data-layout="compact"] .overflow-row:has(> input:focus-visible) {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: -2px;
+}
+
+[data-layout="compact"] .overflow-row.is-danger {
+  color: var(--dw-role-danger);
 }

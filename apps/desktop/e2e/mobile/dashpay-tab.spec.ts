@@ -25,44 +25,50 @@ async function openContact(page: Page, name: string, scenario = "dashpay-registe
   await expect(page.locator(".pushed-pane")).toBeVisible();
 }
 
-/** Through Join's first step to the cost of `label`, declining an instant name for a contested one. */
+/** Through Join's name step (a phone picks where it is paid from) to the cost of `label`, declining
+ * an instant name for a contested one. */
 async function toFee(page: Page, label: string) {
   await tab(page, "contacts");
   await page.getByTestId("join-create").tap();
-  await page.getByTestId("pay-with-core").getByRole("radio").check();
-  await page.getByTestId("registration-next").tap();
-  const mix = page.getByTestId("mix-dash-first-continue");
-  await expect(mix.or(page.getByTestId("registration-name-field"))).toBeVisible();
-  if (await mix.isVisible()) await mix.tap();
   await page.getByTestId("registration-name-field").fill(label);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
   await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
-  await expect(page.getByTestId("registration-offer")).toBeVisible();
+  await expect(page.getByTestId("registration-fee")).toBeVisible();
 }
 
 test.describe("a contact's page", () => {
-  test("a request: avatar, name and @username once, Accept and Ignore, the request's time said once", async ({ page }) => {
+  test("a request: avatar, name and @username once, Accept and Ignore, the request's time once under Details", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openContact(page, "heidi");
     await expect(page.getByTestId("compact-title")).toHaveText("");
     await expect(page.locator("#contact-detail-name")).toHaveText("heidi");
     await expect(page.getByTestId("contact-detail-username")).toHaveText("@heidi");
     await expect(page.getByTestId("contact-detail-relation")).toBeHidden();
-    await expect(page.getByTestId("contact-detail").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByTestId("contact-detail").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(page.getByTestId("contact-accept-pay")).toHaveText("Accept and pay");
     const accept = (await page.getByTestId("contact-accept").boundingBox())!;
     const ignore = (await page.getByTestId("contact-ignore").boundingBox())!;
     expect(Math.abs(accept.y - ignore.y)).toBeLessThan(2);
     await noOverflow(page);
+    await page.getByTestId("contact-detail-more").tap();
+    await expect(page.getByTestId("contact-detail-more-sheet").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
-  test("the copy button sits on the identity's line, centred on its text", async ({ page }) => {
+  test("the DashPay ID is not on the page; Details opens it in a sheet, its copy button centred on its line", async ({ page }) => {
     await openContact(page, "Bob Builder");
-    const id = page.getByTestId("contact-detail-identity");
+    await expect(page.getByTestId("contact-detail-identity")).toHaveCount(0);
+    await expect(page.getByTestId("contact-detail")).not.toContainText("DashPay ID");
+    await page.getByTestId("contact-detail-more").tap();
+    const sheet = page.getByTestId("contact-detail-more-sheet");
+    await expect(sheet).toBeVisible();
+    await settle(page);
+    const id = sheet.getByTestId("contact-detail-identity");
+    await expect(id.locator(".address-line")).toHaveText(IDENTITY.bob);
+    expect(await id.locator(".address-line").evaluate((el) => el.getClientRects().length)).toBe(1);
     // Both in one read: the contact's activity above may still be loading and move the line.
     const [text, button] = await id.evaluate((el) =>
       [el.querySelector(".copy-value > :first-child")!, el.querySelector('button[aria-label="Copy DashPay ID"]')!].map((e) => {
@@ -103,15 +109,16 @@ test.describe("Contacts", () => {
     await expect(page.getByTestId("page-profile")).toBeVisible();
   });
 
-  test("a search's empty Others on DashPay card is as tall as its line, and × clears the field", async ({ page }) => {
+  test("a search that finds no one else on DashPay says nothing of it, and × clears the field", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     const field = page.getByTestId("contacts-search").locator("input");
     // "gr" finds Grace among the requests and no one else on the network.
     await field.fill("gr");
-    const network = page.getByTestId("contacts-network");
-    await expect(network).toContainText("No usernames found");
-    expect((await network.boundingBox())!.height).toBeLessThan(160);
+    await expect(page.getByTestId("contacts-group-requests")).toBeVisible();
+    // The network search runs after a pause; once it is back it shows nothing.
+    await page.waitForTimeout(800);
+    await expect(page.getByTestId("contacts-network")).toHaveCount(0);
     const clear = page.getByTestId("contacts-search-clear");
     const box = (await clear.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
@@ -150,15 +157,14 @@ test.describe("the join price", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a contested name: its higher price and the vote in one sentence before I accept", async ({ page }) => {
+  test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
     await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
       "The network votes on this name for 2 weeks. If someone else gets it, the voting fee isn't returned.",
     );
-    await expect(page.getByTestId("registration-pay")).toBeDisabled();
-    await page.getByTestId("registration-accept").check();
+    await expect(page.getByTestId("registration-accept")).toHaveCount(0);
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
   });
 });
@@ -225,8 +231,11 @@ test.describe("My Profile", () => {
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();
     await expect(page.getByTestId("edit-profile-sheet")).toBeVisible();
-    await expect(page.getByTestId("edit-profile-file")).toBeHidden();
     await expect(page.getByTestId("edit-profile-file-hint")).toBeHidden();
+    // The picture is the button: its sources open in a sheet.
+    await page.getByTestId("edit-profile-change").tap();
+    await expect(page.getByTestId("edit-profile-change-sheet")).toBeVisible();
+    await expect(page.getByTestId("edit-profile-file")).toHaveCount(0);
     await expect(page.getByTestId("edit-profile-url")).toHaveText("Paste image link");
     await expect(page.getByTestId("edit-profile-gravatar")).toHaveText("Use Gravatar");
     await page.getByTestId("edit-profile-url").tap();

@@ -13,7 +13,8 @@ import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../a
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { device } from "../../app/device";
-import { CompactOnly } from "../../components/adaptive";
+import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
+import { InsetGroup } from "../../components/InsetGroup";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
@@ -134,7 +135,7 @@ export function ProfileHeader({
         {canShare && (
           <CompactOnly>
             <div className="profile-qr" data-testid="profile-qr">
-              <MyQrTab walletId={walletId} identity={main.identity} qrSize={PROFILE_QR_SIZE} username={main.mainName} />
+              <MyQrTab walletId={walletId} identity={main.identity} qrSize={PROFILE_QR_SIZE} username={main.mainName} footer={false} />
             </div>
           </CompactOnly>
         )}
@@ -161,7 +162,7 @@ export function ProfileHeader({
           </DashButton>
         )}
         <DashButton variant="tintedBlue" size="small" data-testid="profile-connect-app" ref={connect} onClick={() => setConnecting(true)}>
-          {tr("dashpay.connect.entry.open")}
+          {tr("dashpay.profile.connectApp")}
         </DashButton>
       </div>
       {sharing && h.shareable && (
@@ -186,7 +187,7 @@ export function ProfileHeader({
 }
 
 export function ProfileDetails({ walletId, main, contest }: { walletId: string; main: IdentitySummary; contest: string | null }) {
-  useT();
+  const tr = useT();
   const b = useBackend();
   const [picking, setPicking] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -206,6 +207,11 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
     }
   };
   const showAdd = canAddUsername(main);
+  const identity = (
+    <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
+      <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+    </DetailRow>
+  );
   const add = (
     <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
       {PROFILE_COPY.addUsername}
@@ -270,10 +276,16 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
             </div>
           )}
         </DetailRow>
-        <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
-          <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
-        </DetailRow>
+        <RegularOnly>{identity}</RegularOnly>
       </dl>
+      {/* A phone keeps the ID out of the profile: Details opens it in a sheet. */}
+      <CompactOnly>
+        <InsetGroup className="profile-details-more">
+          <FoldOnPhone title={tr("common.details")} testId="profile-details-more">
+            <dl className="detail-list">{identity}</dl>
+          </FoldOnPhone>
+        </InsetGroup>
+      </CompactOnly>
     </section>
   );
 }
