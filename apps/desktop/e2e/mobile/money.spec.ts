@@ -158,6 +158,22 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await expect(page.getByTestId("pay-amount")).toHaveValue(/^0\.10*$/);
     });
 
+    test("send: a link's label shows in Options ▸ Note, where it can be cleared", async ({ page }) => {
+      await openSend(page, "dashpay-registered", theme, `dash:${ADDRESS}?amount=0.1&label=Coffee`);
+      await page.getByTestId("pay-paste").tap();
+      await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+      await page.getByTestId("pay-options-fold").tap();
+      const row = page.getByTestId("pay-add-note-toggle");
+      await expect(row).toContainText("Coffee");
+      await row.tap();
+      const label = page.getByTestId("pay-add-note").getByTestId("pay-label");
+      await expect(label).toHaveValue("Coffee");
+      await label.fill("");
+      await expect(label).toBeVisible();
+      await page.getByTestId("pay-add-note-done").tap();
+      await expect(row).not.toContainText("Coffee");
+    });
+
     test("scan: a full-screen scanner over the page; back returns to it", async ({ page }, info) => {
       await phoneApis(page);
       await openPhone(page, "funded", theme);

@@ -156,6 +156,9 @@ export function Pay({
   const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
   // A phone's note or Advanced, each in its own sheet over Options.
   const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | null>(null);
+  // A phone's Note sheet shows the address-book label too when one is set (a link's or a scan's), so it can be
+  // seen and cleared; it stays while the sheet is open.
+  const [phoneLabel, setPhoneLabel] = useState(false);
   const compact = useCompact();
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
@@ -271,7 +274,7 @@ export function Pay({
     }
   };
   const fillRequest = (s: Scanned) => {
-    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", shown.full(s.amount));
+    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", fieldAmount(shown, s.amount));
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
   };
@@ -843,7 +846,10 @@ export function Pay({
                           {t("pay.form.subtractFee")}
                         </label>
                       )}
-                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => setPhoneSheet("note")} />
+                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || (contact ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
+                        setPhoneLabel(!contact && label !== "");
+                        setPhoneSheet("note");
+                      }} />
                       {multi && (
                         <ActionOnPhone variant="tintedGray" chevron={false} label={t("pay.more.add")} data-testid="pay-add-recipient" onClick={() => {
                           setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
@@ -874,6 +880,11 @@ export function Pay({
                             onChange={(e) => (contact ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
                             onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
                           />
+                          {phoneLabel && (
+                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                              {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
+                            </FormField>
+                          )}
                           <div className="sheet-actions">
                             <DashButton variant="filledBlue" size="large" data-testid="pay-add-note-done" onClick={() => setPhoneSheet(null)}>
                               {t("pay.coins.done")}
