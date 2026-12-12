@@ -13,6 +13,7 @@ import { useCompact } from "../../app/layout";
 import { shieldedSpendsKnownOn } from "../../shielded/spends";
 import { unreadText } from "../../dashpay/registration";
 import { DashButton } from "../../components/basics";
+import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
 import { formatLocale, useT } from "../../i18n";
@@ -308,6 +309,7 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
   const t = useT();
   const [from, setFrom] = useState<RescanFrom>("birth");
   const [day, setDay] = useState("");
+  const dateId = useId();
   const [height, setHeight] = useState("");
   const blockLine = useBlockLine(network, tip);
   const date = rescanDate(from, day);
@@ -344,10 +346,10 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
         </div>
       </fieldset>
       {from === "date" && (
-        <label className="form-field">
-          <span className="form-label">{t("tools.repair.phone.day")}</span>
-          <input type="date" data-testid="repair-rescan-day" max={today()} value={day} onChange={(e) => setDay(e.target.value)} />
-        </label>
+        <div className="form-field">
+          <span className="form-label" id={`${dateId}-rescan`}>{t("tools.repair.phone.day")}</span>
+          <DateField label={t("tools.repair.phone.day")} labelledBy={`${dateId}-rescan`} testId="repair-rescan-day" max={today()} value={day} onChange={setDay} />
+        </div>
       )}
       {from === "height" && (
         <label className="form-field">
@@ -408,6 +410,7 @@ function ResetChainButton({ busy, onReset }: { busy: boolean; onReset: () => voi
 function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairModel; wallet: WalletSummary; network: NetworkInfo; tip: TipClock; onSaved: () => void }) {
   const t = useT();
   const [day, setDay] = useState("");
+  const dateId = useId();
   const [height, setHeight] = useState("");
   const [byHeight, setByHeight] = useState(false);
   const blockLine = useBlockLine(network, tip);
@@ -431,10 +434,10 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
           <input data-testid="repair-birth-height" inputMode="numeric" enterKeyHint="done" autoComplete="off" value={height} onChange={(e) => setHeight(e.target.value)} />
         </label>
       ) : (
-        <label className="form-field">
-          <span className="form-label">{t("tools.repair.phone.madeOn")}</span>
-          <input type="date" data-testid="repair-birth-day" max={today()} value={day || shownBirth} onChange={(e) => setDay(e.target.value)} />
-        </label>
+        <div className="form-field">
+          <span className="form-label" id={`${dateId}-birth`}>{t("tools.repair.phone.madeOn")}</span>
+          <DateField label={t("tools.repair.phone.madeOn")} labelledBy={`${dateId}-birth`} testId="repair-birth-day" max={today()} value={day || shownBirth} onChange={setDay} />
+        </div>
       )}
       <DashButton
         variant="tintedGray"
