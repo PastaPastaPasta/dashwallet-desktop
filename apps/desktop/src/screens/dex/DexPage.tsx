@@ -9,7 +9,10 @@ import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
+import { CopyIconButton } from "../../components/copy";
 import { FoldOnPhone } from "../../components/adaptive";
+import { AddressLine } from "../../components/AddressLine";
+import { useCompact } from "../../app/layout";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -254,6 +257,13 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
   }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
+}
+
+/** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
+function DexAddress({ value, testId }: { value: string | null | undefined; testId?: string }) {
+  const compact = useCompact();
+  if (!value) return <span className="dex-mono" data-testid={testId} />;
+  return compact ? <AddressLine address={value} testId={testId} /> : <span className="dex-mono" data-testid={testId}>{value}</span>;
 }
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
@@ -560,7 +570,6 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
           <div className="dex-portal-copy">
             <h2>{t("dex.portal.buyTitle")}</h2>
-            <p>{t("dex.portal.buyDesc")}</p>
           </div>
           <DashButton
             variant="filledBlue"
@@ -583,7 +592,6 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
           <div className="dex-portal-copy">
             <h2>{t("dex.portal.sellTitle")}</h2>
-            <p>{t("dex.portal.sellDesc")}</p>
           </div>
           <DashButton
             variant="tintedBlue"
@@ -1130,7 +1138,7 @@ export function SellFlow({
                 <>
                   <span className="dex-quote-big is-placeholder">— {asset?.symbol ?? ""}</span>
                   <span className="field-hint" role="status">
-                    {dryQuoting ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuoting && t("dex.sell.quoting")}
                   </span>
                 </>
               )}
@@ -1232,10 +1240,10 @@ export function SellFlow({
                 )}
                 <DetailRow label={t("dex.sell.estimatedTime")}>{fmtDuration(quote.estimatedSeconds)}</DetailRow>
                 <DetailRow label={t("dex.order.destination")}>
-                  <span className="dex-mono" data-testid="dex-sell-dest-shown">{pinned?.toAddress}</span>
+                  <DexAddress value={pinned?.toAddress} testId="dex-sell-dest-shown" />
                 </DetailRow>
                 <DetailRow label={t("dex.sell.depositAddress")}>
-                  <span className="dex-mono" data-testid="dex-sell-deposit-shown">{pinned?.depositAddress}</span>
+                  <DexAddress value={pinned?.depositAddress} testId="dex-sell-deposit-shown" />
                 </DetailRow>
                 {pinned?.memo && (
                   <DetailRow label={t("dex.sell.depositMemo")}>
@@ -1530,7 +1538,7 @@ export function BuyFlow({
                 <>
                   <span className="dex-quote-big is-placeholder">— DASH</span>
                   <span className="field-hint" role="status">
-                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuote.isFetching && t("dex.sell.quoting")}
                   </span>
                 </>
               )}
@@ -1690,14 +1698,14 @@ function BuyProgressCard({
       ? t("dex.buy.swappingTitle", { amount: fromAmount, symbol: asset.symbol })
       : isTerminalProblem
         ? `${t("dex.order.directionBuy")} · ${asset.symbol}`
-        : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol });
+        : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol, chain: asset.chainName });
 
   const subtitle = isCompleted
     ? t("dex.buy.completedSubtitle", { amount: receivedDash })
     : isSwapping
       ? t("dex.buy.swappingSubtitle")
       : isAwaiting
-        ? t("dex.buy.depositSubtitle", { chain: asset.chainName })
+        ? null
         : status === "expired"
           ? t("dex.buy.expired")
           : order?.refundReason ?? t(`dex.order.status.${status}`);
@@ -1749,7 +1757,7 @@ function BuyProgressCard({
         </span>
       </div>
 
-      <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>
+      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
       {isAwaiting && depositMemo && (
@@ -1795,7 +1803,10 @@ function BuyProgressCard({
             <>
               <DetailRow label={t("dex.buy.youReceive")}>≈ {receivedDash} DASH</DetailRow>
               <DetailRow label={t("dex.order.deposit")}>
-                <span className="dex-mono" data-testid="dex-buy-deposit-addr">{depositAddress}</span>
+                <span className="dex-copyable">
+                  <DexAddress value={depositAddress} testId="dex-buy-deposit-addr" />
+                  <CopyIconButton text={depositAddress} label={t("dex.buy.copyAddress")} />
+                </span>
               </DetailRow>
               {depositMemo && (
                 <DetailRow label={t("dex.order.memo")}>
@@ -1804,13 +1815,10 @@ function BuyProgressCard({
               )}
               {order && (
                 <DetailRow label={t("dex.buy.receivingAddress")}>
-                  <span className="dex-mono">{order.toAddress}</span>
+                  <DexAddress value={order.toAddress} />
                 </DetailRow>
               )}
               <div className="dex-actions-end">
-                <DashButton variant="filledBlue" size="small" onClick={() => copyText(depositAddress)}>
-                  {t("dex.buy.copyAddress")}
-                </DashButton>
                 {depositUri !== depositAddress && (
                   <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositUri)}>
                     {t("dex.buy.copyUri")}
@@ -1836,27 +1844,27 @@ function BuyProgressCard({
               </DetailRow>
               {order && (
                 <DetailRow label={t("dex.buy.receivingAddress")}>
-                  <span className="dex-mono">{order.toAddress}</span>
+                  <DexAddress value={order.toAddress} />
                 </DetailRow>
               )}
               {depositAddress && status !== "expired" && (
                 <DetailRow label={t("dex.order.deposit")}>
-                  <span className="dex-mono">{depositAddress}</span>
+                  <DexAddress value={depositAddress} />
                 </DetailRow>
               )}
               {order?.refundAddress && (
                 <DetailRow label={t("dex.order.refund")}>
-                  <span className="dex-mono">{order.refundAddress}</span>
+                  <DexAddress value={order.refundAddress} />
                 </DetailRow>
               )}
               {order?.dashTxid && (
                 <DetailRow label={t("dex.order.dashTx")}>
-                  <span className="dex-mono">{order.dashTxid}</span>
+                  <DexAddress value={order.dashTxid} />
                 </DetailRow>
               )}
               {order?.outboundTxHash && (
                 <DetailRow label={t("dex.order.outboundTx")}>
-                  <span className="dex-mono">{order.outboundTxHash}</span>
+                  <DexAddress value={order.outboundTxHash} />
                 </DetailRow>
               )}
               {order?.refundReason && (
@@ -1915,7 +1923,7 @@ function SentUnrecordedView({ txid, known, inFlight = false, onBack }: { txid: s
       <div className="dex-banner dex-banner-warn" role="alert">{known ? t("dex.sent.unrecorded") : t("dex.sent.unknown")}</div>
       <div className="dex-detail-rows">
         <DetailRow label={t("dex.order.dashTx")}>
-          <span className="dex-mono" data-testid="dex-sell-sent-txid">{txid}</span>
+          <DexAddress value={txid} testId="dex-sell-sent-txid" />
         </DetailRow>
       </div>
       {inFlight && (
@@ -2060,7 +2068,7 @@ function SellProgressCard({
     : isSwapping
       ? t("dex.sell.swappingSubtitle", { symbol: order.symbol, chain: asset.chainName })
       : isActive
-        ? t("dex.sell.pendingSubtitle", { symbol: order.symbol })
+        ? null
         : order.refundReason ?? t(`dex.order.status.${status}`);
 
   const stage1State = isAwaiting ? "is-active" : status === "expired" ? "is-stopped" : "is-done";
@@ -2102,7 +2110,7 @@ function SellProgressCard({
         </span>
       </div>
 
-      <p className="field-hint" data-testid={isCompleted ? "dex-sell-completed" : undefined}>{subtitle}</p>
+      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-sell-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
 
@@ -2143,15 +2151,15 @@ function SellProgressCard({
             {providerName}
           </DetailRow>
           <DetailRow label={t("dex.order.destination")}>
-            <span className="dex-mono">{order.toAddress}</span>
+            <DexAddress value={order.toAddress} />
           </DetailRow>
           {order.refundAddress && (
             <DetailRow label={t("dex.order.refund")}>
-              <span className="dex-mono">{order.refundAddress}</span>
+              <DexAddress value={order.refundAddress} />
             </DetailRow>
           )}
           <DetailRow label={t("dex.order.deposit")}>
-            <span className="dex-mono">{order.depositAddress}</span>
+            <DexAddress value={order.depositAddress} />
           </DetailRow>
           {order.depositMemo && (
             <DetailRow label={t("dex.order.memo")}>
@@ -2160,12 +2168,12 @@ function SellProgressCard({
           )}
           {order.dashTxid && (
             <DetailRow label={t("dex.order.dashTx")}>
-              <span className="dex-mono">{order.dashTxid}</span>
+              <DexAddress value={order.dashTxid} />
             </DetailRow>
           )}
           {order.outboundTxHash && (
             <DetailRow label={t("dex.order.outboundTx")}>
-              <span className="dex-mono">{order.outboundTxHash}</span>
+              <DexAddress value={order.outboundTxHash} />
             </DetailRow>
           )}
           {order.refundReason && (

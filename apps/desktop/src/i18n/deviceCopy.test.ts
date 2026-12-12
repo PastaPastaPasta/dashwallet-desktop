@@ -57,25 +57,24 @@ describe("t on each device", () => {
     onDevice("macos");
     expect(t("home.backupReminder.text")).toBe(en.home.backupReminder.text);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay Desktop");
-    expect(t("settings.security.quickUnlock")).toBe(en.settings.security.quickUnlock);
+    expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
   });
 
   it("takes the phone's wording and name on a phone, and the OS's own where it has one", () => {
     onDevice("android");
     expect(t("home.backupReminder.text")).toBe(en.home.backupReminder["text@mobile"]);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay");
-    expect(t("settings.security.quickUnlock")).toBe(en.settings.security["quickUnlock@android"]);
-    expect(t("settings.security.quickUnlockUnavailable")).toBe("Not available on this device");
+    expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
+    expect(t("settings.security.encrypt")).toBe("Encrypt wallet");
     onDevice("ios");
-    expect(t("settings.security.quickUnlock")).toBe(en.settings.security["quickUnlock@ios"]);
+    expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy["screenLock@ios"]);
     expect(t("masternodes.myMasternodes.untrack.keys", { count: 2 })).toBe("The 2 keys you added for it are deleted from DashPay on this device, in every wallet. Keep your own copy if you'll need them again.");
   });
 
   it("keeps a language's own words on a phone where it translated the message", () => {
     onDevice("ios");
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "de" } });
-    expect(t("settings.general.languageHint")).not.toContain("Desktop");
-    expect(t("settings.general.languageHint")).toContain("DashPay");
+    expect(t("settings.general.language")).toBe("Sprache");
   });
 });
 

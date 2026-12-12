@@ -53,7 +53,7 @@ test("shows empty state when no apps are connected", async ({ page }) => {
   const empty = page.getByTestId("connected-apps-empty");
   await expect(empty).toBeVisible();
   await expect(empty).toContainText("No connected apps.");
-  await expect(empty).toContainText("Apps you sign in to with DashPay Connect show here.");
+  await expect(empty).toHaveText("No connected apps.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

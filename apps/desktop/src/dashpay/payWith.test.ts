@@ -280,8 +280,8 @@ describe("Make your username private (F19, mobile parity)", () => {
   });
 
   it("drops the privacy pitch only when Shielded is not offered at all", () => {
-    const plain = { title: "Pay for your username", body: null };
-    const privacy = { title: PRIVACY_COPY.title, body: PRIVACY_COPY.body };
+    const plain = { title: "Pay for your username" };
+    const privacy = { title: PRIVACY_COPY.title };
     expect(PRIVACY_COPY.titleNoShielded).toBe("Pay for your username");
     for (const check of ["poolActive", "featureOn", "denomination"] as const) expect(privacyHeading(step({ readiness: readiness(check) }))).toEqual(plain);
     expect(privacyHeading(step({ readiness: READINESS_FAILED }))).toEqual(plain);

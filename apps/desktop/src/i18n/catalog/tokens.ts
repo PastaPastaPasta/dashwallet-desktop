@@ -2,12 +2,10 @@ import type { Tree } from "../core";
 
 export const tokens = {
   title: "Tokens",
-  why: "The wallet checks the tokens on its list. Add a token by its ID to check it too.",
   loading: "Checking token balances…",
   error: "Couldn't read token balances from Dash Platform. Try again in a moment.",
   retry: "Try again",
-  empty: "No tokens on the list yet",
-  emptyText: "Add a token by its ID to see your balance.",
+  empty: "No tokens",
   add: "Add token",
   unnamed: "Unnamed token",
   unknownBalance: "Not checked",

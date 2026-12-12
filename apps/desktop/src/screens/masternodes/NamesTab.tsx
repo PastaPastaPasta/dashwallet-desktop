@@ -170,9 +170,6 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
 
   return (
     <>
-      <p className="mg-muted mg-small mg-names-intro" data-testid="names-intro">
-        {NameText.intro}
-      </p>
       {body}
       {voteOn && (
         <NameVoteSheet
@@ -284,7 +281,6 @@ export function NamePane({
               {NameText.partial}
             </p>
           )}
-          <p className="mg-muted mg-small mg-flush">{NameText.counts}</p>
         </div>
         {names.voters.length > 0 && (
           <div>

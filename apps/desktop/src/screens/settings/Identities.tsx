@@ -75,7 +75,6 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const header = model.result?.identity === null ? model.result : null;
   return (
     <SettingsCard title={C.title} testId="identities-page">
-      <p className="field-hint settings-hint">{C.intro}</p>
       <div className="identities-actions">
         <DashButton variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}
@@ -160,7 +159,7 @@ function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; mo
           )}
         </p>
         <p className="field-hint">
-          {row.index} · <CopyValue value={row.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+          {row.index} · <CopyValue value={row.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
         </p>
         <p className="identity-row-balance" data-testid="identity-balance">
           <bdi>{balance(row.credits)}</bdi>
@@ -252,7 +251,7 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
         <>
           <dl className="detail-list">
             <DetailRow label={D.identity} testId="identity-detail-id">
-              <CopyValue value={d.summary.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+              <CopyValue value={d.summary.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
             </DetailRow>
             <DetailRow label={D.index} testId="identity-detail-index">
               {d.summary.index}
@@ -373,7 +372,7 @@ function FindPanel({ model, balance }: { model: IdentitiesModel; balance: (c: st
         <div className="identity-found" data-testid="identity-found">
           <dl className="detail-list">
             <DetailRow label={C.detail.identity} testId="identity-found-id">
-              <CopyValue value={s.found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+              <CopyValue value={s.found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
             </DetailRow>
             <DetailRow label={C.detail.usernames} testId="identity-found-names">
               <bdi className="verbatim">{s.found.usernames}</bdi>

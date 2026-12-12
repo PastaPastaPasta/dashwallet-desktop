@@ -241,8 +241,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
       >
         <div className="form-field">
           <label htmlFor={`${id}-name`}>{t("settings.wallets.name")}</label>
-          <input id={`${id}-name`} aria-describedby={`${id}-hint`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-          <Hint id={`${id}-hint`}>{t("settings.wallets.renameHint")}</Hint>
+          <input id={`${id}-name`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <Problem text={model.error} testId="settings-rename-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-rename-save" disabled={model.busy !== null}>
@@ -394,7 +393,6 @@ function WatchOnlySheet({ onClose }: { onClose: (message?: string) => void }) {
           void model.add(xpub, name);
         }}
       >
-        <p className="sheet-text">{WalletsText.watchOnlyHint}</p>
         <div className="form-field">
           <label htmlFor={`${id}-xpub`}>{t("settings.wallets.watchOnlyField")}</label>
           <input id={`${id}-xpub`} className="mono" data-testid="settings-watch-only-xpub" data-autofocus autoComplete="off" spellCheck={false} value={xpub} onChange={(e) => setXpub(e.target.value)} />

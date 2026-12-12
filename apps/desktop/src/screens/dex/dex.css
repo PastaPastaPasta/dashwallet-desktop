@@ -40,13 +40,6 @@
   color: var(--dw-role-text-primary);
 }
 
-.dex-portal-copy p {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 .dex-panel {
   display: grid;
   gap: var(--dw-space-l);
@@ -363,6 +356,11 @@
   background: var(--dw-role-card-raised);
   border: 1px solid var(--dw-role-card-border);
   transition: opacity 0.15s ease;
+}
+
+/* The line under the figure keeps its height while empty, so the quote arriving moves nothing. */
+.dex-quote-box > .field-hint {
+  min-block-size: 1lh;
 }
 
 .dex-quote-box.is-loading {
@@ -741,4 +739,12 @@
 
 .dex-detail-rows {
   display: grid;
+}
+
+/* A deposit address and its copy icon on one line. */
+.dex-copyable {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-width: 0;
 }

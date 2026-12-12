@@ -20,7 +20,7 @@ const named = (text: string) => productName(text, "en", device.info.mobile);
 
 export const FilesText = {
   backedUp: (path: string) => t("settings.backups.backedUp", { path }),
-  backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
+  backupPassphraseHint: "You need this passphrase to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */
   psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",

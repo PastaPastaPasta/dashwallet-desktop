@@ -329,7 +329,6 @@ function NameVoteResult({
           </li>
         ))}
       </ul>
-      <p className="mg-muted mg-small mg-flush">{NameText.counts}</p>
       {checkError && (
         <p className="mg-notice mg-notice-warning" data-testid="name-vote-check-error">
           {t("masternodes.names.result.checkFailed", { reason: checkError })}

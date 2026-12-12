@@ -51,11 +51,10 @@ export function GiftCardsTab({ wallet, network, search }: { wallet: WalletSummar
           <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />
         </svg>
       </span>
-      <h2 id="explore-gift-title" className="explore-setup-title">
-        {t("explore.giftCards.title")}
-      </h2>
-      <p>
-        {t("explore.giftCards.body")}{" "}
+      <div className="explore-setup-head">
+        <h2 id="explore-gift-title" className="explore-setup-title">
+          {t("explore.giftCards.title")}
+        </h2>
         <InfoTip label={t("explore.giftCards.providersTitle")} title={t("explore.giftCards.providersTitle")} testId="explore-gift-providers">
           <ul className="explore-setup-list sheet-text" role="list">
             {mainnet && <li>{t("explore.giftCards.piggy")}</li>}
@@ -64,7 +63,7 @@ export function GiftCardsTab({ wallet, network, search }: { wallet: WalletSummar
           </ul>
           <p className="sheet-text">{t("explore.giftCards.notice")}</p>
         </InfoTip>
-      </p>
+      </div>
       {!mainnet && <p className="explore-muted">{t("explore.giftCards.mainnetOnly")}</p>}
       {failed && (
         <p className="form-problem" role="alert">

@@ -86,8 +86,13 @@ private class Refused(val code: String, message: String) : Exception(message)
  * - `dw-unlock-` (a device-protected wallet): a strong biometric or the screen lock. It survives a
  *   new fingerprint: the screen lock opens it anyway, so invalidating it would lock users out and
  *   protect nothing.
- * - `dw-biounlock-` (a passphrase wallet's biometric unlock): a strong biometric only, so the
- *   phone's PIN never stands in for the passphrase; a new fingerprint or face invalidates it.
+ * - `dw-biounlock-` (a passphrase wallet's biometric unlock, and a PIN wallet's biometric item
+ *   `dw-biounlock-pin-`): a strong biometric only, so the phone's PIN never stands in for the
+ *   passphrase or the app PIN; a new fingerprint or face invalidates it.
+ * - `dw-pin` (a PIN wallet's sealed secret `dw-pin-` and its attempt record `dw-pinstate-`):
+ *   bound to this device, with no user authentication: what it holds is already sealed by the PIN
+ *   (src/pin_unlock.rs in dw-app), or is the attempt record, which must be readable before any
+ *   attempt. Usable only while the device is unlocked; the same key is kept across rewrites.
  *
  * Every refusal leaves the store as it was. Nothing falls back to a weaker key or to plaintext.
  */
@@ -125,6 +130,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun put(invoke: Invoke) {
     val args = invoke.parseArgs(SecretArgs::class.java)
+    if (bound(args.label)) return putBound(invoke, args)
     worker.execute {
       val alias = aliasOf(args.label)
       try {
@@ -156,6 +162,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun get(invoke: Invoke) {
     val args = invoke.parseArgs(SecretArgs::class.java)
+    if (bound(args.label)) return getBound(invoke, args)
     worker.execute {
       try {
         checkLabel(args.label)
@@ -203,6 +210,59 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         Log.i(TAG, "deleted ${args.label}")
         invoke.resolve(JSObject().put("deleted", hadFile || hadKey))
       } catch (e: Throwable) {
+        reject(invoke, e)
+      }
+    }
+  }
+
+  /** A device-bound entry: sealed with the label's key, created once and kept; no prompt. */
+  private fun putBound(invoke: Invoke, args: SecretArgs) {
+    worker.execute {
+      val alias = aliasOf(args.label)
+      var created = false
+      try {
+        checkLabel(args.label)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
+        val key = loadKey(alias) ?: newKey(alias, biometricOnly = false, bound = true).also { created = true }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val secret = SecureStoreNative.take(args.request) ?: throw Refused("failed", "no secret was offered")
+        try {
+          write(args.label, cipher.iv, cipher.doFinal(secret))
+        } finally {
+          secret.fill(0)
+        }
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        if (created) deleteKey(alias)
+        reject(invoke, e)
+      }
+    }
+  }
+
+  private fun getBound(invoke: Invoke, args: SecretArgs) {
+    worker.execute {
+      try {
+        checkLabel(args.label)
+        val (iv, sealed) = read(args.label) ?: throw Refused("keyLost", "no entry")
+        val key = loadKey(aliasOf(args.label)) ?: throw Refused("keyLost", "no key")
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val secret = try {
+          cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+          cipher.doFinal(sealed)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+          throw Refused("keyLost", "invalidated")
+        } catch (e: AEADBadTagException) {
+          throw Refused("keyLost", "the entry does not authenticate")
+        }
+        val delivered = try {
+          SecureStoreNative.deliver(args.request, secret)
+        } finally {
+          secret.fill(0)
+        }
+        if (!delivered) throw Refused("failed", "nothing waits for the secret any more")
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
         reject(invoke, e)
       }
     }
@@ -338,6 +398,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun biometricOnly(label: String) = label.startsWith(BIOMETRIC_PREFIX)
 
+  private fun bound(label: String) = label.startsWith(BOUND_PREFIX)
+
   private fun biometricsEnrolled(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
       BiometricManager.from(activity).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
@@ -353,28 +415,34 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** A new key for `alias`, replacing any. Refuses one outside secure hardware. */
+  /**
+   * A new key for `alias`, replacing any. Refuses one outside secure hardware. A `bound` key needs
+   * no user authentication (only an unlocked device); the others need one per use.
+   */
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun newKey(alias: String, biometricOnly: Boolean): SecretKey {
+  private fun newKey(alias: String, biometricOnly: Boolean, bound: Boolean = false): SecretKey {
     deleteKey(alias)
     fun generate(strongBox: Boolean): SecretKey {
-      val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+      val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setKeySize(256)
-        .setUserAuthenticationRequired(true)
-        .setUserAuthenticationParameters(
-          0,
-          if (biometricOnly) {
-            KeyProperties.AUTH_BIOMETRIC_STRONG
-          } else {
-            KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
-          },
-        )
-        .setInvalidatedByBiometricEnrollment(biometricOnly)
         .setUnlockedDeviceRequired(true)
         .setIsStrongBoxBacked(strongBox)
-        .build()
+      if (!bound) {
+        builder
+          .setUserAuthenticationRequired(true)
+          .setUserAuthenticationParameters(
+            0,
+            if (biometricOnly) {
+              KeyProperties.AUTH_BIOMETRIC_STRONG
+            } else {
+              KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+            },
+          )
+          .setInvalidatedByBiometricEnrollment(biometricOnly)
+      }
+      val spec = builder.build()
       val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
       generator.init(spec)
       return generator.generateKey()
@@ -395,7 +463,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       @Suppress("DEPRECATION")
       if (info.isInsideSecureHardware) "tee" else null
     }
-    val enforced = info.isUserAuthenticationRequirementEnforcedBySecureHardware
+    // A bound key has no authentication to enforce: only where it lives counts.
+    val enforced = bound || info.isUserAuthenticationRequirementEnforcedBySecureHardware
     if (level == null || !enforced) {
       if (softwareKeyAllowedForTest()) {
         Log.w(TAG, "TEST ONLY: emulator software key accepted (level $level, enforced $enforced)")
@@ -498,5 +567,6 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     const val BIOMETRIC_PREFIX = "dw-biounlock-"
     /** [unavailableReason]: the sensor is there but busy or not ready; a retry may work. */
     const val SENSOR_BUSY = "sensorBusy"
+    const val BOUND_PREFIX = "dw-pin"
   }
 }

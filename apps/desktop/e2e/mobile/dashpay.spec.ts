@@ -90,7 +90,7 @@ test("Join DashPay: the pitch, the cost in one line, and Create pinned in reach;
   await openPhone(page, "dashpay-no-identity");
   await tab(page, "contacts");
   await expect(page.getByTestId("join-intro")).toBeVisible();
-  await expect(page.getByTestId("join-cost")).toHaveText(/^A username costs about [\d.]+ tDASH; names the network votes on cost more\.$/);
+  await expect(page.getByTestId("join-cost")).toHaveText(/^From about [\d.]+ tDASH\.$/);
   await inThumbReach(page, "join-create");
   await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("join-shielded-readiness")).toBeHidden();
@@ -111,7 +111,7 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   const field = page.getByTestId("registration-name-field");
   await field.fill("satoshi-fan");
   await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
-  await expect(page.getByTestId("registration-rules").locator('[data-passed="true"]')).toHaveCount(5);
+  await expect(page.getByTestId("registration-rules").locator("li")).toHaveCount(0);
   await noOverflow(page);
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");

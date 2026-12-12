@@ -194,7 +194,6 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">
       <div className="explore-place">
-        <p className="explore-muted">{t("explore.location.body")}</p>
         <DashButton variant="tintedBlue" fill onClick={() => void locate()} disabled={locating} data-testid="explore-locate">
           <Glyph20>{EXPLORE_ICONS.locate}</Glyph20>
           {locating ? t("explore.location.locating") : t("explore.location.useMine")}

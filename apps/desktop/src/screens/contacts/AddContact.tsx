@@ -11,7 +11,9 @@ import { Chip, DashButton, Icon } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
-import { CopyDashButton } from "../../components/copy";
+import { CopyIconButton } from "../../components/copy";
+import { AddressLine } from "../../components/AddressLine";
+import { useCompact } from "../../app/layout";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import {
   ADD_TABS,
@@ -248,7 +250,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
         </div>
       </header>
       <p className="add-contact-identity" data-testid="add-contact-identity">
-        <CopyValue value={c.identity} action={t("contacts.addContact.copyIdentity")} mono truncate />
+        <CopyValue value={c.identity} action={t("contacts.addContact.copyIdentity")} mono truncate line />
       </p>
       <p className="add-contact-meta" data-testid="add-contact-verified">
         {c.unverified ? <Chip tone="warning">{t("contacts.unverified")}</Chip> : <Chip tone="info">{t("contacts.addContact.verified")}</Chip>}
@@ -330,12 +332,7 @@ function SearchTab({
   const prefix = typed === debounced ? debounced : null;
   const search = useNetworkSearch(ctx.walletId, identity, prefix);
   const results = (): ReactNode => {
-    if (typed === null)
-      return (
-        <p className="placeholder-note" data-testid="add-contact-search-hint">
-          {t("contacts.addContact.searchHint")}
-        </p>
-      );
+    if (typed === null) return null;
     if (prefix === null || search.isPending || (search.isError && search.isFetching))
       return (
         <p className="contacts-network-note" role="status">
@@ -492,6 +489,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
 /** `username`: the name a share sheet says it shares; a link for another is not shown. */
 export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: { walletId: string; identity: string; qrSize?: number; username?: string | null }) {
   const t = useT();
+  const compact = useCompact();
   const link = useMyUserLink(walletId, identity);
   const state = myQr(link, username);
   const matrix = useQrMatrix(state.kind === "link" ? state.link : undefined);
@@ -532,16 +530,19 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: {
   }
   return (
     <div className="add-contact-my-qr" data-testid="add-contact-my-qr">
-      <p className="placeholder-note">{t("contacts.addContact.myQrHint")}</p>
       {body}
       {(state.kind === "loading" || state.kind === "link") && (
         <div className="add-contact-qr-footer">
           {state.kind === "link" && (
             <>
-              <p className="mono add-contact-link-text" data-testid="add-contact-qr-link">{state.link}</p>
-              <CopyDashButton variant="tintedBlue" size="small" data-testid="add-contact-copy-link" text={state.link}>
-                {t("contacts.addContact.copyLink")}
-              </CopyDashButton>
+              {compact ? (
+                <span className="add-contact-link-text">
+                  <AddressLine address={state.link} testId="add-contact-qr-link" />
+                </span>
+              ) : (
+                <p className="mono add-contact-link-text" data-testid="add-contact-qr-link">{state.link}</p>
+              )}
+              <CopyIconButton text={state.link} label={t("contacts.addContact.copyLink")} testId="add-contact-copy-link" />
             </>
           )}
         </div>
