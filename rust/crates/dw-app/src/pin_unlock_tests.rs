@@ -583,6 +583,13 @@ fn a_credential_marker_is_never_the_passphrase_a_pin_wallet_changes_to() {
             "invalid_argument",
         );
     }
+    for _ in 0..PIN_MAX_ATTEMPTS {
+        demo.err(
+            "pin_to_passphrase",
+            json!({ "pin": OTHER, "newPassphrase": "\u{0}dw:biometric" }),
+            "invalid_argument",
+        );
+    }
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(status["pin"], json!(true), "{status}");
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");

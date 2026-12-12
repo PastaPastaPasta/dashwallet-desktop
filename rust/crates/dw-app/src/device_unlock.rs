@@ -997,7 +997,7 @@ impl DeviceUnlock {
                 );
                 write_index(&dir, kind, &index)
                     .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
-                if let Err(e) = store.delete(&pending.slot) {
+                if let Err(e) = delete_slot(&*store, &pending.slot) {
                     tracing::warn!(error = %e, "an unused device-unlock slot was not deleted");
                 }
                 return Ok(false);

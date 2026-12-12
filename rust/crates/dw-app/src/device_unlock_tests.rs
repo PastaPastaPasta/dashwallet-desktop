@@ -1127,6 +1127,16 @@ fn a_credential_marker_is_never_a_new_passphrase() {
             "invalid_argument",
         );
     }
+    for _ in 0..4 {
+        demo.err(
+            "change_passphrase",
+            json!({ "oldPassphrase": "guess", "newPassphrase": MARKERS[0] }),
+            "invalid_argument",
+        );
+    }
+    let status = lock_state(&demo);
+    assert_eq!(status["failedAttempts"], 0, "{status}");
+    assert_eq!(status["retryAfterSecs"], Value::Null, "{status}");
     demo.ok("lock", json!({}));
     demo.ok("unlock", json!({ "passphrase": "typed" }));
 }

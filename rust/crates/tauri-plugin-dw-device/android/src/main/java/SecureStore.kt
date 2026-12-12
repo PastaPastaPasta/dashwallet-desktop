@@ -233,7 +233,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           secret.fill(0)
         }
         invoke.resolve(JSObject())
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         if (created) deleteKey(alias)
         reject(invoke, e)
       }
@@ -262,7 +262,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         }
         if (!delivered) throw Refused("failed", "nothing waits for the secret any more")
         invoke.resolve(JSObject())
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         reject(invoke, e)
       }
     }
