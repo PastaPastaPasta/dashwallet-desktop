@@ -293,6 +293,7 @@ test("create on a phone without a screen lock: the app PIN still protects it", a
 test("restore on a phone: a word not in the list is underlined and named under the field, the words are counted, Continue waits for a valid phrase", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
+  const advanced = await page.getByTestId("restore-advanced").boundingBox();
   await page.getByTestId("restore-input").fill("abandon zzzz ability ");
   await expect(page.getByTestId("restore-count")).toHaveText("3 of 12");
   await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz"]);
@@ -303,6 +304,11 @@ test("restore on a phone: a word not in the list is underlined and named under t
   await expect(page.getByTestId("restore-problem")).toHaveText("“zzzz” isn't in the word list.");
   await expect(page.getByTestId("restore-problem")).toBeVisible();
   await expect(page.getByTestId("restore-problem")).not.toHaveClass(/sr-only/);
+  // Right under the field, and nothing under it moves.
+  const field = (await page.getByTestId("restore-input").boundingBox())!;
+  const line = (await page.getByTestId("restore-problem").boundingBox())!;
+  expect(line.y - (field.y + field.height)).toBeLessThan(24);
+  expect(await page.getByTestId("restore-advanced").boundingBox()).toEqual(advanced);
   await page.getByTestId("restore-input").fill("abandon zzzz ability yyyy ");
   await expect(page.getByTestId("restore-problem")).toHaveText("2 words aren't in the word list.");
   await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz", "yyyy"]);
