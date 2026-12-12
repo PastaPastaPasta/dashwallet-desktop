@@ -81,6 +81,8 @@
     "allow-shielded-sync",
     "allow-shielded-receive-address",
     "allow-shield-quote",
+    "allow-shield-payment-quote",
+    "allow-shield-payment",
     "allow-shield-from-core",
     "allow-shield-mixed-quote",
     "allow-shield-mixed-coins",

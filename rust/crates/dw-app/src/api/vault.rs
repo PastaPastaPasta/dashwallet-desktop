@@ -354,6 +354,12 @@ const MAX_RELOCK_SECS: u64 = 100_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GrantPurposeSpec {
+    ShieldPayment {
+        max_duffs: u64,
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        plan: [u8; 32],
+    },
     /// `TxDraft::prepare`; the transaction may debit at most `max_duffs`.
     Spend { max_duffs: u64 },
     /// Revealing the recovery phrase.
@@ -434,6 +440,7 @@ impl From<GrantPurposeSpec> for GrantPurpose {
         use GrantPurposeSpec as S;
         match p {
             S::Spend { max_duffs } => GrantPurpose::Spend { max_duffs },
+            S::ShieldPayment { max_duffs, plan } => GrantPurpose::ShieldPayment { max_duffs, plan },
             S::RevealSecret => GrantPurpose::RevealSecret,
             S::SignMessage => GrantPurpose::SignMessage,
             S::ChangeCredential => GrantPurpose::ChangeCredential,
@@ -488,6 +495,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
         use GrantPurpose as P;
         match p {
             P::Spend { max_duffs } => Self::Spend { max_duffs },
+            P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
             P::ChangeCredential => Self::ChangeCredential,
@@ -679,6 +687,7 @@ fn pays(purposes: &[GrantPurpose]) -> bool {
             p,
             GrantPurpose::Spend { .. }
                 | GrantPurpose::PlatformOp { .. }
+                | GrantPurpose::ShieldPayment { .. }
                 | GrantPurpose::MasternodeOp { .. }
                 | GrantPurpose::MasternodeWithdraw { .. }
                 | GrantPurpose::Governance
@@ -1342,6 +1351,10 @@ mod tests {
             destination: None,
         };
         assert!(pays(&[withdraw]));
+        assert!(pays(&[GrantPurpose::ShieldPayment {
+            max_duffs: 123,
+            plan: [7; 32],
+        }]));
         assert!(pays(&[GrantPurpose::SignMessage, withdraw]));
         assert!(!pays(&[GrantPurpose::SignMessage, GrantPurpose::IdentityScan]));
     }
@@ -1374,6 +1387,10 @@ mod tests {
             GrantPurposeSpec::ChangeCredential,
             GrantPurposeSpec::Wipe,
             platform,
+            GrantPurposeSpec::ShieldPayment {
+                max_duffs: 123,
+                plan: [7; 32],
+            },
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {

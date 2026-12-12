@@ -254,7 +254,7 @@ function windowOpen(w: World): boolean {
 
 /** dw-vault's `window_purpose`: the window issues payments only. */
 function windowPurpose(p: GrantPurposeSpec): boolean {
-  return p.kind === "spend" || p.kind === "platformOp" || p.kind === "masternodeWithdraw";
+  return p.kind === "spend" || p.kind === "platformOp" || p.kind === "shieldPayment" || p.kind === "masternodeWithdraw";
 }
 
 /** What this set counts against the window: dw-vault's window purposes only, as `admit_window`. */

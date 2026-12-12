@@ -68,7 +68,7 @@ describe("the From step (C-funding P16)", () => {
     expect(rows()).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("core")).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("shielded")).toEqual([
-      ["core", "Dash wallet can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "coreToShielded"],
+      ["core", null, null],
       ["mixed", "Mixed can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "mixedToShielded"],
       ["shielded", null, null],
       ["platform", "Platform balance can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "platformToShielded"],
@@ -97,11 +97,11 @@ describe("the From step (C-funding P16)", () => {
     expect(fromRows({ ...base, shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
   });
 
-  it("keeps the balances off on mainnet", () => {
+  it("offers Shielded but not Platform for a mainnet contact", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available on this network yet.", "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", null, "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
-    expect(chosenReason(rows, "shielded")).toBe("Not available on this network yet.");
+    expect(chosenReason(rows, "shielded")).toBeNull();
     expect(fromRows({ ...base, live: liveSources("mainnet"), shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "platform")?.reason).toBeNull();
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "shielded")?.reason).toBeNull();

@@ -263,6 +263,13 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
   const line = confirmedFees(flow, flow.request);
   const common = { kind: network.kind, prefix: "shielded", details: progress, fees: line && { line, duffs: fmt.duffs } };
+  if (flow.request?.kind === "resume" && flow.request.recipient) {
+    const sent = result?.kind === "shield" && result.outcome.state.kind === "applied";
+    return <TransferOutcome kind={network.kind} prefix="shielded" success={sent}
+      title={running ? t("pay.route.card.finishing") : sent ? t("pay.result.title.sent") : t("pay.route.pendingTitle")}
+      text={<bdi className="withdraw-to" dir="ltr">{flow.request.recipient}</bdi>}
+      onDone={running ? undefined : () => flow.close()} />;
+  }
   if (running) {
     return <TransferOutcome {...common} detailsOpen title={C.running.title}
       currentStep={stage && t(`transfer.shielded.progress.stage.${stage}`)}

@@ -52,10 +52,27 @@ fn floor(lib: &FakeFund) -> u64 {
     fund::fee_credits(rules)
 }
 
+pub(in crate::platform) fn shield_script(fx: &Fixture) -> ScriptBuf {
+    script_of(fx, SHIELD_KEY)
+}
+
+pub(in crate::platform) fn recover_payment(fx: &Fixture, row: TrackedAssetLock, credits: u64) {
+    let lib = Arc::new(FakeFund::new(fx));
+    let at = row.out_point;
+    lib.track(row);
+    *lib.key.lock().unwrap() = DerivationPath::from_str(SHIELD_KEY).unwrap();
+    lib.proves(at, SpentRead::Remaining { credits });
+    lib.answer(Answer::Done(Some(credits - floor(&lib))));
+    let approval = grant(fx, 1, credits);
+    let result = recover(fx, &lib, at, &approval).unwrap();
+    assert_eq!(result, LockFinish::Applied);
+    assert_eq!(*lib.recovered.lock().unwrap(), [(at, lib.receive)]);
+}
+
 /// A proved type-5 lock `n` paying the shield key, tracked by `lib`, which
 /// signs with that key.
 fn shield_lock(fx: &Fixture, lib: &FakeFund, n: u8) -> TrackedAssetLock {
-    let tx = conformance::transaction(n, 1, LOCK_DUFFS, &script_of(fx, SHIELD_KEY));
+    let tx = conformance::transaction(n, 1, LOCK_DUFFS, &shield_script(fx));
     let row = conformance::tracked(
         &tx,
         0,

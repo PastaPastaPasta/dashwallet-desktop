@@ -7,15 +7,16 @@
 
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AuthGrant, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
+import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
 import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
+import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { sendErrorText } from "./model";
 
-export type SendRouteApi = Pick<Backend, "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
+export type SendRouteApi = Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
 /** The least a step-2 grant leaves for its fee: the route's quoted fee is for a payment of a few
  * coins, and the Dash wallet may sign more. */
@@ -24,26 +25,16 @@ const FINISH_FEE_ROOM = 10_000;
 /** The `spend` cap of step 2: the amount and room for its network fee. */
 export const finishCap = (v: Pick<SendRouteView, "amountDuffs" | "step2FeeDuffs">): number => v.amountDuffs + Math.max(v.step2FeeDuffs * 10, FINISH_FEE_ROOM);
 
-/** One read the confirm note rests on: its value once loaded, and whether it failed. */
-export interface NoteInput<T> {
-  data: T | undefined;
-  isError: boolean;
-}
+export type PaymentQuote = SendRouteQuote | {
+  source: "core";
+  paymentPlan: string;
+  recipient: string;
+  amountDuffs: number;
+  totalDuffs: number;
+  grant: SendRouteQuote["grant"];
+};
 
-/** What the confirm sheet's step 2 note says. `checking`: a read is still loading (Start waits);
- * `unknown`: a read failed, so step 2 waits for Finish; `auto`/`autoOpen`: it runs on its own (an
- * encrypted wallet's signing window, an unencrypted wallet); `finish`: Finish sends it. As dw-engine
- * `route_auto_usable`, which Start's answer must also pass: only `auto`/`autoOpen` consent. */
-export type ConfirmNote = "checking" | "unknown" | "finish" | "auto" | "autoOpen";
-
-export function confirmNote(q: Pick<SendRouteQuote, "amountDuffs" | "step2FeeDuffs">, lock: NoteInput<{ encrypted: boolean }>, asksEveryPayment: NoteInput<boolean>, quick: NoteInput<{ spendLimitDuffs: number }>): ConfirmNote {
-  if (lock.isError) return "unknown";
-  if (lock.data === undefined) return "checking";
-  if (!lock.data.encrypted) return "autoOpen";
-  if (asksEveryPayment.isError || quick.isError) return "unknown";
-  if (asksEveryPayment.data === undefined || quick.data === undefined) return "checking";
-  return asksEveryPayment.data === false && finishCap(q) <= quick.data.spendLimitDuffs ? "auto" : "finish";
-}
+export const paymentTotal = (quote: PaymentQuote) => quote.source === "core" ? quote.totalDuffs : Number((BigInt(quote.step1Credits) + 999n) / 1000n);
 
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";
@@ -54,6 +45,7 @@ const sourceName = (s: SendRouteSource) => (s === "shielded" ? t("pay.contact.fr
 /** How a refusal's amounts read: credits for step 1's move, duffs for step 2's payment. */
 export interface RouteErrorFormat {
   credits: (credits: string) => string;
+  duffs: (duffs: number) => string;
   chain: Chain;
   unit: Unit;
 }
@@ -64,7 +56,7 @@ const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_bala
 
 /** A refusal of a route call, as the route card says it. `call`: the call refused. Step 1's are the
  * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
-export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): string {
+export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -86,6 +78,7 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
   }
   if (call === "start") {
     if (!isAppError(e)) return failureText(e);
+    if (e.code.startsWith("shielded.")) return shieldedErrorText(e, f.credits, f.duffs, source === "core" ? "add" : "out");
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
   if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
@@ -161,13 +154,26 @@ export class SendRouteFlow extends Model {
     }
   }
 
-  /** Step 1 of `q` under a `platformOp` grant of its caps; `auto`: the confirm note said step 2 runs
-   * on its own. `null`: the grant was declined or the call refused. */
-  start(q: SendRouteQuote, auto: boolean): Promise<SendRouteView | null> {
+  start(quote: PaymentQuote, confirmUnrecorded = false) {
     return this.run("start", null, async () => {
-      const grant = { kind: "platformOp" as const, maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits };
-      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => this.api.sendRouteStart(this.walletId, q.source, q.recipient, q.amountDuffs, q.step1Credits, auto, g.id));
-      return got?.value ?? null;
+      const move = { kind: "platformOp" as const, ...quote.grant };
+      const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
+      let submitted = false;
+      try {
+        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
+          if (quote.source === "core") {
+            submitted = true;
+            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
+          }
+          if (!grant.spendGrant) throw new Error("missing payment authorization");
+          submitted = true;
+          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
+        });
+        return got?.value ?? null;
+      } catch (error) {
+        if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
+        throw error;
+      }
     });
   }
 

@@ -1711,7 +1711,7 @@ export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" 
 /**
  * What a grant authorizes (E0-04 design §3.1).
  */
-export type GrantPurposeSpec = { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
+export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
 
 /**
  * The caps of the `PlatformOp` grant an action needs: what to ask the
@@ -2832,7 +2832,7 @@ state: UnfinishedState, };
 /**
  * A Core → Shielded lock not applied yet.
  */
-export type PendingShield = { txid: string, duffs: number, proved: boolean,
+export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string, duffs: number, proved: boolean,
 /**
  * Broadcast evidence for this asset lock.
  */
@@ -4310,7 +4310,7 @@ pendingDispatch?: PendingDispatch, };
 /**
  * What moving duffs of the Core balance into the pool costs and buys.
  */
-export type ShieldQuote = { duffs: number, feeDuffs: number, totalDuffs: number, poolFeeCredits: string,
+export type ShieldQuote = { paymentPlan?: string, duffs: number, feeDuffs: number, totalDuffs: number, poolFeeCredits: string,
 /**
  * What the shielded balance gains.
  */
@@ -5106,7 +5106,7 @@ dataHex: string | null, };
 /**
  * What a Dash Platform funding transaction paid for.
  */
-export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" };
+export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" } | { "kind": "shieldPayment", activityId: string | null, };
 
 /**
  * One dash-qt history record.
@@ -5243,7 +5243,7 @@ cardsrelayGiftCardsNetworks: Array<string>,
  */
 walletConnectNetworks: Array<string>, };
 
-export type UnfinishedLock = { txid: string, vout: number, kind: LockKind,
+export type UnfinishedLock = { recoveryPlan?: string, txid: string, vout: number, kind: LockKind,
 /**
  * The credit output's value.
  */

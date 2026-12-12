@@ -499,6 +499,7 @@ fn window_purpose(purpose: &GrantPurpose) -> bool {
         purpose,
         GrantPurpose::Spend { .. }
             | GrantPurpose::PlatformOp { .. }
+            | GrantPurpose::ShieldPayment { .. }
             | GrantPurpose::MasternodeWithdraw { .. }
     )
 }
@@ -2935,7 +2936,8 @@ impl Vault {
         let granted = match (token.purpose, scope) {
             (GrantPurpose::PlatformOp { .. }, SignerScope::AppConnect { .. }) => false,
             (
-                GrantPurpose::PlatformOp { max_duffs, .. },
+                GrantPurpose::PlatformOp { max_duffs, .. }
+                | GrantPurpose::ShieldPayment { max_duffs, .. },
                 SignerScope::PlatformFunding { max_duffs: wanted },
             ) => max_duffs != 0 && wanted <= max_duffs,
             (

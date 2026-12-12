@@ -333,11 +333,16 @@ export function usePendingPlatformFunds(walletId: string) {
 }
 
 /** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet. */
-export function useSendRouteQuote(walletId: string, source: SendRouteSource | null, recipient: string | null, duffs: number | null) {
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0),
-    queryFn: () => b.sendRouteQuote(walletId, source!, recipient!, duffs!),
+    queryFn: async () => {
+      if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
+      const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!);
+      if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
+      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant } as const;
+    },
     enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
     retry: false,
     gcTime: 0,

@@ -317,6 +317,8 @@ pub(crate) struct PlatformRuntime {
     /// The shield locks of unknown consumption marked this session, kept
     /// also in `app.sqlite` (`shielded_pool::ShieldedLib::unknown_locks`).
     pub(crate) shield_unknown: std::sync::Mutex<std::collections::HashSet<dashcore::Txid>>,
+    pub(super) payment_scans:
+        std::sync::Mutex<HashMap<WalletId, super::shielded_pool::PaymentScan>>,
     pub(super) key_work: Arc<KeyWork>,
     /// Wallets a restore has begun storing and has not committed or rolled
     /// back (review r2 M4).
@@ -690,6 +692,7 @@ impl PlatformRuntime {
             registration_faults: std::sync::Mutex::default(),
             pool_notes: std::sync::Mutex::default(),
             shield_unknown: std::sync::Mutex::default(),
+            payment_scans: std::sync::Mutex::default(),
             key_work: Arc::default(),
             restoring: Mutex::new(HashMap::new()),
             events: AtomicU64::new(0),

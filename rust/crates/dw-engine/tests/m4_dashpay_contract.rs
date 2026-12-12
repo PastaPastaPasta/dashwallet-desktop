@@ -171,6 +171,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_sync",
     "DashPay.shielded_receive_address",
     "DashPay.shield_quote",
+    "DashPay.shield_payment_quote",
+    "DashPay.shield_payment",
     "DashPay.shield_from_core",
     "DashPay.resume_shield",
     "DashPay.shield_mixed_quote",
@@ -1797,6 +1799,8 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.shield_quote(FundAmount::Duffs { duffs: 1 })
                 .await
                 .map(drop),
+            dp.shield_payment_quote(s(), 1).await.map(drop),
+            dp.shield_payment(s(), 1, s()).await.map(drop),
             dp.shield_from_core(FundAmount::Duffs { duffs: 1 }, s(), None)
                 .await
                 .map(drop),

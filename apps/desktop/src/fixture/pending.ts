@@ -720,10 +720,9 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
   return { duffs: plan.duffs, feeDuffs: plan.feeDuffs, totalDuffs: plan.totalDuffs, feeCredits: String(FUND_FEE_CREDITS), credits: String(fundCredits(plan.duffs)), to: p.receive.address, grant: { maxDuffs: plan.totalDuffs, maxCredits: "0" }, max: plan.max };
 }
 
-/** As the engine's `refuse_on_mainnet`: a payment from a balance is off on mainnet, before anything else. */
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source === "core" || world.launch.network.kind !== "mainnet") return;
-  const feature = source === "shielded" ? "shielded_contact_payment" : "platform_contact_payment";
+  if (source !== "platform" || world.launch.network.kind !== "mainnet") return;
+  const feature = "platform_contact_payment";
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 

@@ -14,6 +14,7 @@ const open = (scenario: ScenarioName) => {
   fixture = installFixture({ scenario });
 };
 const grant = async (maxDuffs = 1) => (await cmd.authorize({ kind: "platformOp", maxDuffs, maxCredits: "0" }, W, PASS)).id;
+const reviewed = async (lock: { recoveryPlan?: string }) => lock.recoveryPlan ? (await cmd.authorize({ kind: "shieldPayment", maxDuffs: 1, plan: lock.recoveryPlan }, W, PASS)).id : grant();
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: AppError) => e.code);
 
 beforeEach(() => {
@@ -91,17 +92,17 @@ describe("fixture unfinished transfers", () => {
     open("recovery-one");
     const [l] = (await cmd.unfinishedTransfers(W)).locks;
     const before = BigInt((await cmd.shieldedStatus(W)).balance);
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "applied" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "applied" });
     expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
     expect(BigInt((await cmd.shieldedStatus(W)).balance)).toBe(before + 50_000_000n * 1000n - 10_000_000n);
     expect(fixture.calls).toContain("finish_transfer");
   });
 
-  it("Finish needs a platformOp grant with a funding budget, and a lock that is listed", async () => {
+  it("a restored Shielded lock rejects an ordinary funding grant", async () => {
     open("recovery-one");
     const [l] = (await cmd.unfinishedTransfers(W)).locks;
     expect(await code(cmd.finishTransfer(W, l.kind, l.txid, l.vout, "no-such-grant"))).toBe("platform.grant_invalid");
-    expect(await code(cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant(0)))).toBe("platform.needs_grant");
+    expect(await code(cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant()))).toBe("platform.grant_invalid");
     expect(await code(cmd.finishTransfer(W, l.kind, "00".repeat(32), 0, await grant()))).toBe("invalid_argument");
     expect((await cmd.unfinishedTransfers(W)).locks).toHaveLength(1);
   });
@@ -110,19 +111,19 @@ describe("fixture unfinished transfers", () => {
     const finish = async (s: ScenarioName) => {
       open(s);
       const [l] = (await cmd.unfinishedTransfers(W)).locks;
-      return cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant());
+      return cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l));
     };
     expect(await finish("recovery-checking")).toEqual({ kind: "checking" });
     open("recovery-restored-mixed");
     const mixed = (await cmd.unfinishedTransfers(W)).locks[2];
-    expect(await cmd.finishTransfer(W, mixed.kind, mixed.txid, mixed.vout, await grant())).toEqual({ kind: "checking" });
-    expect(await cmd.finishTransfer(W, mixed.kind, mixed.txid, mixed.vout, await grant())).toEqual({ kind: "checking" });
+    expect(await cmd.finishTransfer(W, mixed.kind, mixed.txid, mixed.vout, await reviewed(mixed))).toEqual({ kind: "checking" });
+    expect(await cmd.finishTransfer(W, mixed.kind, mixed.txid, mixed.vout, await reviewed(mixed))).toEqual({ kind: "checking" });
     expect(await finish("recovery-confirming")).toEqual({ kind: "proofWaiting" });
     expect(await finish("recovery-not-active")).toEqual({ kind: "notApplied", error: "shielded.not_active" });
     open("recovery-unsupported");
     const [ready, second, small] = (await cmd.unfinishedTransfers(W)).locks;
     // Refused before the lease: the same grant then finishes the ready lock.
-    const kept = await grant();
+    const kept = await reviewed(ready);
     expect(await cmd.finishTransfer(W, second.kind, second.txid, second.vout, kept)).toEqual({ kind: "notApplied", error: "recovery.unsupported_output" });
     expect(await cmd.finishTransfer(W, small.kind, small.txid, small.vout, kept)).toEqual({ kind: "notApplied", error: "shielded.below_minimum" });
     expect(await cmd.finishTransfer(W, ready.kind, ready.txid, ready.vout, kept)).toEqual({ kind: "applied" });
@@ -131,31 +132,31 @@ describe("fixture unfinished transfers", () => {
   it("recovery-finish-fails: the first finish is not applied, the retry is", async () => {
     open("recovery-finish-fails");
     const [l] = (await cmd.unfinishedTransfers(W)).locks;
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "notApplied", error: "platform.unavailable" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "notApplied", error: "platform.unavailable" });
     expect((await cmd.unfinishedTransfers(W)).locks).toHaveLength(1);
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "applied" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "applied" });
     expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
   });
 
   it("recovery-checking: the second check applies the lock", async () => {
     open("recovery-checking");
     const [l] = (await cmd.unfinishedTransfers(W)).locks;
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "checking" });
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "applied" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "checking" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "applied" });
     expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
   });
 
-  it("Finish transfers counts as the engine does: ready applied, a restored checking one tried and still checking", async () => {
+  it("bulk repair skips all unbound Shielded destinations", async () => {
     open("recovery-restored-mixed");
     expect(await cmd.finishAssetLocks(W, await grant())).toEqual({
-      resumed: 3,
-      completed: 2,
-      stillPending: 1,
+      resumed: 0,
+      completed: 0,
+      stillPending: 0,
       alreadyUsed: 0,
-      byKind: [{ kind: "shielded", resumed: 3, completed: 2, stillPending: 1 }],
+      byKind: [],
       unread: [],
     });
-    expect((await cmd.unfinishedTransfers(W)).locks.map((l) => l.state)).toEqual(["checking"]);
+    expect((await cmd.unfinishedTransfers(W)).locks.map((l) => l.state)).toEqual(["ready", "ready", "checking"]);
   });
 
   it("a restored lock Platform already took reads checking; Check again is answered already used, adds nothing and leaves the list", async () => {
@@ -165,7 +166,7 @@ describe("fixture unfinished transfers", () => {
       expect([l.origin, l.state]).toEqual(["restored", "checking"]);
       const shielded = (await cmd.shieldedStatus(W)).balance;
       const credits = (await cmd.platformAddresses(W))?.credits;
-      expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "reportedUsed" });
+      expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "reportedUsed" });
       expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
       expect((await cmd.shieldedStatus(W)).balance).toBe(shielded);
       expect((await cmd.platformAddresses(W))?.credits).toBe(credits);
@@ -173,40 +174,40 @@ describe("fixture unfinished transfers", () => {
     }
   });
 
-  it("Finish transfers tries a restored lock Platform already took and counts it already used", async () => {
+  it("Finish transfers leaves even a possibly consumed restored lock for review", async () => {
     open("recovery-restored-finished");
     expect(await cmd.finishAssetLocks(W, await grant())).toEqual({
-      resumed: 1,
+      resumed: 0,
       completed: 0,
       stillPending: 0,
-      alreadyUsed: 1,
-      byKind: [{ kind: "shielded", resumed: 1, completed: 0, stillPending: 0 }],
+      alreadyUsed: 0,
+      byKind: [],
       unread: [],
     });
-    expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
+    expect((await cmd.unfinishedTransfers(W)).locks).toHaveLength(1);
   });
 
-  it("a restored checking lock Platform never took is applied by Check again, and by Finish transfers", async () => {
+  it("a restored checking lock can be applied only by explicit recovery", async () => {
     open("recovery-restored-unapplied");
     const [l] = (await cmd.unfinishedTransfers(W)).locks;
     expect([l.origin, l.state]).toEqual(["restored", "checking"]);
     const before = BigInt((await cmd.shieldedStatus(W)).balance);
-    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "applied" });
+    expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "applied" });
     expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
     expect(BigInt((await cmd.shieldedStatus(W)).balance)).toBe(before + 50_000_000n * 1000n - 10_000_000n);
     open("recovery-restored-unapplied");
-    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 1, completed: 1, stillPending: 0, alreadyUsed: 0 });
-    expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
+    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, completed: 0 });
+    expect((await cmd.unfinishedTransfers(W)).locks).toHaveLength(1);
   });
 
-  it("Finish transfers does not try confirming or not-active locks, and lists their kind", async () => {
+  it("Finish transfers does not try unbound confirming, inactive or unsupported locks", async () => {
     open("recovery-confirming");
-    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, completed: 0, stillPending: 1, byKind: [{ kind: "shielded", resumed: 0, completed: 0, stillPending: 1 }] });
+    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, completed: 0, byKind: [] });
     open("recovery-not-active");
-    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, stillPending: 1 });
+    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, byKind: [] });
     open("recovery-unsupported");
-    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 1, completed: 1, stillPending: 2, byKind: [{ kind: "shielded", resumed: 1, completed: 1, stillPending: 2 }] });
-    expect((await cmd.unfinishedTransfers(W)).locks.map((l) => l.state)).toEqual(["unsupported", "tooSmall"]);
+    expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ resumed: 0, completed: 0, byKind: [] });
+    expect((await cmd.unfinishedTransfers(W)).locks.map((l) => l.state)).toEqual(["ready", "unsupported", "tooSmall"]);
     open("funded");
     expect(await cmd.finishAssetLocks(W, await grant())).toMatchObject({ byKind: [] });
   });
@@ -230,7 +231,7 @@ describe("fixture unfinished transfers", () => {
       const [l] = (await cmd.unfinishedTransfers(W)).locks;
       const before = await credits();
       const shielded = BigInt((await cmd.shieldedStatus(W)).balance);
-      expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await grant())).toEqual({ kind: "applied" });
+      expect(await cmd.finishTransfer(W, l.kind, l.txid, l.vout, await reviewed(l))).toEqual({ kind: "applied" });
       expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
       const gained = 50_000_000n * 1000n - 56_000_000n;
       expect(await credits()).toBe(before + gained);
@@ -239,21 +240,20 @@ describe("fixture unfinished transfers", () => {
       expect(await fromCore()).toMatchObject([{ id: `fund-${l.txid}`, state: "done", credits: String(gained), address: platform().receive.address }]);
     });
 
-    it("Finish transfers applies both kinds and counts each", async () => {
+    it("Finish transfers applies only the unambiguous Platform deposit", async () => {
       open("paddr-recovery-mixed");
       const before = await credits();
       expect(await cmd.finishAssetLocks(W, await grant())).toEqual({
-        resumed: 2,
-        completed: 2,
+        resumed: 1,
+        completed: 1,
         stillPending: 0,
         alreadyUsed: 0,
         byKind: [
-          { kind: "shielded", resumed: 1, completed: 1, stillPending: 0 },
           { kind: "platformAddress", resumed: 1, completed: 1, stillPending: 0 },
         ],
         unread: [],
       });
-      expect((await cmd.unfinishedTransfers(W)).locks).toEqual([]);
+      expect((await cmd.unfinishedTransfers(W)).locks.map((lock) => lock.kind)).toEqual(["shielded"]);
       expect(await credits()).toBe(before + 25_000_000n * 1000n - 56_000_000n);
       expect(await fromCore()).toHaveLength(1);
     });

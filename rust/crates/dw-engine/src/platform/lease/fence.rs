@@ -1481,6 +1481,15 @@ impl FenceState {
             .collect()
     }
 
+    pub(super) fn payment_step(&self, wallet: WalletId, txid: Txid) -> Option<String> {
+        self.signed_locks.iter().find_map(|((owner, step), locks)| {
+            (*owner == wallet
+                && step.starts_with("shield/pay-")
+                && locks.iter().any(|lock| lock.txid == txid))
+            .then(|| step.clone())
+        })
+    }
+
     /// The asset locks the calls of funding `step` signed (§2a.6).
     pub(super) fn signed_locks(&self, wallet: &WalletId, step: &str) -> &[SignedLock] {
         self.signed_locks

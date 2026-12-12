@@ -26,11 +26,9 @@ export type PaySource = PaymentSourceName | "mixed";
 /** The sources this build's engine pays a contact from. */
 export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded", "platform"]);
 
-const CORE_ONLY: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
+const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded"]);
 
-/** The sources a network pays from: mainnet keeps the balances off until their funds review (the
- * engine refuses them there as `platform.feature_off`). */
-export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? CORE_ONLY : LIVE_SOURCES);
+export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? MAINNET_SOURCES : LIVE_SOURCES);
 
 /** What Pay offers from any coins (Max and the available line): while the mixer runs, no more than
  * the Dash wallet row, which leaves out the funds Home shows set aside as Mixing. */

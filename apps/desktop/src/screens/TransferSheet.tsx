@@ -718,7 +718,7 @@ function TransferSheetDialog({
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
           <>
-            {stepName !== "confirm" && <RouteHeader route={steps} />}
+            {stepName !== "confirm" && !(steps === "coreToShielded" && t.flows.shielded.request?.kind === "resume" && t.flows.shielded.request.recipient) && <RouteHeader route={steps} />}
             <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
           </>
         ) : (

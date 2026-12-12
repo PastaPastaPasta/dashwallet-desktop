@@ -2,6 +2,7 @@
 // that arrives for a request no longer waiting is revoked, never handed on.
 
 import { describe, expect, it, vi } from "vitest";
+import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "./grant";
 import { fakeVault } from "./testApi";
@@ -14,6 +15,13 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("counts the whole payment against the device limit before offering approval", () => {
+    expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;
+    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(quickValue(move)! + quickValue(SPEND)!);
+    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(2235n);
+  });
+
   it("revokes a device grant if the wallet changed during confirmation", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
@@ -25,6 +33,21 @@ describe("GrantModel", () => {
     expect(await answer).toBeNull();
     expect(calls.authorize[0].credential).toEqual({ kind: "quickUnlock" });
     expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
+  it("revokes both parts of a payment cancelled during authorization", async () => {
+    const { api, calls } = fakeVault();
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234000" } as const;
+    const authorizeSet = vi.fn(async () => Promise.all([move, SPEND].map((purpose) => api.authorize(purpose, WALLET_A, { kind: "passphrase", passphrase: "pw" }))));
+    const grants = new GrantModel({ ...api, authorizeSet });
+    const answer = grants.obtain({ ...move, spendDuffs: SPEND.maxDuffs }, WALLET_A);
+    await until(() => grants.pending !== null);
+    const submitted = grants.submit("pw");
+    grants.cancel();
+    expect(await submitted).toBe(false);
+    expect(await answer).toBeNull();
+    expect(authorizeSet).toHaveBeenCalledExactlyOnceWith([move, SPEND], WALLET_A, { kind: "passphrase", passphrase: "pw" });
+    expect(calls.revoked.sort()).toEqual(["grant-1", "grant-2"]);
   });
 
   it("asks for a Platform send's grant by its operation, behind the payment passphrase", async () => {

@@ -12,7 +12,7 @@ export const pay = {
   address: {
     shielded: "This is a shielded address. This wallet cannot send to shielded addresses yet.",
     /** A Shielded address while the wallet can send from Shielded: From is the Shielded balance. */
-    shieldedRoute: "This is a Shielded address. It is paid from your Shielded balance.",
+    shieldedRoute: "This is a Shielded address.",
     otherNetwork: "This address is not valid on this network.",
   },
   available: {
@@ -568,14 +568,6 @@ export const pay = {
   },
   /** Every source to every kind of address (sendMatrix.ts, SendRoute.tsx). */
   route: {
-    /** Shielded or Platform balance paying a Dash address: the large warning above Review. */
-    warning: {
-      title: "Many merchants and exchanges won't recognize this payment",
-      text: "Sending to a Dash address straight from your {source} sends the funds out of Dash Platform, not as an ordinary Dash transaction. Shops and exchanges often can't match a payment like this to an order or a deposit. To be safe, move the funds to your Dash wallet first and send them from there.",
-      route: "Move to my Dash wallet, then send",
-      direct: "Send directly anyway",
-      directOff: "Your Platform balance can't send to a Dash address directly, so the move to your Dash wallet comes first.",
-    },
     /** A source that pays this kind of address only through the address's own balance. */
     moveFirst: {
       toShielded: "{source} can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.",
@@ -584,59 +576,43 @@ export const pay = {
       actionShielded: "Move to Shielded",
       actionPlatform: "Move to Platform",
     },
-    /** The route pays one recipient; the form holds more. */
-    oneRecipient: "Two-step sends go to one recipient at a time. Remove the other recipients to send from your {source}.",
+    memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
+    selectedCoins: "Clear your coin selection to pay a Shielded address.",
+    unknown: "Check Activity before sending again.",
+    pendingTitle: "Payment pending",
+    pending: "Check Unfinished transfers on Home before sending again.",
+    pendingTo: "Payment pending to {recipient}.",
+    sentToShielded: "Sent to Shielded",
+    recipientUnavailable: "This payment is paused until the wallet can verify its recipient.",
+    restoreTitle: "Recover to your own wallet?",
+    restoreText: "The original recipient of {amount} in Shielded transfers is unknown. Any unclaimed funds will go to your own Shielded balance, less fees. This won’t pay anyone else.",
+    restoreConfirm: "Recover to my wallet",
+    oneRecipient: "Remove the other recipients to send from your {source}.",
     confirm: {
-      title: "Send in two steps",
       to: "To",
       amount: "Amount",
       from: "From",
-      step1Title: "1. Move to your Dash wallet",
-      step1Text: "{total} leaves your {source}, including a fee of about {fee}. About {arrives} arrives at a new address in your Dash wallet.",
-      step2Title: "2. Send from your Dash wallet",
-      step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
-      leftOver: "About {amount} left over stays in your Dash wallet.",
-      finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
-      /** Step 2 runs on its own (an encrypted wallet that doesn't ask for the passphrase for every payment, and whose spending limit covers step 2). */
-      finishNoteAuto: "Step 2 runs on its own: if the funds arrive within 5 minutes of an unlock and within what's left of your spending limit, they're sent to the recipient right away; otherwise they're sent when you next unlock, or Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
-      /** Step 2 runs on its own (an unencrypted wallet: nothing to unlock; after a restart Finish sends it). */
-      finishNoteAutoOpen: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient. If DashPay Desktop was closed in between, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
-      /** While the reads the note rests on load: Start waits. */
-      finishNoteChecking: "Checking whether step 2 can run on its own…",
-      /** A read the note rests on failed: step 2 waits for Finish. */
-      finishNoteUnknown: "Couldn't check whether step 2 can run on its own, so it waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
-      go: "Start step 1",
-      starting: "Moving…",
     },
     card: {
-      title: "Two-step payments",
+      title: "Payments",
       to: "{amount} from your {source}",
-      moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
-      /** Moving, step 2 armed to run on its own. */
-      movingAuto: "Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.",
-      ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
-      /** Ready, step 2 armed, encrypted wallet: it waits for the next unlock (a fresh signing window). */
-      readyAuto: "The funds are in your Dash wallet. They're sent to the recipient on their own when you next unlock, or Finish to send them now.",
-      /** Ready, step 2 armed, unencrypted wallet: it waits only for the network. */
-      readyAutoOpen: "The funds are in your Dash wallet. They're sent to the recipient on their own once your wallet reaches the Dash network, or Finish to send them now.",
-      /** The automatic step 2 was refused: Finish is offered; `reason` is Finish's own words. */
+      moving: "Payment pending. This can take a few minutes.",
+      movingAuto: "Sending… This can take a few minutes.",
+      ready: "Resume this payment to send it to the recipient.",
+      readyAuto: "Sending… Keep your wallet unlocked and connected.",
+      readyAutoOpen: "Sending… Waiting for a network connection.",
       autoRefused: "Couldn't send automatically. {reason}",
-      /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
-      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
-      sent: "Sent. The recipient was paid from your Dash wallet.",
-      notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
-      /** Not moved, yet coins reached the route's address. */
-      notMovedArrived: "Nothing was sent to the recipient. Funds from step 1 did reach your Dash wallet, and they stay there.",
-      /** Not moved by the lack of a record at the source, which a read can miss. */
-      notMovedUnknown: "Nothing was sent to the recipient. Your {source} shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there.",
-      cancelledMoved: "Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.",
+      readyShort: "There are fewer funds available than expected. Resuming will use other funds in your Dash wallet to pay {amount}.",
+      sent: "Payment sent.",
+      notMoved: "Payment failed. Nothing was sent.",
+      notMovedArrived: "Nothing was sent to the recipient. The funds are in your Dash wallet.",
+      notMovedUnknown: "Nothing was sent to the recipient. Check your {source} before trying again.",
+      cancelledMoved: "Payment cancelled. Any funds already withdrawn stay in your Dash wallet.",
       cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
-      /** Cancelled while step 1 may have gone out: the source couldn't be read yet. */
-      cancelledUnknown: "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet.",
-      /** Cancelled, the source holding no record of step 1, which a read can miss. */
-      cancelledNoRecord: "Cancelled. Nothing was sent to the recipient. Your {source} shows no record of step 1; anything from it that does reach your Dash wallet stays there.",
-      finish: "Finish",
+      cancelledUnknown: "Payment cancelled. Any funds that arrive will stay in your Dash wallet.",
+      cancelledNoRecord: "Payment cancelled. Check your {source} for any withdrawals.",
+      finish: "Resume",
       finishing: "Sending…",
       cancel: "Cancel",
       dismiss: "Dismiss",
@@ -647,16 +623,13 @@ export const pay = {
       confirm: "Cancel payment",
     },
     refused: {
-      open: "Another two-step payment is still open. Finish or cancel it first.",
+      open: "Another payment is pending. Wait for it to finish or cancel it first.",
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
-      retry: "This step can't run now. Try again in a moment.",
-      /** Finish refused for want of funds in the Dash wallet. */
-      short: "Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
-      /** Finish refused for a reason with no words of its own. */
-      failed: "Step 2 didn't go through. Finish to try again, or Cancel.",
-      /** Step 2's grant needs the passphrase (the signing window closed). */
-      passphrase: "Step 2 needs your passphrase. Finish to send it, or Cancel.",
+      retry: "Payment unavailable. Try again in a moment.",
+      short: "Add funds to your Dash wallet to resume this payment, or cancel it.",
+      failed: "Payment failed. Try again or cancel the payment.",
+      passphrase: "Enter your passphrase to resume this payment.",
     },
   },
 } as const satisfies Tree;

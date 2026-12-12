@@ -30,6 +30,7 @@ test.describe("Unfinished transfers", () => {
     await expect(card).toContainText("0.50 tDASH was funded on Core for Shielded, and this wallet hasn't seen it added on Platform.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
     expect(errors).toEqual([]);
@@ -129,6 +130,7 @@ test.describe("Unfinished transfers", () => {
     const card = page.getByTestId("unfinished-card");
     await hold(page, "finish_transfer");
     await page.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(card).toHaveAttribute("data-kind", "running");
     await expect(card.getByTestId("transfer-preparing")).toHaveText("Preparing the transfer…");
@@ -146,6 +148,7 @@ test.describe("Unfinished transfers", () => {
     await expect(page.getByTestId("unfinished-footer")).toHaveText("Nothing more is paid: finishing only adds money that's already locked.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-row-finish").first().click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(page.getByTestId("unfinished-row-result").first()).toHaveText("Added to Shielded");
   });
@@ -153,6 +156,7 @@ test.describe("Unfinished transfers", () => {
   test("recovery-finish-fails: the failure shows with Retry, and the retry applies", async ({ page }) => {
     await open(page, "recovery-finish-fails");
     await page.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(page.getByTestId("unfinished-text")).toContainText("Dash Platform did not answer");
     await page.getByTestId("unfinished-retry").click();
@@ -188,6 +192,7 @@ test.describe("Unfinished transfers", () => {
     await expect(page.getByTestId("unfinished-row")).toHaveCount(2);
     await page.getByTestId("unfinished-close").click();
     await page.getByTestId("unfinished-checkAgain").click();
+    await page.getByTestId("restore-to-self").click();
     // One grant per transfer, asked one after the other.
     const grant = page.getByTestId("grant-sheet").locator("input[type=password]");
     for (const left of [1, 0]) {
@@ -206,6 +211,7 @@ test.describe("Unfinished transfers", () => {
     await expect(card).toHaveAttribute("data-kind", "ready");
     await expect(page.getByTestId("unfinished-text")).toHaveText("0.50 tDASH was funded on Core for Shielded, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.");
     await page.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(card).toHaveAttribute("data-kind", "done");
     await expect(page.getByTestId("unfinished-text")).toHaveText("Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
@@ -219,10 +225,12 @@ test.describe("Unfinished transfers", () => {
     await open(page, "recovery-checking");
     await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer still needs to be checked with the network");
     await page.getByTestId("unfinished-checkAgain").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer still needs to be checked with the network");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.checks)).toBe(1);
     await page.getByTestId("unfinished-checkAgain").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
   });
@@ -234,6 +242,7 @@ test.describe("Unfinished transfers", () => {
       await expect(text).toHaveText("1 transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.");
       await expect(page.getByTestId("unfinished-card")).not.toContainText("hasn't seen");
       await page.getByTestId("unfinished-checkAgain").click();
+      if (scenario === "recovery-restored-finished") await page.getByTestId("restore-to-self").click();
       await authorize(page);
       await expect(text).toHaveText("The network says this was already added. There's nothing left to finish.");
       expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
@@ -253,6 +262,7 @@ test.describe("Unfinished transfers", () => {
     await page.getByTestId("unfinished-details").click();
     await expect(page.getByTestId("unfinished-row")).toHaveCount(3);
     await page.getByTestId("unfinished-row-checkAgain").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     const row = page.locator('[data-testid="unfinished-row"][data-state="reportedUsed"]');
     await expect(row.getByTestId("unfinished-row-result")).toHaveText("The network says this was already added. There's nothing left to finish.");
@@ -263,17 +273,15 @@ test.describe("Unfinished transfers", () => {
     const errors = await open(page, "recovery-restored-unapplied");
     await expect(page.getByTestId("unfinished-text")).toHaveText("1 transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.");
     await page.getByTestId("unfinished-checkAgain").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
   });
 
-  for (const [scenario, outcome] of [
-    ["recovery-restored-unapplied", "1 resumed, 1 completed, 0 still pending."],
-    ["recovery-restored-finished", "1 resumed, 0 completed, 0 still pending, 1 already used."],
-  ]) {
-    test(`${scenario}: Tools ▸ Repair ▸ Finish transfers tries a restored checking lock`, async ({ page }) => {
+  for (const scenario of ["recovery-restored-unapplied", "recovery-restored-finished"]) {
+    test(`${scenario}: Repair leaves a restored Shielded lock for explicit recovery`, async ({ page }) => {
       await open(page, scenario);
       await page.getByTestId("unfinished-text").waitFor();
       await page.evaluate(() => {
@@ -283,8 +291,8 @@ test.describe("Unfinished transfers", () => {
       await expect(page.getByTestId("tools-tabs-repair")).toHaveAttribute("aria-selected", "true");
       await page.getByTestId("repair-finish-transfers").click();
       await authorize(page);
-      await expect(page.getByTestId("repair-outcome")).toHaveText(outcome);
-      expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
+      await expect(page.getByTestId("repair-outcome")).toBeVisible();
+      expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(1);
     });
   }
 
@@ -318,11 +326,13 @@ test.describe("Unfinished transfers", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-close").click();
     await page.getByTestId("unfinished-finishAll").click();
+    await page.getByTestId("restore-to-self").click();
+    const password = page.getByTestId("grant-sheet").locator("input[type=password]");
+    await password.fill("demo");
+    await password.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(1);
     await authorize(page);
-    const text = page.getByTestId("unfinished-text");
-    await expect(text).toContainText("2 resumed, 2 completed, 0 still pending.");
-    await expect(text).toContainText("Shielded: 1 completed.");
-    await expect(text).toContainText("Add from Dash wallet: 1 completed.");
+    await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.64944");
     expect(errors).toEqual([]);

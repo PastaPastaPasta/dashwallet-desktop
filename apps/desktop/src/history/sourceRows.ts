@@ -342,6 +342,11 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
  * closest in time first (issue 1718). */
 function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
   if (extra.length === 0) return extra;
+  const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
+  if (payments.size) extra = extra.filter((row) => {
+    const [source, kind, id] = row.txid.split(":");
+    return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
+  });
   const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
   if (locks.length === 0) return extra;
   const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];

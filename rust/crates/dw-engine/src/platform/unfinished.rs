@@ -103,6 +103,18 @@ pub struct UnfinishedLock {
     pub remaining_credits: Option<u64>,
 }
 
+fn recovery_plan(txid: &str, vout: u32) -> [u8; 32] {
+    use dashcore::hashes::sha256;
+    sha256::Hash::hash(format!("recover-shield:{txid}:{vout}").as_bytes()).to_byte_array()
+}
+
+impl UnfinishedLock {
+    pub fn shield_recovery_plan(&self) -> Option<[u8; 32]> {
+        (self.kind == LockKindId::Shielded && self.origin == LockOrigin::Restored)
+            .then(|| recovery_plan(&self.txid, self.vout))
+    }
+}
+
 /// How finishing one lock ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -233,7 +245,22 @@ impl DashPay {
                 on_pool_signing(&self.session, wallet, move |session, lib| async move {
                     let outpoint = outpoint()?;
                     let kind = ShieldLocks::new(&session, wallet, &lib);
-                    let lease = || authority(&session, wallet, &grant, kind.flow());
+                    let lease = || async {
+                        let own = kind.own_locks().ok_or(PlatformError::Unavailable)?;
+                        let rows = kind.locks().await;
+                        let row = rows
+                            .iter()
+                            .find(|row| row.info.outpoint == outpoint)
+                            .ok_or(PlatformError::Unavailable)?;
+                        if locks::origin(row, &own) == LockOrigin::Restored {
+                            let plan = recovery_plan(&outpoint.txid.to_string(), outpoint.vout);
+                            Ok(session
+                                .shield_payment_lease(wallet, &grant, 1, plan)
+                                .await?)
+                        } else {
+                            authority(&session, wallet, &grant, kind.flow()).await
+                        }
+                    };
                     Ok(locks::finish(&kind, outpoint, lease).await?)
                 })
                 .await
@@ -455,7 +482,12 @@ pub(crate) async fn finish_all(
 ) {
     match PwShielded::open(session, wallet).await {
         Ok(lib) => {
-            locks::finish_kind(&ShieldLocks::new(session, wallet, &lib), lease, report).await
+            locks::finish_kind(
+                &ShieldLocks::new(session, wallet, &lib).deposits_only(),
+                lease,
+                report,
+            )
+            .await
         }
         Err(e) => {
             tracing::warn!(error = %e, "Finish transfers could not open the shielded side");

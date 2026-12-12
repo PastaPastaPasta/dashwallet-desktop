@@ -1,8 +1,3 @@
-// Pay ▸ From Shielded: a send from the Shielded balance to the address in Pay to. A Shielded address
-// takes a Shielded send, with an optional memo; a Dash address takes an unshield to it, with no memo.
-// The form quotes the send as typed for its fee. Review opens the flow's confirm step
-// (ShieldedSheet.tsx), which quotes it again and runs it under the quote's grant, as Transfer's moves.
-
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
@@ -21,25 +16,24 @@ const MEMO_BYTES = 36;
 
 export const memoTooLong = (memo: string): boolean => new TextEncoder().encode(memo.trim()).length > MEMO_BYTES;
 
-/** Where Pay to sends: a Shielded address or a Dash (Core) one. */
-export type ShieldedPayTo = { address: string; route: "shielded" | "core" };
+export type ShieldedPayTo = { address: string; route: "shielded" };
 
-export type ShieldedPayRequest = Extract<ShieldedRequest, { kind: "send" | "out" }>;
+export type ShieldedPayRequest = Extract<ShieldedRequest, { kind: "send" }>;
 
-/** The request for `to`: a Shielded send for a Shielded address, an unshield for a Dash one. */
 export function shieldedPayRequest(to: ShieldedPayTo, credits: string, memo: string | null): ShieldedPayRequest {
-  return to.route === "shielded" ? { kind: "send", to: to.address, credits, memo } : { kind: "out", credits, to: to.address };
+  return { kind: "send", to: to.address, credits, memo };
 }
 
 /** A send from Shielded in Pay's address form: its quote while the fields are settled, what holds
  * Review back, Max, and Review. `active`: From is Shielded; `blocked`: why that row cannot pay. */
 export function useShieldedPay({
-  walletId, network, active, to, text, duffs, settled, memo, blocked, setAmount,
+  walletId, network, active, to, coreRecipient, text, duffs, settled, memo, blocked, setAmount,
 }: {
   walletId: string;
   network: NetworkInfo;
   active: boolean;
   to: ShieldedPayTo | null;
+  coreRecipient: string | null;
   /** The amount as typed: a change drops what Max left. */
   text: string;
   duffs: number | null | undefined;
@@ -67,17 +61,19 @@ export function useShieldedPay({
   const errorText = (e: unknown) => platformHoldText(e, false) ?? shieldedErrorText(e, fmt.credits, fmt.duffs, "send", shieldedWait(status), false, spendsOff);
   const problem = !active ? null : (why ?? (longMemo ? t("pay.shielded.memoTooLong") : request && quote.isError ? errorText(quote.error) : null));
 
-  const target = useRef(to);
-  target.current = to;
+  const target = useRef({ to, coreRecipient });
+  target.current = { to, coreRecipient };
   const [line] = useState(() =>
-    sendMaxLine((c) => {
-      const dest = target.current!;
-      return dest.route === "shielded" ? b.shieldedSendQuote(walletId, dest.address, c) : b.unshieldQuote(walletId, c, dest.address);
+    sendMaxLine(async (credits) => {
+      const dest = target.current;
+      if (dest.to) return b.shieldedSendQuote(walletId, dest.to.address, credits);
+      const route = await b.sendRouteQuote(walletId, "shielded", dest.coreRecipient!, creditsToDuffs(credits));
+      return { credits, totalCredits: route.step1Credits, feeCredits: String(BigInt(route.step1Credits) - BigInt(credits)), grant: route.grant, expectedDuffs: route.amountDuffs };
     }),
   );
   useModel(line);
   useEffect(() => () => line.dispose(), [line]);
-  useEffect(() => line.set(null), [line, to?.address, text]);
+  useEffect(() => line.set(null), [line, to?.address, coreRecipient, text]);
   const available = shieldedDuffs(status);
   const hold = shieldedHold(status);
 
@@ -87,8 +83,7 @@ export function useShieldedPay({
     problem,
     incomplete: active && credits === null && why === null,
     ready: active && q !== null && !quote.isFetching && problem === null,
-    // What leaves Shielded on top of the amount, so the amount and fee add up to the total. An unshield's
-    // Core payout fee comes out of the amount: Review says what the recipient gets, about.
+    // What leaves Shielded on top of the amount, so the amount and fee add up to the total.
     fee: q ? creditsToDuffs(q.feeCredits) : null,
     total: q ? creditsToDuffs(q.totalCredits) : null,
     held: hold ? C.held(fmt.duffs(hold.duffs), hold.count) : null,
@@ -97,7 +92,7 @@ export function useShieldedPay({
       run: () => {
         if (available) void sendMax(line, available).then((d) => d !== null && setAmount(fmt.shown.full(d)));
       },
-      disabled: why !== null || to === null || !available || line.maxing || flow.running,
+      disabled: why !== null || (!to && !coreRecipient) || !available || line.maxing || flow.running,
       busy: line.maxing,
       why,
     },

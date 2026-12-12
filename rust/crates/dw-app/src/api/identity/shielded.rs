@@ -299,6 +299,9 @@ impl From<engine::CoreMax> for CoreMax {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ShieldQuote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub payment_plan: Option<String>,
     pub duffs: u64,
     pub fee_duffs: u64,
     pub total_duffs: u64,
@@ -317,6 +320,7 @@ pub struct ShieldQuote {
 impl From<engine::ShieldQuote> for ShieldQuote {
     fn from(q: engine::ShieldQuote) -> Self {
         let engine::ShieldQuote {
+            payment_plan,
             duffs,
             fee_duffs,
             total_duffs,
@@ -326,6 +330,7 @@ impl From<engine::ShieldQuote> for ShieldQuote {
             max,
         } = q;
         ShieldQuote {
+            payment_plan: payment_plan.map(hex::encode),
             duffs,
             fee_duffs,
             total_duffs,
@@ -584,7 +589,16 @@ impl From<engine::StuckShieldFunding> for StuckShieldFunding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingShield {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub payment_plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recipient_unavailable: Option<bool>,
     pub txid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recipient: Option<String>,
     pub duffs: u64,
     pub proved: bool,
     /// Broadcast evidence for this asset lock.
@@ -602,14 +616,20 @@ pub struct PendingShield {
 impl From<engine::PendingShield> for PendingShield {
     fn from(p: engine::PendingShield) -> Self {
         let engine::PendingShield {
+            payment_plan,
+            recipient_unavailable,
             txid,
+            recipient,
             duffs,
             proved,
             pending_dispatch,
             consumption_unknown,
         } = p;
         PendingShield {
+            payment_plan: payment_plan.map(hex::encode),
+            recipient_unavailable: recipient_unavailable.then_some(true),
             txid,
+            recipient,
             duffs,
             proved,
             pending_dispatch: Some(pending_dispatch.into()),
