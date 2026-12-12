@@ -16,7 +16,7 @@ import {
   heroSyncLine,
   homeBalance,
   newHeroWatch,
-  platformMoving,
+  platformBusy,
   POOL_ROWS,
   shieldedDetails,
   watchHero,
@@ -175,12 +175,13 @@ describe("Home's breakdown rows", () => {
     expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
   });
 
-  it("counts a Platform move as pending in or out", () => {
-    expect(platformMoving(undefined, null)).toBe(false);
-    expect(platformMoving([], null)).toBe(false);
-    expect(platformMoving([], "failed")).toBe(false);
-    expect(platformMoving([], "pending")).toBe(true);
-    expect(platformMoving([{ state: "pending", kind: "incoming" } as never], null)).toBe(true);
+  it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {
+    expect(platformBusy(undefined, null)).toBe(false);
+    expect(platformBusy([], null)).toBe(false);
+    expect(platformBusy([], "failed")).toBe(true);
+    expect(platformBusy([], "checking")).toBe(false);
+    expect(platformBusy([], "pending")).toBe(true);
+    expect(platformBusy([{ state: "pending", kind: "incoming" } as never], null)).toBe(true);
   });
 });
 

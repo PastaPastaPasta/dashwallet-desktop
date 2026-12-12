@@ -26,7 +26,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformMoving, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -165,7 +165,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
-  const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformMoving(platformHold.activity.data, platformHold.block) }, discreet) : [];
+  const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) }, discreet) : [];
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);

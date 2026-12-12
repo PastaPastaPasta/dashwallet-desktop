@@ -23,6 +23,13 @@ for (const theme of THEMES) {
     expect(await platformMoveWhy(page)).toBe("0.00400500 tDASH on your Platform addresses cannot be moved to your Dash wallet right now.");
   });
 
+  test(`an empty Platform keeps its row while its activity cannot be read (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("platform-empty", theme, "&fail=platform_activity:none"));
+    const platform = page.getByTestId("breakdown-platform");
+    await expect(platform.locator(".amount-number")).toHaveText("0.00", { timeout: 15_000 });
+    await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
+  });
+
   test(`Unfinished transfers keeps both Finish paths, with no pool card (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("paddr-fund-proof-waiting", theme));
     const card = page.getByTestId("unfinished-card");

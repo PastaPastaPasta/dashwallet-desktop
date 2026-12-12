@@ -210,9 +210,9 @@ export function shieldedDetails(hold: ShieldedHold | null, fmt: (duffs: number) 
   return parts.join(t("home.core.separator"));
 }
 
-/** A Platform move in or out is still pending. */
-export function platformMoving(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): boolean {
-  return block === "pending" || hasPendingMove(activity) || !!activity?.some(isPendingPlatformCredit);
+/** A Platform move in or out is still pending, or the activity read failed so one cannot be ruled out. */
+export function platformBusy(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): boolean {
+  return block === "failed" || block === "pending" || hasPendingMove(activity) || !!activity?.some(isPendingPlatformCredit);
 }
 
 export function platformSubtitle(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): string {
