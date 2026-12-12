@@ -36,10 +36,11 @@ async function seedMixing(page: Page) {
       coin(2, 40_000_000, { coinjoinDenominated: false, coinjoinRounds: null }),
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 40, denominatedPercent: 100, partiallyMixedPercent: 60, mixedPercent: 10, averageRounds: 1.5 },
       sessions: [],
       queueSize: 0,
@@ -60,10 +61,11 @@ async function seedEmptiedByPayment(page: Page) {
     const b = wallet.summary.balances!;
     const confirmed = 21_574_478_465 + 100_001_000;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed, total: b.total - b.confirmed + confirmed } };
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 20, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 0, averageRounds: 1 },
       sessions: [],
       queueSize: 0,
@@ -547,10 +549,11 @@ test.describe("Pay", () => {
         coin(2, 100_001_000, { coinjoinDenominated: true, coinjoinRounds: 1 }),
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
+      w.coinjoin.settings.targetAmountDash = 0.01;
       w.coinjoin.mixers[wallet.summary.walletId] = {
-        state: "idle",
+        state: "mixing",
         stopReason: null,
-        status: { kind: "idle" },
+        status: { kind: "mixingInProgress" },
         progress: { overallPercent: 40, denominatedPercent: 100, partiallyMixedPercent: 60, mixedPercent: 10, averageRounds: 1.5 },
         sessions: [],
         queueSize: 0,
@@ -605,7 +608,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-problem")).toHaveText(plain);
   });
 
-  test("an unfinished restored BIP44 denomination points to Selected coins instead of waiting for mixing", async ({ page }) => {
+  test("an unfinished restored BIP44 denomination is the send account's: a normal payment spends it, even while mixing", async ({ page }) => {
     await open(page);
     await world(page, (w) => {
       const wallet = w.wallets[0];
@@ -614,10 +617,11 @@ test.describe("Pay", () => {
       wallet.coins = [single];
       wallet.summary.balances = { confirmed: 10_000_100, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 10_000_100, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
       w.coinjoin.restoredOutpoints = [`${single.outpoint.txid}:${single.outpoint.vout}`];
+      w.coinjoin.settings.targetAmountDash = 0.01;
       w.coinjoin.mixers[wallet.summary.walletId] = {
-        state: "idle",
+        state: "mixing",
         stopReason: null,
-        status: { kind: "idle" },
+        status: { kind: "mixingInProgress" },
         progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 2 },
         sessions: [],
         queueSize: 0,
@@ -632,17 +636,9 @@ test.describe("Pay", () => {
       fixture.emit({ kind: "coinJoin", network, walletId });
     });
     await fillPayment(page, PAYEE, "0.05");
-    const reason =
-      "The amount exceeds the 0.00000000 tDASH a normal payment can spend. Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.";
-    await expect(page.locator(".field-error")).toHaveText(reason);
-    await expect(page.getByTestId("pay-problem")).toHaveText(reason);
-    expect(await seriousAxeViolations(page)).toEqual([]);
-
-    await openPaySection(page, "pay-more-options");
-    await page.getByTestId("coin-choice-selected").check();
-    await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
-    await expect(page.getByText("Available (selected coins): 0.10000100 tDASH")).toBeVisible();
+    await expect(page.locator(".field-error")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(await seriousAxeViolations(page)).toEqual([]);
   });
 
   test("an empty custom change address holds the payment", async ({ page }) => {

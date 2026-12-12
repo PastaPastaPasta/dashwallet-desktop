@@ -16,7 +16,7 @@ import { FiatLine, useFiat } from "../fiat/rates";
 import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
-import { useDisplay } from "../format/display";
+import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
@@ -130,7 +130,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
 function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
 }
 
 /** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
@@ -478,7 +478,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(shown.full(duffs)), shown.full)}
+          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), (duffs) => fieldAmount(shown, duffs))}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
@@ -580,7 +580,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? shown.full(creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? shown.full(movable) : ""} />
+          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? fieldAmount(shown, creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? fieldAmount(shown, movable) : ""} />
         </label>
         <DashButton variant="tintedBlue" size="medium" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
           {T.max}

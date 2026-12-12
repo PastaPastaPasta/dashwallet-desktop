@@ -58,6 +58,8 @@ export const components = {
     unnamed: "Camera {n}",
     starting: "Starting the camera…",
     tryAgain: "Try Again",
+    /** A phone whose shell opens the app's page in the OS settings, where the camera is turned back on. */
+    openSettings: "Open Settings",
     denied: "DashPay Desktop is not allowed to use the camera.",
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",

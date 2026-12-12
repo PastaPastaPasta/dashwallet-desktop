@@ -23,14 +23,15 @@ const ID = "a".repeat(64);
 const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, hasMnemonic: true, legacyIssued: false };
 const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
-type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread" };
+type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number };
 
-function render({ row = ROW, balances, shielded = null, platform = null }: Render): string {
+function render({ row = ROW, balances, shielded = null, platform = null, incoming }: Render): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (balances) client.setQueryData(keys.balance(ID), balances);
   if (shielded !== "unread") client.setQueryData(keys.shieldedStatus(ID), shielded);
   if (platform !== "unread")
     client.setQueryData(keys.platformAddresses(ID), platform === null ? null : ({ credits: String(platform * 1000), movableCredits: String(platform * 1000), duffs: platform } as PlatformAddressBalance));
+  if (incoming !== undefined) client.setQueryData([...keys.balance(ID), "incoming"], [{ id: "pm-1", from: "platform", to: "core", credits: String(incoming * 1000), duffs: incoming, since: 1 }]);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
   const sheet = createElement(RemoveSheet, { row, displayName: row.name, network: TESTNET, onClose: () => {} });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, sheet)));
@@ -54,6 +55,8 @@ describe("Remove wallet on a funded wallet", () => {
   it("counts what Home counts: pending Core and Platform too", () => {
     expect(funded(render({ balances: { ...EMPTY, unconfirmed: 50_000_000, total: 50_000_000 }, platform: 25_000_000 }))).toMatch(/^Wallet 1 holds 0\.75 tDASH\./);
     expect(funded(render({ balances: EMPTY, platform: 10_000_000 }))).toMatch(/^Wallet 1 holds 0\.10 tDASH\./);
+    // All of it on its way from Platform to the Dash wallet: still the wallet's.
+    expect(funded(render({ balances: EMPTY, incoming: 40_000_000 }))).toMatch(/^Wallet 1 holds 0\.40 tDASH\./);
   });
 
   it("follows the question's recovery material", () => {

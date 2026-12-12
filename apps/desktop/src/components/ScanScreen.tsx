@@ -20,6 +20,7 @@ import { CameraMessage } from "./CameraScanSheet";
 import { showShellToast } from "./toast";
 import { CameraScanModel, cameraSupported, grabFrame } from "./cameraScan";
 import { ownSurfaceUntilReturn } from "../app/appPresence";
+import { PasteButton } from "./PasteButton";
 
 export type ScanHandler = (texts: string[]) => Promise<string | null> | string | null;
 
@@ -93,6 +94,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const fromSettings = useRef(false);
   const supported = cameraSupported();
 
   // One code at a time: the camera, Paste and an image can each read one at once.
@@ -135,7 +137,11 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
     void model.start();
     const hidden = () => {
       if (document.visibilityState === "hidden") model.pause();
-      else model.resume();
+      // Back from the OS settings the camera was refused in: it may be allowed now.
+      else if (fromSettings.current && model.state.kind === "denied") {
+        fromSettings.current = false;
+        void model.start();
+      } else model.resume();
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {
@@ -155,10 +161,9 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
 
   const state = supported ? camera.state : { kind: "unsupported" as const };
   const live = state.kind === "live";
-  const paste = async () => {
+  const paste = (text: string | null) => {
     setProblem(null);
-    const text = await device.pasteText();
-    if (text === null) return setProblem(t("components.scanner.nothingToPaste"));
+    if (!text) return setProblem(t("components.scanner.nothingToPaste"));
     take.current([text]);
   };
   const image = async (picked: File | undefined) => {
@@ -221,7 +226,15 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
       </header>
       <div className="scan-middle">
         {!live && <CameraMessage state={state} testId={testId} />}
-        {(state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
+        {/* A refused camera is turned back on in the OS settings: one button there, where the shell can open them. */}
+        {state.kind === "denied" && device.info.capabilities.appSettings ? (
+          <button type="button" className="scan-action scan-retry" data-testid={`${testId}-settings`} onClick={() => {
+            fromSettings.current = true;
+            void device.openAppSettings();
+          }}>
+            {t("components.camera.openSettings")}
+          </button>
+        ) : (state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
           <button type="button" className="scan-action scan-retry" data-testid={`${testId}-retry`} onClick={() => void model.start()}>
             {t("components.camera.tryAgain")}
           </button>
@@ -232,14 +245,14 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
           {problem ?? (busy ? t("pay.scan.reading") : "")}
         </p>
         <div className="scan-actions">
-          {device.info.capabilities.pasteText && (
-            <button type="button" className="scan-action" data-testid={`${testId}-paste`} disabled={busy} onClick={() => void paste()}>
+          {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+            <PasteButton className="scan-action" data-testid={`${testId}-paste`} disabled={busy} mode="iconAndLabel" onText={paste}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="6" y="4.5" width="12" height="16" rx="2" />
                 <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
               </svg>
               {t("components.scanner.paste")}
-            </button>
+            </PasteButton>
           )}
           <button type="button" className="scan-action" data-testid={`${testId}-image`} disabled={busy} onClick={() => file.current?.click()}>
             <svg viewBox="0 0 24 24" aria-hidden="true">

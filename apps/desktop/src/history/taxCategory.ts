@@ -18,7 +18,10 @@ export type TaxClass = TaxCategoryName | "internal";
 export const TAX_CATEGORIES: readonly TaxCategoryName[] = ["income", "expense", "transferIn", "transferOut"];
 
 /** The category a transaction gets when the user has not chosen one. */
-export function defaultTaxClass(row: Pick<TxRow, "txType" | "amount">): TaxClass {
+export function defaultTaxClass(row: Pick<TxRow, "txType" | "amount" | "ownMove">): TaxClass {
+  // A move between the wallet's own balances, or into its own identity, as the engine says: neither income
+  // nor spending.
+  if (row.ownMove === true) return "internal";
   switch (row.txType) {
     case "generated":
     case "recvWithAddress":

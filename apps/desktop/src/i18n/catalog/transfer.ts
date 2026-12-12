@@ -165,7 +165,7 @@ export const transfer = {
   noCoreAvailable: "No Dash is available to move yet.",
   mixedCore: "Your CoinJoin funds are kept apart from this transfer.",
   /** Under the Mixed source, which shows Home's Mixed figure: what its move takes. */
-  mixedMoves: "The move takes {amount} from CoinJoin, coins still mixing included.",
+  mixedMoves: "Takes all {amount} in CoinJoin, coins still mixing included. The fee comes out of it.",
   heldCore: "Your Dash is locked or held for another payment.",
   confirmingCore: "Your Dash is still confirming. You can move it in a moment.",
   loading: "Reading your balances…",

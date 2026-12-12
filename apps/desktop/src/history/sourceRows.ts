@@ -55,6 +55,8 @@ export const SourceRowText = {
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
+  /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
+  shieldedChange: "Shielded change",
   /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
   unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
@@ -237,8 +239,15 @@ export function sourceRowTitle(row: TxRow): string {
       return SourceRowText.shieldedReceived;
     case "sent":
       return row.txType === "sendToSelf" ? TxTitle.sentToYourself : SourceRowText.shieldedSent;
+    case "identityTopUp":
+      return SourceRowText.toIdentity;
+    case "spend":
+      // A spend to the wallet's own Shielded balance comes only from a scan's rebuilt residual: a move's change.
+      if (row.category === "platform") return SourceRowText.shieldedChange;
+      return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
     default:
-      return SourceRowText.shieldedPaid;
+      // A spend a scan found reads by its direction: what came in is received, never "paid".
+      return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
   }
 }
 
@@ -409,9 +418,11 @@ const decorateSource = (row: ActivityRow): RowDecor => {
 
 /** Core `rows` with what a rescanned Shielded history says of them (issue 283): the asset lock
  * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
- * device that made them, whose records a restore or a restart does not carry. */
-export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined): TxRow[] {
-  const shields = new Set<string>();
+ * device that made them, whose records a restore or a restart does not carry. `pendingShields`:
+ * the locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read
+ * as the shield from the moment they exist, before the engine marks them settled. */
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string }[] = []): TxRow[] {
+  const shields = new Set<string>(pendingShields.map((p) => p.txid));
   const unlocks = new Set<string>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;

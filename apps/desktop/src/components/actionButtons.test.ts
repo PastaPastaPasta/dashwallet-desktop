@@ -42,6 +42,7 @@ const ALLOWED_PLAIN_RED = new Set([
   "screens/settings/Security.tsx\0settings-wipe",
   "screens/settings/Backups.tsx\0settings-backup-keep-confirm",
   "screens/settings/General.tsx\0settings-reset",
+  "screens/pay/Pay.tsx\0pay-clear-all",
   "screens/masternodes/SharedMaintenance.tsx\0sh-dissolve-now",
   "screens/masternodes/SharedMaintenance.tsx\0sh-standby-send-confirm",
   "screens/masternodes/SharedSetup.tsx\0`sh-setup-remove-${i}`",

@@ -133,7 +133,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const credits = (c: string) => amount(creditsToDuffs(c));
   // "About" a figure: a phone's short one, not eight decimals.
   const phone = usePhoneAmount();
@@ -165,7 +165,6 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
         <TransferOutcome
           kind={network.kind} prefix="platform-move"
           success={step === "done"}
-          detailsOpen={step === "running"}
           title={step === "done" && outcome?.expectedDuffs != null
             ? tr("transfer.outcome.onItsWay")
             : C.running.title}

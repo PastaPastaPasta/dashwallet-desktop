@@ -206,7 +206,7 @@ test.describe("Scan to pay reads the code", () => {
     await page.getByTestId("lock-field").press("Enter");
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
     // Nothing was prepared or sent: Pay's own review and confirmation come next.
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_prepare" || c === "draft_broadcast").length)).toBe(0);
     expect(errors).toEqual([]);
@@ -224,7 +224,7 @@ test.describe("Scan to pay reads the code", () => {
     await tapPin(page, "lock-pin");
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
   });
 
   test("on a PIN wallet a scan's answer replaces a plain Wrong PIN, and a wrong PIN after it says so again", async ({ page }) => {

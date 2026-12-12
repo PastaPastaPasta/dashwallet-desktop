@@ -55,7 +55,7 @@ const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatf
 /** The fixture's Platform receive address, where Shielded → Platform pays. */
 export const PLATFORM_RECEIVE = "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 
-async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
+export async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
   await confirm(page, route, AMOUNT[route]);
   await page.getByTestId(GO[route]).click();
   await authorize(page);
@@ -312,6 +312,8 @@ export async function moveProgressAt(page: Page, route: keyof typeof MOVE_COMMAN
   await hold(page, MOVE_COMMAND[route], stage);
   await run(page, route);
   await expect(page.getByTestId("shielded-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
+  // The steps are behind Details while it runs.
+  await page.getByTestId("shielded-details-toggle").click();
 }
 
 function arrivingStates(route: "coreToShielded" | "coreToPlatform"): TransferState[] {
@@ -756,7 +758,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       // Max is the whole balance, fixed on; the amount is the quote's.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40");
       await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true");
     },
   },
@@ -856,7 +858,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await openTransfer(page, "platformToShielded");
       await page.getByTestId("transfer-max").click();
       // The movable balance less the reserve input 0 keeps for the fee.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39996000");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39996");
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
       expect(await callsOf(page, "platform_shield_quote")).toBe(1);
     },
@@ -922,8 +924,10 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("shortcut-transfer").click();
       const dialog = page.getByTestId("transfer-sheet");
       await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
-      await expect(dialog.getByRole("button")).toHaveCount(1);
+      // Running: Close, and the steps behind Details; nothing that starts it again.
+      await expect(dialog.getByRole("button")).toHaveCount(2);
       await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+      await expect(dialog.getByTestId("shielded-details-toggle")).toBeVisible();
       expect(await callsOf(page, "shield_from_core")).toBe(1);
       await release(page);
       await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");

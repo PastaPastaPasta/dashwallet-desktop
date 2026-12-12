@@ -8,7 +8,7 @@ import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
-import { classifyAddress, isAssetLockSpendable } from "./send";
+import { classifyAddress, isAssetLockSpendable, moveCoreBalance } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
@@ -19,6 +19,7 @@ import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 import { restoreFailure, STORE_SCREENS, storeRefusedError, storeRestoreError } from "./errors";
 import { FIXTURE_DATA_DIR } from "./settings";
+import { arriveLater, incomingOf } from "./incoming";
 
 /** What a move costs the fixture's wallet, in credits. */
 const MOVE_FEE_CREDITS = 2_000_000n;
@@ -525,7 +526,7 @@ function platformShield(ctx: Ctx, walletId: string, amount: WithdrawAmount, gran
     // Each input gives its claim: its share, and on input 0 the fee Platform meters (here the pool fee).
     const shares = new Map(q.inputs.map((x) => [x.address, BigInt(x.credits)]));
     p.addresses = p.addresses.map((a) => (shares.has(a.address) ? { ...a, credits: String(BigInt(a.credits) - shares.get(a.address)!) } : a)).filter((a) => BigInt(a.credits) > 0n);
-    if (s) s.balance = String(BigInt(s.balance) + credits);
+    if (s && !arriveLater(world, walletId, id, "platform", "shielded", credits)) s.balance = String(BigInt(s.balance) + credits);
   }
   p.activity = [
     { id, kind: "toShielded", state, credits: String(state === "done" ? credits + fee : credits), address: null, to: s?.address ?? null, expectedDuffs: null, feeCredits: state === "done" ? String(fee) : null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
@@ -915,11 +916,11 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     wallet(world, walletId);
     return platformOf(world, "platform_activity").activity;
   },
-  // The fixture models no money between two balances: nothing is on its way.
+  // What a test held back of a move between two balances (fixture/incoming.ts); else nothing is on its way.
   incoming_transfers: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
     platformOf(world, "incoming_transfers");
-    return [];
+    return incomingOf(world, walletId);
   },
   platform_addresses_sync: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
@@ -1034,6 +1035,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     const credits = BigInt(q.credits);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: pending ? "pending" : "done", credits: q.credits, address: q.to, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
     if (p.nextFund !== "proofWaiting") ctx.moveStage?.("platformSubmission");
+    // A broadcast lock has spent its Dash coins, proved or not, as the engine debits them.
+    moveCoreBalance(ctx, walletId, -q.totalDuffs);
     switch (p.nextFund) {
       case "done":
         ctx.moveStage?.("creditPlatform");
@@ -1172,6 +1175,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (state === "done") {
       p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
       if (feeSource) p.addresses.push({ ...feeSource, credits: String(unspent) });
+      // It arrives in the Dash wallet, pending until it confirms.
+      if (expectedDuffs !== null && !arriveLater(ctx.world, walletId, id, "platform", "core", BigInt(expectedDuffs) * CREDITS_PER_DUFF)) moveCoreBalance(ctx, walletId, expectedDuffs, "unconfirmed");
     }
     if (lost) landHeldTopUp(ctx, lost);
     // A lost exit of a send: the send went through, its recipient paid. Of a cancel: the cancel went

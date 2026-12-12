@@ -9,8 +9,9 @@ import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import type { PlatformWorld } from "./pending";
-import type { FixtureWallet } from "./scenarios";
-import { isAssetLockSpendable } from "./send";
+import type { FixtureWallet, World } from "./scenarios";
+import { isAssetLockSpendable, moveCoreBalance } from "./send";
+import { arriveLater } from "./incoming";
 import { FIXTURE_NOW } from "./wallet";
 
 const CREDITS_PER_DUFF = 1000n;
@@ -451,11 +452,14 @@ function toPlatformQuote(ctx: Ctx, walletId: string, credits: string, to: string
   return { quote: spendQuote(ctx, walletId, credits, false, call, UNSHIELD_ADDRESS_FEE_CREDITS), platform: p, address };
 }
 
-function creditPlatform(p: PlatformWorld, address: string, credits: bigint) {
-  const held = p.addresses.find((a) => a.address === address);
-  if (held) held.credits = String(BigInt(held.credits) + credits);
-  else p.addresses = [...p.addresses, { address, credits: String(credits) }];
-  p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+function creditPlatform(world: World, walletId: string, p: PlatformWorld, address: string, credits: bigint) {
+  const id = `unshield-${p.activity.length + 1}`;
+  if (!arriveLater(world, walletId, id, "shielded", "platform", credits, address)) {
+    const held = p.addresses.find((a) => a.address === address);
+    if (held) held.credits = String(BigInt(held.credits) + credits);
+    else p.addresses = [...p.addresses, { address, credits: String(credits) }];
+  }
+  p.activity = [{ id, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
 }
 
 /** Where this build cannot spend from Shielded, a spend is refused before anything is proved or sent. */
@@ -536,6 +540,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     ctx.moveStage?.("coreAssetLock");
     if (s.next === "refused") raise("platform.unavailable", "the fixture refuses the shield");
     const outcome = shieldEnd(s, `lock${(s.activity.length + 1).toString(16).padStart(8, "0")}`, duffs);
+    // A broadcast lock has spent its Dash coins, proved or not, as the engine debits them.
+    moveCoreBalance(ctx, walletId, -q.totalDuffs);
     if (outcome.state.kind !== "proofWaiting") ctx.moveStage?.("shieldedProof");
     if (outcome.state.kind === "applied" || outcome.state.kind === "consumptionUnknown") ctx.moveStage?.("platformSubmission");
     if (outcome.state.kind !== "applied") return outcome;
@@ -621,6 +627,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "withdrawal", direction: payTo === null ? "selfTransfer" : "out", credits, feeCredits: q.feeCredits, counterparty: to, memo: null }, reason);
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
+    // A move to the wallet's own Dash address arrives there, pending until it confirms.
+    if (end.state === "done" && payTo === null && !arriveLater(ctx.world, walletId, s.activity[0].id, "shielded", "core", BigInt(credits))) moveCoreBalance(ctx, walletId, Number(BigInt(credits) / CREDITS_PER_DUFF), "unconfirmed");
     return { credits, balance: ledgerBalance(s), to, ...end };
   },
   unshield_to_platform_quote: ({ walletId, credits, to }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {
@@ -639,7 +647,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if (s.poolTooSmall && !s.poolTooSmallHeld) raise(SHIELDED_CODES.poolTooSmall, "pool below the spend floor", { kind: "poolNotes", notes: 120, required: 250 });
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "unshield", direction: "out", credits, feeCredits: q.feeCredits, counterparty: address, memo: null }, reason);
-    if (end.state === "done") creditPlatform(p, address, BigInt(credits));
+    if (end.state === "done") creditPlatform(ctx.world, walletId, p, address, BigInt(credits));
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
     return { credits, balance: ledgerBalance(s), to: address, ...end };
   },
