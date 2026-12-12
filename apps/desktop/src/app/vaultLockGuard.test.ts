@@ -127,6 +127,7 @@ function setup(
     followGate?: boolean;
     gcTime?: number;
     page?: ReturnType<typeof fakePage>;
+    shellKeepsClock?: boolean;
   } = {},
 ) {
   const client = new QueryClient(options.gcTime !== undefined ? { defaultOptions: { queries: { gcTime: options.gcTime } } } : undefined);
@@ -158,7 +159,7 @@ function setup(
   };
   const clock = fakeClock(options.clockStart ?? 0);
   const target = fakeTarget();
-  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, page: options.page ?? null });
+  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, page: options.page ?? null, shellKeepsClock: options.shellKeepsClock });
   const dispose = guard.dispose;
   guard.dispose = () => {
     dispose();
@@ -643,6 +644,28 @@ describe("a phone counts the time away from the app", () => {
     emitShell({ kind: "presence", state: "front", awayMs: 300_000 });
     page.set("hidden");
     clock.advance(5 * 60_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("in a phone app the shell's clock is the only one: a page timer frozen away never locks on wake", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 60, page, shellKeepsClock: true });
+    // An in-app browser over the app hides the page before any presence arrives; its timers
+    // freeze, then the page wakes far past the setting.
+    page.set("hidden");
+    clock.jumpWithoutFiring(10 * 60_000);
+    page.set("visible");
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    expect(guard.armed).toBe(false);
+    // Nor does a wall clock set back or forward decide anything here.
+    page.set("hidden");
+    clock.advance(24 * 3600_000);
     page.set("visible");
     await flushMicrotasks();
     expect(backend.autoLock).not.toHaveBeenCalled();

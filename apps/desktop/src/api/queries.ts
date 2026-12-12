@@ -42,6 +42,8 @@ export const keys = {
    * once dismissed. */
   upgradeNotice: ["upgradeNotice"] as const,
   lockStatus: ["lockStatus"] as const,
+  /** Each wallet's recovery-phrase backup, as dw-app records it (app/phraseBackup.ts). */
+  phraseBackups: ["phraseBackups"] as const,
   lastLockReport: ["lastLockReport"] as const,
   /** Reads `leases`, `dispatchStatus` and `lockStatus` (lockReport.ts). */
   lockReconcile: ["lockReconcile"] as const,

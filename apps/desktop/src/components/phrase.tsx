@@ -158,6 +158,8 @@ export function PhraseInput({
   }, [text, marked]);
   // The whole phrase at once, from the clipboard: one word per space, as the engine reads it.
   const field = useRef<HTMLTextAreaElement>(null);
+  // A phrase pasted in leaves the clipboard: writing over it asks for no permission anywhere.
+  const clearClipboard = () => void navigator.clipboard?.writeText("").catch(() => undefined);
   const paste = (clip: string | null) => {
     // A web view that refuses the read: the field takes focus, so the OS's own Paste works.
     if (clip === null) return field.current?.focus();
@@ -166,6 +168,7 @@ export function PhraseInput({
     if (words.length === 0) return device.haptic("warning");
     setBlurred(true);
     onChange(words.join(" ").toLowerCase());
+    clearClipboard();
   };
   return (
     <div className="phrase-input">
@@ -202,6 +205,7 @@ export function PhraseInput({
             onChange(e.target.value);
           }}
           onBlur={() => setBlurred(true)}
+          onPaste={() => window.setTimeout(clearClipboard)}
           onScroll={(e) => {
             if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop;
           }}

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openActivity, openPhone, settle } from "./phone";
+import { backUpNow, fromMore, openActivity, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
@@ -105,9 +105,32 @@ test.describe("lock screen", () => {
     await lock(page);
     await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
     await enterPin(page, "lock-pin", "000000");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
+    const line = /^Try again in \d+ h \d+ min · 3 attempts left, then only your recovery phrase opens this wallet$/;
+    await expect(page.getByTestId("lock-error")).toHaveText(line);
     await expect(page.getByTestId("lock-error")).toBeVisible();
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+ h \d+ min · 3 attempts left$/);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(line);
+  });
+
+  test("with few attempts left the lock screen says what the last one does before any attempt", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=9");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+    await expect(page.getByTestId("lock-error")).toHaveText("1 attempt left, then only your recovery phrase opens this wallet");
+    await expect(page.getByTestId("lock-error")).toBeVisible();
+  });
+
+  test("a wallet never backed up keeps its PIN: no count of attempts, the tenth wrong one waits", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=9&backup=pending");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+    await expect(page.getByTestId("lock-error")).toHaveText("");
+    await enterPin(page, "lock-pin", "000000");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in /);
+    await expect(page.getByTestId("lock-error")).not.toContainText("attempt");
+    expect(await world<boolean>(page, "phone.pinDestroyed")).toBe(false);
+    await expect(page.getByTestId("lock-forgot")).toBeVisible();
   });
 
   test("after an unlock the user is where they were: the same tab, the same open sheet", async ({ page }) => {
@@ -161,9 +184,11 @@ test.describe("lock screen", () => {
   });
 
   test("a wait of hours reads in hours and minutes, not as a clock", async ({ page }) => {
+    // Seven wrong: three left, so the line also says what the last one does.
+    const line = /^Try again in 21 h \d+ min · 3 attempts left, then only your recovery phrase opens this wallet$/;
     await lockToPad(page, "&pinFailed=7");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in 21 h \d+ min$/);
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in 21 h \d+ min$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(line);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(line);
   });
 
   test("the third wrong PIN starts a wait", async ({ page }) => {
@@ -186,6 +211,19 @@ test.describe("lock screen", () => {
     await lockToPad(page, "&pinFailed=10").catch(() => undefined);
     await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
     await expect(page.getByTestId("lock-quick")).toHaveCount(0);
+    await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
+  });
+
+  test("a PIN the phone invalidated says so, never Wrong PIN; with no biometric only the recovery phrase is offered", async ({ page }) => {
+    await lockToPad(page, "&pinInvalidated=1");
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
+    await expect(dots(page, "lock-pin")).not.toHaveClass(/is-shaking/);
+    expect(await world<number>(page, "phone.pinFailed")).toBe(0);
+    expect(await lockState(page)).toBe("locked");
+
+    await lockToPad(page, "&unlock=pin-nobio&pinInvalidated=1").catch(() => undefined);
+    await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
     await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
   });
 
@@ -354,7 +392,67 @@ test.describe("onboarding", () => {
     await expect(page.getByTestId("settings-backup-phrase")).toHaveCount(0);
   });
 
-  test("closing the backup before its check leaves the row; a dismissed row stays in Security", async ({ page }) => {
+  test("a funded wallet never backed up: its row is only put off, and returns a day later", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&backup=pending");
+    const row = page.getByTestId("home-phrase-backup");
+    await expect(row).toBeVisible();
+    await page.getByTestId("home-phrase-backup-dismiss").tap();
+    await expect(row).toHaveCount(0);
+    const backHome = async () => {
+      await openActivity(page);
+      await tab(page, "home");
+      await page.getByTestId("hero").waitFor();
+    };
+    await backHome();
+    await expect(row).toHaveCount(0);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.now = new Date(f.now.getTime() + 86_400_000);
+    });
+    await backHome();
+    await expect(row).toBeVisible();
+    await expect(row).toHaveCount(1);
+  });
+
+  test("an empty wallet's row, dismissed, stays away", async ({ page }) => {
+    await openPhone(page, "empty-activity", "light", "&backup=pending");
+    const row = page.getByTestId("home-phrase-backup");
+    await expect(row).toBeVisible();
+    await page.getByTestId("home-phrase-backup-dismiss").tap();
+    await expect(row).toHaveCount(0);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.now = new Date(f.now.getTime() + 30 * 86_400_000);
+    });
+    // Its Activity is empty: there is no list to wait for.
+    await tab(page, "activity");
+    await expect(page.getByTestId("hero")).toHaveCount(0);
+    await tab(page, "home");
+    await page.getByTestId("hero").waitFor();
+    await expect(row).toHaveCount(0);
+  });
+
+  test("a backed-up wallet has no row; nor has a watch-only one, whatever its record says", async ({ page }) => {
+    const row = page.getByTestId("home-phrase-backup");
+    await openPhone(page, "funded");
+    await page.getByTestId("hero").waitFor();
+    await expect(row).toHaveCount(0);
+    expect(Object.values(await world<Record<string, string>>(page, "phraseBackups ?? {}"))).not.toContain("pending");
+
+    await openPhone(page, "dashpay-watch-only", "light", "&backup=pending");
+    await page.getByTestId("hero").waitFor();
+    // A watch-only wallet has no phrase to back up, whatever the record says.
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world;
+      w.phraseBackups = { ...w.phraseBackups, [w.wallets[0].summary.walletId]: "pending" };
+    });
+    await openActivity(page);
+    await tab(page, "home");
+    await page.getByTestId("hero").waitFor();
+    await expect(row).toHaveCount(0);
+  });
+
+  test("closing the backup before its check leaves the row; a put-off row stays in Security", async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toBeVisible();
@@ -364,7 +462,7 @@ test.describe("onboarding", () => {
     await page.getByTestId("recovery-phrase").locator(".sheet-close").tap();
     await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
     await expect(row).toBeVisible();
-    // Dismissed, the row goes and stays gone; Security's entry is the same backup.
+    // Put off, the row goes for now; Security's entry is the same backup.
     await page.getByTestId("home-phrase-backup-dismiss").tap();
     await expect(row).toHaveCount(0);
     await fromMore(page, "settings-security");
@@ -629,7 +727,7 @@ test.describe("PIN in sheets", () => {
     await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+ h \d+ min · 2 attempts left$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+ h \d+ min · 2 attempts left, then only your recovery phrase opens this wallet$/);
   });
 
   test("a wait the phone reports shows on Send's pad before any attempt", async ({ page }) => {

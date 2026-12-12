@@ -285,6 +285,8 @@ export const onboarding = {
       pin_wrong: "Wrong PIN",
       pin_wait: "Too many attempts. Wait, then try again.",
       pin_destroyed: "Restore this wallet with its recovery phrase.",
+      /** The phone dropped the PIN's key for good (a security change): not a wrong PIN. */
+      pin_invalidated: "This phone's security changed, so the PIN no longer opens this wallet.",
       pin_biometric_changed: "Enter your PIN.",
       pin_biometric_unavailable: "Enter your PIN.",
       pin_required: "Enter your PIN.",

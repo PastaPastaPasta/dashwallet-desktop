@@ -33,7 +33,9 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use crate::error::{AppCode, AppError, ErrorData};
-use crate::pin_unlock::{self, AttemptRecord, BootClock, PinItems, PinRefusal, SystemBootClock};
+use crate::pin_unlock::{
+    self, AttemptRecord, BootClock, Cap, PinItems, PinRefusal, SystemBootClock,
+};
 
 /// Bytes of a device secret.
 pub const SECRET_LEN: usize = 32;
@@ -599,7 +601,14 @@ pub struct DeviceUnlockStatus {
     pub pin: bool,
     /// A PIN wallet's wait before the next PIN attempt, after wrong ones.
     pub pin_wait_secs: Option<u64>,
+    /// A PIN wallet's attempts left before its last one destroys the PIN,
+    /// once [`PIN_WARN_LEFT`] or fewer remain; `None` while the last attempt
+    /// destroys nothing (its phrase is not backed up).
+    pub pin_attempts_left: Option<u32>,
 }
+
+/// From this many attempts left, a PIN wallet says what its last one does.
+pub(crate) const PIN_WARN_LEFT: u32 = 3;
 
 /// The store entry of a vault, the vault it was read for, and the data
 /// directory whose index names it.
@@ -731,13 +740,15 @@ impl DeviceUnlock {
         blocking(move || Ok(store.availability())).await
     }
 
-    /// `encrypted` and `quick_unlock_enrolled` are the vault's status.
+    /// `encrypted` and `quick_unlock_enrolled` are the vault's status; `cap`
+    /// what a PIN's last attempt may do.
     pub(crate) async fn status(
         &self,
         dir: &Path,
         vault_id: Option<Vec<u8>>,
         encrypted: bool,
         quick_unlock_enrolled: bool,
+        cap: Cap,
     ) -> Result<DeviceUnlockStatus, AppError> {
         let store = self.store();
         let availability = blocking({
@@ -770,10 +781,10 @@ impl DeviceUnlock {
             };
             if let Some(pin) = pin {
                 let state = match &pin {
-                    Ok(slot) => self.pin_state(slot).await?,
+                    Ok(slot) => self.pin_state(slot, cap).await?,
                     Err(()) => PinState {
                         destroyed: true,
-                        wait_secs: None,
+                        ..PinState::default()
                     },
                 };
                 let biometric = self
@@ -781,15 +792,20 @@ impl DeviceUnlock {
                     .await
                     .ok()
                     .flatten();
+                let biometric_present =
+                    !state.destroyed && present(biometric.as_ref(), false).await;
                 return Ok(DeviceUnlockStatus {
                     available: availability.available(),
                     reason: availability.reason,
                     biometrics: availability.biometrics,
                     protected: true,
-                    key_lost: state.destroyed,
-                    biometric_unlock: !state.destroyed && present(biometric.as_ref(), false).await,
+                    // A PIN whose key the store invalidated, while the biometric
+                    // item still opens the wallet, is not a lost wallet.
+                    key_lost: state.destroyed || (state.invalidated && !biometric_present),
+                    biometric_unlock: biometric_present,
                     pin: true,
                     pin_wait_secs: state.wait_secs,
+                    pin_attempts_left: state.attempts_left,
                 });
             }
         }
@@ -823,6 +839,7 @@ impl DeviceUnlock {
             biometric_unlock,
             pin: false,
             pin_wait_secs: None,
+            pin_attempts_left: None,
         })
     }
 
@@ -1150,11 +1167,9 @@ impl<'a> StoreItems<'a> {
 
 impl PinItems for StoreItems<'_> {
     fn read_record(&self) -> Result<Option<Zeroizing<Vec<u8>>>, DeviceStoreError> {
-        let stored = match self.store.get_bound(&self.record) {
-            Ok(bytes) => bytes,
-            Err(DeviceStoreError::KeyLost(_)) => return Ok(None),
-            Err(e) => return Err(e),
-        };
+        // A `KeyLost` goes up: `pin_unlock::current_record` asks the store's state before it
+        // believes it.
+        let stored = self.store.get_bound(&self.record)?;
         Ok(pin_unlock::unbind_record(&stored, &self.mark).map(|r| Zeroizing::new(r.to_vec())))
     }
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
@@ -1163,6 +1178,12 @@ impl PinItems for StoreItems<'_> {
     }
     fn read_seal(&self) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
         self.store.get_bound(self.label)
+    }
+    fn seal_state(&self) -> Result<DeviceKeyState, DeviceStoreError> {
+        self.store.key_state(self.label)
+    }
+    fn record_state(&self) -> Result<DeviceKeyState, DeviceStoreError> {
+        self.store.key_state(&self.record)
     }
     fn destroy(&self) -> Result<(), DeviceStoreError> {
         self.store.delete(self.label)?;
@@ -1176,7 +1197,7 @@ pub(crate) fn pin_error(r: PinRefusal) -> AppError {
     match r {
         PinRefusal::Wrong { attempts_left } => {
             AppError::app(AppCode::PinWrong, "wrong PIN").with(ErrorData::PinWrong {
-                attempts_left: (attempts_left <= 3).then_some(attempts_left),
+                attempts_left: (attempts_left <= PIN_WARN_LEFT).then_some(attempts_left),
             })
         }
         PinRefusal::Wait { secs } => {
@@ -1185,6 +1206,10 @@ pub(crate) fn pin_error(r: PinRefusal) -> AppError {
         PinRefusal::Destroyed => AppError::app(
             AppCode::PinDestroyed,
             "the PIN is gone: restore with the recovery phrase",
+        ),
+        PinRefusal::Invalidated => AppError::app(
+            AppCode::PinInvalidated,
+            "the store invalidated the PIN's key: the PIN can't open this wallet again",
         ),
         PinRefusal::Store(DeviceStoreError::Unavailable(_)) => {
             AppError::app(AppCode::PinUnavailable, "this device can't keep an app PIN")
@@ -1215,12 +1240,20 @@ fn pin_store_error(e: DeviceStoreError) -> AppError {
     }
 }
 
-/// What a PIN slot says without a PIN: whether its seal is gone (only the
-/// recovery phrase helps) and the wait before the next attempt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a PIN slot says without a PIN: whether the PIN can still open it,
+/// why not, and the wait before the next attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct PinState {
+    /// The seal is gone (the last attempt under [`Cap::Destroys`], or its
+    /// entry is missing): the biometric item goes too, and only the recovery
+    /// phrase helps.
     pub destroyed: bool,
+    /// The store invalidated the seal's key: the PIN can't open the wallet,
+    /// but a biometric item may.
+    pub invalidated: bool,
     pub wait_secs: Option<u64>,
+    /// See [`DeviceUnlockStatus::pin_attempts_left`].
+    pub attempts_left: Option<u32>,
 }
 
 impl DeviceUnlock {
@@ -1313,10 +1346,13 @@ impl DeviceUnlock {
     /// One PIN attempt on `slot` (src/pin_unlock.rs `attempt`): counted
     /// before the PIN is tried, refused during a wait, the items destroyed at
     /// the cap. The PIN is zeroed when this returns.
+    /// `cap` says whether the last attempt destroys (every wallet backed
+    /// up) or only waits.
     pub(crate) async fn pin_attempt(
         &self,
         slot: &Slot,
         pin: Zeroizing<String>,
+        cap: Cap,
     ) -> Result<DeviceSecret, AppError> {
         let _one = self.prompt.lock().await;
         let store = self.store();
@@ -1325,7 +1361,7 @@ impl DeviceUnlock {
         let dir = slot.dir.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
             let items = StoreItems::new(&*store, &label, &dir).map_err(PinRefusal::Store)?;
-            pin_unlock::attempt(&items, &*clock, &pin, &label)
+            pin_unlock::attempt(&items, &*clock, &pin, &label, cap)
         })
         .await
         .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?;
@@ -1362,27 +1398,36 @@ impl DeviceUnlock {
         .map_err(pin_unavailable)
     }
 
-    /// `slot`'s state without a PIN.
-    pub(crate) async fn pin_state(&self, slot: &Slot) -> Result<PinState, AppError> {
+    /// `slot`'s state without a PIN, under `cap` (whether the last attempt
+    /// destroys).
+    pub(crate) async fn pin_state(&self, slot: &Slot, cap: Cap) -> Result<PinState, AppError> {
         let store = self.store();
         let clock = self.clock();
         let label = slot.label.clone();
         let dir = slot.dir.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let seal = store.key_state(&label).map_err(pin_store_error)?;
-            if seal != DeviceKeyState::Present {
-                return Ok(PinState {
-                    destroyed: true,
-                    wait_secs: None,
-                });
+            match store.key_state(&label).map_err(pin_store_error)? {
+                DeviceKeyState::Present => {}
+                seal => {
+                    return Ok(PinState {
+                        destroyed: seal == DeviceKeyState::Missing,
+                        invalidated: seal == DeviceKeyState::Invalidated,
+                        ..PinState::default()
+                    });
+                }
             }
             let items = StoreItems::new(&*store, &label, &dir).map_err(pin_store_error)?;
-            let record = pin_unlock::current_record(&items, &*clock).map_err(pin_error)?;
-            let now = clock.now().map_err(pin_store_error)?;
+            let (record, now) = pin_unlock::record_now(&items, &*clock).map_err(pin_error)?;
+            let record = record.under(cap);
+            let destroyed = cap == Cap::Destroys && record.failures >= pin_unlock::PIN_MAX_ATTEMPTS;
             let wait = record.wait_secs(now);
+            let left = record.attempts_left();
             Ok(PinState {
-                destroyed: record.failures >= pin_unlock::PIN_MAX_ATTEMPTS,
-                wait_secs: (wait > 0).then_some(wait),
+                destroyed,
+                invalidated: false,
+                wait_secs: (wait > 0 && !destroyed).then_some(wait),
+                attempts_left: (cap == Cap::Destroys && !destroyed && left <= PIN_WARN_LEFT)
+                    .then_some(left),
             })
         })
         .await
@@ -1721,6 +1766,11 @@ pub(crate) mod fake {
                 {
                     return Err(failures.remove(at).unwrap().1);
                 }
+            }
+            if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
+                return Err(DeviceStoreError::KeyLost(
+                    "key permanently invalidated".into(),
+                ));
             }
             self.entries
                 .lock()

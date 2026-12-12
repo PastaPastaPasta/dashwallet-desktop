@@ -77,7 +77,11 @@ export const lock = {
     waitAnd: "{wait} · {left}",
     /** A wait of an hour or more, as a person reads it. */
     waitHours: "{hours} h {minutes} min",
-    attemptsLeft: { one: "{count} attempt left", other: "{count} attempts left" },
+    /** Once few attempts remain: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). */
+    attemptsLeft: {
+      one: "{count} attempt left, then only your recovery phrase opens this wallet",
+      other: "{count} attempts left, then only your recovery phrase opens this wallet",
+    },
     forgot: "Forgot PIN?",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",

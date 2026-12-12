@@ -3,11 +3,11 @@
 // lock screen's policy (`LockModel.attempt`): `authorize` counts a failure as `unlock` does.
 
 import type { Backend } from "../api/backend";
+import type { PhraseCheck } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { LockModel } from "./lock";
 import { failureText, Model, type WalletChoice } from "./model";
-import { notePhraseBackedUp } from "../app/phraseBackup";
 import { drawChallenge, systemRandom, type VerifyChip } from "./phraseCheck";
 import { wordsOf } from "./words";
 
@@ -28,7 +28,8 @@ export const RecoveryText = {
   },
 };
 
-type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "listWallets" | "authorize" | "revealMnemonic" | "revokeGrant">;
+type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "listWallets" | "authorize" | "revealMnemonic" | "revokeGrant"> &
+  Partial<Pick<Backend, "confirmPhraseBackup">>;
 
 export class RecoveryPhraseModel extends Model {
   step: RecoveryStep = "loading";
@@ -55,6 +56,8 @@ export class RecoveryPhraseModel extends Model {
   readonly busy = false;
   /** The phrase kept for its check while the chips show; dropped with the sheet or once checked. */
   #checking: string[] = [];
+  /** dw-app's check from the reveal: the positions asked, and the ticket that records the answer. */
+  #check: PhraseCheck | null = null;
   readonly #random: () => number;
   /** Bumped when the sheet closes: a reveal started before is dropped (StrictMode closes and
    * opens the same model again, so not a flag). */
@@ -77,7 +80,7 @@ export class RecoveryPhraseModel extends Model {
   /** The phrase was written down: it hides, and four of its words are asked. */
   confirmWrittenDown() {
     if (this.step !== "shown" || !this.backup || this.words.length === 0) return;
-    const { challenge, chips } = drawChallenge(this.words, this.#random);
+    const { challenge, chips } = drawChallenge(this.words, this.#random, this.#check?.positions);
     this.#checking = this.words;
     this.words = [];
     this.verifyChallenge = challenge;
@@ -87,7 +90,8 @@ export class RecoveryPhraseModel extends Model {
     this.#go("verifyPhrase");
   }
 
-  /** Picks a chip for the next asked word; the last right one marks the wallet backed up. */
+  /** Picks a chip for the next asked word; the last right one has dw-app record the wallet as
+   * backed up (its check's ticket), then the sheet says so. */
   select(chipId: number) {
     if (this.step !== "verifyPhrase" || !this.walletId) return;
     const chip = this.verifyChips.find((c) => c.id === chipId && !c.used);
@@ -102,9 +106,26 @@ export class RecoveryPhraseModel extends Model {
     this.verifiedWords = [...this.verifiedWords, chip.word];
     this.verifyMistake = false;
     if (this.verifiedCount < this.verifyChallenge.length) return this.changed();
-    notePhraseBackedUp(this.walletId);
+    void this.#record(this.verifiedWords);
+  }
+
+  async #record(words: string[]) {
+    const check = this.#check;
+    const epoch = this.#epoch;
+    this.#check = null;
     this.#dropCheck();
-    this.#go("verified");
+    this.#go("working");
+    try {
+      if (!check || !this.api.confirmPhraseBackup) throw new Error("no check to answer");
+      await this.api.confirmPhraseBackup(check.ticket, words);
+      if (epoch !== this.#epoch) return;
+      this.#go("verified");
+    } catch (e) {
+      if (epoch !== this.#epoch) return;
+      // The check went unrecorded (it expired): the phrase is shown again from a new reveal.
+      this.error = failureText(e);
+      this.#go("confirm");
+    }
   }
 
   /** Back from the check to the phrase. */
@@ -184,6 +205,7 @@ export class RecoveryPhraseModel extends Model {
       // The sheet closed meanwhile: the phrase is not kept.
       if (epoch !== this.#epoch) return;
       this.words = wordsOf(revealed.phrase);
+      this.#check = revealed.check ?? null;
       this.hasBip39 = revealed.bip39Passphrase !== "";
       this.#go("shown");
     } catch (e) {
@@ -199,6 +221,7 @@ export class RecoveryPhraseModel extends Model {
     this.#epoch++;
     this.words = [];
     this.hasBip39 = false;
+    this.#check = null;
     this.#dropCheck();
   }
 

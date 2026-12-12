@@ -244,7 +244,8 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   // The fixture wallet's phrase (src/fixture/vault.ts MAIN_PHRASE), copied with stray case and spaces.
   const phrase = "address army metal boil club conduct ill trash thing dynamic trumpet prevent";
   await page.addInitScript((text) => {
-    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => text, writeText: async () => undefined }, configurable: true });
+    let held = text;
+    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => held, writeText: async (next: string) => void (held = next) }, configurable: true });
   }, `  ${phrase.toUpperCase()}\n`);
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
@@ -260,6 +261,8 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   await expect(input).toHaveValue(/^abandon ability ?$/);
   await page.getByTestId("restore-paste").tap();
   await expect(input).toHaveValue(phrase);
+  // The pasted phrase leaves the clipboard.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("");
   await expect(page.getByTestId("restore-valid")).toBeVisible();
   await expect(page.getByTestId("restore-continue")).toBeEnabled();
 });

@@ -77,6 +77,7 @@ import {
 } from "./lazyScreens";
 import { useThemeAttribute } from "./theme";
 import { useStatusBarAppearance } from "./statusBar";
+import { usePhraseBackupMigration } from "./phraseBackup";
 import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
@@ -438,6 +439,8 @@ function Shell() {
   }, [client, locked]);
   // Read once the vault is not locked; the shell holds no wallet until then.
   const wallets = useWallets(!locked);
+  // Each wallet's recovery-phrase backup is dw-app's record: the old local flag goes over once.
+  usePhraseBackupMigration(locked ? undefined : wallets.data);
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
   const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);

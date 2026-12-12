@@ -55,6 +55,9 @@ export interface VaultLockGuardOptions {
   bindBrowserShortcut?: boolean;
   /** The page whose hiding is a phone's leaving the app, which its Auto-Lock counts from (defaults to `document`; `null`: none). */
   page?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState"> | null;
+  /** A phone app's shell keeps Auto-Lock's clock from the start (defaults to a phone in Tauri): the
+   * page's own timers, which freeze while the app is away, never lock it. */
+  shellKeepsClock?: boolean;
 }
 
 const DEFAULT_CLOCK: AutoLockClock = {
@@ -282,7 +285,8 @@ export function startVaultLockGuard(
     }
   });
 
-  const stopPresence = watchAppPresence(pageEvents, target, { onLeave, onReturn, onShellClock }, (listener) => backend.onShellEvent(listener));
+  const shellKeepsClock = options.shellKeepsClock ?? (inTauri() && device.info.mobile);
+  const stopPresence = watchAppPresence(pageEvents, target, { onLeave, onReturn, onShellClock }, (listener) => backend.onShellEvent(listener), shellKeepsClock);
   if (target) {
     for (const ev of ACTIVITY_EVENTS) target.addEventListener(ev, onActivity, { capture: true, passive: true });
     if (bindBrowserShortcut) target.addEventListener("keydown", onKey);

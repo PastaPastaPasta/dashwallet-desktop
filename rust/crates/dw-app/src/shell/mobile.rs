@@ -14,12 +14,13 @@
 use std::ffi::OsStr;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
 use tauri_plugin_dw_device::DwDeviceExt as _;
 
+use super::away;
 use super::device::{
     BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, GeoPoint,
     HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode, PastePlace,
@@ -28,6 +29,7 @@ use super::device::{
 use super::links::LinkSource;
 use super::{Route, ShellCommand};
 use crate::launch::LaunchOptions;
+use crate::pin_unlock::SystemBootClock;
 use crate::state::AppState;
 
 /// The running app, for [`open_url`], whose callers have no handle.
@@ -183,19 +185,45 @@ fn shortcut(url: &str) -> Option<ShellCommand> {
     })
 }
 
-/// When the app went to the background, by the wall clock: a phone's
-/// monotonic clock stops in deep sleep. 0: in the foreground.
-static BACKGROUND_SINCE: AtomicU64 = AtomicU64::new(0);
+/// When the user left, on the boot clock and the wall clock
+/// ([`super::away`]), with the leave's number; `None`: in front.
+static LEFT: Mutex<Option<(u64, away::Left)>> = Mutex::new(None);
+/// Numbers each leave, so a timer from an earlier one does nothing.
+static LEAVES: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the app is in the background now (`shell::notices`).
 pub(crate) fn in_background() -> bool {
-    BACKGROUND_SINCE.load(Ordering::SeqCst) != 0
+    left_now().is_some()
 }
 
-fn now_ms() -> u64 {
+fn left_now() -> Option<(u64, away::Left)> {
+    *LEFT.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The leave numbered `leave`, while it is still the current one.
+fn left_of(leave: u64) -> Option<away::Left> {
+    left_now().and_then(|(n, left)| (n == leave).then_some(left))
+}
+
+fn wall_ms() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Both clocks now; a boot clock that can't be read is `None`, which locks.
+fn clocks() -> away::Now {
+    let boot_ms = match SystemBootClock.read() {
+        Ok(at) => Some(at.since_boot_ms),
+        Err(e) => {
+            eprintln!("dw-lifecycle: the boot clock is not readable: {e}");
+            None
+        }
+    };
+    away::Now {
+        boot_ms,
+        wall_ms: wall_ms(),
+    }
 }
 
 /// The app left the screen (Android `onPause`; iOS `willResignActive`,
@@ -223,8 +251,15 @@ fn suspended(app: &AppHandle<Wry>) {
 /// the lifecycle event arrives (the main thread), so the events' order holds;
 /// the rest runs off that thread.
 fn went_away(app: &AppHandle<Wry>) {
-    let since = now_ms();
-    BACKGROUND_SINCE.store(since, Ordering::SeqCst);
+    let now = clocks();
+    let leave = LEAVES.fetch_add(1, Ordering::SeqCst) + 1;
+    *LEFT.lock().unwrap_or_else(|p| p.into_inner()) = Some((
+        leave,
+        away::Left {
+            boot_ms: now.boot_ms,
+            wall_ms: now.wall_ms,
+        },
+    ));
     COVERED_SINCE.store(0, Ordering::SeqCst);
     send_presence(app, super::Presence::Away, None);
     let app = app.clone();
@@ -232,26 +267,39 @@ fn went_away(app: &AppHandle<Wry>) {
         let Some(secs) = auto_lock_secs(&app) else {
             return;
         };
-        tokio::time::sleep(Duration::from_secs(secs)).await;
-        if BACKGROUND_SINCE.load(Ordering::SeqCst) != since {
-            return;
-        }
-        // Android: back in front without a `Resumed` is not a background. iOS
-        // sends `away` only from the background, and its return clears the clock.
-        if cfg!(not(target_os = "ios")) {
-            let device = app.clone();
-            let active = tauri::async_runtime::spawn_blocking(move || {
-                device.dw_device().foreground().unwrap_or(false)
-            })
-            .await
-            .unwrap_or(false);
-            if active {
-                let _ =
-                    BACKGROUND_SINCE.compare_exchange(since, 0, Ordering::SeqCst, Ordering::SeqCst);
+        // The timer may not run in deep sleep, or at all once iOS suspends
+        // the app: `came_back` decides then. When it runs, it decides on the
+        // same clocks, never on its own sleep.
+        let mut wait = secs;
+        loop {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let Some(left) = left_of(leave) else {
+                return;
+            };
+            // Android: in front again without a `Resumed` is a window over
+            // the app (a system dialog): a cover, with its allowance, not a
+            // way past the lock. iOS sends `away` only from the background.
+            let covered = cfg!(not(target_os = "ios")) && {
+                let device = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    device.dw_device().foreground().unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false)
+            };
+            let now = clocks();
+            if away::locks(&left, &now, Some(secs), covered) {
+                lock(&app, "auto-lock deadline while away").await;
                 return;
             }
+            let limit = if covered {
+                secs.max(away::COVERED_LIMIT_SECS)
+            } else {
+                secs
+            };
+            let gone = away::away_ms(&left, &now).unwrap_or(0) / 1000;
+            wait = limit.saturating_sub(gone).max(1);
         }
-        lock(&app, "auto-lock deadline in the background").await;
     });
 }
 
@@ -259,18 +307,19 @@ fn went_away(app: &AppHandle<Wry>) {
 /// is in place); otherwise `Suspended` and `Resumed` do.
 static PRESENCE_EVENTS: AtomicBool = AtomicBool::new(false);
 
-/// When a system surface began to cover the app (iOS `covered`); 0: not covered.
+/// When a system surface began to cover the app (iOS `covered`), as a
+/// number for this cover; 0: not covered. A system surface over the app is
+/// not leaving it, up to [`away::COVERED_LIMIT_SECS`] (or the Auto-Lock
+/// setting, if longer): Control Center or Notification Center held open, or
+/// a call screen, still lock in the end, also with "Immediately". The app's
+/// own biometric prompts give up after 120 s.
 static COVERED_SINCE: AtomicU64 = AtomicU64::new(0);
-/// A system surface over the app is not leaving it, up to this long (or the
-/// Auto-Lock setting, if longer): Control Center or Notification Center held
-/// open, or a call screen, still lock in the end, also with "Immediately".
-/// The app's own biometric prompts give up after 120 s.
-const COVERED_LIMIT_SECS: u64 = 180;
 
 /// A system surface covers the app (iOS): not time away, up to
-/// [`COVERED_LIMIT_SECS`].
+/// [`away::COVERED_LIMIT_SECS`]. The timer runs (the app is not suspended
+/// under a cover) and only ever locks.
 fn covered(app: &AppHandle<Wry>) {
-    let since = now_ms();
+    let since = LEAVES.fetch_add(1, Ordering::SeqCst) + 1;
     COVERED_SINCE.store(since, Ordering::SeqCst);
     send_presence(app, super::Presence::Covered, None);
     let app = app.clone();
@@ -278,10 +327,8 @@ fn covered(app: &AppHandle<Wry>) {
         let Some(secs) = auto_lock_secs(&app) else {
             return;
         };
-        tokio::time::sleep(Duration::from_secs(secs.max(COVERED_LIMIT_SECS))).await;
-        if COVERED_SINCE.load(Ordering::SeqCst) == since
-            && BACKGROUND_SINCE.load(Ordering::SeqCst) == 0
-        {
+        tokio::time::sleep(Duration::from_secs(secs.max(away::COVERED_LIMIT_SECS))).await;
+        if COVERED_SINCE.load(Ordering::SeqCst) == since && !in_background() {
             lock(&app, "covered past its limit").await;
         }
     });
@@ -305,17 +352,21 @@ fn resumed(app: &AppHandle<Wry>) {
 /// timer could not run in deep sleep) locks first, then the renderer hears
 /// it, with how long the user was away.
 fn came_back(app: &AppHandle<Wry>) {
-    let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
+    let left = LEFT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+        .map(|(_, left)| left);
     COVERED_SINCE.store(0, Ordering::SeqCst);
-    let away_ms = (since != 0).then(|| now_ms().saturating_sub(since));
+    let away = left.map(|left| (left, clocks()));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(ms) = away_ms
-            && let Some(secs) = auto_lock_secs(&app)
-            && ms >= secs * 1000
+        if let Some((left, now)) = &away
+            && away::locks(left, now, auto_lock_secs(&app), false)
         {
-            lock(&app, "auto-lock deadline passed in the background").await;
+            lock(&app, "auto-lock deadline passed while away").await;
         }
+        let away_ms = away.map(|(left, now)| away::away_ms(&left, &now).unwrap_or(0));
         send_presence(&app, super::Presence::Front, away_ms);
     });
 }

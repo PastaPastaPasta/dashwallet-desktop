@@ -2,7 +2,8 @@
 // is in the view model only while the sheet shows it; closing the sheet drops it.
 
 import { useEffect, useState } from "react";
-import { useBackend } from "../api/queries";
+import { useQueryClient } from "@tanstack/react-query";
+import { keys, useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -31,12 +32,15 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
   const protection = useSecretScreen();
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
   const verified = model.step === "verified";
+  const client = useQueryClient();
   useEffect(() => {
     if (!verified) return;
+    // dw-app recorded the backup: Home's row and Security's entry read it again.
+    void client.invalidateQueries({ queryKey: keys.phraseBackups });
     device.haptic("success");
     showToast(t("onboarding.recovery.backedUp"));
     onClose();
-  }, [verified, onClose, t]);
+  }, [verified, onClose, t, client]);
   return (
     <Sheet title={RecoveryText.title} width="medium" testId="recovery-phrase" focusKey={`${model.step} ${protection}`} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
