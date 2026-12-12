@@ -186,7 +186,11 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
 
 function UpdateShortcut({ collapsed, onPointerEnter }: { collapsed: boolean; onPointerEnter: () => void }) {
   const t = useT();
-  const { kind } = useModel(updatesModel(useBackend())).view;
+  const model = useModel(updatesModel(useBackend()));
+  useEffect(() => {
+    if (!model.status) void model.load();
+  }, [model]);
+  const { kind } = model.view;
   if (kind !== "found" && kind !== "downloaded" && kind !== "installed") return null;
   const restart = kind === "installed";
   const label = t(restart ? "shell.sidebar.restartToUpdate" : "shell.sidebar.updateAvailable");

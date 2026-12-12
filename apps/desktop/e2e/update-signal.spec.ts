@@ -58,10 +58,19 @@ for (const theme of THEMES) {
 
 test("a downloaded update is signalled only on its own track", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&updates=available&updateCandidate=1.2.3-rc.2&updateTrack=candidate&updatePhase=downloaded"));
-  await page.getByTestId("sidebar-settings").click();
-  await page.getByTestId("settings-tabs-about").click();
-  await expect(page.getByTestId("settings-updates-downloaded")).toBeVisible();
+  await expect(page.getByTestId("hero")).toBeVisible();
   await expect(page.getByTestId("sidebar-update")).toHaveText("Update available");
+  expect(await page.evaluate(() => window.__dwFixture!.world.updates.requests)).toBe(0);
+  await page.getByTestId("sidebar-update").click();
+  await expect(page.getByTestId("settings-updates-downloaded")).toBeVisible();
   await page.getByTestId("settings-updates-candidates").uncheck();
   await expect(page.getByTestId("sidebar-update")).toHaveCount(0);
+});
+
+test("a pending restart is visible on Home after a renderer reload with checks off", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&updates=available&update=1.2.3&updatePhase=installed"));
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("sidebar-update")).toHaveText("Restart to update");
+  expect(await page.evaluate(() => window.__dwFixture!.world.updates.requests)).toBe(0);
 });
