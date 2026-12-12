@@ -16,8 +16,11 @@ other WalletConnect command refuses.
 ## Configuration
 
 - The relay project ID is read at runtime from `DW_WALLETCONNECT_PROJECT_ID`.
-  If unset or empty, the wallet reports "WalletConnect is not configured" and
-  never opens a relay connection.
+  When that is unset or empty, the wallet uses the ID built in from
+  `DW_WALLETCONNECT_DEFAULT_PROJECT_ID`, which release builds take from the
+  repository's `DW_WALLETCONNECT_PROJECT_ID` Actions variable. With neither, the
+  wallet reports "WalletConnect is not configured" and never opens a relay
+  connection.
 - While the experimental testnet setting is off, no relay connection opens,
   `walletconnect_status` still answers (reporting the setting off), and every
   other WalletConnect command refuses.

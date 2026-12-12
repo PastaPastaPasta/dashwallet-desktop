@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Balances } from "../api/generated/types";
+import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
 import { compact, masked } from "./amount";
 import {
@@ -72,6 +72,28 @@ describe("Home's balance", () => {
     const done = homeBalance(wallet, 0, 0, status(3 * COIN, 0, "idle"));
     expect(done.pools).toEqual({ core: 2 * COIN, mixing: "absent", mixed: 3 * COIN, shielded: 0, platform: 0 });
     expect(done.total).toBe(5 * COIN);
+  });
+
+  it("defers a historical split during catch-up, not for a quiet new block or a stopped sync", () => {
+    const status = { state: "idle", stopReason: null, balances: { mixedBalance: COIN, mixingBalance: COIN } } as CoinJoinStatus;
+    const scan: HeroSync = { arrival: "syncing", running: true, readFailed: false, atTip: false, quiet: false };
+    const combined = { core: 4 * COIN, mixing: "absent", mixed: "absent" };
+    expect(homeBalance({ ...core, catchingUp: true }, 0, 0, status).pools).toMatchObject(combined);
+    expect(homeBalance(core, 0, 0, undefined, scan).pools).toMatchObject(combined);
+    expect(homeBalance(core, 0, 0, status, { ...scan, arrival: "starting", quiet: true }).pools).toMatchObject(combined);
+    const settled = homeBalance(core, 0, 0, status);
+    expect(homeBalance(core, 0, 0, status, { ...scan, quiet: true })).toEqual(settled);
+    expect(homeBalance(core, 0, 0, status, { ...scan, arrival: "stopped", running: false })).toEqual(settled);
+  });
+
+  it("keeps a live or explicitly stopped mixer's tiles through a temporary zero without holding stale amounts", () => {
+    const wallet = { ...core, catchingUp: true };
+    for (const mixer of [{ state: "mixing" }, { state: "idle", stopReason: "userRequested" }]) {
+      const status = { ...mixer, balances: { mixedBalance: 0, mixingBalance: 0 } } as CoinJoinStatus;
+      const home = homeBalance(wallet, 0, 0, status);
+      expect(home.pools).toMatchObject({ core: 4 * COIN, mixing: "loading", mixed: "loading" });
+      expect(home.total).toBe(4 * COIN);
+    }
   });
 
   it("returns the earmarked part to Core when mixing stops, without marking it Mixed", () => {
@@ -340,6 +362,28 @@ describe("the line above Home's balance", () => {
     });
 
     describe("a new block", () => {
+      it("holds from a target-only announcement through header advance without restarting the timer", () => {
+        const announced = at({ arrival: "syncing" });
+        expect(shown(announced)).toBe(HERO_SYNC.syncing);
+        expect(shown(at())).toBe("");
+        expect(shown(announced)).toBe("");
+        wait(HERO_NEW_BLOCK_HOLD_MS - 1);
+        expect(shown(behind(TIP + 1, TIP))).toBe("");
+        wait(1);
+        expect(shown(behind(TIP + 1, TIP))).toBe(HERO_SYNC.syncing);
+      });
+
+      it("ends an announcement hold when the network falls behind or the checkpoint rewinds", () => {
+        const announced = at({ arrival: "syncing" });
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP, TIP))).toBe(HERO_SYNC.syncing);
+        shown(at());
+        expect(shown(announced)).toBe("");
+        expect(shown(behind(TIP + 1, TIP + 1, { networkCaughtUp: true }))).toBe("");
+        expect(shown(behind(TIP + 1, TIP, { networkCaughtUp: true }))).toBe(HERO_SYNC.syncing);
+      });
+
       it("holds the line empty through one new block on a wallet seen at the tip", () => {
         expect(shown(at())).toBe("");
         expect(shown(behind(TIP + 1, TIP))).toBe("");

@@ -156,14 +156,13 @@ test.describe("a damaged store (Q107 C1)", () => {
   async function restorePhrase(page: Page, phrase: string) {
     await page.getByTestId("onboarding-restore").click();
     await page.getByTestId("restore-input").fill(phrase);
-    await page.getByTestId("restore-continue").click();
     await page.getByTestId("restore-finish").click();
   }
 
-  /** Welcome offers the phrase restore only: no new wallet, no file. */
   async function expectRestoreOnly(page: Page) {
     await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
     await expect(page.getByTestId("onboarding-restore")).toBeVisible();
+    await expect(page.getByTestId("onboarding-trezor")).toBeVisible();
     for (const id of ["onboarding-create", "onboarding-restore-file", "onboarding-24-words"]) await expect(page.getByTestId(id)).toHaveCount(0);
   }
 
@@ -188,15 +187,30 @@ test.describe("a damaged store (Q107 C1)", () => {
       await expect(page.getByTestId(RECOVER)).toHaveCount(0);
     });
 
-  test("asks first, then sets up in a new folder after a restart: the phrase restore only, more wallets through Add a wallet, and never the refusal again", async ({ page }) => {
+  test("reconnects a hardware wallet after a damaged store without a software wallet", async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light", "&openRefused=damaged"));
+    await page.getByTestId(RECOVER).click();
+    await page.getByTestId("recover-confirm-confirm").click();
+    await expectRestoreOnly(page);
+    await page.getByTestId("onboarding-trezor").click();
+    await page.getByTestId("hardware-connect").click();
+    await page.getByTestId("hardware-confirm").click();
+    await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
+    await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
+    await page.getByTestId("onboarding-passphrase-submit").click();
+    await expect(page.getByTestId("onboarding-done")).toContainText("watch-only");
+    expect(await page.evaluate(() => window.__dwFixture!.world.wallets.map((wallet) => wallet.summary.watchOnly))).toEqual([true]);
+  });
+
+  test("asks first, then sets up in a new folder after a restart, more wallets through Add a wallet, and never the refusal again", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", "light", "&openRefused=damaged"));
 
     // Cancel writes nothing.
     await page.getByTestId(RECOVER).click();
-    await expect(page.getByTestId("recover-confirm").locator("h2")).toHaveText("Set up from a recovery phrase?");
+    await expect(page.getByTestId("recover-confirm").locator("h2")).toHaveText("Set up your wallets again?");
     await expect(page.getByTestId("recover-confirm-text")).toHaveText(
-      "DashPay Desktop restarts with a new, empty data folder, and you enter a wallet's recovery phrase. It doesn't change or delete anything in /home/user/.local/share/dashwallet/testnet.",
+      "DashPay Desktop restarts with a new, empty data folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never type your device’s recovery words here. Nothing in /home/user/.local/share/dashwallet/testnet will change.",
     );
     await expect(page.getByTestId("recover-confirm-cancel")).toBeFocused();
     await page.getByTestId("recover-confirm-cancel").click();
@@ -211,7 +225,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     expect(await restoreCalls(page)).toEqual(["recover"]);
     expect(await appExits(page)).toEqual(["restart"]);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
+      "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     );
     await expect(page.getByTestId("store-refused")).toHaveCount(0);
 
@@ -222,12 +236,11 @@ test.describe("a damaged store (Q107 C1)", () => {
     await page.getByTestId("onboarding-open").click();
     await expect(page.getByTestId("hero")).toBeVisible();
 
-    // A further wallet comes through Add a wallet, the phrase restore only there too.
     await command(page, { kind: "addWallet" });
     await expect(page.getByTestId("onboarding-welcome").locator("h1")).toHaveText("Add a wallet");
     await expectRestoreOnly(page);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
+      "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     );
     await restorePhrase(page, SECOND_PHRASE);
     await page.getByTestId("onboarding-open").click();

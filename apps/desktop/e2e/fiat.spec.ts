@@ -132,8 +132,6 @@ test("a new wallet on Mainnet sees the disclosure on onboarding's last step", as
   // Restoring is the shortest path to the last step.
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").click();
-  await page.getByTestId("onboarding-restoreOptions").waitFor();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-choosePassphrase").waitFor();
   await page.getByTestId("onboarding-passphrase-new").fill("restored pass");

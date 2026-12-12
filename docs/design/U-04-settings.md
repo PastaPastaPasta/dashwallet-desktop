@@ -1,7 +1,7 @@
 # U-04: Settings and Options, Security, Wallets, About, backups, imports and exports (Tauri)
 
-ROADMAP U-04 for the Tauri renderer. Settings is one route (`settings`, ⌘/Ctrl+,) with five tabs:
-**General · Security · Wallets · Backups · About**. It merges dash-qt's Options dialog (QT-135…141), its
+ROADMAP U-04 for the Tauri renderer. Settings is one route (`settings`, ⌘/Ctrl+,) with seven tabs:
+**General · Security · Wallets · CoinJoin · Backups · Advanced · About**. It merges dash-qt's Options dialog (QT-135…141), its
 Settings and File menus' wallet actions (QT-015/016, QT-101…117) and the iOS Settings, Security and
 Wallets screens (IOS-104…111) into the mobile information architecture (DASHPAY §4, R11; UX-SPEC §4.12,
 §4.13, §4.17, §4.18). As in U-02 and U-03, every engine call goes through dw-app's generated commands
@@ -71,7 +71,7 @@ The QT and IOS rows keep their status in `docs/parity.md` (D20).
 | Extended public key… (QR, Copy) | `accountXpub(walletId, 0)`, `qrMatrix` | IOS-111 |
 | Remove… | `authorize(wipe, walletId)`, `removeWallet` (D18) | IOS-110 |
 
-### Backups (QT-106…110, QT-116)
+### Backups (QT-106…108, QT-110, QT-116)
 
 | Row | Binds to | Parity |
 |---|---|---|
@@ -80,7 +80,12 @@ The QT and IOS rows keep their status in `docs/parity.md` (D20).
 | Show folder | **not yet**: the app has no opener (U-03 D15); the path has Copy (D19) | QT-116 |
 | Import a wallet file… (`.dwbackup`, `dumpwallet`, `wallet.dat`) | `inspectWalletFile` → `restoreBackup` / `importDumpWallet` / `importWalletDat` (D19, D21) | QT-106, QT-107, QT-110 |
 | Import keys… (HD seed hex, xprv, `listdescriptors true`) | `importKeyMaterial` | QT-108 |
-| Export for Dash Core… (`dumpwallet` file, `importdescriptors` JSON) | `coreMnemonicCompatibility`, `authorize(revealSecret)`, `exportForCore` (D19) | QT-109 |
+
+### Advanced (QT-109)
+
+| Row | Binds to | Parity |
+|---|---|---|
+| Export for Dash Core… (`dumpwallet` file, `importdescriptors` JSON, `wallet.dat`) | `coreMnemonicCompatibility`, `authorize(revealSecret)`, `exportForCore` (D19) | QT-109 |
 
 ### About (QT-018, QT-153, IOS-107)
 
@@ -99,7 +104,7 @@ Help ▸ About keeps U-01's small About sheet.
 3. The Settings route with its tabs; General (with Reset Options) and About; `NOT_YET.settings` removed.
 4. Security: encrypt, change passphrase, payment authentication, auto lock, autohide, Forgot, Wipe.
 5. Wallets: list, open/close, startup, rename, remove, xpub, watch-only, add.
-6. Backups: back up, automatic backups, import a file, import keys, export for Dash Core.
+6. Backups: back up, automatic backups, import a file, import keys. Advanced: export for Dash Core.
 7. The display unit and decimal digits everywhere; subtract fee by default in Pay.
 8. Playwright flows, axe and visual baselines; T1 on regtest; evidence and the test map.
 

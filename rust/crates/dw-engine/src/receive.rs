@@ -1,7 +1,7 @@
 //! Receive addresses and payment requests (QT-081…085, QT-096,
 //! IOS-053…055).
 //!
-//! Addresses come from the BIP44 account 0 address pools, which key-wallet
+//! Core addresses come from the BIP44 account 0 address pools, which key-wallet
 //! keeps filled to the gap limit past the highest used address. An address
 //! counts as *issued* once it was handed out by `next_receive_address` or a
 //! payment request: those are stored in dw-appdb's address book with purpose
@@ -13,6 +13,7 @@ use std::sync::Arc;
 use dashcore::Address;
 use dw_appdb::{AppDbError, BookPurpose, LabelKind};
 use dw_uri::core::{SendCoinsRecipient, format_request_uri};
+use dw_uri::keyio::{AddressKind, classify_address};
 use key_wallet::managed_account::address_pool::{AddressPool, AddressState};
 use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 use key_wallet::managed_account::managed_account_type::ManagedAccountType;
@@ -81,8 +82,16 @@ pub struct AddressFilter {
     pub used: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceivePool {
+    Dash,
+    Platform,
+    Shielded,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceiveRequest {
+    pub pool: ReceivePool,
     pub include_username: Option<bool>,
     pub id: u64,
     pub created_at: u64,
@@ -478,21 +487,64 @@ impl NetworkSession {
         message: Option<String>,
         include_username: Option<bool>,
     ) -> Result<ReceiveRequest, EngineError> {
+        self.create_receive_request_in_pool(
+            wallet,
+            ReceivePool::Dash,
+            amount,
+            label,
+            message,
+            include_username,
+        )
+        .await
+    }
+
+    pub async fn create_receive_request_in_pool(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        pool: ReceivePool,
+        amount: Option<u64>,
+        label: Option<String>,
+        message: Option<String>,
+        include_username: Option<bool>,
+    ) -> Result<ReceiveRequest, EngineError> {
         let amount = amount.filter(|a| *a > 0);
         if amount.is_some_and(|a| a > MAX_MONEY) {
             return Err(EngineError::InvalidArgument(
                 "amount above the maximum supply".into(),
             ));
         }
+        let (destination, include_username) = match pool {
+            ReceivePool::Dash => (None, include_username),
+            ReceivePool::Platform => {
+                let address = self
+                    .dashpay(wallet)
+                    .platform_receive_address()
+                    .await
+                    .map_err(|error| EngineError::Wallet(error.to_string()))?;
+                (Some(address.address), include_username)
+            }
+            ReceivePool::Shielded => {
+                let address = self
+                    .dashpay(wallet)
+                    .shielded_receive_address()
+                    .await
+                    .map_err(|error| EngineError::Wallet(error.to_string()))?;
+                (Some(address.address), Some(false))
+            }
+        };
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            this.require_wallet(&wallet)?;
             let label = label.filter(|l| !l.is_empty());
             let message = message.filter(|m| !m.is_empty());
-            let issued = this.issue_address(wallet, label.clone()).await?;
+            let destination = match destination {
+                Some(address) => address,
+                None => this.issue_address(wallet, label.clone()).await?.address,
+            };
             let appdb = this.live()?.appdb;
             let created_at = unix_now();
-            let (address, l, m) = (issued.address.clone(), label.clone(), message.clone());
+            let (address, l, m) = (destination.clone(), label.clone(), message.clone());
             let id = tokio::task::spawn_blocking(move || {
                 appdb.add_receive_request_with_username(
                     &wallet.to_string(),
@@ -509,18 +561,19 @@ impl NetworkSession {
             let _gate = this.username_gate.read(wallet).await;
             let username = this.request_username(wallet, include_username).await;
             Ok(ReceiveRequest {
+                pool,
                 include_username,
                 id: u64::try_from(id)
                     .map_err(|_| EngineError::Internal(format!("request id {id}")))?,
                 created_at,
                 uri: request_uri(
-                    &issued.address,
+                    &destination,
                     amount,
                     label.as_deref(),
                     message.as_deref(),
                     username.as_deref(),
                 ),
-                address: issued.address,
+                address: destination,
                 amount,
                 label,
                 message,
@@ -560,6 +613,11 @@ impl NetworkSession {
                         None => default_username.clone(),
                     };
                     Some(ReceiveRequest {
+                        pool: match classify_address(&r.address, this.network.core_network()) {
+                            AddressKind::Platform(_) => ReceivePool::Platform,
+                            AddressKind::Shielded(_) => ReceivePool::Shielded,
+                            AddressKind::Core(_) | AddressKind::Invalid(_) => ReceivePool::Dash,
+                        },
                         include_username: r.include_username,
                         id: u64::try_from(r.id).ok()?,
                         created_at: r.created_at,
@@ -783,6 +841,82 @@ mod tests {
                 },
             ))
             .unwrap()
+    }
+
+    #[test]
+    fn pool_requests_survive_restart_without_issuing_core_addresses() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = test_engine(dir.path());
+        let open = || {
+            engine
+                .block_on(engine.open_network(
+                    crate::DashNetwork::Testnet,
+                    crate::SessionOptions {
+                        dapi_addresses: vec!["http://127.0.0.1:1".into()],
+                        quorum_url: Some("http://127.0.0.1:1".into()),
+                        spv_peers: vec!["127.0.0.1:1".into()],
+                        initial_protocol_version: Some(
+                            dpp::version::PlatformVersion::latest().protocol_version,
+                        ),
+                        ..Default::default()
+                    },
+                ))
+                .unwrap()
+        };
+        let session = open();
+        engine
+            .block_on(session.vault_op(|vault| vault.create(None)))
+            .unwrap();
+        let wallet = engine
+            .block_on(session.create_wallet(12))
+            .unwrap()
+            .wallet_id;
+        let dashpay = session.dashpay(wallet);
+        let platform = engine.block_on(dashpay.platform_receive_address()).unwrap();
+        let shielded = engine.block_on(dashpay.shielded_receive_address()).unwrap();
+        let mut saved = Vec::new();
+        for (pool, address) in [
+            (ReceivePool::Platform, platform.address),
+            (ReceivePool::Shielded, shielded.address),
+        ] {
+            let request = engine
+                .block_on(session.create_receive_request_in_pool(
+                    wallet,
+                    pool,
+                    Some(150_000_000),
+                    Some("Rent".into()),
+                    Some("May".into()),
+                    Some(true),
+                ))
+                .unwrap();
+            assert_eq!(request.pool, pool);
+            assert_eq!(request.address, address);
+            assert_eq!(
+                request.include_username,
+                Some(pool == ReceivePool::Platform)
+            );
+            assert_eq!(
+                request.uri,
+                format!("dash:{address}?amount=1.50000000&label=Rent&message=May")
+            );
+            saved.push(request);
+        }
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Testnet))
+            .unwrap();
+        let session = open();
+        saved.reverse();
+        assert_eq!(
+            engine.block_on(session.receive_requests(wallet)).unwrap(),
+            saved
+        );
+        assert_eq!(
+            engine
+                .block_on(session.next_receive_address(wallet, None))
+                .unwrap()
+                .index,
+            1
+        );
     }
 
     /// Issue #1279: on a freshly created wallet, the first `next_receive_address`

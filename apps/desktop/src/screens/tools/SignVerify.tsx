@@ -98,7 +98,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
             )}
           </Field>
           <div className="tool-actions">
-            <DashButton type="submit" variant="filledBlue" size="small" data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === ""}>
+            <DashButton type="submit" variant="filledBlue" size="small" data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === "" || (device && !signMessage)}>
               {device ? t(model.signing ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(model.signing ? "tools.signVerify.signing" : "tools.signVerify.signButton")}
             </DashButton>
             <DashButton

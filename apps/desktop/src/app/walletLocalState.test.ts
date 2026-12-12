@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readTxNote, writeTxNote } from "../history/notes";
 import { noteFunded } from "./backupReminder";
 import { noteBip39Restore, restoredWithBip39 } from "./bip39Restore";
-import { forgetWalletLocalState } from "./walletLocalState";
+import { forgetWalletLocalState, giftFavoritesKey, readGiftFavorites, writeGiftFavorites } from "./walletLocalState";
 
 describe("forgetWalletLocalState", () => {
   const store = new Map<string, string>();
@@ -21,6 +21,23 @@ describe("forgetWalletLocalState", () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("isolates merchant favorites and purges all markets for just the removed wallet", () => {
+    const first = giftFavoritesKey("w-1", "mainnet", "US");
+    const second = giftFavoritesKey("w-10", "mainnet", "US");
+    const otherMarket = giftFavoritesKey("w-1", "mainnet", "DE");
+    const favorites = new Set(["coffee"]);
+    writeGiftFavorites(first, favorites);
+    expect(readGiftFavorites(first)).toEqual(favorites);
+    expect(readGiftFavorites(otherMarket)).toEqual(new Set());
+    expect(readGiftFavorites(giftFavoritesKey("w-1", "testnet", "US"))).toEqual(new Set());
+    writeGiftFavorites(otherMarket, favorites);
+    writeGiftFavorites(second, favorites);
+    forgetWalletLocalState("w-1");
+    expect([...store.keys()]).toEqual([second]);
+    writeGiftFavorites(second, new Set());
+    expect(store.size).toBe(0);
+  });
 
   it("purges every per-wallet localStorage key while preserving other wallets and UI prefs", () => {
     writeTxNote("w-1", "tx-a", "Private memo");

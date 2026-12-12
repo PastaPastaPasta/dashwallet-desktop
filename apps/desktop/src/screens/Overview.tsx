@@ -163,7 +163,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, hero);
   const held = balances ? heldLine(balances, fmt) : "";
   const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) }, discreet) : [];
   const digits = home ? heroDigits(fmt(home.total)) : null;
@@ -198,6 +198,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {rows.map((row, i) => {
             const reading = home.pools[row.pool];
+            const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             let subtitle = "";
             let detail = "";
             if (!discreet && row.pool === "core") {
@@ -219,7 +220,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   description={row.subtitle}
                   subtitle={subtitle}
                   detail={detail}
-                  amount={known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
+                  amount={maskedCoinJoin ? shown.masked() : known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
@@ -235,7 +236,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
-          {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {infoPool === "mixing" && home && home.pools.mixing !== "absent" && <ResumeSheetPart r={resume} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}

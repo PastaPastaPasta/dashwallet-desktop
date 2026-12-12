@@ -93,6 +93,7 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
   invitation: { linkId: string; entry: "welcome" | "join" } | null;
@@ -156,7 +157,7 @@ export const DEFAULT_PREFS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
-  masternodesItem: "auto",
+  masternodesItem: "on",
   masternodesTab: "myMasternodes",
   preReleaseNoticeDismissed: false,
   language: null,
@@ -196,6 +197,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  focusUpdates: false,
   invitation: null,
   appConnect: null,
   appConnectQueue: [],

@@ -239,13 +239,13 @@ async function main() {
     await wd.waitFor(tid("restore-suggestion"), "suggestions for the last word");
     await clickText(tid("restore-suggestion"), last);
     await wd.waitFor(tid("restore-valid"), "the valid-phrase note");
-    await wd.press(tid("restore-continue"));
-    await wd.waitFor(tid("onboarding-restoreOptions"), "the restore options");
+    await wd.press(tid("restore-advanced"));
+    await wd.waitFor(tid("restore-options"), "the restore options");
     if (!(await wd.script<boolean>(`return document.querySelector(arguments[0]).checked`, [tid("restore-scan-genesis")])))
       throw new Error("the scan does not start at genesis by default");
-    await wd.screenshot("05-restore-options");
     await wd.press(tid("restore-finish"));
     await wd.waitFor(tid("onboarding-done"), "Done after the restore");
+    await wd.screenshot("05-restored");
     await wd.press(tid("onboarding-open"));
     step("Add Wallet ▸ Restore: unknown word flagged, suggestion completes, scan from genesis");
 

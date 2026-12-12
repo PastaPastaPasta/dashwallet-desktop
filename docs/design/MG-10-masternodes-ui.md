@@ -1222,7 +1222,8 @@ uses. `send.grant_exceeded` means the figure moved: the sheet re-reads and asks 
 **Visibility** (S2): `UiSettings::masternodes_item` = **On** / **Auto** / **Off**.
 - Auto shows the item when `mn_list` reports any `mine` or `tracked` row or a `collateral_coins` entry, or when
   `mn_operations` or `mn_shared_sessions` holds unsettled work.
-- Migration: `prefs.showMasternodes == true` → On; otherwise Auto. Off hides it whatever the wallet holds.
+- Default and migration (amended 2026-12-12): On. A file without `masternodesItem` reads as On, a 0.x
+  `showMasternodes: false` included; a saved Auto or Off is kept. Off hides it whatever the wallet holds.
 - These discovery reads (`mn_list`, `mn_operations`, `mn_shared_sessions`) are bound in S1 and run without the page
   open, so the rule needs no navigation. Settings ▸ Show Masternodes becomes the three-way choice.
 

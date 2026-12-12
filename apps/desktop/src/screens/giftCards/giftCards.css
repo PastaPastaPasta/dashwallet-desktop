@@ -21,6 +21,14 @@
   min-width: 180px;
 }
 
+.gift-toolbar .search-field:not(:focus-within) {
+  border-color: color-mix(in srgb, var(--dw-role-text-tertiary) 85%, transparent);
+}
+
+.gift-toolbar .search-field input::placeholder {
+  color: var(--dw-role-text-secondary);
+}
+
 .gift-toolbar-controls {
   display: flex;
   flex-wrap: wrap;
@@ -177,6 +185,46 @@
   list-style: none;
 }
 
+.gift-subbar h3,
+.gift-more {
+  margin: 0;
+  font-size: var(--dw-type-body-size);
+  font-weight: 600;
+}
+
+.gift-more {
+  margin-block-start: var(--dw-space-s);
+}
+
+.gift-grid > li {
+  position: relative;
+}
+
+.gift-star {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--dw-role-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.gift-star:hover,
+.gift-star[aria-pressed="true"] {
+  color: var(--dw-role-accent);
+}
+
+.gift-star:hover {
+  background: color-mix(in srgb, var(--dw-role-accent) 10%, transparent);
+}
+
 .gift-merchant-card {
   box-sizing: border-box;
   display: flex;
@@ -219,6 +267,7 @@
 }
 
 .gift-merchant-name {
+  padding-inline-end: 24px;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;

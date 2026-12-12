@@ -376,7 +376,6 @@ export const STATES: Record<string, State> = {
     go: async (page) => {
       await page.getByTestId("onboarding-restore").click();
       await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-      await page.getByTestId("restore-continue").click();
       await page.getByTestId("restore-finish").click();
       await page.getByTestId("onboarding-open").click();
       await expect(page.getByTestId("claim")).toHaveAttribute("data-entry", "welcome");

@@ -7789,6 +7789,40 @@ fn trezor_invalid_messages_leave_the_grant_unused() {
 }
 
 #[test]
+fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
+    let fixture = trezor_fixture();
+    let prev = fixture.credit_with_prev(110, COIN);
+    let mut payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    let id = fixture.wallet;
+    let session = &fixture.session;
+    let eligibility = |psbt| {
+        fixture
+            .engine
+            .block_on(session.analyze_psbt(Some(id), psbt))
+            .unwrap()
+            .signability
+    };
+    assert_eq!(eligibility(payment.clone()), PsbtSignability::Trezor);
+    let grant = fixture.spend_grant(COIN);
+    payment.inputs[0].sighash_type = Some(dw_psbt::PsbtSighashType::from_u32(2));
+    assert_eq!(eligibility(payment.clone()), PsbtSignability::WatchOnly);
+    let result = fixture
+        .engine
+        .block_on(session.trezor_sign_psbt(id, payment, grant.clone()));
+    assert!(
+        matches!(
+            result,
+            Err(EngineError::Hardware(crate::HardwareError::Unsupported))
+        ),
+        "{result:?}"
+    );
+    session
+        .vault()
+        .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&id.0))
+        .unwrap();
+}
+
+#[test]
 fn trezor_psbt_accepts_a_manual_lock_but_still_checks_the_spend_cap() {
     let fixture = trezor_fixture();
     let prev = fixture.credit_with_prev(110, COIN);

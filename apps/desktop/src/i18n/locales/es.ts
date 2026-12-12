@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const es: Record<string, Message> = {
+  "shell.sidebar.updateAvailable": "Actualización disponible", "shell.sidebar.restartToUpdate": "Reiniciar para actualizar",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",
   "routes.home": "Inicio", "routes.pay": "Enviar", "routes.receive": "Recibir", "routes.contacts": "Contactos", "routes.activity": "Actividad", "routes.settings": "Ajustes", "routes.tools": "Herramientas",
   "settings.tabs.general": "General", "settings.tabs.security": "Seguridad", "settings.tabs.wallets": "Billeteras", "settings.general.display": "Pantalla", "settings.general.appearance": "Apariencia", "settings.general.language": "Idioma", "settings.general.languageSystem": "Predeterminado del sistema ({language})", "settings.general.languageHint": "El idioma de las pantallas propias de DashPay Desktop.",
