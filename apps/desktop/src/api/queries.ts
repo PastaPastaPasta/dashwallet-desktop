@@ -134,6 +134,8 @@ export const keys = {
   dexOrders: (walletId: string) => ["dex", walletId, "orders"] as const,
   /** Supported Dash DEX catalog assets and live USD spot prices. */
   dexAssets: (walletId: string) => ["dex", walletId, "assets"] as const,
+  sellEstimate: (walletId: string, assetId: string | undefined, amount: string | null, address: string | null, exactOutput: boolean) =>
+    ["dex", walletId, "sell-dry", assetId, amount, address, exactOutput] as const,
   /** Every Contacts list of a wallet (DP2-07): a mined payment moves `lastActivityAt` too. */
   contactsAll: (walletId: string) => ["dashpay", "contacts", walletId] as const,
   /** The credit costs (DP2-09 D10): slow to change, read again with every DashPay signal. */
@@ -1083,5 +1085,18 @@ export function useDexAssets(walletId: string, enabled = true) {
     enabled: enabled && typeof b.dexAssets === "function",
     staleTime: 60_000,
     retry: false,
+  });
+}
+
+export function useSellEstimate(walletId: string, assetId: string | undefined, amount: string | null, address: string | null, exactOutput: boolean) {
+  const backend = useBackend();
+  return useQuery({
+    queryKey: keys.sellEstimate(walletId, assetId, amount, address, exactOutput),
+    queryFn: () => backend.dexQuote(walletId, {
+      direction: "sell", assetId: assetId!, amount: amount!, exactOutput, address, dry: true,
+    }),
+    enabled: !!assetId && amount !== null,
+    retry: false,
+    staleTime: 15_000,
   });
 }
