@@ -32,7 +32,8 @@ for (const theme of THEMES) {
     }
     await expect(page.getByTestId("names-list").getByText("Your username", { exact: true })).toHaveCount(2);
     await expect(page.getByTestId("name-row-c0ra")).toContainText("Voting ended");
-    await page.getByTestId("names-sort").selectOption("name");
+    await page.getByTestId("names-sort").click();
+    await page.getByTestId("names-sort-name").click();
     await expect(titles).toHaveText(["dash-pay", "mara", "a11ce", "c0ra"]);
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);

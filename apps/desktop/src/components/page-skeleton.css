@@ -1,0 +1,49 @@
+/* The frame a page draws while its code loads (components/PageSkeleton.tsx). */
+
+.page-skeleton {
+  --skeleton: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  pointer-events: none;
+}
+
+.page-skeleton .page-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+  padding-top: var(--dw-space-l);
+}
+
+.page-skeleton-title {
+  width: 40%;
+  height: 28px;
+  border-radius: var(--dw-radius-standard);
+  background: var(--skeleton);
+}
+
+.page-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--dw-space-s) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+}
+
+.page-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  min-height: 52px;
+}
+
+.page-skeleton-dot {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--dw-radius-standard);
+  background: var(--skeleton);
+}
+
+.page-skeleton-line {
+  width: 55%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--skeleton);
+}

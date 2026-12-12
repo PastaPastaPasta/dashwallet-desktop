@@ -93,10 +93,13 @@ test("UNMIXED selected coins: silent for a mixed denomination alone, said once a
   await openPaySection(page, "pay-more-options");
   await page.getByTestId("coin-choice-selected").check();
   await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
+  await page.getByTestId("coins-done").click();
   await review(page);
   await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
   await page.getByTestId("pay-confirm-cancel").click();
+  await page.getByTestId("coin-choose").click();
   await page.getByRole("checkbox", { name: /^Use 0\.50/ }).check();
+  await page.getByTestId("coins-done").click();
   await review(page);
   await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(NOTE);
 });

@@ -74,30 +74,20 @@ test("Home: the dropped-payments notice is one short line with Details", async (
   expect(Math.abs(text!.y + text!.height / 2 - (details!.y + details!.height / 2))).toBeLessThan(8);
 });
 
-test("Receive: no Platform tab while Platform holds nothing and there is no identity; no requests, no section", async ({ page }) => {
+test("Receive: Dash, Shielded and Platform are always offered, even while two of them hold nothing; no requests, no section", async ({ page }) => {
   await phoneApis(page);
   await openPhone(page, "fiat-testnet-dash-only");
   await page.getByTestId("shortcut-receive").tap();
   await page.getByTestId("receive-qr").waitFor();
-  await expect(page.getByTestId("platform-receive-toggle")).toHaveCount(0);
-  // Shielded unused too: Dash is the page, with no switch of one.
-  await expect(page.getByTestId("shielded-receive-open")).toHaveCount(0);
-  await expect(page.getByTestId("receive-select-dash")).toHaveCount(0);
+  await expect(page.locator(".receive-selector .segment")).toHaveText(["Dash", "Shielded", "Platform"]);
   await expect(page.getByTestId("requests-empty")).toBeAttached();
   await expect(page.getByTestId("requests")).toBeHidden();
-});
-
-test("Receive: a Platform balance keeps its tab", async ({ page }) => {
-  await phoneApis(page);
-  await openPhone(page, "fiat-testnet");
-  await page.getByTestId("shortcut-receive").tap();
-  await expect(page.getByTestId("platform-receive-toggle")).toHaveText("Platform");
 });
 
 test("Send: the field says what it takes; a recipient docks the keypad with the other currency and one available line", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openSend(page);
-  await expect(page.getByTestId("pay-address")).toHaveAttribute("placeholder", "Username or address");
+  await expect(page.getByTestId("pay-address")).toHaveAttribute("placeholder", "Username, any address");
   await expect(page.getByTestId("pay-scan").locator(".is-resting")).toHaveText("Pay a username or a Dash address.");
   await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
   await page.getByTestId("pay-address").fill(ADDRESS);

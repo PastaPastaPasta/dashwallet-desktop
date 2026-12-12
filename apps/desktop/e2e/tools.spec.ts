@@ -597,6 +597,7 @@ test.describe("Coin Selection", () => {
     // Pay's coin control shows it the same way.
     await page.getByTestId("coins-pay").click();
     await expect(page.getByTestId("page-pay")).toBeVisible();
+    await page.getByTestId("coin-choose").click();
     const inPay = page.getByTestId(`coin-${"4e".repeat(4)}-1`);
     await expect(inPay.getByTitle(line, { exact: true })).toHaveText("Pending");
     await expect(inPay.locator("input[type=checkbox]")).toBeDisabled();
@@ -624,6 +625,8 @@ test.describe("Coin Selection", () => {
     await expect(page.getByTestId("pay-more-options-toggle")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByTestId("pay-advanced")).toBeVisible();
     await expect(page.getByTestId("coin-choice-selected")).toBeChecked();
+    await expect(page.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
+    await page.getByTestId("coin-choose").click();
     await expect(page.getByTestId("coin-table").locator("tbody input:checked")).toHaveCount(2);
   });
 });

@@ -5,7 +5,6 @@
 // mobile parts, dash-qt and Core verbatim for the rest (research 02 §9, the Swift app's
 // `L10n+CoinJoin.swift`).
 
-import { armedFor } from "../settings/autoLock";
 import { hasCode } from "../api/backend";
 import type { CoinJoinBalances, CoinJoinLimits, CoinJoinPoolMessage, CoinJoinPoolState, CoinJoinSettings, CoinJoinStatus, CoinJoinStatusCode, LockStateName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
@@ -80,12 +79,6 @@ export const CoinJoinText = {
   get levelTitle() {
     return t("coinjoin.levelTitle");
   },
-  get levelSubtitle() {
-    return t("coinjoin.levelSubtitle");
-  },
-  get levelLive() {
-    return t("coinjoin.levelLive");
-  },
   custom: (rounds: number) => t("coinjoin.custom", { rounds }),
   get customHint() {
     return t("coinjoin.customHint");
@@ -102,10 +95,6 @@ export const CoinJoinText = {
   get mixingOnly() {
     return t("coinjoin.mixingOnly");
   },
-  get mixingOnlyHow() {
-    return t("coinjoin.mixingOnlyHow");
-  },
-  autoLock: (after: string) => t("coinjoin.autoLock", { after }),
   get persists() {
     return t("coinjoin.persists");
   },
@@ -549,25 +538,8 @@ export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, 
   return { kind: "resume", short: null, reason: syncing ? t("coinjoin.resume.syncing") : null };
 }
 
-/** What the lock does to mixing, said under the CoinJoin page's button (the design's "Lock and
- * passphrase"), each on its own line: the lock state's line, and whether auto lock is on and
- * armed, which it is only while an encrypted vault is unlocked, fully or for mixing only
- * (settings/autoLock.ts): exactly when it would lock the wallet, with mixing going on. */
-export function coinjoinCaveats(lock: LockStateName | undefined, encrypted: boolean | undefined, autoLockSecs: number | null): { lock: string | null; autoLock: boolean } {
-  return { lock: lockLine(lock), autoLock: autoLockSecs !== null && armedFor(lock, encrypted) };
-}
-
-/** The lock state's line on the page (the design's "Lock and passphrase"). */
-export function lockLine(lock: LockStateName | undefined): string | null {
-  switch (lock) {
-    case "unlockedMixingOnly":
-      return CoinJoinText.mixingOnly;
-    case "unlocked":
-      return CoinJoinText.mixingOnlyHow;
-    default:
-      return null;
-  }
-}
+/** The lock state's line under the CoinJoin page's button (the design's "Lock and passphrase"). */
+export const lockLine = (lock: LockStateName | undefined): string | null => (lock === "unlockedMixingOnly" ? CoinJoinText.mixingOnly : null);
 
 // Mixing levels (D2): Android's `CoinJoinMode`, as engine rounds.
 
@@ -577,7 +549,6 @@ export interface Level {
   id: LevelId;
   title: string;
   rounds: number;
-  description: string;
   time: string;
 }
 
@@ -588,9 +559,6 @@ export const LEVELS: Level[] = [
       return t("coinjoin.level.intermediate.title");
     },
     rounds: 4,
-    get description() {
-      return t("coinjoin.level.intermediate.description");
-    },
     get time() {
       return t("coinjoin.level.intermediate.time", { minutes: 30 });
     },
@@ -601,9 +569,6 @@ export const LEVELS: Level[] = [
       return t("coinjoin.level.advanced.title");
     },
     rounds: 8,
-    get description() {
-      return t("coinjoin.level.advanced.description");
-    },
     get time() {
       return t("coinjoin.level.advanced.time");
     },

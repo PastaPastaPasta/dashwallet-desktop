@@ -121,8 +121,8 @@ describe("field checks", () => {
   });
 
   it("gives the format, not an address the check refuses, in the field's copy", () => {
-    for (const key of [`${R}.operator.servicePlaceholder`, `${R}.operator.serviceHelpSelf`, `${R}.error.serviceIpv4`] as const) {
-      const copy = t(key, { port: "19999", network: "Testnet" });
+    for (const key of [`${R}.operator.servicePlaceholder`, `${R}.error.serviceIpv4`] as const) {
+      const copy = t(key, { port: "19999" });
       for (const ip of copy.match(/\d{1,3}(?:\.\d{1,3}){3}/g) ?? []) expect(notPublic(ip.split(".").map(Number))).toBeNull();
       expect(copy).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
     }

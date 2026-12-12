@@ -42,6 +42,12 @@ export function useCoinJoinAmount(network: NetworkInfo) {
   return (duffs: number) => `${display.compact(duffs)} ${display.name}`;
 }
 
+/** A balance on the CoinJoin page: the phone's short form ("9.11 tDASH"), every digit in a window. */
+export function useCoinJoinBalance(network: NetworkInfo) {
+  const display = useDisplay(network);
+  return (duffs: number) => `${display.brief(duffs)} ${display.name}`;
+}
+
 /** What discreet mode shows in place of an amount; `null` while amounts show. */
 export function useMaskedAmount(network: NetworkInfo): string | null {
   const discreet = useUi((s) => s.discreet);
@@ -53,7 +59,7 @@ export function useMaskedAmount(network: NetworkInfo): string | null {
 export function useCoinJoinView(walletId: string, network: NetworkInfo): { view: CoinJoinView; status: CoinJoinStatus | undefined; retry: () => void } {
   useT();
   const status = useCoinJoinStatus(walletId);
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const total = settledBalance(useBalance(walletId).data ?? null)?.total;
   const start = useSyncExternalStore(subscribe, () => starts.get(walletId));

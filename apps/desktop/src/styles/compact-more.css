@@ -729,12 +729,6 @@
   min-height: 36px;
 }
 
-/* The empty page's three points stack. */
-[data-layout="compact"] .mg-empty-points {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--dw-space-m);
-}
-
 /* ------------------------------------------------------------------ the More hub */
 
 /* The profile card heads the hub: a large avatar (or the join glyph), the username and one line. */

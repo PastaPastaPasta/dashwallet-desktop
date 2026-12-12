@@ -41,16 +41,10 @@ export const MnText = withTable(
     "sharedPayout",
     "flaggedHeading",
     "payoutsHeading",
-    "payoutProvenance",
   ]),
   {
-    listHeight: (h: number) => t(`${P}.listHeight`, { height: h }),
     get emptyCoin() {
       return t(`${P}.emptyCoin`, { amount: 1000 });
-    },
-    get emptyPoints() {
-      // Only the collateral point keeps a line: it says where the money goes.
-      return (["own", "runs", "earn"] as const).map((k) => [t(`${P}.emptyPoints.${k}.title`), k === "own" ? t(`${P}.emptyPoints.own.text`, { amount: 1000, evonode: 4000 }) : null] as const);
     },
 
     bannedText: (seen: string | null) => (seen ? t(`${P}.bannedTextSeen`, { date: seen }) : t(`${P}.bannedText`)),

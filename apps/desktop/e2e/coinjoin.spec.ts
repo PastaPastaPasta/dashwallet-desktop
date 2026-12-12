@@ -112,7 +112,7 @@ for (const theme of THEMES) {
 
   test(`U-06 Settings ▸ CoinJoin and Session details ${theme}: 0 serious axe issues`, async ({ page }) => {
     const errors = await openPage(page, "coinjoin-mixing", theme);
-    await page.getByTestId("coinjoin-details").locator("summary").click();
+    await page.getByTestId("coinjoin-details-open").click();
     await expect(page.getByTestId("coinjoin-sessions").locator("tbody tr")).toHaveCount(1);
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -513,16 +513,11 @@ test("mix an amount says plainly what the mixer cannot take, and starts nothing"
   expect(errors).toEqual([]);
 });
 
-test("with auto lock on, the page warns of it whether the wallet is fully unlocked or unlocked for mixing only", async ({ page }) => {
+test("the lock line shows only while the wallet is unlocked for mixing only", async ({ page }) => {
   const errors = await openSettings(page, "funded");
-  await page.getByTestId("settings-tabs-security").click();
-  await page.getByTestId("settings-auto-lock").selectOption("300");
   await navigate(page, "coinJoin");
-  const autoLock = page.getByTestId("coinjoin-auto-lock");
-  // (a) Fully unlocked: both what the mixing-only unlock offers and that auto lock stops mixing.
-  await expect(page.getByTestId("coinjoin-lock-line")).toHaveText("To mix with sending locked, unlock with “For mixing only”.");
-  await expect(autoLock).toHaveText("Auto lock is on (5 minutes). Mixing continues after it locks.");
-  // (b) Unlocked for mixing only: auto lock still runs, so the warning stays.
+  await expect(page.getByTestId("coinjoin-status")).toBeVisible();
+  await expect(page.getByTestId("coinjoin-lock-line")).toHaveCount(0);
   await page.getByTestId("toolbar-lock").click();
   await page.getByTestId("lock-field").fill("demo");
   await page.getByTestId("lock-mixing-only").check();
@@ -530,7 +525,6 @@ test("with auto lock on, the page warns of it whether the wallet is fully unlock
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
   await navigate(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-lock-line")).toHaveText("Unlocked for mixing only.");
-  await expect(autoLock).toBeVisible();
   expect(errors).toEqual([]);
 });
 

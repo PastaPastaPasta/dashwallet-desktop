@@ -278,7 +278,6 @@ function VoteResult({ casts, nodes, outcome, names, onDone }: VoteDone & { names
           </li>
         ))}
       </ul>
-      <p className="mg-muted mg-small mg-flush">{GovText.voteCounts}</p>
       <footer className="mg-sheet-footer">
         <span />
         <span className="mg-actions">

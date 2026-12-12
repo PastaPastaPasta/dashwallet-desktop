@@ -83,7 +83,7 @@ for (const theme of THEMES) {
     await page.getByTestId("proposal-vote").click();
     const sheet = page.getByTestId("vote-sheet");
     await expect(sheet.getByTestId("vote-node-c1c1c1c1")).toContainText("key you added");
-    await expect(sheet.getByTestId("vote-node-b2b2b2b2")).toContainText("key in this wallet · voting key 2");
+    await expect(sheet.getByTestId("vote-node-b2b2b2b2")).toContainText("voting key 2");
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("vote-outcome-yes").click();

@@ -26,6 +26,7 @@ const turnOn = async (p: Page, id: string) => {
 };
 const masternodes = (tabId?: string) => async (p: Page) => {
   await fromMore(p, "masternodes");
+  await p.getByTestId("page-masternodes").waitFor();
   if (tabId) await p.getByTestId(`masternodes-tabs-${tabId}`).tap();
 };
 const governance = masternodes("governance");
@@ -79,6 +80,15 @@ const SHOTS: Shot[] = [
       await fromMore(p, "coinJoin");
       await p.getByTestId("coinjoin-explainer-open").tap();
       await p.getByTestId("coinjoin-explainer").waitFor();
+    },
+  },
+  {
+    name: "13-coinjoin-details",
+    scenario: "coinjoin-mixing",
+    go: async (p) => {
+      await fromMore(p, "coinJoin");
+      await p.getByTestId("coinjoin-details-open").tap();
+      await p.getByTestId("coinjoin-sessions").waitFor();
     },
   },
   { name: "20-swap", extra: "&network=mainnet", go: async (p) => void (await fromMore(p, "swap")) },
@@ -166,6 +176,16 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await governance(p);
       await p.getByTestId("proposal-list").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "52b-governance-sort",
+    scenario: "governance",
+    clock: true,
+    go: async (p) => {
+      await governance(p);
+      await p.getByTestId("governance-sort").tap();
+      await p.getByTestId("governance-sort-menu").waitFor();
     },
   },
   { name: "53-names", scenario: "names-vote-mixed", clock: true, go: masternodes("names") },
@@ -259,6 +279,18 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    name: "62b-masternode-key",
+    scenario: "mn-list",
+    clock: true,
+    go: async (p) => {
+      await masternodes()(p);
+      await p.getByTestId("mn-page-more").tap();
+      await p.getByRole("menuitem", { name: /Masternode keys/ }).tap();
+      await p.getByTestId("mn-key-0-show").tap();
+      await p.getByTestId("mn-key-0-panel").waitFor();
+    },
+  },
+  {
     name: "63-governance-create",
     scenario: "governance",
     clock: true,
@@ -304,6 +336,23 @@ const SHOTS: Shot[] = [
   { name: "71-tools-console", go: tools("console", "page-tools") },
   { name: "72-tools-peers", go: tools("peers", "peers-table") },
   { name: "73-tools-repair", go: tools("repair", "tools-repair") },
+  {
+    name: "73b-tools-repair-advanced",
+    go: async (p) => {
+      await tools("repair", "tools-repair")(p);
+      await p.getByTestId("repair-advanced").tap();
+      await p.getByTestId("repair-advanced-sheet").waitFor();
+    },
+  },
+  {
+    name: "73c-tools-repair-height",
+    go: async (p) => {
+      await tools("repair", "tools-repair")(p);
+      await p.getByTestId("repair-birth-by-height").tap();
+      await p.getByTestId("repair-birth-height").fill("1200000");
+      await p.getByTestId("repair-birth-save").scrollIntoViewIfNeeded();
+    },
+  },
   { name: "74-tools-address-book", go: tools("addressBook", "page-tools") },
   { name: "75-tools-sign-verify", go: tools("signVerify", "page-tools") },
   { name: "76-tools-psbt", go: tools("psbt", "page-tools") },

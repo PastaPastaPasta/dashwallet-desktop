@@ -228,9 +228,12 @@ Tauri's config does not reach:
 - `tauri.ios.conf.json`: no long-press link previews (`allowLinkPreview`).
   `Info.ios.plist`: `CADisableMinimumFrameDurationOnPhone`, so ProMotion
   iPhones may draw at 120 Hz.
-- WebKit already does the rest: wry turns off the page's bounce, the viewport's
-  `maximum-scale=1` stops pinch and double-tap zoom, and fields of 16 px or
-  more (`compact.css`) do not zoom on focus. `compact.css` turns off text
+- WebKit already does the rest: wry turns off the page's bounce, and fields of
+  16 px or more (`compact.css`) do not zoom on focus. A phone app fixes its
+  viewport's scale at start (`phoneViewport` in `app/device.ts`:
+  `maximum-scale=1, user-scalable=no`) and its root is
+  `touch-action: manipulation`, so neither a double tap nor a pinch zooms the
+  page; text size follows the OS setting instead. `compact.css` turns off text
   selection and the long-press callout outside fields and what `app.css`
   makes selectable (addresses, ids).
 

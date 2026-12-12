@@ -106,7 +106,7 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
             {model.coinJoinToggleTitle}
           </DashButton>
           <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => model.toggleAll()}>
-            {t("tools.coins.selectAll")}
+            {model.allSelected ? t("tools.coins.selectNone") : t("tools.coins.selectAll")}
           </DashButton>
           <DashButton variant="tintedGray" size="small" data-testid="coins-toggle-locks" onClick={() => void model.toggleLocks()}>
             {t("tools.coins.toggleLocks")}

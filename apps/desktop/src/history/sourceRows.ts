@@ -396,10 +396,13 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   if (!source) return {};
   const replaced = isReplacedRow(row);
   const party = contactName(row.counterparty);
+  const title = activityRowTitle(row);
+  const tag = SOURCE_TAG[source];
   return {
-    title: activityRowTitle(row),
+    title,
     ...(party ? { party } : {}),
-    tag: SOURCE_TAG[source],
+    // "Received in Shielded" says it already: one statement, not the title and a chip.
+    ...(title.includes(tag) ? {} : { tag }),
     ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
   };
 };

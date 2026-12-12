@@ -13,6 +13,7 @@ import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
+import { SelectMenu } from "../../components/SelectMenu";
 import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
 import {
@@ -188,16 +189,19 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           {t("dashpay.connect.planChanged")}
         </p>
       )}
-      <label className="form-field">
-        {t("dashpay.connect.signInAs")}
-        <select className="verbatim" data-testid="connect-identity" value={flow.identity ?? ""} disabled={!flow.editable} onChange={(e) => flow.setIdentity(e.target.value)}>
-          {sheet.identities.map((i) => (
-            <option key={i.identity} value={i.identity}>
-              {i.username}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="form-field">
+        <span id={`${id}-sign-in-as`}>{t("dashpay.connect.signInAs")}</span>
+        <SelectMenu
+          className="verbatim"
+          testId="connect-identity"
+          label={t("dashpay.connect.signInAs")}
+          labelledBy={`${id}-sign-in-as`}
+          value={flow.identity ?? ""}
+          options={sheet.identities.map((i) => ({ value: i.identity, label: i.username }))}
+          disabled={!flow.editable}
+          onChange={flow.setIdentity}
+        />
+      </div>
       <div className="connect-asks">
         <p className="connect-asks-title" id={`${id}-asks`}>
           {t("dashpay.connect.asks")}

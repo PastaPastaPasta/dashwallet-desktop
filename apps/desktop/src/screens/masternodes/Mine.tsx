@@ -16,7 +16,7 @@ import { StatusChip } from "./common";
 
 export function MineList({ walletId, network, mine, heading = false }: { walletId: string; network: NetworkInfo; mine: MyProposal[]; heading?: boolean }) {
   const t = useT();
-  if (mine.length === 0) return <EmptyState testId="mine-empty" title={GovText.emptyMine} message={GovText.mineNote} />;
+  if (mine.length === 0) return <EmptyState testId="mine-empty" title={GovText.emptyMine} />;
   return (
     <>
       {heading && <h2 className="mg-section-title">{t("masternodes.governance.mine.title")}</h2>}
@@ -27,7 +27,6 @@ export function MineList({ walletId, network, mine, heading = false }: { walletI
           ))}
         </ul>
       </section>
-      <p className="mg-muted mg-small">{GovText.mineNote}</p>
     </>
   );
 }

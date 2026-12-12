@@ -20,7 +20,7 @@ export const NameText = withTable(
     "voteWatchOnly", "noVoters", "empty", "emptyHelp", "loading", "failed", "stale", "ended", "endedSentence",
     "tryAgain", "privacy", "partial", "normalized", "counts",
   ]),
-  { limitNote: (allowed: number) => t(`${P}.limitNote`, { count: allowed, changes: allowed - 1 }) },
+  { limitNote: (allowed: number) => t(`${P}.limitNote`, { count: allowed }) },
 );
 
 // ---------------------------------------------------------------- names and choices
