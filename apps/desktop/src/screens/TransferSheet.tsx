@@ -579,7 +579,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? shown.full(creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? shown.full(movable) : ""} />
+          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? fieldAmount(shown, creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? fieldAmount(shown, movable) : ""} />
         </label>
         <DashButton variant="tintedBlue" size="medium" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
           {T.max}

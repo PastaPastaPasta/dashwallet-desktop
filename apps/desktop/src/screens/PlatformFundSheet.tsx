@@ -128,7 +128,6 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
   if (flow.step === "running") {
     return <TransferOutcome
       kind={network.kind} prefix="platform-fund" title={C.running.title}
-      detailsOpen
       currentStep={stage && tr(`transfer.shielded.progress.stage.${stage}`)}
       text={flow.preparing.shown && !steps.length ? preparingText() : C.running.text}
       details={progress}

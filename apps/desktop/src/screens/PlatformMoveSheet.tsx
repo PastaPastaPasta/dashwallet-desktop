@@ -165,7 +165,6 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
         <TransferOutcome
           kind={network.kind} prefix="platform-move"
           success={step === "done"}
-          detailsOpen={step === "running"}
           title={step === "done" && outcome?.expectedDuffs != null
             ? tr("transfer.outcome.onItsWay")
             : C.running.title}

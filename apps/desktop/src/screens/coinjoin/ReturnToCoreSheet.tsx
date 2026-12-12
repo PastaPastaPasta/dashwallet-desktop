@@ -111,7 +111,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
             </>
           )}
           {(step === "running" || outcome?.kind === "done") && (
-            <TransferOutcome kind={network.kind} prefix="return-to-core" detailsOpen={step === "running"} success={outcome?.kind === "done"}
+            <TransferOutcome kind={network.kind} prefix="return-to-core" success={outcome?.kind === "done"}
               title={result && outcome?.kind === "done"
                 ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}

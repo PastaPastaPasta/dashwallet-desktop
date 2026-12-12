@@ -676,14 +676,15 @@ test.describe("Transfer quotes", () => {
     await authorize(page);
     const dialog = page.getByTestId("transfer-sheet");
     const close = dialog.getByRole("button", { name: "Close" });
-    await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
-    await expect(dialog.getByRole("button")).toHaveCount(1);
+    await expect(dialog.getByTestId("platform-move-progress")).toHaveCount(1);
+    await expect(dialog.getByRole("button")).toHaveCount(2);
     await close.click();
     await expect(dialog).toHaveCount(0);
 
     await page.getByTestId("shortcut-transfer").click();
     await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
     await expect(dialog.getByTestId("transfer-continue")).toHaveCount(0);
+    await dialog.getByTestId("platform-move-details-toggle").click();
     await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
     expect(await callsOf(page, "platform_move_to_core")).toBe(1);
     await release(page);

@@ -208,6 +208,7 @@ const STATES: Record<string, State> = {
       await confirm(page, "coreToPlatform");
       await page.getByTestId("platform-fund-go").click();
       await authorize(page);
+      await page.getByTestId("platform-fund-details-toggle").click();
       await expect(page.getByTestId("platform-fund-progress")).toBeVisible();
     },
   },
@@ -245,11 +246,12 @@ const STATES: Record<string, State> = {
       await confirm(page, "coreToShielded");
       await page.getByTestId("shielded-go").click();
       await authorize(page);
-      await expect(page.getByTestId("shielded-progress")).toBeVisible();
+      await expect(page.getByTestId("shielded-progress")).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await page.getByTestId("shortcut-transfer").click();
       await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
+      await page.getByTestId("shielded-details-toggle").click();
       await expect(page.getByTestId("shielded-progress")).toBeVisible();
     },
   },

@@ -312,6 +312,8 @@ export async function moveProgressAt(page: Page, route: keyof typeof MOVE_COMMAN
   await hold(page, MOVE_COMMAND[route], stage);
   await run(page, route);
   await expect(page.getByTestId("shielded-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
+  // The steps are behind Details while it runs.
+  await page.getByTestId("shielded-details-toggle").click();
 }
 
 function arrivingStates(route: "coreToShielded" | "coreToPlatform"): TransferState[] {
@@ -922,8 +924,10 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("shortcut-transfer").click();
       const dialog = page.getByTestId("transfer-sheet");
       await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
-      await expect(dialog.getByRole("button")).toHaveCount(1);
+      // Running: Close, and the steps behind Details; nothing that starts it again.
+      await expect(dialog.getByRole("button")).toHaveCount(2);
       await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+      await expect(dialog.getByTestId("shielded-details-toggle")).toBeVisible();
       expect(await callsOf(page, "shield_from_core")).toBe(1);
       await release(page);
       await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
