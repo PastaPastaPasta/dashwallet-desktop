@@ -7,6 +7,7 @@ import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { CopyValue } from "./detail";
 import { DetailsSheet } from "./DetailsSheet";
+import { usePhoneAmount } from "./phoneAmount";
 import { DetailsPanel, FeeParts, type FeeLineData } from "./ReviewSummary";
 
 export function TransferOutcome({
@@ -40,6 +41,7 @@ export function TransferOutcome({
   // as its own sheet.
   const phone = useCompact();
   const paid = success && fees ? fees : null;
+  const trimmed = usePhoneAmount();
 
   return (
     <section className="transfer-outcome" data-result-success={success || undefined}>
@@ -56,7 +58,7 @@ export function TransferOutcome({
       {detailsOpen ? details : details || balance || refreshing || identifiers.length > 0 || paid ? (
         <Disclosure phone={phone} testId={`${prefix}-details`} label={t("transfer.outcome.details")}>
           <div className="transfer-outcome-details">
-            {paid && <FeeParts line={paid.line} duffs={paid.duffs} testId={`${prefix}-outcome-fee-line`} />}
+            {paid && <FeeParts line={paid.line} duffs={trimmed ? (d) => trimmed(d).whole : paid.duffs} testId={`${prefix}-outcome-fee-line`} />}
             <div role="status">
               {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
               {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}

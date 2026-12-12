@@ -1,5 +1,6 @@
-// A phone's short amount: `Display.brief` with the unit, and whether it dropped digits, so a caller shows
-// the exact figure where the short one would say less. `null` in a window, which shows every amount exactly.
+// A phone's amounts with the unit: `text`, short (`Display.brief`), and whether it dropped digits; `whole`,
+// every duff with trailing zeros trimmed (`Display.exact`), for money leaving the wallet. `null` in a window,
+// which shows every amount exactly.
 
 import { useContext, useMemo } from "react";
 import { LaunchContext } from "../app/launch";
@@ -7,7 +8,7 @@ import { useCompact } from "../app/layout";
 import { useUi } from "../app/ui";
 import { display } from "../format/display";
 
-export type PhoneAmount = (duffs: number) => { text: string; exact: boolean };
+export type PhoneAmount = (duffs: number) => { text: string; exact: boolean; whole: string };
 
 export function usePhoneAmount(): PhoneAmount | null {
   const compact = useCompact();
@@ -20,9 +21,10 @@ export function usePhoneAmount(): PhoneAmount | null {
     // The device's own rules, as the callers' figures: a narrow window shortens nothing.
     const shown = display({ unit, decimalDigits }, network);
     return (duffs: number) => {
-      if (discreet) return { text: shown.masked(), exact: true };
+      if (discreet) return { text: shown.masked(), exact: true, whole: shown.masked() };
       const short = shown.brief(duffs);
-      return { text: `${short} ${shown.name}`, exact: short === shown.exact(duffs) };
+      const whole = shown.exact(duffs);
+      return { text: `${short} ${shown.name}`, exact: short === whole, whole: `${whole} ${shown.name}` };
     };
   }, [compact, network, unit, decimalDigits, discreet]);
 }

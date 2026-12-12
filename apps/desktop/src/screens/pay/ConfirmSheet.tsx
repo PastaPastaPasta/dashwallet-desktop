@@ -65,7 +65,7 @@ import {
   type Outcome,
   type Sending,
 } from "./model";
-import { phoneFee, type PayAttempt } from "./form";
+import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
 
@@ -607,19 +607,10 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
+          {/* Money leaving the wallet: the exact fee and total in DASH, fiat beside them (a phone too). */}
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
-            {compact ? (
-              // A phone says the fee in money people know, and the total as its balances read; the exact
-              // fee and total are under Details.
-              <span className="confirm-phone-value" data-testid="pay-confirm-fee-fiat">
-                {phoneFee(estimate.fee, shown, discreet ? null : fiat.text)}
-              </span>
-            ) : (
-              <>
-                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-                {value(estimate.fee, "pay-confirm-fee-fiat")}
-              </>
-            )}
+            <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
+            {value(estimate.fee, "pay-confirm-fee-fiat")}
           </DetailRow>
           {!compact && feeRows}
           {changeAddress !== null && (
@@ -629,13 +620,7 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           <DetailRow label={t("pay.confirm.total")} testId="pay-confirm-total">
-            {compact ? (
-              <span className="confirm-phone-value" data-testid="pay-confirm-total-value">
-                {shown.brief(total) === shown.exact(total) ? `${shown.brief(total)} ${unit}` : t("pay.confirm.about", { amount: `${shown.brief(total)} ${unit}` })}
-              </span>
-            ) : (
-              <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
-            )}
+            <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>
         </dl>
@@ -659,12 +644,6 @@ export function ConfirmSheet({
           // coins pay open as their own sheet, Details, moving nothing on the confirm.
           <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details">
             <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
-              <DetailRow label={t("pay.confirm.exactFee")} testId="pay-confirm-fee-exact">
-                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-              </DetailRow>
-              <DetailRow label={t("pay.confirm.exactTotal")} testId="pay-confirm-total-exact">
-                <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
-              </DetailRow>
               {feeRows}
             </dl>
           </DetailsSheet>

@@ -15,7 +15,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { brief, compact, formatWithUnit, full, masked, unitDecimals, unitName, type Chain, type Unit } from "./amount";
+import { brief, compact, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -90,6 +90,9 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     },
   };
 }
+
+/** An amount as a field takes it: every duff, trailing zeros trimmed to two ("0.01", never "0.01000000"). */
+export const fieldAmount = (shown: Pick<Display, "full">, duffs: number): string => trimDecimals(shown.full(duffs));
 
 /** The display settings for `network`; screens re-render when General changes them. */
 export function useDisplay(network: NetworkInfo): Display {

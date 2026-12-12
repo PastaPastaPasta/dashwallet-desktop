@@ -305,7 +305,7 @@ test("CoinJoin Max stays within the shared target while another wallet mixes", a
   await amount.fill("3");
   await expect(page.getByTestId("mix-amount-line")).toContainText("Another wallet is mixing");
   await page.getByTestId("mix-amount-max").click();
-  await expect(amount).toHaveValue("2.00000000");
+  await expect(amount).toHaveValue("2.00");
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
 });
 

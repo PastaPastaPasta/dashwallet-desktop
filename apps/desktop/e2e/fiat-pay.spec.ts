@@ -198,7 +198,7 @@ test("Max fills DASH, as always", async ({ page }) => {
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Amount (DASH)")).toBeVisible();
-  await expect(page.getByTestId("pay-amount")).toHaveValue(/^\d+\.\d{8}$/);
+  await expect(page.getByTestId("pay-amount")).toHaveValue(/^\d+\.\d{2,8}$/);
 });
 
 for (const scenario of ["funded", "fiat-off"]) {

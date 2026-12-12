@@ -756,7 +756,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       // Max is the whole balance, fixed on; the amount is the quote's.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40");
       await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true");
     },
   },
@@ -856,7 +856,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await openTransfer(page, "platformToShielded");
       await page.getByTestId("transfer-max").click();
       // The movable balance less the reserve input 0 keeps for the fee.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39996000");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39996");
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
       expect(await callsOf(page, "platform_shield_quote")).toBe(1);
     },

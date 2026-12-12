@@ -14,7 +14,7 @@ import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { AmountText, DashButton, Glyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
-import type { useDisplay } from "../../format/display";
+import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
@@ -468,7 +468,7 @@ export function useMax(
       // With added recipients, Max is what is left once they are paid.
       if (!current()) return;
       if (max > asked) {
-        set(shown.full(max - asked));
+        set(fieldAmount(shown, max - asked));
       } else {
         setError((advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null)
           ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));

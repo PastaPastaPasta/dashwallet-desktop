@@ -275,10 +275,6 @@ export const pay = {
     usingLabel: "Using",
     changeTo: "Change to",
     total: "Total",
-    /** A phone's total, shortened as its balances are; the exact one is under Details. */
-    about: "About {amount}",
-    exactFee: "Network fee, exact",
-    exactTotal: "Total, exact",
     subtractNote: "The fee is subtracted from the amount: the payee receives the amount above.",
     /** A payment to several recipients: one of them may pay the fee from its amount. */
     /** `amount`: what was taken from that recipient's entered amount. */

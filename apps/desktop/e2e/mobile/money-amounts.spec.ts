@@ -117,7 +117,7 @@ test("Send: the available line follows Home's eye", async ({ page }) => {
   await expect(page.getByTestId("pay-available-info")).toHaveCount(0);
 });
 
-test("Confirm: To, fee and total with fiat; the rest under Details; the address in fours; the credential apart", async ({ page }) => {
+test("Confirm: To, the exact fee and total in DASH with fiat beside them; how the fee was set under Details", async ({ page }) => {
   await openSend(page);
   await page.getByTestId("pay-address").fill(ADDRESS);
   await key(page, "0.25");
@@ -125,19 +125,18 @@ test("Confirm: To, fee and total with fiat; the rest under Details; the address 
   await page.getByTestId("pay-continue").tap();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.25");
   await expect(page.getByTestId("pay-confirm-amount")).not.toContainText("0.25000000");
-  // The fee in money, the total as balances read; the exact fee and total under Details.
-  await expect(page.getByTestId("pay-confirm-total-value")).toHaveText("About 0.25 tDASH");
+  // Money leaving the wallet is exact: no "About", no fee only in fiat, no padding zeros.
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226 tDASH");
+  await expect(page.getByTestId("pay-confirm-total")).toContainText("0.25000226 tDASH");
+  await expect(page.getByTestId("pay-confirm-facts")).not.toContainText(/about/i);
   await expect(page.getByTestId("pay-confirm-total-fiat")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-fee-fiat")).toHaveText("< $0.01");
-  await expect(page.getByTestId("pay-confirm-total-exact")).toBeHidden();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeHidden();
   await expect(page.locator(".confirm-question")).toBeHidden();
   // The address is written whole: no spaces or groups are put into it.
   await expect(page.getByTestId("pay-confirm-address").locator(".address-full")).toHaveText(ADDRESS);
   await page.getByTestId("pay-confirm-details").tap();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-total-exact")).toContainText("0.25000226 tDASH");
-  await expect(page.getByTestId("pay-confirm-fee-exact")).toContainText("0.00000226 tDASH");
   // A phone's default wallet is protected by the phone's lock: no field, Send raises its prompt.
   await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
   await expect(page.getByTestId("pay-confirm-send")).toHaveText("Send with Face ID", { timeout: 15_000 });
