@@ -139,7 +139,7 @@ pub use platform::{
     CREATED_HERE_BUDGET, DashPayStartup, PlatformCadence, PlatformStatus, ProtocolCompatibility,
     SpvState, StartupStatus, SyncLoop, SyncLoopStatus,
 };
-pub use receive::{AddressFilter, AddressInfo, ReceiveRequest};
+pub use receive::{AddressFilter, AddressInfo, ReceivePool, ReceiveRequest};
 pub use restore_gate::{RestoreStatus, RestoreWait};
 pub use send::psbt::{PsbtAnalysis, PsbtFailure, PsbtOutputInfo, PsbtSignability};
 pub use send::route::{
