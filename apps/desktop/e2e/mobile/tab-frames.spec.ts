@@ -53,3 +53,20 @@ test("a tab draws its frame at once while its page loads slowly", async ({ page 
   }
   await expect(page.getByTestId("page-skeleton")).toHaveCount(0, { timeout: 10_000 });
 });
+
+test("a sheet whose code arrives late still gives focus back to the row that opened it", async ({ page }) => {
+  await page.route(/\/assets\/TxDetailSheet-[^/]+\.js$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await openPhone(page, "funded");
+  await page.getByTestId("tab-activity").tap();
+  const row = page.locator("[data-txid]").first();
+  await row.waitFor();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("tx-detail-facts").waitFor({ timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-txid]") !== null)).toBe(true);
+});

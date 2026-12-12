@@ -15,15 +15,16 @@ const tabLoaders: (() => Promise<unknown>)[] = [];
 type Kind = "sheet" | "page" | "tab";
 
 /** `module[key]`, loaded on first render (or by `preloadScreens`), behind its own boundary. A page
- * draws its skeleton until it is in; a tab's page also loads first. */
-function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind = "sheet"): M[K] {
+ * draws its skeleton until it is in; a tab's page, and a sheet `first` (Home's row details), loads
+ * first. */
+function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind = "sheet", first = kind === "tab"): M[K] {
   let loaded: ComponentType<object> | null = null;
   const loadScreen = () =>
     load().then((m) => {
       loaded = m[key] as unknown as ComponentType<object>;
       return { default: loaded };
     });
-  (kind === "tab" ? tabLoaders : loaders).push(loadScreen);
+  (first ? tabLoaders : loaders).push(loadScreen);
   const Lazy = lazy(loadScreen);
   const fallback = kind === "sheet" ? null : createElement(PageSkeleton);
   // A lazy component suspends on its first render even when its module is in: one blank frame. A
@@ -44,8 +45,8 @@ export const PendingTransfersDriver = screen(() => import("../screens/Unfinished
 export const Transactions = screen(() => import("../screens/Transactions"), "Transactions", "tab");
 export const PayPage = screen(() => import("../screens/Routes"), "PayPage", "page");
 export const ReceivePage = screen(() => import("../screens/Receive"), "ReceivePage", "page");
-export const TxDetailSheet = screen(() => import("../screens/TxDetailSheet"), "TxDetailSheet");
-export const SourceDetailSheet = screen(() => import("../screens/SourceDetailSheet"), "SourceDetailSheet");
+export const TxDetailSheet = screen(() => import("../screens/TxDetailSheet"), "TxDetailSheet", "sheet", true);
+export const SourceDetailSheet = screen(() => import("../screens/SourceDetailSheet"), "SourceDetailSheet", "sheet", true);
 export const MorePage = screen(() => import("../screens/More"), "MorePage", "tab");
 export const ContactsPage = screen(() => import("../screens/contacts/ContactsPage"), "ContactsPage", "tab");
 export const JoinDashPayPage = screen(() => import("../screens/dashpay/JoinDashPay"), "JoinDashPayPage", "tab");
