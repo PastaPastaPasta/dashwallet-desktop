@@ -1,0 +1,131 @@
+# Regression QA of a published release on a GitHub-hosted macOS runner. It tests the downloaded
+# release asset, not a build: the tag's commit, GitHub build attestations of the dmg and SHA256SUMS,
+# the dmg's checksum, the PGP signature of SHA256SUMS when the release has one, codesign, Gatekeeper
+# and the stapled notarization of the dmg and the app. Then ci/macos-qa/flow.sh drives the installed
+# app through the Accessibility API on testnet: onboarding (create), the Trezor screen with no device,
+# quick unlock without biometrics, auto-lock, the update check, restore of the throwaway phrase of
+# ci/rc-smoke/testnet-restore.json, a synced balance, Receive, a small send to the wallet's own
+# address, Activity, Shielded. Screenshots, the window trees and the app log land in the artifact
+# macos-qa.
+#
+#   gh workflow run macos-qa.yml --ref <branch> -f tag=v1.0.0-rc.N -f sha=<commit the tag points at>
+name: macOS release QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test
+        type: string
+        required: true
+      sha:
+        description: Commit the tag must point at
+        type: string
+        required: true
+  # A workflow that exists only on a branch is run by a push to it.
+  push:
+    branches: [ci/macos-qa-rc39]
+
+permissions:
+  contents: read
+  attestations: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.tag || 'v1.0.0-rc.39' }}
+  EXPECTED_SHA: ${{ inputs.sha || 'fab2ee6d94be358913cea9a7b1db562925e301e8' }}
+  REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  macos:
+    name: Installed macOS
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the dmg and verify it as the release notes describe
+        run: |
+          out="$RUNNER_TEMP/macos-qa"; mkdir -p "$out" "$RUNNER_TEMP/assets"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          sw_vers | tee "$out/macos.txt"; uname -m | tee -a "$out/macos.txt"
+          tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+          echo "$TAG -> $tag_sha"
+          [[ "$tag_sha" == "$EXPECTED_SHA" ]] || { echo "::error::$TAG points at $tag_sha, not $EXPECTED_SHA"; exit 1; }
+          gh release view "$TAG" -R "$REPO" --json isPrerelease,publishedAt,url | tee "$out/release.json"
+          cd "$RUNNER_TEMP/assets"
+          gh release download "$TAG" -R "$REPO" -p '*-macos-universal.dmg' -p SHA256SUMS
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.asc 2>/dev/null || true
+          file=$(ls *-macos-universal.dmg)
+          {
+            echo "== attestations"
+            for f in "$file" SHA256SUMS; do
+              ok=""
+              for wf in release.yml release-publish-signed.yml; do
+                if gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/$wf" \
+                    --source-ref "refs/tags/$TAG" --source-digest "$EXPECTED_SHA" >/dev/null 2>"$RUNNER_TEMP/att.err"; then
+                  echo "$f: attested by $wf at $TAG"; ok=1; break
+                fi
+              done
+              [[ -n "$ok" ]] || { echo "::error::$f has no attestation from release.yml or release-publish-signed.yml at $TAG"; cat "$RUNNER_TEMP/att.err"; exit 1; }
+            done
+            echo "== checksum"
+            grep -F "  $file" SHA256SUMS | shasum -a 256 -c - || exit 1
+            echo "== PGP"
+            if [[ -f SHA256SUMS.asc ]]; then
+              gpg --batch --import "$GITHUB_WORKSPACE/docs/release/ci-release-key.asc" "$GITHUB_WORKSPACE/docs/release/release-key.asc" 2>&1
+              gpg --batch --verify SHA256SUMS.asc SHA256SUMS 2>&1 || exit 1
+            else
+              echo "no SHA256SUMS.asc in this release"
+            fi
+          } 2>&1 | tee "$out/verify.txt"
+          [[ ${PIPESTATUS[0]} -eq 0 ]] || exit 1
+          cp SHA256SUMS "$out/"
+          echo "ASSET=$(pwd)/$file" >> "$GITHUB_ENV"
+      - name: Install the dmg (mount, copy into /Applications) and check its signatures
+        run: |
+          {
+            echo "== dmg"
+            codesign --verify --verbose=2 "$ASSET" 2>&1
+            spctl --assess --type open --context context:primary-signature -vv "$ASSET" 2>&1
+            xcrun stapler validate "$ASSET" 2>&1
+            mnt="$RUNNER_TEMP/dmg-mnt"; mkdir -p "$mnt"
+            hdiutil attach "$ASSET" -mountpoint "$mnt" -nobrowse -readonly
+            ls -la "$mnt"
+            rm -rf "/Applications/DashPay Desktop.app"
+            ditto "$mnt/DashPay Desktop.app" "/Applications/DashPay Desktop.app"
+            hdiutil detach "$mnt"
+            app="/Applications/DashPay Desktop.app"
+            echo "== app"
+            lipo -archs "$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
+            defaults read "$app/Contents/Info.plist" CFBundleShortVersionString
+            codesign --verify --deep --strict --verbose=2 "$app" 2>&1
+            codesign -dv "$app" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier|Timestamp"
+            spctl --assess --type execute -vv "$app" 2>&1
+            xcrun stapler validate "$app" 2>&1
+          } | tee "$OUT/install.txt"
+          echo "APP=/Applications/DashPay Desktop.app" >> "$GITHUB_ENV"
+          grep -q 'source=Notarized Developer ID' "$OUT/install.txt" || echo "::warning::Gatekeeper did not report a notarized Developer ID"
+      - name: Keep the display awake
+        run: |
+          sudo pmset -a displaysleep 0 sleep 0 || true
+          (caffeinate -dimsu -t 7200 &) || true
+      - name: Testnet flow on the installed app (Accessibility API)
+        timeout-minutes: 100
+        run: ci/macos-qa/flow.sh "$APP" "$OUT/flow"
+      - name: Summary
+        if: always()
+        run: |
+          { echo "## macOS: $TAG (installed release asset)"; echo; echo '```'; cat "$OUT/macos.txt" "$OUT/verify.txt" "$OUT/install.txt" 2>/dev/null; echo '```'; echo; cat "$OUT/flow/summary.md" 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$OUT"/flow/.receive-address "$OUT"/flow/.send-txid "$OUT"/flow/.n
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-qa
+          path: ${{ runner.temp }}/macos-qa/
+          if-no-files-found: warn
