@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppError, MnWithdrawalQuote } from "../api/generated/types";
-import { destinationNote, expectedDuffs, ownerPayoutUnknownNote, ownerPayoutAcknowledged, payoutUnconfirmedRefusal, withdrawalRequest, withdrawDestinationText, withdrawUnverifiedText, type WithdrawDestination } from "./withdraw";
+import { destinationNote, ownerPayoutUnknownNote, ownerPayoutAcknowledged, payoutUnconfirmedRefusal, withdrawalRequest, withdrawDestinationText, withdrawUnverifiedText, type WithdrawDestination } from "./withdraw";
 
 const err = (code: AppError["code"]): AppError => ({ code, message: code, data: null });
 const UNVERIFIED = "DashPay Desktop can't check this masternode's details yet. Try again in a few minutes.";
@@ -29,8 +29,7 @@ describe("reviewing a reward withdrawal", () => {
     expect(payout({}, "2000000", " ")).toBeNull();
     expect(payout({}, "1999999")).toBeNull();
     expect(payout({}, "9007199254741001")).toBeNull();
-    expect(payout({})?.target).toEqual({ key: "payout", destination: "other" });
-    expect(expectedDuffs(quote, "2000000")).toBe(1000);
+    expect(payout({})?.target).toEqual({ key: "payout", destination: "other", reviewedKey: quote.payoutKey });
   });
 });
 

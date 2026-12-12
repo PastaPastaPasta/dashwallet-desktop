@@ -13,7 +13,7 @@ use super::*;
 use crate::masternodes::{
     CreditWithdrawal, CreditWithdrawalState as State, Masternodes, MasternodesError,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalKeyChoice as Key,
-    WithdrawalKeySource, WithdrawalMark as Mark,
+    WithdrawalKeySource, WithdrawalMark as Mark, WithdrawalReview,
 };
 use crate::platform::lease::session_tests::{Fixture, fixture};
 use dashcore::{OutPoint, Transaction};
@@ -30,6 +30,19 @@ struct Fa {
     f: Fixture,
     plat: Arc<Platform>,
     mn: Masternodes,
+}
+
+fn reviewed(key: Key) -> WithdrawalReview {
+    match key {
+        Key::Owner => WithdrawalReview::Owner {
+            address: address(&payout_script()),
+            confirmed_not_p2sh: true,
+        },
+        Key::Payout => WithdrawalReview::Payout {
+            identity_key_id: 0,
+            source: WithdrawalKeySource::AttachedPayout,
+        },
+    }
 }
 
 impl Fa {
@@ -119,10 +132,9 @@ impl Fa {
         self.on(self.mn.withdraw_credits(
             self.f.wallet,
             display_hex(&PRO_TX),
-            key,
+            reviewed(key),
             WithdrawAmount::Credits { credits },
             to.map(address),
-            None,
             grant,
         ))
     }
@@ -454,29 +466,27 @@ fn owner_review_is_checked_before_redeeming_the_grant_on_send_and_retry() {
         let count = fa.plat.sent().len();
         let grant = fa.grant(AMOUNT + fee(), None);
         let send = |address, confirmed_not_p2sh| {
-            let review = Some(crate::masternodes::ReviewedPayout {
+            let review = WithdrawalReview::Owner {
                 address,
                 confirmed_not_p2sh,
-            });
+            };
             let amount = WithdrawAmount::Credits { credits: AMOUNT };
             match &refused {
                 Some(id) => fa.on(fa.mn.retry_withdrawal(
                     fa.f.wallet,
                     display_hex(&PRO_TX),
                     id.clone(),
-                    Key::Owner,
+                    review,
                     amount,
                     None,
-                    review,
                     grant.clone(),
                 )),
                 None => fa.on(fa.mn.withdraw_credits(
                     fa.f.wallet,
                     display_hex(&PRO_TX),
-                    Key::Owner,
+                    review,
                     amount,
                     None,
-                    review,
                     grant.clone(),
                 )),
             }
@@ -498,24 +508,63 @@ fn owner_review_is_checked_before_redeeming_the_grant_on_send_and_retry() {
 }
 
 #[test]
+fn a_rotated_payout_key_cannot_spend_the_reviewed_grant_on_send_or_retry() {
+    for retry in [false, true] {
+        let fa = Fa::new(true);
+        let refused = retry.then(|| {
+            fa.plat.answer(Answer::Refused("refused".into()), false);
+            fa.withdraw(Key::Payout, AMOUNT, None).unwrap().id
+        });
+        let before = fa.records();
+        let count = fa.plat.sent().len();
+        let to = CoreScript::new_p2pkh([0x42; 20]);
+        let grant = fa.grant(AMOUNT + fee(), Some(&to));
+        let send = |review| {
+            let amount = WithdrawAmount::Credits { credits: AMOUNT };
+            let destination = Some(address(&to));
+            match &refused {
+                Some(id) => fa.on(fa.mn.retry_withdrawal(
+                    fa.f.wallet,
+                    display_hex(&PRO_TX),
+                    id.clone(),
+                    review,
+                    amount,
+                    destination,
+                    grant.clone(),
+                )),
+                None => fa.on(fa.mn.withdraw_credits(
+                    fa.f.wallet,
+                    display_hex(&PRO_TX),
+                    review,
+                    amount,
+                    destination,
+                    grant.clone(),
+                )),
+            }
+        };
+        for (identity_key_id, source) in [
+            (7, WithdrawalKeySource::AttachedPayout),
+            (0, WithdrawalKeySource::WalletPayout { path: "m/1".into() }),
+        ] {
+            assert_eq!(
+                code(send(WithdrawalReview::Payout {
+                    identity_key_id,
+                    source
+                })),
+                "masternodes.withdraw_destination_changed"
+            );
+            assert_eq!(fa.records(), before);
+            assert_eq!(fa.plat.sent().len(), count);
+        }
+        send(reviewed(Key::Payout)).unwrap();
+        assert_eq!(fa.plat.sent().len(), count + 1);
+    }
+}
+
+#[test]
 fn a_payout_key_withdrawal_pays_the_destination_its_grant_binds() {
     // By default, the key's own address.
     let fa = Fa::new(true);
-    assert_eq!(
-        code(fa.on(fa.mn.withdraw_credits(
-            fa.f.wallet,
-            display_hex(&PRO_TX),
-            Key::Payout,
-            WithdrawAmount::Credits { credits: AMOUNT },
-            None,
-            Some(crate::masternodes::ReviewedPayout {
-                address: address(&payout_script()),
-                confirmed_not_p2sh: true
-            }),
-            fa.grant(AMOUNT + fee(), Some(&payout_script())),
-        ))),
-        "invalid_argument"
-    );
     let r = fa.withdraw(Key::Payout, AMOUNT, None).unwrap();
     assert_eq!(r.destination, Some(address(&payout_script())));
     assert_eq!(
@@ -562,9 +611,8 @@ fn try_again_supersedes_the_refused_record_with_a_sibling_at_its_nonce() {
             fa.f.wallet,
             display_hex(&PRO_TX),
             refused.id.clone(),
-            Key::Owner,
+            reviewed(Key::Owner),
             WithdrawAmount::Credits { credits: half },
-            None,
             None,
             grant,
         ))
@@ -623,9 +671,8 @@ fn another_masternodes_record_or_grant_is_withdraw_target_mismatch() {
             fa.f.wallet,
             display_hex(hash),
             refused.id.clone(),
-            Key::Owner,
+            reviewed(Key::Owner),
             WithdrawAmount::Credits { credits: AMOUNT },
-            None,
             None,
             grant.to_owned(),
         ))
@@ -651,10 +698,9 @@ fn another_masternodes_record_or_grant_is_withdraw_target_mismatch() {
         fa.f.wallet,
         display_hex(&a),
         refused.id.clone(),
-        Key::Payout,
+        reviewed(Key::Payout),
         WithdrawAmount::Credits { credits: AMOUNT },
         Some("not an address".into()),
-        None,
         a_grant.clone(),
     ));
     assert_eq!(code(to_nowhere), mismatch);
@@ -942,9 +988,8 @@ fn try_again_from_another_state_is_withdrawal_retry_state() {
         fa.f.wallet,
         display_hex(&PRO_TX),
         r.id,
-        Key::Owner,
+        reviewed(Key::Owner),
         WithdrawAmount::Credits { credits: AMOUNT },
-        None,
         None,
         grant,
     ));
@@ -998,9 +1043,8 @@ fn unknown_records_identities_and_malformed_arguments_are_refused() {
             fa.f.wallet,
             display_hex(&PRO_TX),
             id,
-            Key::Owner,
+            reviewed(Key::Owner),
             WithdrawAmount::All,
-            None,
             None,
             grant.clone(),
         ))
@@ -1199,14 +1243,25 @@ impl Fa {
     /// A withdrawal by `key` is signed and sent.
     fn released(&self, key: Key) {
         let q = self.quote().unwrap();
-        assert!(
-            matches!(
-                q.owner_destination,
-                Some(WithdrawalDestinationCheck::Fixed { .. })
-            ),
-            "{key:?}: {q:?}"
-        );
-        let r = self.withdraw(key, AMOUNT, None).unwrap();
+        let Some(WithdrawalDestinationCheck::Fixed { address, .. }) = q.owner_destination else {
+            panic!("{key:?}: {q:?}");
+        };
+        let r = match key {
+            Key::Owner => self
+                .on(self.mn.withdraw_credits(
+                    self.f.wallet,
+                    display_hex(&PRO_TX),
+                    WithdrawalReview::Owner {
+                        address,
+                        confirmed_not_p2sh: q.owner_payout_unknown,
+                    },
+                    WithdrawAmount::Credits { credits: AMOUNT },
+                    None,
+                    self.grant(AMOUNT + fee(), None),
+                ))
+                .unwrap(),
+            Key::Payout => self.withdraw(key, AMOUNT, None).unwrap(),
+        };
         assert_eq!(r.state, State::Sent, "{key:?}");
     }
 }

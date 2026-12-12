@@ -58,10 +58,10 @@ pub use shared_records::{
 };
 pub use tracking::MAX_MASTERNODE_LABEL;
 pub use withdrawal_records::{
-    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout,
+    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
-    WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
+    WithdrawalProofFacts, WithdrawalQuote, WithdrawalReview, WithdrawalRules,
 };
 
 use crate::{EngineError, NetworkSession};

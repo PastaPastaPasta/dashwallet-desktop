@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { GrantPurposeSpec, MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest, WalletSummary } from "../../api/generated/types";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview, WalletSummary } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
+import { lockGeneration, walletGateClosed } from "../../api/lockGate";
+import { platformHoldText } from "../../api/platformHold";
 import { CREDITS_PER_DUFF, creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { useBackend, useLockStatus, useReceiveAddress } from "../../api/queries";
 import { ui } from "../../app/ui";
@@ -11,7 +13,7 @@ import type { Display } from "../../format/display";
 import { useT } from "../../i18n";
 import { canAttach, formatCredits, keyRoles, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useEvonodeCredits } from "../../masternodes/queries";
-import { destinationNote, expectedDuffs, keySource, ownerPayoutUnknownNote, payoutUnconfirmedRefusal, withdrawalRequest, withdrawUnverifiedText } from "../../masternodes/withdraw";
+import { destinationNote, keySource, ownerPayoutUnknownNote, payoutUnconfirmedRefusal, withdrawalRequest, withdrawUnverifiedText } from "../../masternodes/withdraw";
 import { CredentialField, useCredential } from "./credential";
 import { AddKeySheet } from "./tracking";
 
@@ -50,12 +52,30 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<MnWithdrawal | null>(null);
   const [retry, setRetry] = useState<MnWithdrawal | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const active = (since: number) => mounted.current && !walletGateClosed() && since === lockGeneration();
   const records = useQuery({
     queryKey: mnKeys.withdrawals(hash), queryFn: () => backend.mnWithdrawals(hash),
-    refetchInterval: PLATFORM_REFRESH_MS, refetchOnMount: "always",
+    refetchInterval: PLATFORM_REFRESH_MS, refetchOnMount: "always", retry: false, networkMode: "always",
   });
   const quote = useQuery({
-    queryKey: mnKeys.quote(walletId, hash), queryFn: () => backend.mnWithdrawalQuote(walletId, hash),
+    queryKey: mnKeys.quote(walletId, hash), networkMode: "always",
+    queryFn: async () => {
+      if (!onlineManager.isOnline()) throw new Error(t(`${P}.unverified`));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          backend.mnWithdrawalQuote(walletId, hash),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(t(`${P}.unverified`))), 20_000); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     refetchInterval: PLATFORM_REFRESH_MS, refetchOnMount: "always", gcTime: 0, retry: false,
   });
   const current = quote.isSuccess ? quote.data : null;
@@ -63,7 +83,11 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
   const open = history.find((record) => ["signed", "sent", "refused", "couldnt_confirm"].includes(record.state)) ?? current?.open;
   const selected = submitted ?? retry ?? open;
   const result = selected && (history.find((record) => record.id === selected.id) ?? selected);
-  const retrying = retry && result?.state === "refused" && current?.open?.id === retry.id && current.open.state === "refused";
+  const waiting = !quote.isFetchedAfterMount || !records.isFetchedAfterMount;
+  useEffect(() => {
+    if (!waiting && !submitted && !retry && open) setSubmitted(open);
+  }, [waiting, submitted, retry, open]);
+  const retrying = retry && result?.state === "refused" && (quote.isError || (current?.open?.id === retry.id && current.open.state === "refused"));
   const snapshot = JSON.stringify(current);
   const previous = useRef<string | null>(null);
   useEffect(() => {
@@ -71,38 +95,44 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
     previous.current = current ? snapshot : null;
   }, [snapshot, current, busy, submitted, open, retrying, t]);
   const locked = !lock.isSuccess || !canAttach(lock.data.state);
-  const refresh = async () => {
-    await Promise.all([records.refetch(), quote.refetch(), client.invalidateQueries({ queryKey: mnKeys.credits(hash) })]);
+  const refresh = () => {
+    void records.refetch();
+    void quote.refetch();
+    void client.invalidateQueries({ queryKey: mnKeys.credits(hash) });
   };
   const update: Update = async (call, key) => {
+    const since = lockGeneration();
+    if (!active(since)) return;
     setBusy(true);
     setError(null);
     try {
       const record = await call();
+      if (!active(since)) return;
       client.setQueryData<MnWithdrawal[]>(mnKeys.withdrawals(hash), (rows = []) => [...rows.filter((item) => item.id !== record.id), record]);
       if (key !== "history") {
         setSubmitted(record);
         setRetry(null);
       }
     } catch (failure) {
-      const fresh = hasCode(failure, "masternodes.withdrawal_destination_checking") ? (await quote.refetch()).data : null;
-      const destination = key === "owner" ? fresh?.ownerDestination : fresh?.payoutDestination;
-      setError(payoutUnconfirmedRefusal(failure, destination)?.join(" ") ?? withdrawUnverifiedText(failure, destination) ?? mnErrorText(failure));
+      if (!active(since)) return;
+      const sending = key === "owner" || key === "payout";
+      const destination = key === "owner" ? current?.ownerDestination : current?.payoutDestination;
+      setError(!sending && hasCode(failure, "masternodes.withdrawal_unverified") ? t(`${P}.refreshFailed`)
+        : platformHoldText(failure, sending) ?? payoutUnconfirmedRefusal(failure, destination)?.join(" ") ?? withdrawUnverifiedText(failure, destination) ?? mnErrorText(failure));
     } finally {
-      await refresh();
-      setBusy(false);
+      if (mounted.current) setBusy(false);
+      if (active(since)) refresh();
     }
   };
-  const reviewAgain = async (refused: MnWithdrawal | null) => {
-    setBusy(true);
+  const reviewAgain = (refused: MnWithdrawal | null) => {
     setError(null);
-    await refresh();
     setRetry(refused);
     setSubmitted(null);
-    setBusy(false);
+    refresh();
   };
   const held = current?.ownerKey || current?.payoutKey;
-  const waiting = !quote.isFetchedAfterMount || !records.isFetchedAfterMount;
+  const loadFailure = quote.error ?? records.error;
+  const platformOff = platformHoldText(loadFailure, false);
   return (
     <Sheet title={t(`${P}.title`)} testId="mn-withdraw" width="small" onClose={onClose} closable={!busy} focusKey={busy ? "busy" : result?.state ?? "entry"}>
       <div className="mg-sheet-body form-stack">
@@ -112,11 +142,11 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
         {waiting ? <p role="status">{t(`${P}.loading`)}</p> : result && !retrying ? (
           <>
             <RecordStatus record={result} history={history} shown={shown} busy={busy} update={update} />
-            {result.state === "refused" && <DashButton variant="tintedBlue" size="medium" disabled={busy} onClick={() => void reviewAgain(result)}>{MnText.tryAgain}</DashButton>}
+            {result.state === "refused" && <DashButton variant="tintedBlue" size="medium" disabled={busy} onClick={() => reviewAgain(result)}>{MnText.tryAgain}</DashButton>}
           </>
         ) : quote.isError || records.isError ? (
-          <div className="mg-notice-row"><span role="alert">{mnErrorText(quote.error ?? records.error)}</span>
-            <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void reviewAgain(retry)}>{MnText.tryAgain}</DashButton>
+          <div className="mg-notice-row"><span role="alert">{platformOff ?? mnErrorText(loadFailure)}</span>
+            {!platformOff && <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => reviewAgain(retry)}>{MnText.tryAgain}</DashButton>}
           </div>
         ) : wallet.watchOnly ? <p>{t(`${P}.watchOnly`)}</p> : locked ? (
           <div className="mg-notice-row"><span>{t(`${P}.unlock`)}</span>
@@ -132,9 +162,12 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
         ) : (
           <WithdrawalForm key={snapshot} quote={current} retryId={retry?.id ?? null} walletId={walletId} shown={shown} busy={busy}
             setBusy={setBusy} setError={setError} update={update} recheck={async () => {
+              const since = lockGeneration();
+              if (!active(since)) return false;
               const fresh = await quote.refetch({ throwOnError: true });
+              if (!active(since) || !onlineManager.isOnline()) return false;
               if (JSON.stringify(fresh.data) === snapshot) return true;
-              await records.refetch();
+              void records.refetch();
               return false;
             }} />
         )}
@@ -205,7 +238,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
   const [amount, setAmount] = useState("");
   const [to, setTo] = useState(quote.payoutDestination?.kind === "fixed" ? quote.payoutDestination.address : "");
   const [ack, setAck] = useState(false);
-  const [review, setReview] = useState<{ request: MnWithdrawalRequest; purpose: GrantPurposeSpec } | null>(null);
+  const [review, setReview] = useState<(MnWithdrawalReview & { request: MnWithdrawalRequest }) | null>(null);
   const charge = review?.purpose.kind === "masternodeWithdraw" ? creditsToDuffsUp(review.purpose.maxCredits) : null;
   const credential = useCredential(walletId, t(`${P}.passphrase`), charge, !!review);
   const live = useRef(true);
@@ -228,8 +261,8 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
       const request = withdrawalRequest(quote, key, credits, to, ack);
       if (!request) return setError(t(`${P}.range`, { min: formatCredits(quote.minCredits, shown.withUnit), max: available }));
       if (!await recheck()) return setError(t(`${P}.changed`));
-      const purpose = await backend.mnReviewWithdrawal(request);
-      if (live.current) setReview({ request, purpose });
+      const details = await backend.mnReviewWithdrawal(request);
+      if (live.current) setReview({ request, ...details });
     } catch (failure) {
       setError(hasCode(failure, "invalid_argument") ? t(`${P}.invalid`) : mnErrorText(failure));
     } finally {
@@ -241,10 +274,12 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
     setBusy(true);
     setError(null);
     try {
+      const since = lockGeneration();
+      const stillReviewing = () => live.current && since === lockGeneration() && !walletGateClosed();
       const grant = await credential.authorize(review.purpose);
       if (!grant) return;
       try {
-        if (!live.current || !await recheck() || !live.current) return setError(t(`${P}.changed`));
+        if (!stillReviewing() || !await recheck() || !stillReviewing()) return setError(t(`${P}.changed`));
         setReview(null);
         await update(() => backend.mnWithdrawCredits(walletId, review.request, retryId, grant.id), key);
       } finally {
@@ -258,14 +293,13 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
   };
   if (review) {
     const { credits, target } = review.request;
-    const expected = expectedDuffs(quote, credits);
     return <>
       <section className="card-l1 mg-change-review" data-testid="mn-withdraw-review">
         <h3 className="mg-section-title">{t(`${P}.review`)}</h3>
         <dl className="mg-facts">
           <dt>{t(`${P}.amountLabel`)}</dt><dd>{formatCredits(credits, shown.withUnit)}</dd>
           <dt>{t(`${P}.fee`)}</dt><dd>{shown.withUnit(creditsToDuffsUp(quote.feeCredits))}</dd>
-          {expected !== null && <><dt>{t(`${P}.expected`)}</dt><dd>{shown.withUnit(expected)}</dd></>}
+          <dt>{t(`${P}.expected`)}</dt><dd>{shown.withUnit(review.expectedDuffs)}</dd>
           <dt>{t(`${P}.signedWith`)}</dt><dd>{source && keySource(source)}</dd>
           <dt>{t(`${P}.${owner ? "fixed" : "to"}`)}</dt><dd className="mono" dir="ltr">{target.key === "owner" ? target.reviewedAddress : target.destination}</dd>
         </dl>

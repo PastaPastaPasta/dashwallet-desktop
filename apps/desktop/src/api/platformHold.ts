@@ -17,7 +17,8 @@ export function readPlatformOffFrom(read: () => boolean) {
  * or `platform.unavailable` with the same feature. Older bare refusals can use the restore status. */
 const platformOff = (e: AppError) => {
   const platform = e.data?.kind === "feature" && e.data.feature === "platform";
-  return (e.code === "platform.feature_off" && platform) || (e.code === "platform.unavailable" && (platform || sessionPlatformOff()));
+  return (e.code === "platform.feature_off" && platform) || (e.code === "platform.unavailable" && (platform || sessionPlatformOff()))
+    || (e.code === "masternodes.platform_unavailable" && sessionPlatformOff());
 };
 
 /** C7's line alone, for a refusal Platform's hold of the restore never makes; null for any other. */
