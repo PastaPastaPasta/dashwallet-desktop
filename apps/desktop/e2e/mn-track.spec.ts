@@ -74,8 +74,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("mn-vote")).toBeEnabled();
     // Add key never replaces a key: Remove comes first (Astra r1 1).
     await page.getByTestId("mn-more").click();
-    await page.getByTestId("mn-more-add-keys").click();
-    await expect(sheet.getByTestId("mn-add-voting")).toHaveCount(0);
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Copy ProTx hash", "Service update or revoke", "Stop tracking"]);
     await page.keyboard.press("Escape");
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);

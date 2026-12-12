@@ -152,7 +152,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
-    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Remove the other recipients to send from your Shielded balance.");
+    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the others to send from Shielded.");
     await page.getByTestId("pay-more-2-remove").click();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });
