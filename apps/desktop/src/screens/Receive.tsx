@@ -44,9 +44,10 @@ export function Qr({ text, label, testId }: { text: string | undefined; label: s
   const t = useT();
   const compact = useCompact();
   const qr = useQrMatrix(text);
-  // A phone's code is read by another phone: level H with the Dash mark (dw-uri's matrix, level L, says
-  // whether the text fits a code at all).
-  if (qr.data && compact && text) return <MarkedQrCode text={text} label={label} testId={testId} />;
+  // A phone's code is read by another phone: level H with the Dash mark, or M where H's centre holds an
+  // alignment square (a Shielded address), so every receive code carries the mark (dw-uri's matrix,
+  // level L, says whether the text fits a code at all).
+  if (qr.data && compact && text) return <MarkedQrCode text={text} label={label} testId={testId} lowerLevel />;
   if (qr.data) return <QrCode matrix={qr.data} size={QR_SIDE} label={label} testId={testId} />;
   if (qr.isError)
     return (

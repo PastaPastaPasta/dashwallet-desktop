@@ -66,3 +66,15 @@ test("a wallet with a username offers the choice, as the app's switch, in the no
   await choice.tap();
   await expect(choice).toBeChecked();
 });
+
+test("every receive code carries the Dash mark: Dash, Shielded and Platform (Android b27)", async ({ page }) => {
+  await openPhone(page, "funded", "light");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  for (const [tab, qr] of [["receive-select-dash", "receive-qr"], ["shielded-receive-open", "shielded-receive-qr"], ["platform-receive-toggle", "platform-receive-qr"]] as const) {
+    await page.getByTestId(tab).tap();
+    const code = page.getByTestId(qr);
+    await expect(code).toBeVisible();
+    await expect(code.locator(".qr-mark")).not.toHaveAttribute("display", "none");
+  }
+});
