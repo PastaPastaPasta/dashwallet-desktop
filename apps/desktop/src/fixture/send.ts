@@ -602,6 +602,15 @@ function changed({ world, emit }: Ctx, wallet: FixtureWallet, txids: string[]) {
   emit({ kind: "historyChanged", network, walletId: wallet.summary.walletId, txids });
 }
 
+/** Moves the Dash wallet's balance by `delta` duffs, as a lock's coins leave it or a move back to it
+ * arrives, and says so as the engine's balances event does. */
+export function moveCoreBalance(ctx: Ctx, walletId: string, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId);
+  if (!w) return;
+  moveBalance(w, delta, bucket);
+  ctx.emit({ kind: "balances", network: ctx.world.launch.network.dirName, walletId, balances: w.summary.balances });
+}
+
 function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
   const b = wallet.summary.balances;
   if (!b) return;

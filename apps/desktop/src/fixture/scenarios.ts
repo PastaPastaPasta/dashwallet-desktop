@@ -55,6 +55,12 @@ export interface FixtureWallet {
   notes?: Record<string, TxNote>;
 }
 
+/** A lock proved on the chain has spent its coins: the Dash wallet's balance no longer holds them. */
+function lockedFromCore(world: World, duffs: number) {
+  const b = world.wallets[0]?.summary.balances;
+  if (b) world.wallets[0].summary = { ...world.wallets[0].summary, balances: { ...b, confirmed: b.confirmed - duffs, total: b.total - duffs } };
+}
+
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
 export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGOQKd3zHxkzkC4AAMqAJMErkdEyAAAAAElFTkSuQmCC";
 
@@ -1411,6 +1417,7 @@ const SCENARIOS = {
     const w = base(t);
     const p = w.pending.platform!;
     p.funds = [{ txid: "f0dd".padEnd(64, "d"), duffs: 50_000_000, proved: true, consumptionUnknown: false, state: "ready" }];
+    lockedFromCore(w, 50_000_000);
     p.nextResume = "needsGrant";
     return w;
   },
@@ -1420,6 +1427,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0bb".padEnd(64, "d");
     p.funds = [{ txid, duffs: 50_000_000, proved: true, consumptionUnknown: true, state: "checking" }];
+    lockedFromCore(w, 50_000_000);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: "pending", credits: String(50_000_000n * 1000n - 56_000_000n), address: p.receive.address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000) - 600, mayLand: false, estimated: true }, ...p.activity];
     return w;
   },
@@ -1429,6 +1437,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0cc".padEnd(64, "d");
     p.funds = [{ txid, duffs: 5_000, proved: true, consumptionUnknown: false, state: "tooSmall" }];
+    lockedFromCore(w, 5_000);
     return w;
   },
   /** A send Platform has not confirmed: Pay from Platform and Move wait for it. */
@@ -1550,12 +1559,14 @@ const SCENARIOS = {
     w.pending.shielded!.ready = false;
     w.pending.shielded!.balance = "0";
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A shield lock that may already be applied (`consumption_unknown`): "Checking", and Check again. */
   "shielded-checking": (t) => {
     const w = base(t);
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee01".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: true }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A spend of unknown result whose record was lost (DEC-1057): sends and moves need a confirmation. */
@@ -1651,6 +1662,7 @@ const SCENARIOS = {
     const w = base(t);
     w.pending.shielded!.spendsAvailable = false;
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** Shielded has too few notes to withdraw from. */

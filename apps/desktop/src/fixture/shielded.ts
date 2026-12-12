@@ -10,7 +10,7 @@ import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./co
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import type { PlatformWorld } from "./pending";
 import type { FixtureWallet } from "./scenarios";
-import { isAssetLockSpendable } from "./send";
+import { isAssetLockSpendable, moveCoreBalance } from "./send";
 import { FIXTURE_NOW } from "./wallet";
 
 const CREDITS_PER_DUFF = 1000n;
@@ -536,6 +536,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     ctx.moveStage?.("coreAssetLock");
     if (s.next === "refused") raise("platform.unavailable", "the fixture refuses the shield");
     const outcome = shieldEnd(s, `lock${(s.activity.length + 1).toString(16).padStart(8, "0")}`, duffs);
+    // A proved lock has spent its Dash coins (one still waiting for its proof has not).
+    if (outcome.state.kind !== "proofWaiting") moveCoreBalance(ctx, walletId, -q.totalDuffs);
     if (outcome.state.kind !== "proofWaiting") ctx.moveStage?.("shieldedProof");
     if (outcome.state.kind === "applied" || outcome.state.kind === "consumptionUnknown") ctx.moveStage?.("platformSubmission");
     if (outcome.state.kind !== "applied") return outcome;
@@ -621,6 +623,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "withdrawal", direction: payTo === null ? "selfTransfer" : "out", credits, feeCredits: q.feeCredits, counterparty: to, memo: null }, reason);
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
+    // A move to the wallet's own Dash address arrives there, pending until it confirms.
+    if (end.state === "done" && payTo === null) moveCoreBalance(ctx, walletId, Number(BigInt(credits) / CREDITS_PER_DUFF), "unconfirmed");
     return { credits, balance: ledgerBalance(s), to, ...end };
   },
   unshield_to_platform_quote: ({ walletId, credits, to }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {

@@ -8,7 +8,7 @@ import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
-import { classifyAddress, isAssetLockSpendable } from "./send";
+import { classifyAddress, isAssetLockSpendable, moveCoreBalance } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
@@ -1028,6 +1028,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     const credits = BigInt(q.credits);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: pending ? "pending" : "done", credits: q.credits, address: q.to, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
     if (p.nextFund !== "proofWaiting") ctx.moveStage?.("platformSubmission");
+    // A proved lock has spent its Dash coins (one still waiting for its proof has not).
+    if (p.nextFund !== "proofWaiting") moveCoreBalance(ctx, walletId, -q.totalDuffs);
     switch (p.nextFund) {
       case "done":
         ctx.moveStage?.("creditPlatform");
@@ -1166,6 +1168,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (state === "done") {
       p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
       if (feeSource) p.addresses.push({ ...feeSource, credits: String(unspent) });
+      // It arrives in the Dash wallet, pending until it confirms.
+      if (expectedDuffs !== null) moveCoreBalance(ctx, walletId, expectedDuffs, "unconfirmed");
     }
     if (lost) landHeldTopUp(ctx, lost);
     // A lost exit of a send: the send went through, its recipient paid. Of a cancel: the cancel went
