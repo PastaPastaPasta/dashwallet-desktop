@@ -186,7 +186,7 @@ export class SendRouteFlow extends Model {
     return this.run("dismiss", v.id, () => this.api.sendRouteDismiss(this.walletId, v.id));
   }
 
-  /** The route whose sheet is open (Home, Activity), `null` for none. */
+  /** The route whose sheet is open (Home, Activity, Pay), `null` for none. */
   shown: string | null = null;
 
   show(id: string | null) {

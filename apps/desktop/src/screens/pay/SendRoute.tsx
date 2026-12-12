@@ -1,10 +1,9 @@
 // Pay ▸ a payment from the Shielded or Platform balance to a Dash address (sendRoute.ts): the warning
 // above Review, and the confirm that starts it. The payment then lives in history (RoutePending.tsx).
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteQuote } from "../../api/generated/types";
-import { isAppError } from "../../api/backend";
 import { creditsToDuffsUp } from "../../api/pending";
 import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useSendRoutes } from "../../api/queries";
 import { AddressLine } from "../../components/AddressLine";
@@ -75,10 +74,15 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const note = confirmNote(quote, lock, usePaymentAuthentication(encrypted), useQuickUnlockPolicy(encrypted));
   const auto = note === "auto" || note === "autoOpen";
   const fee = creditsToDuffsUp(quote.step1FeeCredits) + quote.step2FeeDuffs;
+  // A refusal of an earlier Start is not this one's; a route's own refusal stays (Home says it).
+  useEffect(() => {
+    if (flow.error?.call === "start") flow.clearError();
+  }, [flow]);
   const failed = flow.error !== null && flow.error.id === null ? flow.error.error : null;
   const refused = failed !== null ? routeErrorText(failed, "start", { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
-  // Refused for another payment still open: its sheet finishes or cancels it.
-  const other = isAppError(failed) && failed.code === "send.route_refused" && failed.data?.kind === "reason" && failed.data.reason === "open" ? (routes?.find(routeOpen) ?? null) : null;
+  // Refused while a payment is open (another one, or this one recorded before its move failed): its
+  // sheet finishes or cancels it.
+  const other = failed !== null ? (routes?.find(routeOpen) ?? null) : null;
   const start = async () => {
     const view = await flow.start(quote, auto);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
@@ -117,6 +121,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
               variant="tintedGray"
               size="large"
               data-testid="pay-route-show-open"
+              disabled={flow.busy !== null}
               onClick={() => {
                 flow.clearError();
                 onClose(false);

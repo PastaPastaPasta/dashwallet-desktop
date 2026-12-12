@@ -3774,6 +3774,11 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+/* Pay's one line per two-step payment that needs the user, under the form. */
+.pay-route-lines {
+  margin-top: var(--dw-space-l);
+}
+
 /* "Add note", "Add recipient" and "Advanced": one quiet row above the footer. A note and the
    advanced options fold open under it, so the row itself never moves. */
 .pay-options {
