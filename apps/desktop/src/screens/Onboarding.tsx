@@ -725,10 +725,23 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
       </NewPassphraseForm>
       {keyringOffered && (
       <AdvancedDisclosure testId="onboarding-passphrase-advanced" summary={t("onboarding.advanced")}>
-        <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
-        <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
-          {t("onboarding.passphrase.skip")}
-        </DashButton>
+        {(close) => (
+          <>
+            <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
+            <DashButton
+              variant="tintedGray"
+              disabled={model.busy}
+              data-testid="onboarding-skip-passphrase"
+              onClick={() => {
+                // A refusal shows on the step: the sheet goes first.
+                close();
+                void model.skipEncryption();
+              }}
+            >
+              {t("onboarding.passphrase.skip")}
+            </DashButton>
+          </>
+        )}
       </AdvancedDisclosure>
       )}
     </>

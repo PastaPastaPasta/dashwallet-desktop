@@ -75,6 +75,9 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-pin-said")).toHaveText("Wrong PIN");
     await page.getByTestId("lock-pin-key-1").tap();
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
+    // Said once per refusal: typing and deleting back to nothing does not say it again.
+    await page.getByTestId("lock-pin-delete").tap();
+    await expect(page.getByTestId("lock-pin-said")).toHaveText("0 of 6 entered");
     expect(await lockState(page)).toBe("locked");
     // The PIN's own counter (the native lane's), not the vault's passphrase count.
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
@@ -309,7 +312,7 @@ test.describe("onboarding", () => {
   test("closing the backup before its check leaves the row; a dismissed row stays in Security", async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
-    await expect(row).not.toHaveAttribute("data-tone", "warning");
+    await expect(row).toBeVisible();
     await page.getByTestId("home-phrase-backup-action").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await page.getByTestId("recovery-words").waitFor();

@@ -330,7 +330,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </div>
           {!gone && (
             <div className="pin-lock-pad">
-              <PinKeys entry={pinEntry} disabled={model.working || blocked || pinWait !== null} biometric={biometric ? biometricKey : null} testId="lock-pin" />
+              <PinKeys entry={pinEntry} disabled={model.working || blocked || pinWait !== null || rechecking} biometric={biometric ? biometricKey : null} testId="lock-pin" />
             </div>
           )}
         </div>

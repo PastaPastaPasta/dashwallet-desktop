@@ -2,7 +2,7 @@
 // passphrase and the wallet choice of the flows that take one. The grid has no copy button; the
 // input is checked live and turns spell checking, autocorrect and autofill off.
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
 import { device } from "../app/device";
 import type { WalletChoice } from "../onboarding/model";
@@ -143,6 +143,18 @@ export function PhraseInput({
   const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);
   const unknown = compact ? unknownShown(entry, typing) : [];
   const marks = useRef<HTMLDivElement>(null);
+  // The marks lay the text out exactly as the field does: its type and box, and its scroll.
+  const marked = unknown.join(",");
+  useLayoutEffect(() => {
+    const over = marks.current;
+    const under = field.current;
+    if (!over || !under) return;
+    const cs = getComputedStyle(under);
+    for (const p of ["font", "letterSpacing", "wordSpacing", "lineHeight", "padding", "borderWidth", "textIndent"] as const) over.style[p] = cs[p];
+    over.style.borderStyle = "solid";
+    over.style.borderColor = "transparent";
+    over.scrollTop = under.scrollTop;
+  }, [text, marked]);
   // The whole phrase at once, from the clipboard: one word per space, as the engine reads it.
   const field = useRef<HTMLTextAreaElement>(null);
   const paste = async () => {

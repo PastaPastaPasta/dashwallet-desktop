@@ -402,12 +402,8 @@ html .lock-screen[data-unlock="pin"] {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border: 1px solid transparent;
+  /* Its type, box and scroll are the textarea's own, copied when the text changes (phrase.tsx). */
   color: transparent;
-  font-family: inherit;
-  font-size: var(--dw-type-body-size);
-  line-height: var(--dw-type-body-line);
   white-space: pre-wrap;
   overflow-wrap: break-word;
   pointer-events: none;
@@ -432,4 +428,17 @@ html .lock-screen[data-unlock="pin"] {
    (the hero's white rules skip sheets, compact-core.css). */
 [data-layout="compact"] .onboarding[data-hero] .sheet {
   color: var(--dw-role-text-primary);
+}
+
+/* The backup line's close on a tablet (the phone's is the join row's). */
+html:not([data-layout="compact"]) .phrase-backup .home-join-dismiss {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  cursor: pointer;
 }

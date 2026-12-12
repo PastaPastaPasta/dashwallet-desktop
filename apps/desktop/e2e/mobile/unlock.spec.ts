@@ -277,6 +277,9 @@ test("restore on a phone: a word not in the list is underlined, the words are co
   await page.getByTestId("restore-input").fill("abandon zzzz ability ");
   await expect(page.getByTestId("restore-count")).toHaveText("3 of 12");
   await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz"]);
+  // The marks lie under the field's own letters: the same type and box.
+  const style = (id: string) => page.getByTestId(id).evaluate((el) => { const s = getComputedStyle(el); return [s.font, s.lineHeight, s.padding, s.borderWidth]; });
+  expect(await style("restore-marks")).toEqual(await style("restore-input"));
   // No sentence on screen for it; a screen reader still hears which word.
   await expect(page.getByTestId("restore-problem")).toHaveClass(/sr-only/);
   await expect(page.getByTestId("restore-continue")).toBeDisabled();

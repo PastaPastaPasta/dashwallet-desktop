@@ -16,6 +16,8 @@ export interface PinEntry {
   count: number;
   /** Bumped by each refusal; the dots shake when it changes. */
   shake: number;
+  /** The last entry was refused and no key was pressed since: said as "Wrong PIN". */
+  refused: boolean;
   busy: boolean;
   press(digit: string): void;
   remove(): void;
@@ -44,6 +46,7 @@ export function usePinEntry({
   const digits = useRef("");
   const [count, setCount] = useState(0);
   const [shake, setShake] = useState(0);
+  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -71,12 +74,14 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setShake((n) => n + 1);
+    setRefused(true);
     device.haptic("error");
   }, []);
 
   const press = useCallback(
     (digit: string) => {
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      setRefused(false);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
@@ -103,6 +108,7 @@ export function usePinEntry({
 
   const remove = useCallback(() => {
     if (blocked) return;
+    setRefused(false);
     if (held.current) {
       reset();
       cleared.current?.();
@@ -136,14 +142,14 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, busy, press, remove, refuse, reset };
+  return { count, shake, refused, busy, press, remove, refuse, reset };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. */
 /** `verifying`: the pad checks a PIN (not a new one being set), so a refusal is said as "Wrong PIN". */
-export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinEntry, "count" | "shake">; testId: string; verifying?: boolean }) {
+export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string; verifying?: boolean }) {
   const t = useT();
-  const wrong = verifying && entry.shake > 0 && entry.count === 0;
+  const wrong = verifying && entry.refused;
   return (
     <div className="pin-dots-wrap">
       <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
@@ -151,7 +157,7 @@ export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinE
           <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
         ))}
       </div>
-      <span key={wrong ? `wrong-${entry.shake}` : "count"} className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
+      <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
         {wrong ? t("components.pin.wrong") : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>

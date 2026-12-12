@@ -216,7 +216,7 @@ export function PinPrompt({
         title={t("lock.pin.enter")}
         testId={`${testId}-pin`}
         entry={entry}
-        disabled={disabled || busy || countdown !== null}
+        disabled={disabled || busy || countdown !== null || rechecking}
         biometric={bio ? key : null}
         status={error}
         waitSecs={countdown}
