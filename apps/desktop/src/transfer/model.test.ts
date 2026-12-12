@@ -16,7 +16,7 @@ import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
 import { engineSpendQuote, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNotes";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -1086,5 +1086,29 @@ describe("Platform → Shielded's Max", () => {
     platformShield.setText("1");
     t.edited("platformToShielded");
     expect(t.platformAmount(100_000_000)).toEqual({ kind: "credits", credits: "100000000000" });
+  });
+});
+
+describe("offeredAsSource", () => {
+  const platform = { duffs: 0, dust: false, dustText: "", block: null, waitingText: "" };
+
+  it("does not offer an empty pool", () => {
+    expect(offeredAsSource("shielded", { ...POOLS, shielded: { active: true, syncing: false, duffs: 0 } })).toBe(false);
+    expect(offeredAsSource("platform", { ...POOLS, platform })).toBe(false);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 0 })).toBe(false);
+    expect(offeredAsSource("mixed", { ...POOLS, mixed: { duffs: 0, movable: 0, held: 0, mixing: false } })).toBe(false);
+  });
+
+  it("offers a pool the sheet has something to say about", () => {
+    expect(offeredAsSource("platform", { ...POOLS, platform: { ...platform, dust: true } })).toBe(true);
+    expect(offeredAsSource("platform", { ...POOLS, platform: { ...platform, block: "pending" } })).toBe(true);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 50_000 })).toBe(true);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 0, rescanHold: true })).toBe(true);
+    expect(offeredAsSource("mixed", { ...POOLS, mixed: { duffs: 0, movable: 1, held: 0, mixing: false } })).toBe(true);
+  });
+
+  it("offers a pool not read yet", () => {
+    expect(offeredAsSource("shielded", { ...POOLS, shielded: { active: true, syncing: true, duffs: null } })).toBe(true);
+    expect(offeredAsSource("platform", { ...POOLS, platform: undefined })).toBe(true);
   });
 });

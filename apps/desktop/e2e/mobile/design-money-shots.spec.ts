@@ -279,6 +279,28 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(600);
     },
   },
+  {
+    name: "42-transfer-from-open",
+    go: async (p, theme, frame) => {
+      await openMoney(p, theme, frame, "fiat-testnet");
+      await p.getByTestId("money-transfer").tap();
+      await p.getByTestId("transfer-amount").waitFor();
+      await p.getByTestId("transfer-from").tap();
+      if (!BEFORE) await p.getByTestId("transfer-picker").waitFor();
+      await p.waitForTimeout(300);
+    },
+  },
+  {
+    name: "43-transfer-to-open",
+    go: async (p, theme, frame) => {
+      await openMoney(p, theme, frame, "fiat-testnet");
+      await p.getByTestId("money-transfer").tap();
+      await p.getByTestId("transfer-amount").waitFor();
+      await p.getByTestId("transfer-to").tap();
+      if (!BEFORE) await p.getByTestId("transfer-picker").waitFor();
+      await p.waitForTimeout(300);
+    },
+  },
   { name: "50-tx-received", go: (p, theme, frame) => openTx(p, theme, frame, /\+\s?\d/) },
   { name: "51-tx-sent", go: (p, theme, frame) => openTx(p, theme, frame, /[-−]\s?\d/) },
 ];

@@ -228,7 +228,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
       </div>
       <div className="scan-bottom">
         <p className={problem ? "scan-status is-problem" : "scan-status"} role={problem ? "alert" : "status"} data-testid={`${testId}-status`}>
-          {problem ?? (busy ? t("pay.scan.reading") : live ? t("components.scanner.hint") : "")}
+          {problem ?? (busy ? t("pay.scan.reading") : "")}
         </p>
         <div className="scan-actions">
           {device.info.capabilities.pasteText && (

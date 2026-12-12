@@ -52,6 +52,10 @@ describe("the stacking scale", () => {
     expect(zIndex(".toast-stack")).toEqual(["var(--z-toast)"]);
   });
 
+  it("draws a dropdown's list on the menu level, over the sheet's own content", () => {
+    expect(zIndex(".dropdown-menu")).toEqual(["var(--z-menu)"]);
+  });
+
   it("keeps Pay's sticky footer on the page's level, under a sheet", () => {
     expect(zIndex(".pay-panel > .pay-footer")).toEqual(["var(--z-sticky)"]);
   });

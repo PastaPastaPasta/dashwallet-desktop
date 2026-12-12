@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer, THEMES, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, THEMES, transferSourceNotOffered, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 import { hold } from "./transfer";
 
@@ -144,8 +144,7 @@ const STATES: Record<string, State> = {
   "form-platform-empty": {
     scenario: "platform-empty",
     go: async (page) => {
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
+      await transferSourceNotOffered(page, "platform");
     },
   },
   "form-shieldedToPlatform": { scenario: "funded", go: (page) => typed(page, "shieldedToPlatform", "0.5") },

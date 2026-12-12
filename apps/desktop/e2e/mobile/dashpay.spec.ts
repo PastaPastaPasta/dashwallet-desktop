@@ -130,7 +130,7 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
 });
 
 for (const os of ["ios", "android"] as const) {
-  test(`a passphrase sheet that opens after a background step starts on ${os === "ios" ? "the dialog: iOS types only into a tapped field" : "its field"}`, async ({ page }) => {
+  test(`a passphrase sheet that opens after a background step waits for a tap on its field (${os})`, async ({ page }) => {
     test.skip(test.info().project.name.startsWith(os === "ios" ? "android" : "iphone"), "one phone per variant");
     await openPhone(page, "dashpay-no-identity", "light", "&unlock=passphrase", os);
     await tab(page, "contacts");
@@ -155,11 +155,9 @@ for (const os of ["ios", "android"] as const) {
     const sheet = page.getByTestId("grant-sheet");
     const field = sheet.locator("input[type=password]");
     await expect(field).toBeVisible();
-    if (os === "ios") {
-      await expect(field).not.toBeFocused();
-      await expect(sheet).toBeFocused();
-      await field.tap();
-    }
+    // No secret field on a phone is focused by script: it looks ready and, on iOS, takes no keys.
+    await expect(field).not.toBeFocused();
+    await field.tap();
     await expect(field).toBeFocused();
     await authorize(page);
     await expect(page.getByTestId("registration-stepper")).toBeVisible();
