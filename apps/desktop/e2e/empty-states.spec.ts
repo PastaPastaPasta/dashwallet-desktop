@@ -84,7 +84,8 @@ for (const theme of THEMES) {
   test(`a filtered activity waits for Platform history before it says nothing matches (${theme})`, async ({ page }) => {
     const errors = await open(page, "empty-activity", theme, "&hold=platform_activity");
     await page.getByTestId("sidebar-activity").click();
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await expect(page.getByTestId("tx-empty-clear")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.release("platform_activity"));
@@ -98,7 +99,8 @@ for (const theme of THEMES) {
     await page.getByTestId("tx-category-sent").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await page.getByTestId("tx-category-all").click();
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await expect(page.getByTestId("tx-empty")).toHaveCount(0);
     await expect(page.getByTestId("tx-empty-clear")).toHaveCount(0);
@@ -639,7 +641,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tx-footer")).toHaveCount(0);
     await expect(page.getByText("Nothing matches these filters")).toHaveCount(0);
     await checked(page, errors);
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-error")).toBeVisible();
     await expect(page.getByText("Nothing matches these filters")).toHaveCount(0);
     await expect(page.getByTestId("tx-export-why")).toHaveCount(0);
@@ -649,7 +652,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tx-error")).toHaveCount(0);
     await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
     await expect(page.getByTestId("tx-footer")).toHaveText("0 transactions");
-    await page.getByTestId("tx-date").selectOption("all");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-all").click();
     await expect(page.getByTestId("tx-empty-receive")).toBeVisible();
     expect(errors).toEqual([]);
   });

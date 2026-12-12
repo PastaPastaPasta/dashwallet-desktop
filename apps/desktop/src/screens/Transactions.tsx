@@ -2,7 +2,7 @@
 // minimum amount; List mode (day-group cards, the default) or Table mode (dash-qt's columns,
 // sorted by the engine); pages of 200 records loaded as the list scrolls.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { HistorySortName, NetworkInfo, TxCategoryName, TxNote, TxRow } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
@@ -14,6 +14,7 @@ import { useDebounced } from "../app/useDebounced";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { OverflowMenu } from "../components/overflowMenu";
+import { SelectMenu } from "../components/SelectMenu";
 import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
 import { activityFiltersApplied, EMPTY, historyEmptyCopy, listDisplay, listShowsCount, optionalHistorySource, sourceGap, type ListSource } from "../components/emptyStates";
@@ -65,6 +66,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const [minText, setMinText] = useState("");
   const [sort, setSort] = useState<HistorySortName>("newestFirst");
   const [tax, setTax] = useState<TaxClass | "all">("all");
+  const filterId = useId();
   const text = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const min = useDebounced(minText.trim(), SEARCH_DEBOUNCE_MS);
   const shown = useDisplay(network);
@@ -259,26 +261,21 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             />
           </label>
           <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
-          <label className="filter-select">
-            <span>Date</span>
-            <select data-testid="tx-date" value={date} onChange={(e) => setDate(e.target.value as DateChoice)}>
-              {DATE_CHOICES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="filter-select">
-            <span>{t("activity.list.taxCategory")}</span>
-            <select data-testid="tx-tax" value={tax} onChange={(e) => setTax(e.target.value as TaxClass | "all")}>
-              {taxChoices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="filter-select">
+            <span id={`${filterId}-date`}>Date</span>
+            <SelectMenu label="Date" labelledBy={`${filterId}-date`} testId="tx-date" value={date} options={DATE_CHOICES.map((c) => ({ value: c.id, label: c.title }))} onChange={setDate} />
+          </div>
+          <div className="filter-select">
+            <span id={`${filterId}-tax`}>{t("activity.list.taxCategory")}</span>
+            <SelectMenu
+              label={t("activity.list.taxCategory")}
+              labelledBy={`${filterId}-tax`}
+              testId="tx-tax"
+              value={tax}
+              options={taxChoices.map((c) => ({ value: c.id as TaxClass | "all", label: c.title }))}
+              onChange={setTax}
+            />
+          </div>
           <label className="filter-select">
             <span>Min amount</span>
             <input

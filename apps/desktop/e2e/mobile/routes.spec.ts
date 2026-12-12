@@ -51,7 +51,7 @@ const ROUTES: Case[] = [
     name: "explore",
     extra: "&network=mainnet",
     open: async (p) => {
-      await fromMore(p, "settings-general");
+      await fromMore(p, "settings-advanced");
       await p.getByTestId("settings-gift-cards-piggycards").check();
       await navigate(p, "explore");
       await p.getByTestId("page-explore").waitFor();
@@ -61,7 +61,7 @@ const ROUTES: Case[] = [
     name: "walletConnect",
     extra: "&network=testnet",
     open: async (p) => {
-      await fromMore(p, "settings-general");
+      await fromMore(p, "settings-advanced");
       await p.getByTestId("settings-walletconnect-toggle").check();
       await navigate(p, "walletConnect");
       await p.getByTestId("page-walletConnect").waitFor();

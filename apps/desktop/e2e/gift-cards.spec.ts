@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
-const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
-const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX (experimental)" });
-const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill (experimental)" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
+const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
+const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill", exact: true });
 
 
 /** Spend & buy ▸ Stores, every scope: the one list gift card merchants are in. */
@@ -55,7 +55,8 @@ async function pickCountry(page: Page, code: string) {
 async function piggySignUp(page: Page, email = "fixture@example.invalid", checkDisabled = false) {
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   if (checkDisabled) await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -477,7 +478,8 @@ test("a second account keeps the first one selectable, and each signup accepts t
   const signUp = async (email: string) => {
     await page.getByLabel("First name").fill("Fixture");
     await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").selectOption("CA");
+    await page.getByLabel("US state").click();
+    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();

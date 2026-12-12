@@ -103,7 +103,8 @@ test.describe("tax categories", () => {
     const errors = await open(page);
     await openActivity(page);
     const all = await page.locator(".tx-row").count();
-    await page.getByTestId("tx-tax").selectOption("income");
+    await page.getByTestId("tx-tax").click();
+    await page.getByTestId("tx-tax-income").click();
     await expect(page.getByTestId("tx-active-tax")).toContainText("Income");
     await expect.poll(() => page.locator(".tx-row").count()).toBeLessThan(all);
     const shown = await page.locator(".tx-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-txid")));
@@ -124,7 +125,9 @@ test.describe("tax categories", () => {
     expect(lines.length).toBeGreaterThan(1);
     for (const l of lines.slice(1)) expect(l.split(",")[1]).toBe('"Income"');
 
-    await page.getByTestId("tx-tax").selectOption("all");
+    await page.getByTestId("tx-tax").click();
+
+    await page.getByTestId("tx-tax-all").click();
     await expect(page.getByTestId("tx-active-tax")).toHaveCount(0);
     await expect.poll(() => page.locator(".tx-row").count()).toBe(all);
     expect(errors).toEqual([]);

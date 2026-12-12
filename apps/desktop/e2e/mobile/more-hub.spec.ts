@@ -143,7 +143,8 @@ test("the top bar: nothing for one wallet without DashPay, the profile once join
 test("General: each choice is a row with its value that opens a sheet, and the pick saves", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-general");
-  await expect(page.locator(".page-settings .segmented")).toHaveCount(1); // the network picker's two segments only
+  // No segmented control: the network picker is in Advanced.
+  await expect(page.locator(".page-settings .segmented")).toHaveCount(0);
   await expect(page.getByTestId("page-settings")).not.toContainText("sidebar");
   await expect(page.getByTestId("page-settings")).not.toContainText("coming soon");
   await expect(page.getByTestId("page-settings")).not.toContainText("…");
@@ -157,6 +158,10 @@ test("General: each choice is a row with its value that opens a sheet, and the p
   await expect(row).toContainText("Dark");
   const language = page.getByTestId("settings-language-row");
   await expect(language).toContainText("System (English)");
+  // General keeps how amounts look; Show Masternodes is in Advanced.
+  await expect(page.getByTestId("settings-show-masternodes-row")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-show-masternodes-row").tap();
   await expect(page.getByTestId("settings-show-masternodes-row-sheet").getByRole("radio", { name: "Auto" })).toBeVisible();
   await page.goBack();

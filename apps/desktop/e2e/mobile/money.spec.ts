@@ -226,7 +226,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
     test("receive: the username under the code once the wallet includes it in requests", async ({ page }, info) => {
       await phoneApis(page);
       await openPhone(page, "dashpay-registered", theme);
-      await fromMore(page, "settings-general");
+      await fromMore(page, "settings-advanced");
       await page.getByTestId("settings-username-in-requests").check();
       await page.getByTestId("compact-back").tap();
       await page.getByTestId("tab-home").tap();

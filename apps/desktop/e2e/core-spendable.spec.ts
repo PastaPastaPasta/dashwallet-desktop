@@ -222,7 +222,8 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
   await expect(page.getByTestId("pay-amount")).toHaveValue("1.49999808");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
   const select = page.getByTestId("pay-external-evm-select");
-  await select.selectOption("ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831");
+  await select.click();
+  await page.getByTestId("pay-external-evm-select-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
 });

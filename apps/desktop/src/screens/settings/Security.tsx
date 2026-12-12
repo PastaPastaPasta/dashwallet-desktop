@@ -13,6 +13,7 @@ import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
+import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -129,6 +130,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
             void lock.load();
           }}
         />
+        <PhoneRowIcon name={device.info.os === "android" ? "fingerprint" : "faceId"} />
         {title}
       </label>
       <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
@@ -203,7 +205,10 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
         {/* A phone says in one line what protects the wallet; a computer shows its status row. */}
         <p className="settings-row" data-testid="settings-encryption-state">
           {mobile ? (
-            <span className="settings-row-title">{protection}</span>
+            <>
+              <PhoneRowIcon name="security" />
+              <span className="settings-row-title">{protection}</span>
+            </>
           ) : (
             <>
               <span className="settings-row-title">{t("settings.security.status")}</span>
@@ -216,33 +221,33 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
         {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
         <div className="card-actions">
           {status && !encrypted && status.state !== "noVault" && (
-            <DashButton variant="filledBlue" data-testid="settings-encrypt" onClick={() => setSheet("encrypt")}>
+            <ActionOnPhone icon="lock" variant="filledBlue" data-testid="settings-encrypt" onClick={() => setSheet("encrypt")}>
               {t("settings.security.encrypt")}
-            </DashButton>
+            </ActionOnPhone>
           )}
           {encrypted && pinWallet && (
-            <DashButton variant="tintedBlue" data-testid="settings-change-pin" onClick={() => setSheet("change-pin")}>
+            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-pin" onClick={() => setSheet("change-pin")}>
               {t("settings.security.pin.change")}
-            </DashButton>
+            </ActionOnPhone>
           )}
           {encrypted && !pinWallet && (
-            <DashButton variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
+            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
-            </DashButton>
+            </ActionOnPhone>
           )}
           {notBackedUp ? (
-            <DashButton variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
+            <ActionOnPhone icon="key" variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
               {t("settings.security.backUpPhrase")}
-            </DashButton>
+            </ActionOnPhone>
           ) : (
-            <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
+            <ActionOnPhone icon="key" variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
               {t("settings.security.showPhrase")}
-            </DashButton>
+            </ActionOnPhone>
           )}
           {canForget && !deviceLock && !pinWallet && (
-            <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
+            <ActionOnPhone icon="help" tone="gray" variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
               {t("settings.security.forgot")}
-            </DashButton>
+            </ActionOnPhone>
           )}
         </div>
         {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
@@ -266,6 +271,16 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}
         {!deviceLock && mobile && <BiometricUnlockRow encrypted={encrypted} />}
+        <ChoiceOnPhone
+          title={t("settings.security.autoLock")}
+          icon="clock"
+          choices={choices.map((c) => ({ value: c.secs, label: c.label, testId: `settings-auto-lock-${c.secs ?? "never"}` }))}
+          current={prefs.autoLockSecs}
+          value={choices.find((c) => c.secs === prefs.autoLockSecs)?.label ?? (prefs.autoLockSecs === null ? undefined : SecurityText.autoLockSeconds(prefs.autoLockSecs))}
+          onPick={(autoLockSecs) => void save({ autoLockSecs })}
+          disabled={!encrypted}
+          testId="settings-auto-lock"
+        >
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}
@@ -289,6 +304,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
             ))}
           </select>
         </div>
+        </ChoiceOnPhone>
         {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
         <Problem text={problem} testId="settings-security-not-saved" />
       </SettingsCard>
@@ -301,13 +317,14 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
             checked={prefs.autohideBalance}
             onChange={(e) => void save({ autohideBalance: e.target.checked })}
           />
+          <PhoneRowIcon name="eyeOff" tone="gray" />
           {SecurityText.autohideBalance}
         </label>
       </SettingsCard>
       <SettingsCard title={t("settings.security.wipeCard")} testId="settings-wipe-card">
-        <DashButton variant="plainRed" data-testid="settings-wipe" onClick={() => setSheet("wipe")}>
+        <ActionOnPhone variant="plainRed" data-testid="settings-wipe" onClick={() => setSheet("wipe")}>
           {t("settings.security.wipe")}
-        </DashButton>
+        </ActionOnPhone>
       </SettingsCard>
       {sheet === "encrypt" && (
         <EncryptSheet
@@ -376,13 +393,23 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
           disabled={!known || !encrypted || model.on === null}
           onChange={(e) => model.ask(e.target.checked)}
         />
+        <PhoneRowIcon name="send" />
         {requireLabel}
       </label>
-      {/* The switch says what it does; off, one line says what the window allows. */}
-      {!encrypted ? <Hint>{SecurityText.encryptFirst}</Hint> : !askEveryTime && <Hint>{SecurityText.signingWindowHint}</Hint>}
+      {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
       {/* The limit applies only while payments do not all ask: a phone shows it only then (screen-level phone branch). */}
       {!(device.info.mobile && askEveryTime) && (
         <>
+      <ChoiceOnPhone
+        title={SecurityText.spendLimit}
+        icon="coins"
+        choices={SPEND_LIMITS.map((c) => ({ value: c.duffs, label: c.label, testId: `settings-spend-limit-${c.duffs}` }))}
+        current={limit.unreadable ? null : limit.limit}
+        value={limit.unreadable || limit.limit === null ? "" : (SPEND_LIMITS.find((c) => c.duffs === limit.limit)?.label ?? spendLimitLabel(limit.limit))}
+        onPick={(duffs) => duffs !== null && limit.ask(duffs)}
+        disabled={!known || !encrypted || limit.limit === null || limit.busy}
+        testId="settings-spend-limit"
+      >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
           {SecurityText.spendLimit}
@@ -405,6 +432,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
           ))}
         </select>
       </div>
+      </ChoiceOnPhone>
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
           <span className="form-problem">{t("settings.security.spendLimitUnreadable")}</span>

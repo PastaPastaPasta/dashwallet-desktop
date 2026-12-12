@@ -26,7 +26,7 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await stubMapTiles(page);
   await openPhone(page, "funded", theme, "&network=mainnet");
   if (noBarcode) await page.evaluate(() => (window.__dwFixture!.world.bitrefillNoBarcode = true));
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "explore");
@@ -75,7 +75,7 @@ for (const theme of THEMES) {
   test(`a PiggyCards card shows the Code 128 it names, full screen on a tap (${theme})`, async ({ page }) => {
     await stubMapTiles(page);
     await openPhone(page, "funded", theme, "&network=mainnet");
-    await fromMore(page, "settings-general");
+    await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-gift-cards-piggycards").check();
     await page.getByTestId("compact-back").tap();
     await fromMore(page, "explore");

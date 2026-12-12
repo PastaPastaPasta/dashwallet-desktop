@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
-import { CompactOnly, RegularOnly } from "../../components/adaptive";
+import { ActionOnPhone, CompactOnly, RegularOnly } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
@@ -47,13 +47,13 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
     <>
       <SettingsCard title={t("settings.wallets.title")} testId="settings-wallet">
         <div className="card-actions">
-          <DashButton variant="filledBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
+          <ActionOnPhone icon="plus" variant="filledBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
             {t("settings.wallets.addWallet")}
-          </DashButton>
+          </ActionOnPhone>
           {!restoreOnly && (
-            <DashButton variant="tintedBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
+            <ActionOnPhone icon="eye" tone="gray" variant="tintedBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
               {t("settings.wallets.addWatchOnly")}
-            </DashButton>
+            </ActionOnPhone>
           )}
           {/* A phone has each wallet's own Recovery phrase row below. */}
           <RegularOnly>
@@ -126,6 +126,11 @@ function WalletItem({
         : row.loaded && !removable
           ? WalletsText.openAnotherToRemove
           : null;
+  const remove = (
+    <ActionOnPhone variant="plainRed" size="small" data-testid={`${testId}-remove`} disabled={busy || !removable} onClick={() => onSheet("remove")}>
+      {t("settings.wallets.remove")}
+    </ActionOnPhone>
+  );
   return (
     <li className="settings-wallet" data-testid={testId} aria-labelledby={`${id}-name`}>
       <div className="settings-wallet-head">
@@ -186,15 +191,16 @@ function WalletItem({
               </DashButton>
             </RegularOnly>
           ) : (
-            <DashButton variant="tintedBlue" size="small" data-testid={`${testId}-open`} disabled={busy} onClick={() => void model.open(row.walletId).then(() => onChanged())}>
+            <ActionOnPhone icon="wallet" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid={`${testId}-open`} disabled={busy} onClick={() => void model.open(row.walletId).then(() => onChanged())}>
               {t("settings.wallets.openWallet")}
-            </DashButton>
+            </ActionOnPhone>
           ))}
-        <DashButton variant="tintedGray" size="small" data-testid={`${testId}-rename`} disabled={busy || !row.loaded} onClick={() => onSheet("rename")}>
+        <ActionOnPhone icon="pencil" variant="tintedGray" size="small" data-testid={`${testId}-rename`} disabled={busy || !row.loaded} onClick={() => onSheet("rename")}>
           {t("settings.wallets.rename")}
-        </DashButton>
+        </ActionOnPhone>
         {row.loaded && row.hasMnemonic && (
-          <DashButton
+          <ActionOnPhone
+            icon="key"
             variant="tintedGray"
             size="small"
             data-testid={`${testId}-phrase`}
@@ -202,25 +208,25 @@ function WalletItem({
             onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId, recoveryBackup: false })}
           >
             {t("settings.wallets.phrase")}
-          </DashButton>
+          </ActionOnPhone>
         )}
-        <DashButton variant="tintedGray" size="small" data-testid={`${testId}-xpub`} disabled={busy || !row.loaded} onClick={() => onSheet("xpub")}>
+        <ActionOnPhone icon="code" tone="gray" variant="tintedGray" size="small" data-testid={`${testId}-xpub`} disabled={busy || !row.loaded} onClick={() => onSheet("xpub")}>
           {t("settings.wallets.xpub")}
-        </DashButton>
-        <DashButton variant="plainRed" size="small" data-testid={`${testId}-remove`} disabled={busy || !removable} onClick={() => onSheet("remove")}>
-          {t("settings.wallets.remove")}
-        </DashButton>
+        </ActionOnPhone>
+        <RegularOnly>{remove}</RegularOnly>
       </div>
       {hint && (
         <RegularOnly>
           <span className="field-hint">{hint}</span>
         </RegularOnly>
       )}
-      {row.loaded && !removable && (
-        <CompactOnly>
-          <span className="field-hint">{WalletsText.openAnotherToRemove}</span>
-        </CompactOnly>
-      )}
+      {/* A phone's destructive row is a group of its own, under the wallet's. */}
+      <CompactOnly>
+        <div className="settings-wallet-danger">
+          {remove}
+          {row.loaded && !removable && <span className="field-hint">{WalletsText.openAnotherToRemove}</span>}
+        </div>
+      </CompactOnly>
     </li>
   );
 }

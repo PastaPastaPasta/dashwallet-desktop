@@ -82,23 +82,29 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
 test("AND-090 sorts My Contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
   await openContacts(page);
   const sort = page.getByTestId("contacts-sort");
-  await expect(sort).toHaveValue("displayName");
-  await expect(sort.locator("option")).toHaveText(["Name", "Username", "Date added", "Last activity"]);
-  await sort.selectOption("dateAdded");
+  const sortBy = async (order: string) => {
+    await sort.click();
+    await page.getByTestId(`contacts-sort-${order}`).click();
+  };
+  await expect(sort).toHaveAttribute("data-value", "displayName");
+  await sort.click();
+  await expect(page.getByTestId("contacts-sort-menu").getByRole("option")).toHaveText(["Name", "Username", "Date added", "Last activity"]);
+  await sort.click();
+  await sortBy("dateAdded");
   await expect(names(page, "contacts")).toHaveText(["Carol", "Erin", "Bob Builder", "dave"]);
   // The last payment, else the contact's own time.
-  await sort.selectOption("lastActivity");
+  await sortBy("lastActivity");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
   // Requests stay newest first whatever the sort: Heidi's came after Grace's, the reverse of their
   // name, username and id orders.
   for (const order of ["displayName", "username", "dateAdded", "lastActivity"]) {
-    await sort.selectOption(order);
+    await sortBy(order);
     await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
   }
   // The choice outlives the page.
   await page.getByTestId("sidebar-home").click();
   await page.getByTestId("sidebar-contacts").click();
-  await expect(page.getByTestId("contacts-sort")).toHaveValue("lastActivity");
+  await expect(page.getByTestId("contacts-sort")).toHaveAttribute("data-value", "lastActivity");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
 });
 

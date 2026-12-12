@@ -5,8 +5,8 @@ import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 // backgrounded app often, so the order must still offer Pay after a relaunch.
 test("an unpaid CTX order still offers Continue to Pay after a relaunch on a phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-general");
-  await page.getByRole("checkbox", { name: "CTX (experimental)" }).check({ timeout: 3000 });
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("checkbox", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
   await fromMore(page, "explore");
   await page.getByTestId("explore-scope-all").tap();

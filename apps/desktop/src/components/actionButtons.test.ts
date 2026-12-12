@@ -327,7 +327,8 @@ function findOffenders(file: string, src: string, linkClasses: Set<string>, hits
       continue;
     }
 
-    if (name === "DashButton") {
+    // ActionOnPhone (components/adaptive.tsx) is the same DashButton in a window.
+    if (name === "DashButton" || name === "ActionOnPhone") {
       const onClick = attrs.get("onClick") ?? "";
       const exactOpener = onClick !== "" && isExactExternalOpener(onClick);
       if (names.has("plainBlue") && !(exactOpener || ALLOWED_PLAIN_BLUE.has(key))) {

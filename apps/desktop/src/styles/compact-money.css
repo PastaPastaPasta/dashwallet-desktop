@@ -81,7 +81,7 @@
   height: 100%;
 }
 
-[data-layout="compact"] .fold-sheet .inline-field > select {
+[data-layout="compact"] .fold-sheet .inline-field > :is(select, .select-menu) {
   flex: 1 1 auto;
   min-width: 0;
 }

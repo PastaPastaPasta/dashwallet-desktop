@@ -1,17 +1,15 @@
 // Settings ▸ General ▸ Local currency (MP-01, rates-engine §1–2): the one switch, the currency
-// picker (CTX's local currencies with their names and prices) and the price status with
-// "Update now". Prices are on by default (fiat/consent.tsx); where they come from is behind the switch's ⓘ.
+// picker (CTX's local currencies with their names and prices) and the price status when it
+// matters (prices update by themselves). Prices are on by default (fiat/consent.tsx); where they
+// come from is behind the switch's ⓘ.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
-import { hasCode } from "../../api/backend";
 import { keys, useBackend } from "../../api/queries";
-import { useLaunch } from "../../app/App";
 import { FoldOnPhone } from "../../components/adaptive";
-import { DashButton } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
-import { pricedNetwork, ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
+import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
@@ -21,7 +19,6 @@ export function LocalCurrencyCard() {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
-  const { network } = useLaunch();
   const rates = useRates();
   const view = rates.data;
   const on = !!view && view.settings.enabled && view.settings.disclosed;
@@ -42,20 +39,7 @@ export function LocalCurrencyCard() {
       await client.invalidateQueries({ queryKey: keys.ratesAll });
     }
   };
-  const refresh = async () => {
-    setProblem(null);
-    setBusy(true);
-    try {
-      await b.refreshRates();
-    } catch (e) {
-      setProblem(hasCode(e, "rates.throttled") ? t("settings.currency.throttled") : failureText(e));
-    } finally {
-      setBusy(false);
-      await client.invalidateQueries({ queryKey: keys.ratesAll });
-    }
-  };
   const status = ratesStatusText(view, b.locale);
-  const mayRefresh = on && pricedNetwork(network.kind);
   return (
     <SettingsCard title={t("settings.currency.title")} testId="settings-currency">
       <label className="checkbox-row">
@@ -92,16 +76,11 @@ export function LocalCurrencyCard() {
           )}
         </FoldOnPhone>
       )}
-      {on && (
+      {on && status && (
         <div className="settings-row settings-currency-status">
           <span className="field-hint" data-testid="settings-currency-status">
             {status}
           </span>
-          {mayRefresh && (
-            <DashButton variant="tintedBlue" size="small" data-testid="settings-currency-refresh" disabled={busy} onClick={() => void refresh()}>
-              {t("settings.currency.updateNow")}
-            </DashButton>
-          )}
         </div>
       )}
       <Problem text={problem} testId="settings-currency-problem" />

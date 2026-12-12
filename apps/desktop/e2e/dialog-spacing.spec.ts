@@ -30,14 +30,15 @@ type State = { scenario: string; extra?: string; clock?: boolean; within?: strin
 const MAINNET = "&network=mainnet";
 const enableGiftCards = async (page: Page, ...providers: ("PiggyCards" | "CTX" | "Bitrefill")[]) => {
   await page.getByTestId("sidebar-settings").click();
-  for (const p of providers) await page.getByRole("checkbox", { name: `${p} (experimental)` }).check();
+  for (const p of providers) await page.getByRole("checkbox", { name: p, exact: true }).check();
   await page.getByTestId("sidebar-explore").click();
   await page.getByTestId("explore-scope-all").click();
 };
 const piggySignup = async (page: Page, within = page.getByTestId("piggy-account-panel")) => {
   await within.getByLabel("First name").fill("Fixture");
   await within.getByLabel("Last name").fill("Buyer");
-  await within.getByLabel("US state").selectOption("CA");
+  await within.getByLabel("US state").click();
+  await within.getByTestId("gift-state-CA").click();
   await within.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await within.getByLabel("I accept the PiggyCards terms and conditions").check();
   await within.getByRole("button", { name: "Send email code" }).click();

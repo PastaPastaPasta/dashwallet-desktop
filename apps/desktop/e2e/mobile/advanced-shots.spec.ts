@@ -20,7 +20,7 @@ const tools = (tab: string, ready: string) => async (p: Page) => {
   await p.getByTestId(ready).first().waitFor();
 };
 const turnOn = async (p: Page, id: string) => {
-  await fromMore(p, "settings-general");
+  await fromMore(p, "settings-advanced");
   await p.getByTestId(id).check();
   await p.getByTestId("compact-back").tap();
 };

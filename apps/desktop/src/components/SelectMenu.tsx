@@ -3,6 +3,9 @@
 // not wrapped in a <label> (a click on the list would reach the trigger again).
 
 import { useId, useState } from "react";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
+import { ChoiceSheet } from "./adaptive";
 import { Dropdown, DropdownChevron } from "./Dropdown";
 
 export interface SelectOption<T> {
@@ -24,6 +27,7 @@ export function SelectMenu<T extends string | number>({
   describedBy,
   className,
   align,
+  placeholder,
 }: {
   value: T;
   options: readonly SelectOption<T>[];
@@ -41,16 +45,71 @@ export function SelectMenu<T extends string | number>({
   describedBy?: string;
   className?: string;
   align?: "start" | "end";
+  /** The trigger's words while no value is chosen. */
+  placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
   const valueId = useId();
+  // With no visible label, a hidden one names the trigger, so its value is read out with it.
+  const ownLabelId = useId();
+  const labelIds = `${labelledBy ?? ownLabelId} ${valueId}`;
+  const ownLabel = !labelledBy && (
+    <span id={ownLabelId} className="sr-only">
+      {label}
+    </span>
+  );
+  const compact = useCompact();
   const chosen = options.find((o) => Object.is(o.value, value));
+  const optionTestId = (o: SelectOption<T>) => o.testId ?? `${testId}-${o.value}`;
+  const shown = (
+    <>
+      <span className="select-trigger-value" id={valueId}>{chosen?.label ?? placeholder ?? ""}</span>
+      <DropdownChevron />
+    </>
+  );
+  // A phone lists more than a few values in a sheet, as its own pickers do.
+  if (compact && options.length > 5)
+    return (
+      <span className={className ? `select-menu ${className}` : "select-menu"}>
+        {ownLabel}
+        <button
+          type="button"
+          id={id}
+          className="select-trigger"
+          data-testid={testId}
+          data-value={String(value)}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          aria-labelledby={labelIds}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onClick={() => {
+            device.haptic("selection");
+            setOpen(true);
+          }}
+        >
+          {shown}
+        </button>
+        {open && (
+          <ChoiceSheet
+            title={label}
+            choices={options.map((o) => ({ value: o.value, label: o.label, testId: optionTestId(o) }))}
+            current={value}
+            onPick={onChange}
+            testId={`${testId}-sheet`}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </span>
+    );
   return (
+    <>
+    {ownLabel}
     <Dropdown
       open={open}
       onOpenChange={setOpen}
       value={value}
-      options={options.map((o) => ({ value: o.value, text: o.label, content: o.label, testId: o.testId ?? `${testId}-${o.value}` }))}
+      options={options.map((o) => ({ value: o.value, text: o.label, content: o.label, testId: optionTestId(o) }))}
       onPick={(v) => !Object.is(v, value) && onChange(v)}
       label={label}
       testId={`${testId}-menu`}
@@ -62,17 +121,12 @@ export function SelectMenu<T extends string | number>({
         "data-testid": testId,
         "data-value": String(value),
         disabled,
-        "aria-labelledby": labelledBy ? `${labelledBy} ${valueId}` : undefined,
-        "aria-label": labelledBy ? undefined : label,
+        "aria-labelledby": labelIds,
         "aria-invalid": invalid || undefined,
         "aria-describedby": describedBy,
       }}
-      trigger={
-        <>
-          <span className="select-trigger-value" id={valueId}>{chosen?.label ?? ""}</span>
-          <DropdownChevron />
-        </>
-      }
+      trigger={shown}
     />
+    </>
   );
 }

@@ -73,7 +73,8 @@ test("capture the README product tour", async ({ page }) => {
   await page.getByTestId("gift-accounts-toggle").click();
   await page.getByLabel("First name").fill("Alice");
   await page.getByLabel("Last name").fill("Demo");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("alice@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).click();

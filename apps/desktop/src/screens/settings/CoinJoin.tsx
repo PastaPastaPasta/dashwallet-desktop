@@ -1,12 +1,13 @@
 // Settings ▸ CoinJoin (U-06 D11, QT-046): dash-qt's Options ▸ CoinJoin for the network. The two
 // boxes apply as they change, the numbers with one Save (checked against `coinjoin_limits`
-// first), Restore defaults after a confirmation. The ranges and defaults are the engine's.
+// first), Restore defaults (after a confirmation in a window). The ranges and defaults are the engine's.
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
-import { ChoiceOnPhone, StepperOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone } from "../../components/adaptive";
+import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
@@ -196,7 +197,6 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin">
         {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }))}
         {box("settings-coinjoin-multisession", CoinJoinText.multiSession, shown.multiSession, (multiSession) => ({ multiSession }))}
-        <Hint>{CoinJoinText.persists}</Hint>
       </SettingsCard>
       <SettingsCard title={t("settings.coinjoin.mixing")} testId="settings-coinjoin-mixing">
         <form className="coinjoin-settings-form" noValidate onSubmit={submit}>
@@ -268,9 +268,10 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
             )}
           </div>
         </form>
-        <DashButton variant="tintedGray" data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => setRestoring(true)}>
+        {/* Nothing is lost by restoring the defaults: a phone does it at once (screen-level phone branch). */}
+        <ActionOnPhone variant="tintedGray" chevron={false} data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => (device.info.mobile ? restore() : setRestoring(true))}>
           {CoinJoinText.restoreDefaults}
-        </DashButton>
+        </ActionOnPhone>
       </SettingsCard>
       {restoring && (
         <QuestionSheet

@@ -1,0 +1,194 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
+
+// Settings on a phone as the OS draws its own: grouped rows with a glyph, a value and a chevron,
+// switches for on and off, destructive rows red in a group of their own; General kept to how
+// amounts look, the rest in Advanced; every picker drawn over the screen without moving it.
+
+const boxes = (all: Locator) => all.evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())));
+
+async function noSideways(page: Page) {
+  await settle(page);
+  expect(await horizontalOverflow(page)).toEqual([]);
+}
+
+test("Security, Wallets, Backups and About are rows, not buttons or links, and no row trails an ellipsis", async ({ page }) => {
+  await openPhone(page);
+  for (const tab of ["security", "wallets", "backups", "about", "coinjoin", "general", "advanced"]) {
+    await fromMore(page, `settings-${tab}`);
+    const settings = page.getByTestId("page-settings");
+    await settings.waitFor();
+    await expect(settings).not.toContainText("…");
+    // Security's Advanced options (the PIN's other ways to protect the wallet) holds a button of its own.
+    if (tab !== "advanced") await expect(settings.locator(".settings-card .dash-button:visible:not(.settings-advanced *)")).toHaveCount(0);
+    await noSideways(page);
+    await page.getByTestId("compact-back").tap();
+  }
+});
+
+test("Security: rows with a glyph and a chevron, auto-lock a value, Wipe a red row alone at the bottom", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  const phrase = page.getByTestId("settings-security-recovery-phrase");
+  await expect(phrase).toHaveClass(/settings-action/);
+  await expect(phrase.locator(".more-row-icon")).toHaveCount(1);
+  await expect(phrase.locator(".choice-row-chevron")).toHaveCount(1);
+  await expect(page.getByTestId("settings-auto-lock")).toContainText("1 minute");
+  const wipe = page.getByTestId("settings-wipe");
+  await expect(wipe).toHaveClass(/is-destructive/);
+  await expect(wipe.locator(".more-row-icon, .choice-row-chevron")).toHaveCount(0);
+  await expect(page.getByTestId("settings-wipe-card").locator("button")).toHaveCount(1);
+  await expect(page.locator(".page-settings .settings-card").last()).toHaveAttribute("data-testid", "settings-wipe-card");
+  await expect(page.getByTestId("page-settings")).not.toContainText("don't ask again");
+});
+
+test("auto-lock's values open over the page: nothing on it moves, and a pick saves", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").waitFor();
+  await settle(page);
+  const cards = page.locator(".page-settings .settings-card");
+  const before = await boxes(cards);
+  await page.getByTestId("settings-auto-lock").tap();
+  const sheet = page.getByTestId("settings-auto-lock-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  expect(await boxes(cards)).toEqual(before);
+  await sheet.getByRole("radio", { name: "5 minutes" }).tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("settings-auto-lock")).toContainText("5 minutes");
+  expect(await boxes(cards)).toEqual(before);
+});
+
+test("the gift-card country opens over the cards: nothing moves, and a pick changes the country", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-bitrefill").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore");
+  await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).tap();
+  const agree = page.getByTestId("explore-gift-agree");
+  if (await agree.isVisible()) await agree.tap();
+  const country = page.getByTestId("gift-country-select");
+  await expect(country).toContainText("United States (USD)");
+  await settle(page);
+  const shown = page.locator("main .page-column > *, main [data-testid^='gift-merchant']");
+  const before = await boxes(shown);
+  await country.tap();
+  const sheet = page.getByTestId("gift-country-select-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  expect(await boxes(shown)).toEqual(before);
+  await expect(page.locator("main select")).toHaveCount(0);
+  await sheet.getByTestId("gift-country-select-DE").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(country).toContainText("Germany");
+});
+
+test("General keeps how amounts look; the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
+  await openPhone(page, "fiat");
+  await fromMore(page, "settings-general");
+  const general = page.getByTestId("page-settings");
+  for (const id of ["settings-theme-row", "settings-unit-row", "settings-decimals-row", "settings-language-row", "settings-currency-on"]) await expect(page.getByTestId(id)).toHaveCount(1);
+  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(general).not.toContainText("Update now");
+  await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "settings-advanced");
+  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+    await expect(page.getByTestId(id)).toHaveCount(1);
+  const advanced = page.getByTestId("page-settings");
+  await expect(advanced).not.toContainText("experimental");
+  await expect(advanced).not.toContainText("Testnet coins have no value");
+  await noSideways(page);
+});
+
+test("Reset options and CoinJoin's Restore defaults act at once: nothing irreversible to confirm", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-reset").tap();
+  await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("settings-reset-done")).toBeVisible();
+  // The early-release notice is one of the options reset.
+  const notice = page.getByRole("button", { name: "I understand" });
+  if (await notice.isVisible()) await notice.tap();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "settings-coinjoin");
+  await page.getByTestId("settings-coinjoin-restore").tap();
+  await expect(page.getByTestId("settings-coinjoin-restore-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("settings-coinjoin-done")).toBeVisible();
+});
+
+test("Wallets: each wallet's rows, and Remove wallet red in a group of its own that still asks", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await fromMore(page, "settings-wallets");
+  const wallets = page.locator(".settings-wallet");
+  await expect(wallets).toHaveCount(2);
+  const first = wallets.first();
+  await expect(first.locator(".settings-wallet-actions .settings-action").first()).toBeVisible();
+  await expect(first.locator(".settings-wallet-danger [data-testid$='-remove']")).toHaveClass(/is-destructive/);
+  await expect(page.locator(".settings-wallet-actions [data-testid$='-remove']")).toHaveCount(0);
+  await noSideways(page);
+  // Remove still asks first.
+  const remove = page.locator(".settings-wallet-danger [data-testid$='-remove']:enabled").first();
+  await remove.tap();
+  await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
+});
+
+test("About names the release; the whole build is one tap away to copy; no desktop user agent anywhere", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-about");
+  const version = page.getByTestId("settings-about-version");
+  await expect(version).toContainText(/\d+\.\d+\.\d+/);
+  await expect(version).not.toContainText("-dev");
+  await version.tap();
+  const build = page.getByTestId("settings-about-build");
+  await expect(build).toContainText(/\d+\.\d+\.\d+/);
+  await expect(build.getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("page-settings")).not.toContainText("dashpay-desktop");
+  await page.goBack();
+  await expect(page.getByTestId("settings-about-links")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "tools-information");
+  await page.getByTestId("tools-information").waitFor();
+  await expect(page.getByTestId("tools-information")).not.toContainText("User Agent");
+});
+
+test("a few values open in a dropdown over the sheet: Report a problem's kind", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "help-contact");
+  const kind = page.getByTestId("contact-support-kind");
+  await expect(kind).toContainText("Issue");
+  const below = page.getByTestId("contact-support-diagnostics");
+  await settle(page);
+  const before = await below.boundingBox();
+  await kind.tap();
+  await page.getByTestId("contact-support-kind-menu").waitFor();
+  expect(await below.boundingBox()).toEqual(before);
+  await page.getByRole("option").nth(1).tap();
+  await expect(page.getByTestId("contact-support-kind-menu")).toHaveCount(0);
+  await expect(page.getByTestId("contact-support-diagnostics")).toContainText(/feature/i);
+});
+
+test("the gift-card sign-up names a missing state at its menu, and goes on once one is picked", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore");
+  await page.getByLabel("First name").fill("Fixture");
+  await page.getByLabel("Last name").fill("Buyer");
+  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await page.getByRole("button", { name: "Send email code" }).tap();
+  const state = page.getByTestId("gift-state");
+  await expect(state).toBeFocused();
+  await expect(state).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Select a state").first()).toBeVisible();
+  await state.tap();
+  await page.getByTestId("gift-state-CA").tap();
+  await expect(state).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Send email code" }).tap();
+  await expect(page.getByLabel("Email code", { exact: true })).toBeVisible();
+});

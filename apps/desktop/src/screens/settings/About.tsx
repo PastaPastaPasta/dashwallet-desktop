@@ -21,7 +21,8 @@ import { useT } from "../../i18n";
 import { pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
-import { CompactOnly, RegularOnly } from "../../components/adaptive";
+import { SelectMenu } from "../../components/SelectMenu";
+import { ActionOnPhone, CompactOnly, RegularOnly, RowIcon } from "../../components/adaptive";
 import { usePushedPane } from "../../components/PushedPane";
 import { networkName } from "../../network/choice";
 
@@ -114,6 +115,7 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   const sync = useSyncStatus().raw;
   const compact = useCompact();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
+  const kindId = useId();
   const [copied, setCopied] = useState(false);
   const report = supportReport({
     kind,
@@ -135,13 +137,20 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
-      <label className="form-field">
-        {t("settings.about.support.type")}
-        <select value={kind} onChange={(e) => setKind(e.target.value as "issue" | "feature")}>
-          <option value="issue">{t("settings.about.support.issue")}</option>
-          <option value="feature">{t("settings.about.support.feature")}</option>
-        </select>
-      </label>
+      <div className="form-field">
+        <span id={`${kindId}-label`}>{t("settings.about.support.type")}</span>
+        <SelectMenu
+          label={t("settings.about.support.type")}
+          labelledBy={`${kindId}-label`}
+          value={kind}
+          options={[
+            { value: "issue", label: t("settings.about.support.issue") },
+            { value: "feature", label: t("settings.about.support.feature") },
+          ]}
+          onChange={setKind}
+          testId="contact-support-kind"
+        />
+      </div>
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
         {device.info.capabilities.share ? (
@@ -158,6 +167,34 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
         {t("settings.about.support.issues")}
       </DashButton>
     </Sheet>
+  );
+}
+
+/** The release a person names: "0.1.0" or "1.0.0-rc.2", without a build's own suffix
+ * ("-dev.57.g1a2b3c4", "+abc"). A version of another shape is shown whole. */
+export function releaseVersion(build: string): string {
+  const m = /^v?(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?)(?=$|[-+.])/.exec(build.trim());
+  return m ? m[1] : build;
+}
+
+/** A phone's version row: the release, and the whole build one tap away, to copy. */
+function VersionRow() {
+  const t = useT();
+  const { buildVersion } = useLaunch();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ActionOnPhone icon="info" tone="gray" variant="tintedGray" data-testid="settings-about-version" label={t("settings.about.version")} value={<bdi dir="ltr">{releaseVersion(buildVersion)}</bdi>} onClick={() => setOpen(true)}>
+        {t("settings.about.version")}
+      </ActionOnPhone>
+      {open && (
+        <Sheet title={t("settings.about.version")} width="small" testId="settings-about-version-sheet" onClose={() => setOpen(false)}>
+          <p className="sheet-text settings-about-build" data-testid="settings-about-build">
+            <CopyValue value={buildVersion} action={t("settings.about.copyVersion")} mono ltr />
+          </p>
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -189,12 +226,21 @@ export function AboutTab() {
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
+        {/* A phone names the release and the network as people do, and leaves the build's and the
+            engine's details to the version sheet and the report. */}
+        <CompactOnly>
+          <VersionRow />
+          <div className="settings-row choice-row" data-testid="settings-about-network">
+            <RowIcon name="globe" tone="green" />
+            <span className="choice-row-title">{t("settings.about.network")}</span>
+            <span className="choice-row-value">{launch.network.kind === "devnet" ? launch.network.dirName : networkName(launch.network.kind)}</span>
+          </div>
+        </CompactOnly>
+        <RegularOnly>
         <dl className="detail-list settings-details">
           <DetailRow label={t("settings.about.version")} testId="settings-about-version">
             <bdi dir="ltr">{launch.buildVersion}</bdi>
           </DetailRow>
-          {/* A phone names the network as people do, and leaves the engine's details to the report. */}
-          <RegularOnly>
             <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
               <bdi dir="ltr">{launch.engineVersion}</bdi>
             </DetailRow>
@@ -204,12 +250,6 @@ export function AboutTab() {
             <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
               {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
             </DetailRow>
-          </RegularOnly>
-          <CompactOnly>
-            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
-              {launch.network.kind === "devnet" ? launch.network.dirName : networkName(launch.network.kind)}
-            </DetailRow>
-          </CompactOnly>
           {device.info.capabilities.fileManager && (
             <>
               <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
@@ -221,6 +261,7 @@ export function AboutTab() {
             </>
           )}
         </dl>
+        </RegularOnly>
       </SettingsCard>
       <RegularOnly>
         <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
@@ -233,13 +274,13 @@ export function AboutTab() {
       {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
         <div className="card-actions">
-          <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
+          <ActionOnPhone icon="chat" variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
-          </DashButton>
+          </ActionOnPhone>
           <CompactOnly>
-            <DashButton variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
+            <ActionOnPhone icon="document" tone="gray" variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
               {t("settings.about.license.open")}
-            </DashButton>
+            </ActionOnPhone>
           </CompactOnly>
         </div>
       </SettingsCard>
@@ -248,7 +289,10 @@ export function AboutTab() {
           <Licenses onBack={() => setLicenses(false)} />
         </CompactOnly>
       )}
-      <ProjectLinksCard />
+      {/* A phone has these in Help & support. */}
+      <RegularOnly>
+        <ProjectLinksCard />
+      </RegularOnly>
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>
   );
