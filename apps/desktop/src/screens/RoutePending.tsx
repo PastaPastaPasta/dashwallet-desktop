@@ -2,9 +2,10 @@
 // recipient, its own sheet (Finish where only the user can, Cancel, Dismiss once it ended), the Dash
 // balance sheet's Finish for one waiting on the user, and Home's one line for one in trouble.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../api/generated/types";
+import { isAppError } from "../api/backend";
 import { keys, useBackend, useLockStatus, useSendRoutes } from "../api/queries";
 import { device } from "../app/device";
 import { AddressLine } from "../components/AddressLine";
@@ -14,7 +15,7 @@ import { QuestionSheet, Sheet } from "../components/sheet";
 import type { ActivityRow } from "../history/sourceRows";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
-import { routeAttention, routeIdOf, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
+import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
 import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
@@ -22,6 +23,8 @@ import { GrantSheet } from "./tools/common";
 const ATTENTION_TEXT: Record<RouteAttention, (amount: string) => string> = {
   notMoved: (amount) => t("pay.route.pending.notMoved", { amount }),
   refused: (amount) => t("pay.route.pending.refused", { amount }),
+  unknown: (amount) => t("pay.route.pending.unknown", { amount }),
+  waiting: (amount) => t("pay.route.pending.waiting", { amount }),
   short: (amount) => t("pay.route.pending.short", { amount }),
   late: (amount) => t("pay.route.pending.late", { amount }),
 };
@@ -31,8 +34,9 @@ function useRoutes(walletId: string) {
   const flow = useModel(sendRouteFor(b, walletId));
   const routes = useSendRoutes(walletId).data ?? null;
   const now = b.now().getTime();
-  const refusedId = flow.error?.call === "finish" ? flow.error.id : null;
-  return { flow, routes, now, refused: (v: SendRouteView) => refusedId === v.id };
+  const e = flow.error?.call === "finish" ? flow.error : null;
+  const code = e && isAppError(e.error) ? e.error.code : e ? "unknown" : null;
+  return { flow, routes, now, refused: (v: SendRouteView): string | null => (e?.id === v.id ? code : null) };
 }
 
 /** "To <recipient>", the address on one line. */
@@ -71,6 +75,14 @@ export function useRouteHistory(walletId: string) {
 export function useRouteAttention(walletId: string, network: NetworkInfo) {
   const { flow, routes, now, refused } = useRoutes(walletId);
   const fmt = useFormats(network, "compact");
+  // Draws again when the next payment turns late: nothing else may redraw Home then.
+  const [, tick] = useState(0);
+  const next = Math.min(...(routes ?? []).map(routeLateAt).filter((at): at is number => at !== null && at > now));
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const id = setTimeout(() => tick((n) => n + 1), next - now);
+    return () => clearTimeout(id);
+  }, [next, now]);
   return (routes ?? []).flatMap((v) => {
     const kind = routeAttention(v, now, refused(v));
     if (!kind) return [];
@@ -136,14 +148,21 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const [asking, setAsking] = useState(false);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
-  const refusal = flow.error?.id === v.id ? routeErrorText(flow.error.error, flow.error.call, format) : autoRefusalText(v, format);
+  // A refusal of this payment's last call, or of the engine's own step 2; a stale one beside a sent
+  // payment only where Home says so too.
+  const attention = routeAttention(v, useBackend().now().getTime(), flow.error?.call === "finish" && flow.error.id === v.id && isAppError(flow.error.error) ? flow.error.error.code : null);
+  const own = flow.error?.id === v.id && (routeOpen(v) || attention !== null) ? routeErrorText(flow.error.error, flow.error.call, format) : null;
+  const refusal = own ?? (v.state.kind === "sent" && attention !== null && v.auto.kind === "refused" ? routeErrorText(v.auto.error, "finish", format) : autoRefusalText(v, format));
   // On its way: no words but Pending. Otherwise what is known of the money.
   const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs);
-  const text = onItsWay ? null : routeText(v, fmt.duffs, encrypted).text;
+  // A refusal after step 2's send was bound says what is known itself: never "Sent" beside it.
+  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted).text;
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
+  // A refusal stays (Home's line keeps saying it) until the next call on the payment.
   const close = () => {
-    flow.clearError();
     flow.show(null);
+    // A result the user has now seen is put away: a payment sent, or cancelled by them.
+    if (refusal === null && (v.state.kind === "sent" || v.state.kind === "cancelled")) void flow.dismiss(v).then(after);
   };
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" onClose={close}>

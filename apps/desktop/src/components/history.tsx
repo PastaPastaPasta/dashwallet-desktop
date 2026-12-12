@@ -78,7 +78,7 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
  * contact through `txTitle`, and a named contact's avatar leads the row (DP3-07 D1). */
 export interface RowDecor {
   title?: string;
-  /** Drawn in place of `title`, which stays the row's words for assistive tech. */
+  /** Drawn in place of `title`. */
   titleNode?: ReactNode;
   leading?: ReactNode;
   /** The row's source, as a tag beside the time (Platform rows among the Core ones). */

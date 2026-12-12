@@ -692,6 +692,10 @@ export const pay = {
       chip: "Pending",
       notMoved: "Payment of {amount} didn't go through",
       refused: "Couldn't send {amount}",
+      /** Step 2 refused after its send was bound to the payment: it may have gone out. */
+      unknown: "Can't tell yet whether {amount} was sent",
+      /** Ready a long while, and only the user's Finish sends it. */
+      waiting: "Payment of {amount} is waiting for you",
       short: "Not enough arrived to send {amount}",
       late: "Payment of {amount} is taking longer than usual",
     },

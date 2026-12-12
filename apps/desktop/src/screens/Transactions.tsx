@@ -26,7 +26,7 @@ import { TAX_CATEGORIES, taxClassOf, taxClassTitle, useTxNotes, type TaxClass } 
 import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
-import { withRoutes } from "../transfer/routePending";
+import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { decorateActivityRow, heldActivities, mergeActivity, pairedExtra, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
@@ -122,7 +122,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     () => (withExtra ? pairedExtra(coreRows, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }) : []),
     [withExtra, coreRows, extra, range.dateFrom, range.dateTo, minAmount],
   );
-  const rows = useMemo(() => mergeActivity(coreRows, !!history.hasNextPage, extraShown, false), [coreRows, history.hasNextPage, extraShown]);
+  const rows = useMemo(() => mergeActivity(withExtra ? withoutRouteLegs(coreRows, routes.list) : coreRows, !!history.hasNextPage, extraShown, false), [withExtra, coreRows, history.hasNextPage, extraShown, routes.key]);
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);

@@ -67,6 +67,9 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     const sheet = page.getByTestId("route-sheet");
     await expect(sheet.getByTestId("route-sheet-refused")).toHaveText("Couldn't send automatically. The network rejected the transaction. The payment was not sent.");
     await sheet.getByTestId("route-sheet-finish").click();
+    // Only where the vault asks: the prompt, else the result.
+    const sent = sheet.getByTestId("route-sheet-text");
+    await expect(page.getByTestId("grant-sheet").or(sent).first()).toBeVisible();
     if (await page.getByTestId("grant-sheet").isVisible()) await authorize(page);
     await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Sent. The recipient was paid from your Dash wallet.");
     await sheet.getByTestId("route-sheet-dismiss").click();
