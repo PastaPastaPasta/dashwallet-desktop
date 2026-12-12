@@ -393,7 +393,7 @@ parts of `device_unlock.rs` and `api/vault.rs`.
 | Slot kind | Index | Store label | Holds | Released by |
 | --- | --- | --- | --- | --- |
 | `Pin` | `pin-unlock.json` | `dw-pin-<32 hex>` | version ‖ salt ‖ nonce ‖ AES-256-GCM(S), key Argon2id(PIN, salt; 64 MiB, 3 passes, 1 lane), AAD the label (77 bytes) | the device-bound store key, no prompt |
-| (record) | | `dw-pinstate-<same hex>` | version ‖ failures ‖ boot id ‖ ms since boot of the last failure | the device-bound store key, no prompt |
+| (record) | | `dw-pinstate-<same hex>` | version ‖ failures ‖ boot id ‖ ms since boot of the last failure ‖ install mark | the device-bound store key, no prompt |
 | `PinBiometric` | `pin-biometric.json` | `dw-biounlock-pin-<32 hex>` | S | a strong biometric only; a new enrollment invalidates it |
 
 - **Device-bound key** (`dw-pin` prefix). Android: an AES-256-GCM Keystore key in StrongBox or the
@@ -515,7 +515,7 @@ it:
 | --- | --- |
 | Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 38 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
 | Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, `WhenUnlocked`); the thief must get past the screen lock first |
-| Backup thief (adb, cloud, iTunes) | Nothing on another phone: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S. **Open (iOS):** an encrypted backup restored to the *same* iPhone brings `ThisDeviceOnly` items back, so a thief with the phone and its passcode could restore it to roll the attempt record back and get ten more tries each time. Proposed fix, for the iOS lane to confirm on a device first: a random install mark in a file excluded from backup (`isExcludedFromBackup`), bound into the record; a mismatch reads as tampering |
+| Backup thief (adb, cloud, iTunes) | Nothing on another phone: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S. An encrypted backup restored to the *same* iPhone brings `ThisDeviceOnly` items back, so without more a thief with the phone and its passcode could roll the attempt record back to zero with each restore. The record carries the data directory's install mark (`pin-install-mark`, 16 random bytes, owner-only, `NSURLIsExcludedFromBackupKey`): a restore brings the record back without its mark, and a record bound to another mark reads as tampering (seven failures, the wait for the eighth from the first read). Each restore then buys at most one guess per tampered wait (21.6 h), never a free try. A record written before the mark (30 bytes) is kept and bound when it is read |
 | Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps. A 1.x hardening: make each guess need a hardware operation (an HMAC with a Keystore key over Argon2(PIN); an ECDH with a Secure Enclave key), so malware must guess online |
 | Compromised renderer | Ten counted tries, the PIN if the user types it into a page it controls, and one biometric touch under a prompt text it chooses (the disclosed prompt-text limit). It cannot reset the counter or reach the secure store, which no capability exposes |
 
@@ -652,13 +652,20 @@ Written, not compiled or run here. Check:
    UUID string the sandbox may read. If it fails, every attempt sees a "new boot" and waits restart
    from boot time; check the wait after a lock/sleep of several minutes reads as elapsed.
 7. `maxSecret` is 128: the seal is 77 bytes; the transfer channel's limit matches the Rust side.
-7a. Same-device restore: make an encrypted backup, fail three PINs, restore the backup to the same
-    iPhone, and see whether the attempt record comes back at zero (see the backup row of the threat
-    model). If it does, the install mark is needed before release.
-8. No Secure Enclave wrap: the seal's key is a Keychain item, not an SE key. Wrapping it with an SE
-   P-256 key (ECIES, no access control) would stop an attacker who reads the Keychain off a
-   jailbroken phone from copying the seal elsewhere; it was not done because it cannot be tested
-   here. Decide whether 1.x wants it.
+7a. Same-device restore (the backup row of the threat model): the install mark is in
+    (`device_unlock.rs` `install_mark`, `pin_unlock.rs` `bind_record`/`unbind_record`; tests
+    `a_record_restored_without_its_install_mark_reads_as_tampering`,
+    `a_record_from_before_the_install_mark_is_kept_and_bound`). On a device: make an encrypted
+    backup, fail three PINs, restore the backup to the same iPhone, and check the lock screen shows
+    the tampered wait (21.6 h), not three free tries; check "Offload App" and reinstalling it keep
+    `pin-install-mark` (an offload that dropped it would read as tampering).
+8. No Secure Enclave wrap, decided: the seal stays a `ThisDeviceOnly` Keychain item. Its class
+   key is already wrapped by the device's hardware UID key, so a Keychain copied off the phone
+   reads as nothing; an attacker who can read it on the phone (a jailbreak, code in the app) could
+   call an SE key with no access control just the same, unwrap once and guess offline. A wrap adds
+   a dependency and changes nothing for either attacker. What would help is the 1.x hardening in
+   the malware row: an SE key used once per guess (ECDH over Argon2(PIN)), so guesses stay online
+   on this phone; it needs a real-device spike for its cost per guess.
 9. Keychain items survive an uninstall: a reinstall with an old `dw-pin-` item and no vault must
    show "no wallet", and a create must write new labels (the index files are app data and go with
    the uninstall).
