@@ -37,7 +37,9 @@ pid=$!
 echo "launched $exe (pid $pid)"
 
 : >"$out/steps.tsv"
-declare -A result
+# Bash 3.2 (macOS): no associative arrays; each step's result is a file.
+mkdir -p "$out/.result"
+result_of() { cat "$out/.result/$1" 2>/dev/null; }
 shot() {
   local n; n=$(( $(cat "$out/.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$out/.n"
   local f; f="$out/$(printf '%02d' "$n")-$1.png"
@@ -52,8 +54,8 @@ step() {
   local name="$1" needs="$2"; shift 2
   local IFS=','
   for need in $needs; do
-    [[ -z "$need" || "${result[$need]:-}" == PASS ]] && continue
-    result[$name]=SKIP
+    [[ -z "$need" || "$(result_of "$need")" == PASS ]] && continue
+    echo SKIP >"$out/.result/$name"
     printf '%s\tSKIP\t0\tneeds %s\t\n' "$name" "$need" >>"$out/steps.tsv"
     echo "SKIP $name: needs $need"
     return 1
@@ -65,7 +67,7 @@ step() {
   cat "$log"; echo "::endgroup::"
   local s; s=$(shot "$name$([[ $r == FAIL ]] && echo -failed)")
   "$ax" dump "$pid" "$out/ax-$name.txt" >/dev/null 2>&1 || true
-  result[$name]=$r
+  echo "$r" >"$out/.result/$name"
   printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$r" "$((SECONDS - t0))" "$(tail -n 2 "$log" | tr '\t\n' '  ')" "$s" >>"$out/steps.tsv"
   echo "$r $name: $(tail -n 1 "$log")"
   [[ $r == PASS ]]
@@ -294,7 +296,8 @@ shield() {
   local r
   r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|On its way|failed|could not|couldn.t)' 900) || return 1
   echo "shield 0.01: $r"
-  [[ "$r" =~ (added|Added|On its way) ]]
+  local ok='added|Added|On its way'
+  [[ "$r" =~ $ok ]]
 }
 
 step first-launch "" first_launch || { kill "$pid" 2>/dev/null; exit 1; }
