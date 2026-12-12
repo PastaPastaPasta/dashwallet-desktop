@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
@@ -37,11 +38,21 @@ function noFixtureModules(): Plugin {
   };
 }
 
+/** The commit a production renderer is built from, for About; empty outside a git checkout. Fixture
+ * builds leave it empty, so their screens do not change with every commit. */
+function shortCommit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+  } catch {
+    return "";
+  }
+}
+
 export default defineConfig(({ command, mode }) => {
   const fixtures = command === "serve" || mode === "fixture";
   return {
     plugins: fixtures ? [react()] : [react(), noFixtureModules()],
-    define: { __DW_FIXTURES__: JSON.stringify(fixtures) },
+    define: { __DW_FIXTURES__: JSON.stringify(fixtures), __DW_COMMIT__: JSON.stringify(fixtures ? "" : shortCommit()) },
     clearScreen: false,
     resolve: {
       alias: { "@icons": resolve(repo, "Resources/Icons") },

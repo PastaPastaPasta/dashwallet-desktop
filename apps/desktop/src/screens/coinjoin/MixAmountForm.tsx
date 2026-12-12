@@ -64,7 +64,7 @@ export function MixAmountForm({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const id = useId();
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
@@ -103,7 +103,7 @@ export function MixAmountForm({
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =
     problem ??
-    (flow.started
+    (flow.started && coinjoin?.state !== "idle"
       ? MIX_AMOUNT_COPY.started
       : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`

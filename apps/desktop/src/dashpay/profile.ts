@@ -12,6 +12,7 @@ import { formatLocale, messageTable, t } from "../i18n";
 import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type InstantInputs } from "./instantOffer";
 import { REG_COPY } from "./registration";
 import { COPY, homeCard, namesState, temporaryLine, withTable, type CardModel, type NamesState, type StatusInputs } from "./status";
+import { initials } from "../contacts/model";
 
 const pr = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(prefix ? `dashpay.profile.${prefix}` : "dashpay.profile", keys);
 const cr = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(prefix ? `dashpay.credits.${prefix}` : "dashpay.credits", keys);
@@ -157,9 +158,9 @@ export function headerModel(main: IdentitySummary, contest: string | null = null
   const username = names === "named" ? `@${main.mainName}` : names === "none" ? none : names === "unknown" ? PROFILE_COPY.notLoaded : PROFILE_COPY.updating;
   const display = main.profile?.displayName?.trim() || null;
   const title = display ?? (main.mainName || username);
-  const initials = (Array.from(display ?? main.mainName ?? "?")[0] ?? "?").toUpperCase();
+  const letters = initials(display ?? main.mainName ?? "");
   const shareable = names === "named" && !main.namesUpdating && main.namesCheck === null;
-  return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials, shareable };
+  return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials: letters, shareable };
 }
 
 /** Add username shows only for an identity that already owns at least one username. */

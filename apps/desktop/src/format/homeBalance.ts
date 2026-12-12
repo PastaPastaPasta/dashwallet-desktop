@@ -2,7 +2,7 @@
 // funds. The breakdown keeps supported pools visible through zero balances, loading and failed
 // reads. Pending Core funds stay out of spendable balances in `corePools`.
 
-import type { PlatformActivity, Balances, CoinJoinStatus } from "../api/generated/types";
+import type { PlatformActivity, Balances, CoinJoinStatus, SyncStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";
@@ -27,7 +27,7 @@ export interface HomeBalance {
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
 
-export const HERO_SYNC = messageTable("home.sync", ["syncing", "stopped", "notStarted", "unreadable", "unknownSyncing", "unknownNotSynced"] as const);
+export const HERO_SYNC = messageTable("home.sync", ["syncing", "stopped", "notStarted", "unreadable", "unknownSyncing", "unknownNotSynced", "offline"] as const);
 
 /** How long, from this wallet's Home mounting, its first scan-height read may be out before the
  * hero says the balance may change. */
@@ -53,6 +53,21 @@ export interface HeroReading {
   scanPending: boolean;
   /** The last sync-status or scan-height read failed, whatever is still cached. */
   readFailed: boolean;
+  /** The device is offline, or SPV has had no peer for a while. */
+  offline?: boolean;
+}
+
+/** How long Home's total waits, per wallet and run, for a Shielded or Platform balance still being read. */
+export const HERO_SETTLE_MS = 30_000;
+
+/** How long SPV may run with no peer before the hero says there is no connection. */
+export const NO_PEERS_MS = 15_000;
+
+/** When a run with no peers began, backdated by the engine's own time without progress; `null` while
+ * there are peers or SPV is stopped. */
+export function noPeersSince(sync: Pick<SyncStatus, "running" | "connectedPeers" | "secondsSinceProgress"> | null | undefined, prev: number | null, now: number): number | null {
+  if (!sync?.running || sync.connectedPeers > 0) return null;
+  return Math.min(prev ?? now, now - (sync.secondsSinceProgress ?? 0) * 1000);
 }
 
 /** What the hero remembers between readings of one wallet. */
@@ -73,6 +88,7 @@ export interface HeroSync {
   atTip: boolean;
   /** The first read or a new block: say nothing yet. */
   quiet: boolean;
+  offline?: boolean;
 }
 
 const knownTip = (tip: number | null): number | null => (tip !== null && tip > 0 ? tip : null);
@@ -122,13 +138,14 @@ export function heroQuietEnds(w: HeroWatch, r: HeroReading): number | null {
 }
 
 export function heroSync(w: HeroWatch, r: HeroReading, now: number = Date.now()): HeroSync {
-  return { arrival: r.arrival, running: r.running, readFailed: r.readFailed, atTip: atTip(r), quiet: heroQuiet(w, r, now) };
+  return { arrival: r.arrival, running: r.running, readFailed: r.readFailed, atTip: atTip(r), quiet: heroQuiet(w, r, now), offline: !!r.offline };
 }
 
 /** The line above the hero amount, from this wallet's own catch-up: empty once the wallet is
  * scanned to a known tip, or while it is quiet; otherwise the balance may still move either way.
  * A failed read says so before anything else. */
 export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
+  if (s.offline) return HERO_SYNC.offline;
   if (balances === null) {
     if (!s.readFailed && (s.quiet || s.arrival === "settled")) return "";
     return s.running ? HERO_SYNC.unknownSyncing : HERO_SYNC.unknownNotSynced;
@@ -158,6 +175,14 @@ export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpend
   return { core, mixing: mixing > 0 ? mixing : ("absent" as const), mixed: used ? mixed : ("absent" as const) };
 }
 
+/** A phone's split: while the mixer runs, one Mixing row holds what CoinJoin has; otherwise none,
+ * and that money is part of Dash. */
+function foldedPools(split: ReturnType<typeof corePools>, status?: CoinJoinStatus): ReturnType<typeof corePools> {
+  const cj = (split.mixing === "absent" ? 0 : split.mixing) + (split.mixed === "absent" ? 0 : split.mixed);
+  if (status && status.state !== "idle") return { core: split.core, mixing: cj, mixed: "absent" };
+  return { core: split.core + cj, mixing: "absent", mixed: "absent" };
+}
+
 /** Pending/held Core funds kept out of Home's balance (unproven withheld + restore-held). */
 export function homeCoreExcludedPending(core: Balances): number {
   const restoreHeld = Math.min(Math.max(0, core.unconfirmed), Math.max(0, core.restoreHeld));
@@ -166,8 +191,8 @@ export function homeCoreExcludedPending(core: Balances): number {
 
 /** Home's balances and their total. `inFlight`: duffs on their way from one balance to another that neither
  * holds now (its source dropped, its destination shows it as pending), so the total keeps them. */
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, inFlight = 0): HomeBalance {
-  const split = corePools(core, status);
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, inFlight = 0, fold = false): HomeBalance {
+  const split = fold ? foldedPools(corePools(core, status), status) : corePools(core, status);
   const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0) + Math.max(0, inFlight), pools };
 }

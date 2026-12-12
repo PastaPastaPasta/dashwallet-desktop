@@ -16,6 +16,8 @@ import {
   heroSyncLine,
   homeBalance,
   newHeroWatch,
+  NO_PEERS_MS,
+  noPeersSince,
   POOL_ROWS,
   shieldedDetails,
   watchHero,
@@ -78,6 +80,19 @@ describe("Home's balance", () => {
     const done = homeBalance(wallet, 0, 0, status(3 * COIN, 0, "idle"));
     expect(done.pools).toEqual({ core: 2 * COIN, mixing: "absent", mixed: 3 * COIN, shielded: 0, platform: 0 });
     expect(done.total).toBe(5 * COIN);
+  });
+
+  it("on a phone shows one Mixing row while the mixer runs and none once it stops: that money is part of Dash", () => {
+    const status = (state: string) => ({ state, balances: { mixedBalance: COIN, mixingBalance: 2 * COIN, poolBalance: 3 * COIN, used: true } }) as never;
+    const wallet = { ...core, confirmed: 5 * COIN, unconfirmed: 0, coinjoin: 0 };
+    const running = homeBalance(wallet, 0, 0, status("mixing"), 0, true);
+    expect(running.pools).toEqual({ core: 2 * COIN, mixing: 3 * COIN, mixed: "absent", shielded: 0, platform: 0 });
+    expect(breakdownRows(running.pools).map((r) => r.pool)).toEqual(["core", "mixing", "shielded", "platform"]);
+    for (const stopped of [homeBalance(wallet, 0, 0, status("idle"), 0, true), homeBalance({ ...wallet, coinjoin: 2 * COIN }, 0, 0, undefined, 0, true)]) {
+      expect(stopped.pools).toMatchObject({ core: 5 * COIN, mixing: "absent", mixed: "absent" });
+      expect(stopped.total).toBe(5 * COIN);
+      expect(breakdownRows(stopped.pools).map((r) => r.pool)).toEqual(["core", "shielded", "platform"]);
+    }
   });
 
   it("returns the earmarked part to Core when mixing stops, without marking it Mixed", () => {
@@ -190,6 +205,17 @@ describe("the line above Home's balance", () => {
     heroSyncLine(b, { arrival, running, readFailed: false, atTip: arrival === "settled", quiet: false, ...more });
   const zero = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
   const catchingUp = { ...core, catchingUp: true };
+
+  it("says there is no connection, not syncing, when the device is offline or SPV has had no peer for a while", () => {
+    for (const b of [core, null, catchingUp]) expect(line(b, "syncing", true, { offline: true })).toBe(HERO_SYNC.offline);
+    expect(line(core, "settled", true, { offline: true, quiet: true })).toBe(HERO_SYNC.offline);
+    const now = 1_000_000;
+    expect(noPeersSince({ running: true, connectedPeers: 3, secondsSinceProgress: 99 }, now - 1, now)).toBeNull();
+    expect(noPeersSince({ running: false, connectedPeers: 0, secondsSinceProgress: 99 }, null, now)).toBeNull();
+    expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: null }, null, now)).toBe(now);
+    expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: null }, now - 5_000, now)).toBe(now - 5_000);
+    expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: 90 }, null, now)! + NO_PEERS_MS).toBeLessThan(now);
+  });
 
   it("is empty only when this wallet is scanned to the tip", () => {
     expect(line(core, "settled", true)).toBe("");

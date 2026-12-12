@@ -31,10 +31,9 @@ const SHOTS: Shot[] = [
     name: "01c-more-advanced",
     go: async (p) => {
       await more(p);
-      await p.getByTestId("more-advanced-toggle").tap();
-      await p.getByTestId("more-coinJoin").waitFor();
+      await p.getByTestId("more-advanced").tap();
+      await p.getByTestId("more-list-advanced").waitFor();
     },
-    scroll: true,
   },
   {
     name: "01d-more-settings",

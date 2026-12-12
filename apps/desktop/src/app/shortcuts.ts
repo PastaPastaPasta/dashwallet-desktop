@@ -35,6 +35,8 @@ export interface ShortcutContext {
   canLock: boolean;
   /** Shielded is active on this network. */
   shielded: boolean;
+  /** Mainnet: Swap (Dash DEX) works there only. */
+  mainnet: boolean;
 }
 
 export interface ShortcutDef {
@@ -52,7 +54,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "transfer", shows: always },
   { id: "payContact", shows: (c) => c.joined },
   { id: "requestAmount", shows: always },
-  { id: "swap", shows: always },
+  { id: "swap", shows: (c) => c.mainnet },
   { id: "stores", shows: always },
   { id: "atms", shows: always },
   { id: "buyDash", shows: always },

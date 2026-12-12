@@ -75,7 +75,7 @@ export function avatarLetters(c: Pick<ContactSummaryInfo, "alias" | "displayName
   return initials(nameOf(c) ?? "");
 }
 
-/** Up to two letters of a name; `?` when it has none. */
+/** Every avatar's letters, from the name shown: up to two letters; `?` when it has none. */
 export function initials(name: string): string {
   // The first letter of each word (a letter, not half of a surrogate pair), first and last word.
   const firsts = (name.match(/\p{L}[\p{L}\p{M}'’-]*/gu) ?? []).map((w) => String.fromCodePoint(w.codePointAt(0)!).toUpperCase());

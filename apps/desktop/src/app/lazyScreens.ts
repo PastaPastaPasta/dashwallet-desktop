@@ -7,7 +7,7 @@
 // has its own Suspense boundary).
 
 import { createElement, lazy, Suspense, useState, type ComponentType } from "react";
-import { PageSkeleton } from "../components/PageSkeleton";
+import { PageSkeleton, type SkeletonShape } from "../components/PageSkeleton";
 
 const loaders: (() => Promise<unknown>)[] = [];
 const tabLoaders: (() => Promise<unknown>)[] = [];
@@ -17,7 +17,7 @@ type Kind = "sheet" | "page" | "tab";
 /** `module[key]`, loaded on first render (or by `preloadScreens`), behind its own boundary. A page
  * draws its skeleton until it is in; a tab's page, and a sheet `first` (Home's row details), loads
  * first. */
-function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind = "sheet", first = kind === "tab"): M[K] {
+function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind = "sheet", first = kind === "tab", shape: SkeletonShape = "page"): M[K] {
   let loaded: ComponentType<object> | null = null;
   const loadScreen = () =>
     load().then((m) => {
@@ -26,7 +26,7 @@ function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind
     });
   (first ? tabLoaders : loaders).push(loadScreen);
   const Lazy = lazy(loadScreen);
-  const fallback = kind === "sheet" ? null : createElement(PageSkeleton);
+  const fallback = kind === "sheet" ? null : createElement(PageSkeleton, { shape });
   // A lazy component suspends on its first render even when its module is in: one blank frame. A
   // screen whose module is in renders it directly; each mount keeps the way it started, so a
   // screen never remounts when its chunk arrives.
@@ -39,16 +39,16 @@ function screen<M, K extends keyof M>(load: () => Promise<M>, key: K, kind: Kind
 }
 
 // Home, then the pages it reaches in one tap: they load first.
-export const Overview = screen(() => import("../screens/Overview"), "Overview", "tab");
+export const Overview = screen(() => import("../screens/Overview"), "Overview", "tab", true, "home");
 /** The wallet's own finish of its transfers (it draws nothing): loads with Home. */
 export const PendingTransfersDriver = screen(() => import("../screens/UnfinishedTransfersCard"), "PendingTransfersDriver");
-export const Transactions = screen(() => import("../screens/Transactions"), "Transactions", "tab");
+export const Transactions = screen(() => import("../screens/Transactions"), "Transactions", "tab", true, "activity");
 export const PayPage = screen(() => import("../screens/Routes"), "PayPage", "page");
 export const ReceivePage = screen(() => import("../screens/Receive"), "ReceivePage", "page");
 export const TxDetailSheet = screen(() => import("../screens/TxDetailSheet"), "TxDetailSheet", "sheet", true);
 export const SourceDetailSheet = screen(() => import("../screens/SourceDetailSheet"), "SourceDetailSheet", "sheet", true);
-export const MorePage = screen(() => import("../screens/More"), "MorePage", "tab");
-export const ContactsPage = screen(() => import("../screens/contacts/ContactsPage"), "ContactsPage", "tab");
+export const MorePage = screen(() => import("../screens/More"), "MorePage", "tab", true, "more");
+export const ContactsPage = screen(() => import("../screens/contacts/ContactsPage"), "ContactsPage", "tab", true, "contacts");
 export const JoinDashPayPage = screen(() => import("../screens/dashpay/JoinDashPay"), "JoinDashPayPage", "tab");
 export const NotificationsPage = screen(() => import("../screens/notifications/Notifications"), "NotificationsPage", "page");
 export const NotificationsPopover = screen(() => import("../screens/notifications/Notifications"), "NotificationsPopover");

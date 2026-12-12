@@ -56,8 +56,12 @@ export interface FixtureOptions {
   phone?: PhoneOptions;
   /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default there. */
   coinjoin?: "on" | "off";
+  /** `spendUnconfirmed=off`: Settings ▸ Spend unconfirmed funds starts off. */
+  spendUnconfirmedOff?: boolean;
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
+  /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
+  offline?: boolean;
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -285,6 +289,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.phone) applyPhone(world, opts.phone);
   if (!carried && opts.phone) applyPhoneCoinJoin(world, opts.coinjoin);
+  if (!carried && opts.spendUnconfirmedOff) world.settings.spendUnconfirmedChange = false;
   if (world.phone && opts.phone?.promptMs !== undefined) world.phone.promptMs = opts.phone.promptMs;
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
@@ -307,6 +312,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.pending.networkChoice = { chosen: opts.network === "testnet" ? "mainnet" : "testnet", saved: true };
     world.networkForced = true;
   }
+  if (!carried && opts.offline) world.sync = { ...world.sync, running: true, connectedPeers: 0, caughtUp: false, secondsSinceProgress: 90 };
   if (!carried && opts.giftCards) world.settings.ui = { ...world.settings.ui, ctxGiftCardsNetworks: [world.launch.network.dirName] };
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
@@ -575,7 +581,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcVerify,
     phone,
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
+    spendUnconfirmedOff: p.get("spendUnconfirmed") === "off" || undefined,
     giftCards: p.get("giftCards") === "on" || undefined,
+    offline: p.get("offline") === "1" || undefined,
   };
 
 }

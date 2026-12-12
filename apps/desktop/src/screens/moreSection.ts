@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 
 /** The lists pushed over the hub. */
-export type Section = "settings" | "tools" | "help";
+export type Section = "settings" | "tools" | "help" | "advanced";
 
 // The list the hub had open when a row on it opened a page: Back to the hub shows it again. A tab
 // bar tap on More starts at the hub (resetMore).

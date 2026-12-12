@@ -1791,6 +1791,27 @@ select.verbatim,
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
+.hero-settling {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 1lh;
+}
+
+.hero-skeleton {
+  display: inline-block;
+  inline-size: 5.2ch;
+  block-size: 0.72em;
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
+  vertical-align: middle;
+}
+
+.hero-skeleton-fiat {
+  inline-size: 4.5em;
+  block-size: 0.8em;
+}
+
 .hero-unknown {
   display: flex;
   flex-direction: column;
@@ -2081,6 +2102,10 @@ select.verbatim,
   background: var(--dw-role-card);
   box-shadow: var(--dw-shadow-floating);
   transform: translate(-50%, 50%);
+}
+
+.shortcut-anchor {
+  display: contents;
 }
 
 .shortcut-item {
@@ -7356,11 +7381,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
-}
-
-.coinjoin-explainer-link {
-  align-self: flex-start;
-  margin-bottom: var(--dw-space-l);
 }
 
 .coinjoin-explainer p {

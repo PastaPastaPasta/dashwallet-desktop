@@ -1596,7 +1596,9 @@
 }
 
 [data-layout="compact"] .page-overview .home-frequent .pay-frequent-chip {
-  width: 68px;
+  width: auto;
+  min-width: 68px;
+  max-width: 128px;
   padding: var(--dw-space-xxs);
   font-size: var(--ph-caption-size);
   line-height: var(--ph-caption-line);

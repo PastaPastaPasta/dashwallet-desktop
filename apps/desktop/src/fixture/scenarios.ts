@@ -2031,6 +2031,16 @@ const SCENARIOS = {
     attributeMore(w);
     return w;
   },
+  /** `dashpay-history-contacts` with three more contacts paid lately: Home's frequent strip is full. */
+  "dashpay-frequent-many": (t) => {
+    const w = base(t);
+    w.dashpay = registered();
+    attributeMore(w);
+    const row = w.wallets[0].rows.find((r) => r.status.kind === "confirmed")!;
+    const others = w.dashpay.contacts.filter((c) => c.summary.relation === "contact" && !c.summary.hidden && !w.dashpay.activity[c.summary.contact]?.length);
+    others.slice(0, 3).forEach((c, i) => (w.dashpay.activity[c.summary.contact] ??= []).push(coreActivity({ txid: `f${i}`.repeat(32), direction: "sent", amount: 1_000_000, height: row.blockHeight, timestamp: row.timestamp })));
+    return w;
+  },
   /** "alice" contested: her identity holds the temporary "alice007" while masternodes vote. The
    * chip says "@alice · Pending"; Contacts, the bell and the badge stay (BL-153 D11). */
   "dashpay-contest-pending": (t) => contestPending(base(t), 1_900_000_000),
