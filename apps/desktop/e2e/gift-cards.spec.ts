@@ -372,6 +372,8 @@ for (const theme of THEMES) {
     await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("PiggyCards hasn't confirmed this price");
     await expect(order.getByRole("button", { name: "Refresh order" })).toHaveCount(1);
     await expect(order.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+    // Still confirming is no problem: no new price offered.
+    await expect(order.getByRole("button", { name: "Get a new price" })).toHaveCount(0);
     await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = false));
     await expect(order.getByRole("button", { name: "Continue to Pay" })).toBeVisible({ timeout: 15_000 });
     await expect(order.getByTestId("gift-invoice-unverifiable")).toHaveCount(0);
@@ -598,7 +600,7 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch", async 
   await page.getByTestId("ctx-new-price").click();
   await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
 
-  // The same problem on a merchant the catalog no longer has: Stores, searched for its name.
+  // The same problem on a merchant the catalog no longer has.
   await page.evaluate(() => {
     window.__dwFixture!.world.ctxGiftCards!.orders[0].merchantName = "Closed Bakery";
   });
@@ -607,9 +609,11 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch", async 
   await page.getByTestId("gift-order-ctx-order-1").click();
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toContainText("CTX changed this order's price.");
   await expect(page.getByTestId("ctx-new-price")).toHaveCount(0);
-  await page.getByTestId("gift-find-store").click();
+  // The way on is another store: Stores, every merchant, nothing typed.
+  await page.getByTestId("gift-other-store").click();
   await expect(page.getByTestId("gift-cards")).toHaveCount(0);
-  await expect(page.getByTestId("explore-search")).toHaveValue("Closed Bakery");
+  await expect(page.getByTestId("explore-search")).toHaveValue("");
+  await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {

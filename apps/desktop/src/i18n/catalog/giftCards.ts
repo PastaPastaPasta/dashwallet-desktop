@@ -81,7 +81,7 @@ export const giftCards = {
   orderId: "Order ID",
   buyAgain: "Buy again",
   newPrice: "Get a new price",
-  findInStores: "Find in Stores",
+  otherStore: "Choose another store",
   issuingStatus: "Issuing gift card",
   issuingTitle: "Payment sent — issuing your gift card…",
   issuingStillWaiting: "Waiting for your gift card code…",
@@ -126,6 +126,8 @@ export const giftCards = {
   redeemOnline: "Redeem online",
   redeemBarcode: "Barcode",
   redeemQr: "QR",
+  redrawn: "Redrawn from the card's {format} code.",
+  redrawnOther: "Redrawn from the card's own code.",
   details: "Details",
   bitrefill: {
     guestBadge: "Guest checkout active",

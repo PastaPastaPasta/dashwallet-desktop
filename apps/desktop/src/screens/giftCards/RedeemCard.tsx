@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { GiftBarcode, GiftCardField } from "../../api/generated/types";
+import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
@@ -28,6 +29,17 @@ export interface RedeemCardProps {
 
 type Pick = "code128" | "qr";
 
+const FORMAT_NAMES: Partial<Record<GiftBarcode["format"], string>> = { code39: "Code 39", code93: "Code 93", pdf417: "PDF417", aztec: "Aztec" };
+
+/** A provider's label for an extra value, as sent unless it is a bare field name ("expiry_date",
+ * "security code"), which reads as words ("Expiry date"). */
+export function extraLabel(raw: string): string {
+  const label = raw.trim();
+  if (!/^[a-z0-9_ -]+$/.test(label)) return label;
+  const words = label.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** What a till takes for a card: the provider's drawable barcode, else the number (or the
  * provider's undrawable content) as Code 128 or QR; `null` when there is nothing to scan. */
 export function scannable(code: string | null, barcode: GiftBarcode | null | undefined): { fixed: GiftBarcode } | { value: string; code128: boolean } | null {
@@ -40,19 +52,29 @@ export function scannable(code: string | null, barcode: GiftBarcode | null | und
 /** The format the merchant's instructions ask for: a QR when they say so, else the bars. */
 export const preferredPick = (instructions: string | null | undefined, code128: boolean): Pick => (!code128 || /\bQR\b/i.test(instructions ?? "") ? "qr" : "code128");
 
-/** Keeps the screen on while the cashier view shows, where the web view offers a wake lock. */
-function useKeepAwake(on: boolean) {
+/** While the cashier view shows: the screen at full brightness and kept on through the shell, else
+ * kept on through the web view's wake lock where it has one. */
+function useTillScreen(on: boolean) {
   useEffect(() => {
     if (!on) return;
     let lock: { release(): Promise<void> } | null = null;
     let done = false;
-    const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
-    nav.wakeLock?.request("screen").then(
-      (l) => (done ? void l.release() : (lock = l)),
-      () => undefined,
-    );
+    let native = false;
+    void device.screenBright(true).then((handled) => {
+      native = handled;
+      if (handled) {
+        if (done) void device.screenBright(false);
+        return;
+      }
+      const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
+      nav.wakeLock?.request("screen").then(
+        (l) => (done ? void l.release() : (lock = l)),
+        () => undefined,
+      );
+    });
     return () => {
       done = true;
+      if (native) void device.screenBright(false);
       void lock?.release();
     };
   }, [on]);
@@ -64,12 +86,14 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
   const [pick, setPick] = useState<Pick>(() => (scan && "value" in scan ? preferredPick(instructions, scan.code128) : "code128"));
   const [full, setFull] = useState(false);
   const [howTo, setHowTo] = useState(false);
-  useKeepAwake(full);
+  useTillScreen(full);
   const value = scan && "value" in scan ? scan.value : null;
   // A value too long for a QR code (and so for bars, capped far shorter): nothing to scan; the
   // number still shows.
   const qrFits = useMemo(() => value === null || giftQrMatrix(value) !== null, [value]);
   const twoWays = !!scan && "value" in scan && scan.code128;
+  // The provider named a format this app does not draw: the code shown is redrawn from its content.
+  const redrawnFrom = barcode && !drawable(barcode) ? (barcode as GiftBarcode).format : null;
   const shown: GiftBarcode | null = !scan || !qrFits ? null : "fixed" in scan ? scan.fixed : { format: scan.code128 ? pick : "qr", content: scan.value };
   return (
     <div className="gift-redeem" data-testid="gift-redeem">
@@ -90,6 +114,11 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
           ))}
         </div>
       )}
+      {shown && redrawnFrom && (
+        <p className="gift-redeem-note" data-testid="gift-redeem-redrawn">
+          {FORMAT_NAMES[redrawnFrom] ? t("giftCards.redrawn", { format: FORMAT_NAMES[redrawnFrom]! }) : t("giftCards.redrawnOther")}
+        </p>
+      )}
       <div className="gift-redeem-rows">
         {code && (
           <div className="gift-redeem-row" data-testid="gift-redeem-number">
@@ -105,8 +134,8 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
         )}
         {extras.map((field, i) => (
           <div key={i} className="gift-redeem-row" data-testid="gift-extra-field">
-            <span className="gift-redeem-label">{field.label}</span>
-            <CopyValue value={field.value} label={field.label} mono line />
+            <span className="gift-redeem-label">{extraLabel(field.label)}</span>
+            <CopyValue value={field.value} label={extraLabel(field.label)} mono line />
           </div>
         ))}
         {claimHost && onOpenClaim && (
@@ -185,21 +214,19 @@ export function OrderDetails({ orderId, children }: { orderId: string; children?
   );
 }
 
-/** The one way on from an order that can't be paid: a new price for its merchant, else Stores
- * searched for its name when the catalog no longer has it. */
+/** The one way on from an order that can't be paid: a new price for its merchant, else Stores to
+ * choose another, when the catalog no longer has it. */
 export function OrderNextStep({
   merchantKey,
-  name,
   label,
   onBuyAgain,
-  onFindStore,
+  onOtherStore,
   testId,
 }: {
   merchantKey: string | undefined;
-  name: string;
   label: string;
   onBuyAgain: (merchantKey: string) => void;
-  onFindStore?: (name: string) => void;
+  onOtherStore?: () => void;
   testId?: string;
 }) {
   const t = useT();
@@ -209,10 +236,10 @@ export function OrderNextStep({
         {label}
       </DashButton>
     );
-  if (!onFindStore || !name) return null;
+  if (!onOtherStore) return null;
   return (
-    <DashButton variant="tintedBlue" size="small" className="gift-cta-full" data-testid="gift-find-store" onClick={() => onFindStore(name)}>
-      {t("giftCards.findInStores")}
+    <DashButton variant="tintedBlue" size="small" className="gift-cta-full" data-testid="gift-other-store" onClick={onOtherStore}>
+      {t("giftCards.otherStore")}
     </DashButton>
   );
 }

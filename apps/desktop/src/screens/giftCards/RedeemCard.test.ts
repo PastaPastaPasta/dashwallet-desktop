@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { code128Bars } from "../../explore/barcode";
 import { giftQrMatrix } from "./Barcode";
-import { expiryText, preferredPick, RedeemCard, scannable } from "./RedeemCard";
+import { expiryText, extraLabel, preferredPick, RedeemCard, scannable } from "./RedeemCard";
 
 /** Reads drawn Code 128 bars back the way a scanner does: module runs, six per symbol, against
  * the standard table (from widths, not from our own encoder's values). */
@@ -64,6 +64,7 @@ describe("a bought card at the till", () => {
     );
     expect(html).toContain('data-format="code128"');
     expect(html).toMatch(/class="gift-barcode-text">FIXTURE-SCAN-9</);
+    expect(html).toContain('data-testid="gift-redeem-redrawn"');
     expect(html.match(/data-testid="gift-extra-field"/g)).toHaveLength(2);
     expect(html).toContain("Security code");
     expect(html).toContain("FIX-77");
@@ -87,5 +88,19 @@ describe("a bought card at the till", () => {
     expect(expiryText("2031-12-31T23:59:59.000Z")).toMatch(/2031/);
     expect(expiryText("2031-12-31T23:59:59.000Z")).not.toContain("T23");
     expect(expiryText("Never expires")).toBe("Never expires");
+  });
+
+  it("says in one line that a PDF417 card's code is redrawn, and nothing for a code drawn as named", () => {
+    const card = (barcode: { format: "pdf417" | "qr"; content: string }) =>
+      renderToStaticMarkup(createElement(RedeemCard, { code: "FIXTURE-1", codeLabel: "Card code", pin: null, pinLabel: "PIN", claimHost: null, barcode }));
+    expect(card({ format: "pdf417", content: "FIXTURE-1" })).toMatch(/data-testid="gift-redeem-redrawn"[^>]*>Redrawn from the card(’|'|&#x27;)s PDF417 code\.</);
+    expect(card({ format: "qr", content: "FIXTURE-1" })).not.toContain("gift-redeem-redrawn");
+  });
+
+  it("reads a provider's bare field name as words, and leaves a written label as sent", () => {
+    expect(extraLabel("expiry_date")).toBe("Expiry date");
+    expect(extraLabel("security code")).toBe("Security code");
+    expect(extraLabel("Answer")).toBe("Answer");
+    expect(extraLabel("PIN 2")).toBe("PIN 2");
   });
 });

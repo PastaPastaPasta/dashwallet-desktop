@@ -26,6 +26,11 @@ const GROUP_MAX_ZOOM = 16;
 const LOAD_TIMEOUT_MS = 20_000;
 /** How far from the chosen place the first view reaches. */
 const FIT_RADIUS_KM = 25;
+/** The OSM credit shows in full when a map first opens in this run, then folds to its ⓘ after this
+ * long or at the first touch of the map, as OSMF's attribution guidelines allow; later maps in the
+ * same run start folded. */
+const CREDIT_SHOWN_MS = 5_000;
+let creditShown = false;
 
 const ATM_GLYPH =
   '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="9" rx="1.6"/><path d="M6 13v3h8v-3M7.5 8.5h5"/></svg>';
@@ -153,9 +158,24 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
       onFail();
       return;
     }
-    // The licence's credit: MapLibre's own control, open until the map is first moved, then its ⓘ;
-    // at the top, since the list's sheet covers the foot on a phone.
+    // The licence's credit: MapLibre's own control at the top (the list's sheet covers the foot on
+    // a phone), folded as CREDIT_SHOWN_MS says.
     m.addControl(new AttributionControl({ compact: true }), "top-right");
+    let creditTimer: ReturnType<typeof setTimeout> | undefined;
+    const foldCredit = () => {
+      clearTimeout(creditTimer);
+      creditShown = true;
+      const credit = node.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show");
+      credit?.classList.remove("maplibregl-compact-show");
+      credit?.setAttribute("open", "");
+    };
+    m.on("styledata", () => {
+      if (creditShown) foldCredit();
+    });
+    m.on("movestart", (e) => {
+      if (e.originalEvent) foldCredit();
+    });
+    m.on("click", foldCredit);
     m.touchZoomRotate.disableRotation();
     m.keyboard.disableRotation();
     map.current = m;
@@ -164,6 +184,8 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     const giveUp = setTimeout(onFail, LOAD_TIMEOUT_MS);
     m.on("load", () => {
       clearTimeout(giveUp);
+      if (creditShown) foldCredit();
+      else creditTimer = setTimeout(foldCredit, CREDIT_SHOWN_MS);
       ready.current = true;
       fit(false);
       draw();
@@ -178,6 +200,7 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     resize.observe(node);
     return () => {
       clearTimeout(giveUp);
+      clearTimeout(creditTimer);
       resize.disconnect();
       for (const old of markers.current) old.remove();
       markers.current = [];
@@ -205,5 +228,5 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     if (at.x < PADDING || at.y < PADDING || at.x > w - PADDING || at.y > h - PADDING) m.easeTo({ center: [p.at.lon, p.at.lat] });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={box} className="explore-map-canvas" data-testid="explore-map-canvas" />;
+  return <div ref={box} className={`explore-map-canvas${dark ? " is-dark" : ""}`} data-testid="explore-map-canvas" />;
 }

@@ -176,6 +176,16 @@ function OrderHeader({
         )}
         <div className="gift-detail-title-group">
           <h2>{title}</h2>
+          {cents !== null && (() => {
+            const formatted = formatMoney(cents, currency);
+            const code = formatted.toUpperCase().includes(currency.toUpperCase()) ? "" : ` ${currency}`;
+            return (
+              <span className="gift-voucher-price" data-testid="gift-order-amount">
+                {formatted}
+                {code}
+              </span>
+            );
+          })()}
           <ProviderIdentity provider={provider} context="soldBy" />
           {statusLabel && (
             <span className={`gift-status-badge is-${statusTone}`} role="status">
@@ -193,16 +203,6 @@ function OrderHeader({
           ✕
         </button>
       </div>
-      {cents !== null && (() => {
-        const formatted = formatMoney(cents, currency);
-        const showCode = !formatted.toUpperCase().includes(currency.toUpperCase());
-        return (
-          <div className="gift-voucher-amount">
-            <span className="gift-voucher-price">{formatted}</span>
-            {showCode && <span className="gift-voucher-currency">{currency}</span>}
-          </div>
-        );
-      })()}
     </div>
   );
 }
@@ -330,8 +330,8 @@ export interface OrderPaneProps {
   piggyCatalogReady: boolean;
   onClose: () => void;
   onBuyAgain: (merchantKey: string) => void;
-  /** Stores, searched for a merchant this order names but the catalog no longer has. */
-  onFindStore?: (name: string) => void;
+  /** Stores, to choose another merchant, when the catalog no longer has this order's. */
+  onOtherStore?: () => void;
 }
 
 export function OrderPane(props: OrderPaneProps) {
@@ -355,7 +355,7 @@ function PiggyOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
-  onFindStore,
+  onOtherStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -530,7 +530,6 @@ function PiggyOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="gift-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.invoicePending")}</p>
-                <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.name ? title : ""} label={t("giftCards.newPrice")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
               </div>
             )}
           {!inGraceWindow && details.status === "processing" && (
@@ -550,17 +549,11 @@ function PiggyOrderPane({
               <p className="field-hint">
                 {t(isExpiredUnpaid ? "giftCards.expired" : "giftCards.invoicePending")}
               </p>
-              <OrderNextStep
-                merchantKey={matchedMerchant?.key}
-                name={details.order.name ? title : ""}
-                label={t(isExpiredUnpaid ? "giftCards.buyAgain" : "giftCards.newPrice")}
-                onBuyAgain={onBuyAgain}
-                onFindStore={onFindStore}
-              />
+              {isExpiredUnpaid && <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />}
             </div>
           )}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
-            <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.name ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
+            <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
           {details.status === "complete" &&
             (details.cards.some((c) => c.code || c.pin || c.claimHost || c.barcode || c.extras.length > 0) ? (
@@ -603,7 +596,7 @@ function CtxOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
-  onFindStore,
+  onOtherStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -776,14 +769,15 @@ function CtxOrderPane({
                         ? t("giftCards.ctx.invoiceMissing")
                         : t("giftCards.ctx.invoicePending")}
                 </p>
+                {details.invoiceProblem !== null && (
                 <OrderNextStep
                   merchantKey={matchedMerchant?.key}
-                  name={details.order.merchantName ? title : ""}
                   label={t("giftCards.newPrice")}
                   onBuyAgain={onBuyAgain}
-                  onFindStore={onFindStore}
+                  onOtherStore={onOtherStore}
                   testId="ctx-new-price"
                 />
+                )}
               </div>
             )}
           {!inGraceWindow && details.order.status === "paid" && (
@@ -802,11 +796,11 @@ function CtxOrderPane({
             isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
-              <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
+              <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
-            <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
+            <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
           {details.order.status === "fulfilled" &&
             (details.cardNumber || details.cardPin || details.redeemUrl || details.barcode || details.extras.length > 0 ? (
@@ -846,7 +840,7 @@ function BitrefillOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
-  onFindStore,
+  onOtherStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -1022,7 +1016,6 @@ function BitrefillOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
-                <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.newPrice")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
               </div>
             )}
           {!inGraceWindow && details.order.status === "processing" && (
@@ -1041,11 +1034,11 @@ function BitrefillOrderPane({
             isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
-              <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
+              <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
-            <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
+            <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
           {details.order.status === "complete" &&
             (details.cards.some((c) => c.code || c.pin || c.claimHost || c.instructions || c.barcode || c.expires || c.extras.length > 0) ? (
