@@ -220,14 +220,15 @@ test.describe("Pay", () => {
     await open(page);
     await fillPayment(page, PAYEE, "");
     await page.getByTestId("pay-max").click();
-    // dash-qt's "Use available balance": the four confirmed coins, the fee taken from them
-    // (10 + 4 × 148 + 34 = 636 bytes at 1 000 duffs/kB, no change).
-    await expect(page.getByTestId("pay-amount")).toHaveValue("30.19698287");
+    // dash-qt's "Use available balance": the four confirmed coins and, with Spend unconfirmed funds
+    // on (owner ruling 2026-12-12), the one still confirming, the fee taken from them
+    // (10 + 5 × 148 + 34 = 784 bytes at 1 000 duffs/kB, no change).
+    await expect(page.getByTestId("pay-amount")).toHaveValue("30.39698287");
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
     await review(page);
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.19697651");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000636");
-    await expect(page.getByTestId("pay-confirm-total")).toContainText("30.19698287");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.39697503");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000784");
+    await expect(page.getByTestId("pay-confirm-total")).toContainText("30.39698287");
   });
 
   test("sends with the passphrase, shows the result and the transaction", async ({ page }) => {
@@ -269,7 +270,8 @@ test.describe("Pay", () => {
     // The form starts over for the next payment, and the balance moved.
     await page.getByTestId("sidebar-pay").click();
     await expect(page.getByTestId("pay-address")).toHaveValue("");
-    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69698061");
+    // With the 0.2 still confirming, which Spend unconfirmed funds (on by default) counts.
+    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.89698061");
     expect(errors).toEqual([]);
   });
 

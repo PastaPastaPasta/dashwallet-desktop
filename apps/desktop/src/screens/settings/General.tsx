@@ -321,8 +321,9 @@ export function PhoneResetCard() {
   return <ResetCard save={save} problem={problem} />;
 }
 
-/** Spend unconfirmed change (QT-065): on by default, matching Dash Core. A phone's card holds
- * General's other wallet rows too (`children`). */
+/** Spend unconfirmed funds (QT-065, owner ruling 2026-12-12): on by default, a normal payment may
+ * spend Dash that is still confirming once the confirmed Dash falls short; off, only confirmed or
+ * InstantSend-locked Dash. A phone's card holds General's other wallet rows too (`children`). */
 function WalletCard({ children }: { children?: ReactNode }) {
   const t = useT();
   const backend = useBackend();
@@ -345,7 +346,8 @@ function WalletCard({ children }: { children?: ReactNode }) {
             setTurning(want);
             void backend
               .setSpendUnconfirmedChange(want)
-              .then(() => client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }))
+              // Available and Max (`maxSpendable`, under the coin keys) count what the setting allows.
+              .then(() => Promise.all([client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }), client.invalidateQueries({ queryKey: ["coins"] })]))
               .catch(() => undefined)
               .finally(() => setTurning(null));
           }}

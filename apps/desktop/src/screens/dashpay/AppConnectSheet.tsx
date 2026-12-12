@@ -14,6 +14,8 @@ import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
+import { useCompact } from "../../app/layout";
+import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
 import {
@@ -276,20 +278,23 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           </button>
         </div>
         {flow.expiryMode === "custom" && (
-          <label className="form-field connect-expiry-custom">
-            {t("dashpay.connect.expiryCustomLabel")}
-            <input
-              type="date"
-              data-testid="connect-expiry-date"
+          // A window's label focuses its date input; a phone's field opens a sheet, which a label
+          // must not hold.
+          <ExpiryField className="form-field connect-expiry-custom">
+            <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiryCustomLabel")}</span>
+            <DateField
+              label={t("dashpay.connect.expiryCustomLabel")}
+              labelledBy={`${id}-expiry-label`}
+              testId="connect-expiry-date"
               min={minCustomExpiryDate(sheet.blockTimeMs)}
               max={maxCustomExpiryDate(sheet.maxExpiresAtMs)}
               value={flow.customExpiryDate}
               disabled={!flow.editable}
-              aria-invalid={expiryProblem !== null}
-              aria-describedby={`${id}-expiry-problem`}
-              onChange={(e) => flow.setCustomExpiryDate(e.target.value)}
+              invalid={expiryProblem !== null}
+              describedBy={`${id}-expiry-problem`}
+              onChange={(v) => flow.setCustomExpiryDate(v)}
             />
-          </label>
+          </ExpiryField>
         )}
       </div>
       <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">
@@ -550,4 +555,8 @@ export function AppConnectSheet({
       <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
     </SheetErrorBoundary>
   );
+}
+
+function ExpiryField({ className, children }: { className: string; children: ReactNode }) {
+  return useCompact() ? <div className={className}>{children}</div> : <label className={className}>{children}</label>;
 }

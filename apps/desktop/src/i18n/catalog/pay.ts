@@ -47,6 +47,8 @@ export const pay = {
     absurdFee: "The fee is absurdly high.",
     absurdFeeAmount: "A fee of {fee} is considered an absurdly high fee.",
     txTooLarge: "The transaction is too large. Send a smaller amount, or choose fewer coins.",
+    /** The payment would spend Dash at the end of too long a chain of unconfirmed payments: the network refuses it. */
+    tooLongChain: "This payment spends Dash from too many payments that are still confirming. Try again after the next block.",
     invalidChangeAddress: "The custom change address is not valid.",
     watchOnly: "This is a watch-only wallet: it cannot sign payments.",
     vaultLocked: "The wallet is locked. Unlock it to send.",
@@ -71,6 +73,7 @@ export const pay = {
     platformUnreachable: "Could not reach Dash Platform. Try again.",
     /** A contact payment whose contact's data the wallet could not check in time (H-09). */
     contactUnchecked: "The wallet is still syncing, so nothing was sent. Try again in a few minutes.",
+    contactUnpayable: "This contact can't be paid right now, so nothing was sent. Try again later.",
     /** A contact payment whose contact's data did not match what the Dash network proves (H-09). */
     contactMismatch: "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.",
     leaseRevoked: "The wallet locked during the payment.",
@@ -85,6 +88,7 @@ export const pay = {
      * launch until the first DashPay pass, or while the check can't finish (H-09). Nothing is ever
      * sent to an unchecked contact. */
     contactsUpdating: "The wallet is still syncing, so nothing was sent. Try again in a moment.",
+    contactUnpayable: "This contact can't be paid right now, so nothing was sent. Try again later.",
     /** Runs the estimate again and reopens the review, where Send runs the check again. */
     tryAgain: "Try again",
   },

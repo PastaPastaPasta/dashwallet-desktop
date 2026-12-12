@@ -3797,10 +3797,16 @@ The shapes are in §3. What they mean, where the name does not say:
     boundary: a request's `$createdAt`, a relationship's later request, a payment's confirmed block time and a name's
     marketplace row time (transfer, else creation), the last two read from the persister. Local fetch or
     observation time (a name's `acquired_at`, the history's first-seen) is never an age. Everything else, an
-    unconfirmed payment or an event with no authoritative time, is news, inside a phase or not.
-  - **declared residual (DEC-114, unchanged by DEC-125):** an old event with no authoritative time may show as
-    unread once. It is cosmetic: no trust decision or money movement depends on read state, and no reconciliation
-    is built for it.
+    unconfirmed payment or an event with no authoritative time, is news, inside a phase or not, except a name with
+    no authoritative time once the wallet has a boundary (every wallet after its first bring-up here): it is
+    stored read, whether a restore's names pass listed it (each pass raises the boundary to its start) or the
+    wallet registered it (its flow and the profile announce it) (wave 6, 2026-12-12; closes DEC-114 (4)'s residual).
+    Disclosed: a name another install of the same seed registers is undated here too and is stored read with no
+    announcement; cosmetic, as the bell never notifies a name.
+    A row's `at` is the event's authoritative time where it has one (seconds), else the write's own time.
+  - **declared residual (DEC-114, unchanged by DEC-125):** an old event other than a name with no authoritative
+    time may show as unread once. It is cosmetic: no trust decision or money movement depends on read state, and
+    no reconciliation is built for it.
   - **trust is not the tap's (DEC-125):** provenance is positive (see `unverified` above), so nothing the tap writes
     or fails to write can make data count as verified, and `store` is never refused for trust. Journal rows and
     signals follow the persister's acceptance and stay best-effort display data. The `dp_trust_unverified` table
@@ -3817,9 +3823,8 @@ The shapes are in §3. What they mean, where the name does not say:
     not, so a restore from a bundle keeps the bundle's read state and journals later history read.
   - **news (DP2-05):** a row the tap's write **inserted** unread, of a kind that notifies, is news:
     `EngineEvent::DashPayNews` (§6). The kinds that notify are `RequestReceived`, `RequestAccepted` and the
-    `Contest*` kinds. `ContactEstablished` is our own accept and `UsernameRegistered` our own name (a restore
-    journals the identity's names unread while their marketplace time is unknown, DEC-114 (4); iOS notifies
-    contacts only), and `PaymentReceived` is announced by the transaction's `NewTransactions` (DASHPAY F16: OS
+    `Contest*` kinds. `ContactEstablished` is our own accept and `UsernameRegistered` our own name (iOS
+    notifies contacts only), and `PaymentReceived` is announced by the transaction's `NewTransactions` (DASHPAY F16: OS
     notifications through the existing notifier). The
     dedup key is the journal's: `(wallet_id, identity, kind, contact, ref)`, with the once-per-relationship rule
     above, so a replayed changeset, a restart, a re-sync, the same request reached by a sync pass and by an accept's
@@ -4289,9 +4294,9 @@ renames or reshapes them takes the next version bump:
       `DashPayContactsNotificationProducer` and `DashPayNotificationsReadState` never consult `isHidden`). **Ignored
       senders** are a local mute: the library stops ingesting their requests, `ignore` marks their unread events read,
       and `events` leaves their rows out until `unignore`.
-    - **Residual (accepted): a restore's names may count unread.** DEC-114 (4): a name journaled before its
-      marketplace time is known is stored unread, so a restored identity's names can show in the bell's `new` and
-      count once. They are never OS news (`UsernameRegistered` does not notify); the public-testnet T2 run saw two.
+    - **Closed (wave 6, 2026-12-12): a restore's names no longer count unread.** A name journaled before its
+      marketplace time is known, once the wallet has a catch-up boundary, is stored read (DEC-114 (4)'s residual,
+      which the public-testnet T2 run and both device panels saw as old registrations under "New").
     - **A restored contest watch** (closed by DP1-04). `dp_contest_watch` travels in `.dwbackup`; the watch, not
       the name snapshot, journals its `ContestWon`, aged by the resolving block, so an old win a restore finds is
       stored read like any history (item 45).

@@ -54,6 +54,9 @@ codes! {
         OutpointUnavailable = "send.outpoint_unavailable",
         AbsurdFee = "send.absurd_fee",
         TxTooLarge = "send.tx_too_large",
+        /// The payment's unconfirmed ancestors would pass the mempool's
+        /// chain limits: the network would refuse it.
+        TooLongMempoolChain = "send.too_long_mempool_chain",
         InvalidChangeAddress = "send.invalid_change_address",
         WatchOnly = "send.watch_only",
         Restored = "send.restored",
@@ -308,6 +311,7 @@ impl From<SendFailure> for AppError {
                 }),
             ),
             F::TxTooLarge => (SendCode::TxTooLarge.into(), None),
+            F::TooLongMempoolChain => (SendCode::TooLongMempoolChain.into(), None),
             F::InvalidChangeAddress => (SendCode::InvalidChangeAddress.into(), None),
             F::WatchOnly => (SendCode::WatchOnly.into(), None),
             F::Restored => (SendCode::Restored.into(), None),
@@ -555,6 +559,10 @@ mod tests {
             ),
             (SendFailure::AbsurdFee { fee: 9 }, "send.absurd_fee"),
             (SendFailure::TxTooLarge, "send.tx_too_large"),
+            (
+                SendFailure::TooLongMempoolChain,
+                "send.too_long_mempool_chain",
+            ),
             (
                 SendFailure::InvalidChangeAddress,
                 "send.invalid_change_address",

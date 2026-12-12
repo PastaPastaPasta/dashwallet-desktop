@@ -356,6 +356,12 @@ impl<R: Runtime> DwDevice<R> {
         self.call("locate", ())
     }
 
+    /// Opens `url` (https) in the OS's in-app browser over the app.
+    pub fn open_in_app(&self, url: &str) -> Result<()> {
+        self.call::<serde_json::Value>("openInApp", serde_json::json!({ "url": url }))
+            .map(drop)
+    }
+
     /// Replaces the app's launcher shortcuts.
     pub fn set_shortcuts(&self, shortcuts: &[LauncherShortcut]) -> Result<()> {
         self.call::<serde_json::Value>(

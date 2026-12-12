@@ -94,6 +94,58 @@ describe("fixture receive username (DP3-03)", () => {
   });
 });
 
+describe("fixture spend of unconfirmed funds (QT-065, owner ruling 2026-12-12)", () => {
+  /** The funded wallet with only its unconfirmed coin left, or with one confirmed coin beside it. */
+  const onlyPending = (keepConfirmed = 0) => {
+    const w = fixture.world.wallets[0];
+    const pending = w.coins.find((u) => u.confirmations === 0 && !u.instantLocked)!;
+    const confirmed = w.coins.find((u) => u.confirmations > 0)!;
+    w.coins = [pending, ...(keepConfirmed > 0 ? [{ ...confirmed, amount: keepConfirmed }] : [])];
+    return { pending, confirmed };
+  };
+  const max = () => cmd.maxSpendable(W, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 });
+  /** The coins a prepared payment of `amount` spends; their reservation is dropped again. */
+  const inputs = async (amount: number) => {
+    const txids = (await prepared(pay(amount))).p.summary.inputs.map((i) => i.outpoint.txid);
+    for (const u of fixture.world.wallets[0].coins) if (u.reserved) Object.assign(u, { reserved: false, spendable: u.confirmations > 0 || u.instantLocked });
+    return txids;
+  };
+
+  it("spends a wallet whose only coin is unconfirmed, and Max counts it", async () => {
+    const { pending } = onlyPending();
+    expect(await max()).toBe(pending.amount);
+    expect(await inputs(2_000_000)).toEqual([pending.outpoint.txid]);
+  });
+
+  it("takes confirmed coins first and adds the unconfirmed one when they fall short", async () => {
+    const { pending, confirmed } = onlyPending(5_000_000);
+    expect(await max()).toBe(pending.amount + 5_000_000);
+    expect(await inputs(2_000_000)).toEqual([confirmed.outpoint.txid]);
+    expect((await inputs(10_000_000)).toSorted()).toEqual([confirmed.outpoint.txid, pending.outpoint.txid].toSorted());
+  });
+
+  it("with the setting off spends confirmed coins only and coin control still picks the unconfirmed one", async () => {
+    const { pending } = onlyPending(5_000_000);
+    await cmd.setSpendUnconfirmedChange(false);
+    expect(await max()).toBe(5_000_000);
+    const refusal = await cmd.draftEstimate(await draftFor(pay(10_000_000))).catch((e: cmd.AppError) => e);
+    expect(refusal).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 5_000_000 } });
+    pending.spendable = true;
+    expect(await cmd.maxSpendable(W, { kind: "outpoints", outpoints: [pending.outpoint] }, { kind: "perKb", duffsPerKb: 1000 })).toBe(pending.amount);
+  });
+
+  it("never spends a locked, reserved or excluded unconfirmed coin", async () => {
+    const { pending } = onlyPending();
+    for (const hold of [{ userLocked: true }, { reserved: true }, { excluded: "pendingUnproven" as const }, { pendingUnproven: true }]) {
+      const saved = { ...pending };
+      Object.assign(pending, hold);
+      expect(await max()).toBe(0);
+      Object.assign(pending, saved);
+    }
+    expect(await max()).toBe(pending.amount);
+  });
+});
+
 describe("fixture send engine", () => {
   it("estimates with the largest coin first and a 1 000 duffs/kB fee", async () => {
     const est = await cmd.draftEstimate(await draftFor(pay(50_000_000)));
@@ -108,8 +160,9 @@ describe("fixture send engine", () => {
     expect((await refusal(pay(100))).code).toBe("send.dust_amount");
     expect((await refusal({ ...pay(1000), address: "Xnot-base58" })).code).toBe("send.invalid_address");
     expect((await refusal({ ...pay(1000), address: "tdash1kqqqqqqqqqqqq" })).code).toBe("send.platform_address");
-    expect(await refusal(pay(5_000_000_000))).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 3_019_698_287 } });
-    expect(await refusal(pay(3_019_698_287))).toMatchObject({ code: "send.amount_with_fee_exceeds_balance", data: { kind: "fee" } });
+    // The confirmed coins and the one still confirming (Spend unconfirmed funds, on by default).
+    expect(await refusal(pay(5_000_000_000))).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 3_039_698_287 } });
+    expect(await refusal(pay(3_039_698_287))).toMatchObject({ code: "send.amount_with_fee_exceeds_balance", data: { kind: "fee" } });
     const mixed = await draftFor(pay(1000));
     await cmd.draftSetSource(mixed, { kind: "fullyMixedOnly" });
     expect(await cmd.draftEstimate(mixed).catch((e) => e)).toMatchObject({ code: "send.insufficient_mixed_funds", data: { kind: "duffs", available: 0 } });

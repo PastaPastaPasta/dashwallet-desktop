@@ -26,6 +26,7 @@ import {
   claimLine,
   claimNote,
   currentRelation,
+  isDashPayCode,
   myQr,
   ownerLine,
   scanStatus,
@@ -114,6 +115,8 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   useEffect(() => () => model.cancelScreen(), [model]);
 
   const scan = model.scan;
+  // A phone's pasted link has no link panel: its progress and refusal show as a scan's do.
+  const phoneStatus = scanStatus(scan) ?? (scan.kind === "verifying" && scan.source === "link" && !link ? AddText.verifying : null);
   const linkState = (scan.kind === "verifying" || scan.kind === "failed") && scan.source === "link" ? scan : null;
   const candidate = stale ? null : model.candidate;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -158,6 +161,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
             onText={setText}
             onPick={(h) => pickHit(h, text)}
             result={result}
+            onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code, "link"))}
             ways={
               <div className="add-contact-ways" data-testid="add-contact-ways">
                 <QrSources
@@ -174,12 +178,12 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
               </div>
             }
           />
-          {scanStatus(scan) && (
+          {phoneStatus && (
             <p className="add-contact-scan-status" role="status" data-testid="add-contact-scan-status">
-              {scanStatus(scan)}
+              {phoneStatus}
             </p>
           )}
-          {scan.kind === "failed" && scan.source === "scan" && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
+          {scan.kind === "failed" && (scan.source === "scan" || (scan.source === "link" && !link)) && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
           {showCode && <MyCodeSheet walletId={ctx.walletId} onClose={() => setShowCode(false)} />}
         </div>
       ) : (
@@ -364,6 +368,7 @@ function SearchTab({
   onPick,
   result,
   ways = null,
+  onCode,
 }: {
   ctx: AddContext;
   identity: string;
@@ -374,6 +379,8 @@ function SearchTab({
   result: ReactNode;
   /** A phone's Scan and My QR, under the field. */
   ways?: ReactNode;
+  /** A phone's field also takes a pasted DashPay code or QR image (desktop has Scan's field). */
+  onCode?: (got: { file: File | null; text: string }) => void;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -437,7 +444,32 @@ function SearchTab({
     <div className="add-contact-search">
       <label className="search-field" data-testid="add-contact-search">
         <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => onText(e.target.value)} />
+        <input
+          ref={input}
+          className="verbatim"
+          type="search"
+          value={text}
+          placeholder={t("contacts.addContact.searchField")}
+          aria-label={t("contacts.addContact.searchField")}
+          enterKeyHint="search"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => {
+            // A code never stays in the field (it may carry a key, D16).
+            if (onCode && isDashPayCode(e.target.value)) {
+              onText("");
+              onCode({ file: null, text: e.target.value });
+            } else onText(e.target.value);
+          }}
+          onPaste={(e) => {
+            const got = carried(e);
+            if (!onCode || !(got.file || isDashPayCode(got.text))) return;
+            e.preventDefault();
+            onText("");
+            onCode(got);
+          }}
+        />
       </label>
       {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>

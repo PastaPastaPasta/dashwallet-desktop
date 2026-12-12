@@ -11,6 +11,19 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageError
 const world = <T>(page: Page, fn: (w: NonNullable<Window["__dwFixture"]>["world"]) => T) =>
   page.evaluate(`(${fn.toString()})(window.__dwFixture.world)`) as Promise<T>;
 
+/** The Dash wallet's one coin still confirming goes too, so the wallet is empty: with Spend
+ * unconfirmed funds on (owner ruling 2026-12-12) a normal payment would spend it. */
+async function emptyDashWallet(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    wallet.coins = wallet.coins.filter((c) => c.confirmations > 0 || c.instantLocked);
+    const b = wallet.summary.balances!;
+    wallet.summary = { ...wallet.summary, balances: { ...b, total: b.total - b.unconfirmed, unconfirmed: 0 } };
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, balances: wallet.summary.balances });
+  });
+}
+
 async function openBob(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -288,6 +301,8 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
 
 test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await emptyDashWallet(page);
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 tDASH");
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
