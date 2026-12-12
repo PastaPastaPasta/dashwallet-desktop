@@ -5,7 +5,7 @@ import { stubMapTiles, THEMES, type Theme } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Spend & buy on a phone: the directory (no question), Stores with its map over the list, a pin
-// opening its merchant, filters, ATMs with their map, Buy Dash and Gift cards (no consent step),
+// opening its merchant, filters, ATMs with their map, Buy Dash, and gift cards as merchants in Stores,
 // each checked for sideways overflow. The map's tiles are stubbed (helpers.ts `stubMapTiles`;
 // DW_LIVE_TILES=1 loads the real ones for screenshots). DW_EXPLORE_SHOTS=<dir> writes
 // <dir>/<theme>/NN-name-<width>.png from the WebKit and Android projects.
@@ -97,16 +97,40 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
     await shot(page, theme, "10-buy", p);
     await expect(page.getByTestId("explore-buy")).not.toContainText("Opening one copies");
-    await tabTo(page, "Gift cards");
-    await expect(page.getByTestId("gift-merchant-grid")).toBeVisible();
-    await shot(page, theme, "12-gift-cards", p);
-    await page.getByTestId("gift-country-select").tap();
-    await page.getByTestId("gift-country-select-sheet").waitFor();
-    await shot(page, theme, "13-gift-country", p);
-    await page.getByTestId("gift-country-select-DE").tap();
-    await expect(page.getByTestId("gift-country-select")).toContainText("Germany (EUR)");
+    // No Gift cards tab: gift cards are merchants in Stores.
+    await expect(page.getByTestId("explore-tabs").getByRole("tab")).toHaveText(["Stores", "ATMs", "Buy Dash"]);
+    await tabTo(page, "Stores");
+    await page.getByTestId("explore-scope-all").tap();
+    const corner = page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]');
+    await expect(corner).toContainText("Gift card");
+    await expect(corner).toContainText("Save 6.5%");
+    await shot(page, theme, "11-stores-all", p);
+    await corner.tap();
+    await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
+    await expect(page.getByTestId("explore-tabs")).toBeHidden();
+    await shot(page, theme, "12-gift-buy", p);
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("explore-my-cards").tap();
+    await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+    await shot(page, theme, "13-my-gift-cards", p);
+    await page.getByTestId("compact-back").tap();
+    await expect(page.getByTestId("explore-merchants")).toBeVisible();
   });
 }
+
+test("the money sheet's Gift cards opens Stores on what sells gift cards", async ({ page }) => {
+  await stubMapTiles(page);
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-giftCards").tap();
+  await page.getByTestId("page-explore").waitFor();
+  await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("explore-filters")).toContainText("1");
+  const rows = page.getByTestId("explore-merchant-row");
+  await expect(rows.first()).toBeVisible();
+  for (const text of await rows.allInnerTexts()) expect(text).toContain("Gift card");
+  await expect(rows.filter({ hasText: "Dash accepted" })).toHaveCount(0);
+});
 
 test("testnet's Buy Dash shows the faucet on a phone", async ({ page }, info) => {
   await openExplore(page, "dark", "testnet");

@@ -1,69 +1,80 @@
 // Spend & buy (the money sheet's products and More on a phone, the sidebar on a desktop): Stores,
-// Gift cards, ATMs and Buy Dash, one page that adapts to the window. The merchant and ATM tabs read the directory Dash
-// Core Group publishes, downloaded when Explore first opens (ExploreGate).
+// ATMs and Buy Dash, one page that adapts to the window. Stores is the one list of places to
+// spend, gift cards included; the merchant and ATM tabs read the directory Dash Core Group
+// publishes, downloaded when the page first opens (ExploreGate). My gift cards opens over Stores.
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
+import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { ui, useUi, type ExploreTabId } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
 import { checkedThisRun, exploreRemoved, setExploreRemoved } from "../../explore/removed";
 import { useT } from "../../i18n";
+import { MyGiftCards } from "../giftCards/GiftCards";
 import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
 import { BuyDashTab } from "./BuyDash";
-import { giftCardsOn, GiftCardsTab } from "./GiftCardsTab";
+import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { EXPLORE_ICONS, Glyph20 } from "./parts";
-import { SpendTab } from "./Spend";
+import { showGiftCardMerchants, SpendTab } from "./Spend";
 import "./explore.css";
 
-type ExploreTab = ExploreTabId;
-const TABS: ExploreTab[] = ["spend", "giftCards", "atms", "buy"];
+type ExploreTab = Exclude<ExploreTabId, "giftCards">;
+const TABS: ExploreTab[] = ["spend", "atms", "buy"];
 
 // The tab lasts while the app runs: Back returns to it, unless a product's link asks for its own.
-// The first time, someone who already turned gift cards on lands on them.
 let lastTab: ExploreTab | null = null;
 
-/** Opens Explore's Gift cards tab searching for `name` (a merchant's "Buy a gift card"). */
-export type OpenGiftCards = (name: string) => void;
+/** A request for a tab: "giftCards" (the money sheet's Gift cards, a shortcut) is Stores showing
+ * what sells gift cards. */
+function tabFor(requested: ExploreTabId): ExploreTab {
+  if (requested !== "giftCards") return requested;
+  showGiftCardMerchants();
+  return "spend";
+}
 
 export function ExplorePage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
-  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
+  const compact = useCompact();
   const requested = useUi((s) => s.exploreTab);
-  const [tab, setTabState] = useState<ExploreTab>(() => (lastTab = requested ?? lastTab ?? (giftOn ? "giftCards" : "spend")));
-  const [giftSearch, setGiftSearch] = useState<{ name: string; n: number } | null>(null);
+  const [tab, setTabState] = useState<ExploreTab>(() => (lastTab = requested ? tabFor(requested) : (lastTab ?? "spend")));
+  // A request while the page is open starts Stores afresh, with what it asked for.
+  const [storesRun, setStoresRun] = useState(0);
+  const [myCards, setMyCards] = useState(false);
   const setTab = (next: ExploreTab) => {
     lastTab = next;
     setTabState(next);
   };
-  // A merchant's "Buy a gift card" opens the tab searching for it; choosing the tab yourself
-  // does not repeat an older search.
-  const selectTab = (next: ExploreTab) => {
-    if (next === tab) return;
-    setGiftSearch((g) => (g ? { name: "", n: g.n + 1 } : g));
-    setTab(next);
-  };
-  const openGiftCards: OpenGiftCards = (name) => {
-    setGiftSearch((g) => ({ name, n: (g?.n ?? 0) + 1 }));
-    setTab("giftCards");
-  };
   useEffect(() => {
     if (!requested) return;
-    selectTab(requested);
+    if (requested === "giftCards") setStoresRun((n) => n + 1);
+    setMyCards(false);
+    setTab(tabFor(requested));
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
+  useGiftCardsAutoOn(network, tab === "spend");
+  useSubPage(compact && myCards, t("giftCards.myCards"), () => setMyCards(false));
   const net = network.dirName;
+  if (myCards)
+    return (
+      <Page route="explore">
+        <DashButton variant="tintedGray" size="small" className="explore-my-cards-back" data-testid="explore-my-cards-back" onClick={() => setMyCards(false)}>
+          ← {t("giftCards.backToMerchants")}
+        </DashButton>
+        <MyGiftCards wallet={wallet} network={network} />
+      </Page>
+    );
   return (
     <Page route="explore">
-      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={selectTab} testId="explore-tabs">
+      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs">
         {tab === "spend" && (
           <ExploreGate net={net}>
-            <SpendTab net={net} onGiftCards={openGiftCards} />
+            <SpendTab key={storesRun} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} />
           </ExploreGate>
         )}
-        {tab === "giftCards" && <GiftCardsTab key={giftSearch?.n ?? 0} wallet={wallet} network={network} search={giftSearch?.name || undefined} />}
         {tab === "atms" && (
           <ExploreGate net={net}>
             <AtmsTab net={net} />

@@ -118,3 +118,11 @@
   background: var(--dw-role-separator);
   transform: translateX(-50%);
 }
+
+/* Buying a gift card covers Stores like a page of its own: the top bar's back returns to it. */
+[data-layout="compact"] .page-explore:has(.explore-buying) .page-column > .tabs,
+[data-layout="compact"] .page-explore:has(.explore-buying) .explore-footer,
+[data-layout="compact"] .page-explore .explore-buying .gift-close,
+[data-layout="compact"] .page-explore .explore-my-cards-back {
+  display: none;
+}

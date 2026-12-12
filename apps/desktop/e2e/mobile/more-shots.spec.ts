@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { THEMES } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
+import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle } from "./phone";
 
 // Everything behind More on a phone, light and dark, written as PNGs for review:
 // DW_MORE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png. Without it the spec only walks the screens.
@@ -41,15 +41,7 @@ async function sellToReview(p: Page) {
 async function giftSignIn(p: Page) {
   await turnOn(p, "settings-gift-cards-piggycards");
   await fromMore(p, "explore");
-  await p.getByLabel("First name").fill("Fixture");
-  await p.getByLabel("Last name").fill("Buyer");
-  await p.getByLabel("US state").selectOption("CA");
-  await p.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
-  await p.getByLabel("I accept the PiggyCards terms and conditions").check();
-  await p.getByRole("button", { name: "Send email code" }).tap();
-  await p.getByLabel("Email code", { exact: true }).fill("123456");
-  await p.getByRole("button", { name: "Verify email" }).tap();
-  await p.getByTestId("gift-merchant-hudson market").waitFor();
+  await giftSignInOnPhone(p);
 }
 
 const SHOTS: Shot[] = [
@@ -118,7 +110,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await turnOn(p, "settings-gift-cards-piggycards");
       await fromMore(p, "explore");
-      await p.locator(".gift-panel").first().waitFor();
+      await p.getByTestId("explore-scope").waitFor();
     },
   },
   { name: "31-explore-catalog", extra: "&network=mainnet", go: async (p) => void (await giftSignIn(p)) },
@@ -127,7 +119,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet",
     go: async (p) => {
       await giftSignIn(p);
-      await p.getByTestId("gift-merchant-hudson market").tap();
+      await openGiftOnPhone(p, "hudson market");
       await p.getByTestId("gift-amount-2500").waitFor();
     },
   },
@@ -136,7 +128,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet",
     go: async (p) => {
       await giftSignIn(p);
-      await p.getByTestId("gift-merchant-hudson market").tap();
+      await openGiftOnPhone(p, "hudson market");
       await p.getByTestId("gift-amount-2500").tap();
       await p.getByTestId("gift-summary").waitFor();
     },

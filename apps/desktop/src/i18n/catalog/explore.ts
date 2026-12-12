@@ -51,8 +51,7 @@ export const explore = {
     clear: "Clear search",
   },
   location: {
-    near: "Near {place}",
-    yourLocation: "your location",
+    yourLocation: "Your location",
     change: "Change",
     title: "Where are you?",
     useMine: "Use my location",

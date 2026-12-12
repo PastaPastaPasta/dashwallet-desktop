@@ -62,9 +62,6 @@ export function AtmsTab({ net }: { net: string }) {
   else
     body = (
       <>
-        <p className="explore-count" aria-live="polite" data-testid="explore-atm-count">
-          {t("explore.list.atmResults", { count: total })}
-        </p>
         <ul className="explore-list card-l1" role="list" data-testid="explore-atms" aria-busy={list.isFetching}>
           {items.map((a) => (
             <li key={a.id}>
@@ -118,7 +115,7 @@ export function AtmsTab({ net }: { net: string }) {
               </button>
             ))}
           </div>
-          <LocationBar current={spot} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
+          <LocationBar current={spot} count={list.isPending ? null : t("explore.list.atmResults", { count: total })} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
         </div>
         {split && map}
         {body}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
 // Everything behind More on a phone: tables as tappable lists (DataList), Settings as a grouped list
 // with switches, CoinJoin's pinned action, gift cards, Swap and WalletConnect, Masternodes and
@@ -170,22 +170,15 @@ test("a gift card merchant opens as its own page; back returns to the merchants"
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "explore");
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
-  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
-  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
-  await page.getByRole("button", { name: "Send email code" }).tap();
-  await page.getByLabel("Email code", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Verify email" }).tap();
-  await page.getByTestId("gift-merchant-hudson market").tap();
-  await expect(page.getByTestId("gift-merchant-grid")).toBeHidden();
+  await giftSignInOnPhone(page);
+  await openGiftOnPhone(page, "hudson market");
+  await expect(page.getByTestId("explore-merchants")).toBeHidden();
   await page.getByTestId("gift-amount-2500").tap();
   const quote = page.getByTestId("gift-quote-submit");
   await expect(page.locator(".action-bar").filter({ has: quote })).toHaveCSS("position", "fixed");
   await noSideways(page);
   await page.getByTestId("compact-back").tap();
-  await expect(page.getByTestId("gift-merchant-grid")).toBeVisible();
+  await expect(page.getByTestId("explore-merchants")).toBeVisible();
   await expect(page.getByTestId("page-explore")).toBeVisible();
 });
 

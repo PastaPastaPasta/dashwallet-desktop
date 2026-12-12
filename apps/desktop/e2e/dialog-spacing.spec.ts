@@ -32,6 +32,7 @@ const enableGiftCards = async (page: Page, ...providers: ("PiggyCards" | "CTX" |
   await page.getByTestId("sidebar-settings").click();
   for (const p of providers) await page.getByRole("checkbox", { name: `${p} (experimental)` }).check();
   await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-scope-all").click();
 };
 const piggySignup = async (page: Page, within = page.getByTestId("piggy-account-panel")) => {
   await within.getByLabel("First name").fill("Fixture");
@@ -48,7 +49,9 @@ const ctxLogin = async (page: Page) => {
   await panel.getByRole("button", { name: "Send login code" }).click();
   await panel.getByLabel("Verification code", { exact: true }).waitFor();
 };
+/** The providers' accounts, behind Stores ▸ My gift cards. */
 const openAccounts = async (page: Page) => {
+  if (!(await page.getByTestId("gift-accounts-toggle").isVisible())) await page.getByTestId("explore-my-cards").click();
   await page.getByTestId("gift-accounts-toggle").click();
   await page.getByTestId("gift-accounts-drawer").waitFor();
 };
@@ -83,6 +86,7 @@ const STATES: Record<string, State> = {
     within: "[data-testid=piggy-account-panel]",
     go: async (page) => {
       await enableGiftCards(page, "PiggyCards");
+      await openAccounts(page);
       await page.getByLabel("First name").waitFor();
     },
   },
@@ -92,6 +96,7 @@ const STATES: Record<string, State> = {
     within: "[data-testid=piggy-account-panel]",
     go: async (page) => {
       await enableGiftCards(page, "PiggyCards");
+      await openAccounts(page);
       await piggySignup(page);
     },
   },
@@ -101,6 +106,7 @@ const STATES: Record<string, State> = {
     within: "[data-testid=piggy-account-panel]",
     go: async (page) => {
       await enableGiftCards(page, "PiggyCards");
+      await openAccounts(page);
       await piggySignup(page);
       await page.getByLabel("Email code", { exact: true }).fill("000000");
       await page.getByRole("button", { name: "Verify email" }).click();
@@ -161,7 +167,8 @@ const STATES: Record<string, State> = {
     within: "[data-testid=ctx-account-panel]",
     go: async (page) => {
       await enableGiftCards(page, "CTX");
-      await page.getByTestId("gift-merchant-hudson market").click();
+      await page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]').click();
+      await page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card").click();
       await page.getByTestId("gift-custom-input").fill("25");
       await page.getByTestId("gift-quote-submit").click();
       await page.getByTestId("ctx-account-panel").waitFor();
