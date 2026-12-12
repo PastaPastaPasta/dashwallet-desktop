@@ -21,6 +21,14 @@
   min-width: 180px;
 }
 
+.gift-toolbar .search-field:not(:focus-within) {
+  border-color: color-mix(in srgb, var(--dw-role-text-tertiary) 85%, transparent);
+}
+
+.gift-toolbar .search-field input::placeholder {
+  color: var(--dw-role-text-secondary);
+}
+
 .gift-toolbar-controls {
   display: flex;
   flex-wrap: wrap;
