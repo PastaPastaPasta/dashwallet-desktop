@@ -65,7 +65,8 @@ step() {
     return 1
   done
   unset IFS
-  if [[ -n "${DW_QA_ONLY:-}" && ! "$name" =~ ^(${DW_QA_ONLY})$ ]]; then
+  # first-launch and still-running always run; a step's prerequisites must be in DW_QA_ONLY too.
+  if [[ -n "${DW_QA_ONLY:-}" && $name != first-launch && $name != still-running && ! "$name" =~ ^(${DW_QA_ONLY})$ ]]; then
     echo SKIP >"$out/.result/$name"
     printf '%s\tSKIP\t0\tnot in this run\t\n' "$name" >>"$out/steps.tsv"
     return 1
@@ -184,7 +185,7 @@ auto_lock() {
   "$ax" set "$pid" secure:0 "$pass" || return 1
   "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Receive$' 60 || return 1
-  settings_tab Security >/dev/null && "$ax" select "$pid" '1 minute' '^Never$' 'N' >/dev/null 2>&1 || true
+  settings_tab Security >/dev/null && "$ax" select "$pid" '1 minute' '^Never$' 'N' >/dev/null 2>&1 || echo "could not set auto-lock back to Never"
   echo "locked after 1 minute idle; wrong passphrase refused; unlocked"
 }
 updates() {
@@ -258,6 +259,12 @@ update_install() {
   echo "updated in place to $want and relaunched with a window"
 }
 restore_wallet() {
+  # After an update relaunch the app starts locked.
+  if "$ax" wait "$pid" '^Unlock wallet$' 3 >/dev/null 2>&1; then
+    "$ax" set "$pid" secure:0 "$pass" || return 1
+    "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
+    "$ax" wait "$pid" '^Receive$' 60 >/dev/null || return 1
+  fi
   home || true
   settings_tab Wallets || return 1
   "$ax" press "$pid" '^Add wallet' 30 || return 1

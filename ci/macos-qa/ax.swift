@@ -155,6 +155,12 @@ guard a.count >= 3, let pid = pid_t(a[2]) else { die("need a pid") }
 
 switch a[1] {
 case "dump":
+    // A phrase screen is never dumped, whatever its markup.
+    if all(pid).contains(where: { hit(re("^(Your recovery phrase|Verify your recovery phrase|Restore a wallet)$"), $0) }) {
+        try! "a recovery phrase screen is open: not dumped\n".write(toFile: a[3], atomically: true, encoding: .utf8)
+        print("not dumped")
+        exit(0)
+    }
     let app = AXUIElementCreateApplication(pid)
     var lines: [String] = []
     for w in (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
