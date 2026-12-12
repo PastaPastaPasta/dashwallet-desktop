@@ -190,6 +190,12 @@ export function claimLine(line: CardLine | undefined, claim: Candidate["claim"],
 }
 
 /** The text of a `dashpay://user` link (D13), in `DashPayUserLink::to_uri`'s form. */
+/** Whether a text pasted or typed into the search field is a DashPay code (a `dashpay:` link) to
+ * verify rather than a name to search. */
+export function isDashPayCode(text: string): boolean {
+  return /^\s*dashpay:/i.test(text);
+}
+
 /** The `username` a `dashpay://user` link names, or `null`. */
 export function linkUsername(link: string): string | null {
   const q = link.indexOf("?");

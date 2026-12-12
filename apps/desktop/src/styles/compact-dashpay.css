@@ -596,9 +596,56 @@
 
 /* ------------------------------------------------------------------ Join DashPay */
 
-/* The pitch: what a username gets you, as three icon rows under the page's title. A phone's title
-   already says "Join DashPay", so the headline is for a screen reader only, and no glyph stands in
-   for a picture. */
+/* The pitch: the Dash mark, then what a username gets you as three icon rows, and About DashPay
+   under them, the whole block centred in the height between the title and the pinned Create
+   username. A phone's title already says "Join DashPay", so the headline is for a screen reader. */
+[data-layout="compact"] .app-body > main.page-joinDashPay:has(.join-intro) > .page-column {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+/* iOS's page runs under the tab bar and ends in a spacer as tall (compact-design.css): the column
+   fills only what is above it. */
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main.page-joinDashPay:has(.join-intro) > .page-column {
+  min-height: calc(100% - var(--compact-chrome-bottom) - var(--ph-scrim-fade));
+}
+
+[data-layout="compact"] .page-joinDashPay .join-intro {
+  margin-top: auto;
+}
+
+[data-layout="compact"] .page-joinDashPay:has(.join-intro) .join-links {
+  margin-bottom: auto;
+}
+
+[data-layout="compact"] .join-hero {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 96px;
+  height: 96px;
+  margin-bottom: var(--dw-space-m);
+  border-radius: 50%;
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .join-hero svg {
+  width: 52px;
+  height: auto;
+  fill: currentColor;
+}
+
+/* A short phone (SE) has no room for the picture: the rows and About DashPay stay above the pinned
+   actions. */
+@media (max-height: 700px) {
+  [data-layout="compact"] .join-hero {
+    display: none;
+  }
+}
+
 [data-layout="compact"] .page-joinDashPay .join-intro {
   align-items: stretch;
   gap: 0;
@@ -1902,6 +1949,26 @@
   margin: 0;
 }
 
+[data-layout="compact"] .my-code-actions {
+  display: flex;
+  align-self: stretch;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .my-code-actions .my-code-share {
+  flex: 1;
+}
+
+/* Copy is the small action beside Share: a round tinted button as tall as Share. */
+[data-layout="compact"] .my-code-copy .copy-button {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint);
+}
+
 [data-layout="compact"] .my-code-share {
   align-self: stretch;
   gap: var(--dw-space-xs);
@@ -1985,4 +2052,84 @@
 
 [data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .accept-button[data-phase="done"]:disabled {
   background: var(--dw-role-success);
+}
+
+/* Edit profile's zoom: the platform's slider, drawn by us. iOS: a thin track filled in the accent to
+   the thumb, a white thumb with its shadow. Android: Material's track and an accent thumb. */
+[data-layout="compact"] .crop-zoom input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--compact-tap);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  --zoom-track: linear-gradient(to right, var(--dw-role-accent) var(--zoom-fill, 0%), var(--dw-role-progress-track) var(--zoom-fill, 0%));
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--zoom-track);
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--zoom-track);
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -12px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.5px 4px rgb(0 0 0 / 12%), 0 6px 13px rgb(0 0 0 / 12%);
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.5px 4px rgb(0 0 0 / 12%), 0 6px 13px rgb(0 0 0 / 12%);
+}
+
+[data-layout="compact"][data-os="android"] .crop-zoom input[type="range"]::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  background: var(--dw-role-accent);
+  box-shadow: none;
+}
+
+[data-layout="compact"][data-os="android"] .crop-zoom input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  background: var(--dw-role-accent);
+  box-shadow: none;
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]:focus {
+  outline: none;
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
+[data-layout="compact"] .crop-zoom input[type="range"]:disabled {
+  opacity: 0.4;
 }

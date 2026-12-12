@@ -26,6 +26,7 @@ import {
   claimLine,
   claimNote,
   currentRelation,
+  isDashPayCode,
   myQr,
   ownerLine,
   scanStatus,
@@ -158,6 +159,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
             onText={setText}
             onPick={(h) => pickHit(h, text)}
             result={result}
+            onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code))}
             ways={
               <div className="add-contact-ways" data-testid="add-contact-ways">
                 <QrSources
@@ -364,6 +366,7 @@ function SearchTab({
   onPick,
   result,
   ways = null,
+  onCode,
 }: {
   ctx: AddContext;
   identity: string;
@@ -374,6 +377,8 @@ function SearchTab({
   result: ReactNode;
   /** A phone's Scan and My QR, under the field. */
   ways?: ReactNode;
+  /** A phone's field also takes a pasted DashPay code or QR image (desktop has Scan's field). */
+  onCode?: (got: { file: File | null; text: string }) => void;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -437,7 +442,31 @@ function SearchTab({
     <div className="add-contact-search">
       <label className="search-field" data-testid="add-contact-search">
         <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => onText(e.target.value)} />
+        <input
+          ref={input}
+          className="verbatim"
+          type="search"
+          value={text}
+          placeholder={t("contacts.addContact.searchField")}
+          aria-label={t("contacts.addContact.searchField")}
+          enterKeyHint="search"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => {
+            // A code never stays in the field (it may carry a key, D16).
+            if (onCode && isDashPayCode(e.target.value)) {
+              onText("");
+              onCode({ file: null, text: e.target.value });
+            } else onText(e.target.value);
+          }}
+          onPaste={(e) => {
+            const got = carried(e);
+            if (!onCode || !(got.file || isDashPayCode(got.text))) return;
+            e.preventDefault();
+            onCode(got);
+          }}
+        />
       </label>
       {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>

@@ -146,6 +146,30 @@ test.describe("profiles", () => {
   });
 });
 
+test("Edit Profile's zoom is the app's own slider on a phone: no browser range, its track filled to the value", async ({ page }) => {
+  await openPhone(page, "dashpay-avatar-upload");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-edit").tap();
+  await page.getByTestId("edit-profile-change").tap();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DAwMDAwMAAAAwAAQ5Zq6wAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.getByTestId("edit-profile-file").locator('input[type="file"]').setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: png });
+  const zoom = page.getByTestId("edit-profile-crop-zoom");
+  await expect(zoom).toBeEnabled();
+  expect(await zoom.evaluate((el) => getComputedStyle(el).appearance)).toBe("none");
+  const fill = () => zoom.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--zoom-fill"));
+  expect(await fill()).toBe("0%");
+  await zoom.evaluate((el: HTMLInputElement) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    set.call(el, el.max);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(fill).toBe("100%");
+  expect((await zoom.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 test.describe("contacts", () => {
   test("the list says nothing of what finishes on its own or can't be acted on", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
@@ -249,6 +273,33 @@ test.describe("accepting a request", () => {
       await expect(row).toHaveCount(0);
       await expect(page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Grace Hopper" })).toBeVisible();
     });
+
+  test("the last request takes its section with it: Contact Requests shrinks away, it does not vanish at once", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    const requests = page.getByTestId("contacts-group-requests");
+    await requests.getByTestId("contact-row").filter({ hasText: "Grace Hopper" }).locator("..").getByTestId("contact-row-ignore").tap();
+    await expect(requests.getByTestId("contact-row")).toHaveCount(1);
+    await settle(page);
+    // Every frame's height of the section, until it is gone.
+    await page.evaluate(() => {
+      const w = window as unknown as { __heights: number[] };
+      w.__heights = [];
+      const sample = () => {
+        const el = document.querySelector('[data-testid="contacts-group-requests"]');
+        if (!el) return;
+        w.__heights.push(el.getBoundingClientRect().height);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await requests.getByTestId("contact-row-accept").tap();
+    await authorize(page);
+    await expect(requests).toHaveCount(0);
+    const heights = await page.evaluate(() => (window as unknown as { __heights: number[] }).__heights);
+    expect(heights[0]).toBeGreaterThan(60);
+    expect(heights.at(-1)!).toBeLessThan(8);
+  });
 
   test("a refused accept turns back into Accept, and the row stays", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
