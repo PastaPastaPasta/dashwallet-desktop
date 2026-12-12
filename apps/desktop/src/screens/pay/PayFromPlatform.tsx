@@ -228,6 +228,9 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
 
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
+/** Per wallet, the last Platform send from Send that may still land (PayFromPlatform `landing`). */
+const landingSends = new Map<string, PlatformSendOutcome>();
+
 export function PayFromPlatform({ walletId, network, to, amount, onSent, recipientBusy, recipientRevision, inputRef }: { walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
@@ -239,12 +242,6 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   const activity = usePlatformActivity(walletId);
   // Only an unanswered one waits here: a send that may still land is quoted (its exact retry passes; anything else is refused on the form).
   const waiting = hasUnansweredOp(activity.data);
-  // The last result closed while it may still land (pending, or failed but may land), until Activity settles it.
-  const [landing, setLanding] = useState<PlatformSendOutcome | null>(null);
-  const landed = landing !== null && settledBy(landing, activity.data) !== null;
-  useEffect(() => {
-    if (landed) setLanding(null);
-  }, [landed]);
   const [notice, setNotice] = useState<string | null>(null);
   const asked = sendAmount(max, amount.settled ? amount.duffs : undefined);
   // Nothing is quoted behind a result: the send's own events would check its amount against what it left.
@@ -275,9 +272,32 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
     setNotice(stale === "went" ? C.went : stale === "gone" ? C.gone : null);
     void requote();
   }, [activity.data, confirmed, flow.step, flow.running, requote]);
+  // The last send that may still land (pending, or failed but may land), from the moment its outcome
+  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it.
+  const [landing, setLandingState] = useState<PlatformSendOutcome | null>(() => landingSends.get(walletId) ?? null);
+  const setLanding = (o: PlatformSendOutcome | null) => {
+    if (o) landingSends.set(walletId, o);
+    else landingSends.delete(walletId);
+    setLandingState(o);
+  };
+  const arrived = flow.step === "done" && flow.outcome?.mayLand ? flow.outcome : null;
+  useEffect(() => {
+    if (arrived) setLanding(arrived);
+  }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once it settles: one that went, or may have (its group names no winner), ends a form that still
+  // pays its recipient, as a result that went does; a refused one leaves the form to send again.
+  const landedAs = landing === null ? null : settledBy(landing, activity.data);
+  useEffect(() => {
+    if (landing === null || landedAs === null || flow.step === "done") return;
+    if (landedAs !== "refused" && landing.to === to) {
+      amount.setText("");
+      setMax(false);
+      onSent();
+    }
+    setLanding(null);
+  }, [landedAs, flow.step]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = (sent: boolean) => {
     setConfirmed(null);
-    if (!sent && flow.step === "done" && flow.outcome?.mayLand) setLanding(flow.outcome);
     flow.reset();
     if (sent) {
       amount.setText("");
