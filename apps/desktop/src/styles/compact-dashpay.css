@@ -597,27 +597,12 @@
 /* ------------------------------------------------------------------ Join DashPay */
 
 /* The pitch: the Dash mark, then what a username gets you as three icon rows, and About DashPay
-   under them, the whole block centred in the height between the title and the pinned Create
-   username. A phone's title already says "Join DashPay", so the headline is for a screen reader. */
-[data-layout="compact"] .app-body > main.page-joinDashPay:has(.join-intro) > .page-column {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  min-height: 100%;
-}
-
-/* iOS's page runs under the tab bar and ends in a spacer as tall (compact-design.css): the column
-   fills only what is above it. */
-[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main.page-joinDashPay:has(.join-intro) > .page-column {
-  min-height: calc(100% - var(--compact-chrome-bottom) - var(--ph-scrim-fade));
-}
-
+   under them, set a little below the title so the height above the pinned Create username holds
+   them without a band; what loads later (a readiness card, a shortfall) goes under them and moves
+   nothing above. A phone's title already says "Join DashPay", so the headline is for a screen
+   reader. */
 [data-layout="compact"] .page-joinDashPay .join-intro {
-  margin-top: auto;
-}
-
-[data-layout="compact"] .page-joinDashPay:has(.join-intro) .join-links {
-  margin-bottom: auto;
+  margin-top: clamp(var(--dw-space-m), 8vh, 72px);
 }
 
 [data-layout="compact"] .join-hero {

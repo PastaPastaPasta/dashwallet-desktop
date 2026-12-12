@@ -277,7 +277,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           </button>
         </div>
         {flow.expiryMode === "custom" && (
-          <div className="form-field connect-expiry-custom">
+          <label className="form-field connect-expiry-custom">
             <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiryCustomLabel")}</span>
             <DateField
               label={t("dashpay.connect.expiryCustomLabel")}
@@ -291,7 +291,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
               describedBy={`${id}-expiry-problem`}
               onChange={(v) => flow.setCustomExpiryDate(v)}
             />
-          </div>
+          </label>
         )}
       </div>
       <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">

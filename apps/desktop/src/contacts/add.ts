@@ -189,7 +189,6 @@ export function claimLine(line: CardLine | undefined, claim: Candidate["claim"],
   return line?.next === "send" && claimExpired(claim, now) ? { text: AddText.scanExpired, next: null } : line;
 }
 
-/** The text of a `dashpay://user` link (D13), in `DashPayUserLink::to_uri`'s form. */
 /** Whether a text pasted or typed into the search field is a DashPay code (a `dashpay:` link) to
  * verify rather than a name to search. */
 export function isDashPayCode(text: string): boolean {
@@ -202,6 +201,7 @@ export function linkUsername(link: string): string | null {
   return q < 0 ? null : new URLSearchParams(link.slice(q + 1)).get("username");
 }
 
+/** The text of a `dashpay://user` link (D13), in `DashPayUserLink::to_uri`'s form. */
 export function userLinkText(identity: string, username: string): string {
   return `dashpay://user?id=${encodeURIComponent(identity)}&username=${encodeURIComponent(username)}`;
 }
@@ -322,11 +322,11 @@ export class AddContactModel extends Model {
     this.changed();
   }
 
-  /** A pasted or dropped text (D9). */
-  verifyText(text: string): Promise<void> {
+  /** A pasted or dropped text (D9); `source`: a phone's search field takes a pasted link as one. */
+  verifyText(text: string, source: CandidateSource = "scan"): Promise<void> {
     const t = text.trim();
     if (!t) return Promise.resolve();
-    return this.#verify([t], "scan", false);
+    return this.#verify([t], source, false);
   }
 
   /** A `dashpay://user` link's identity and (unverified) username (D13). */

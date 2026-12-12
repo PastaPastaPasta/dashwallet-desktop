@@ -282,24 +282,24 @@ test.describe("accepting a request", () => {
     await requests.getByTestId("contact-row").filter({ hasText: "Grace Hopper" }).locator("..").getByTestId("contact-row-ignore").tap();
     await expect(requests.getByTestId("contact-row")).toHaveCount(1);
     await settle(page);
-    // Every frame's height of the section, until it is gone.
+    // What the moment animates, and to what: recorded as it is asked, whatever the frame rate.
     await page.evaluate(() => {
-      const w = window as unknown as { __heights: number[] };
-      w.__heights = [];
-      const sample = () => {
-        const el = document.querySelector('[data-testid="contacts-group-requests"]');
-        if (!el) return;
-        w.__heights.push(el.getBoundingClientRect().height);
-        requestAnimationFrame(sample);
+      const w = window as unknown as { __animated: { testId: string | null; to: string | undefined }[] };
+      w.__animated = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const last = Array.isArray(frames) ? (frames.at(-1) as Keyframe | undefined) : undefined;
+        w.__animated.push({ testId: this.getAttribute("data-testid"), to: last?.height as string | undefined });
+        return animate.call(this, frames, options);
       };
-      requestAnimationFrame(sample);
     });
+    const before = (await requests.boundingBox())!.height;
+    expect(before).toBeGreaterThan(60);
     await requests.getByTestId("contact-row-accept").tap();
     await authorize(page);
     await expect(requests).toHaveCount(0);
-    const heights = await page.evaluate(() => (window as unknown as { __heights: number[] }).__heights);
-    expect(heights[0]).toBeGreaterThan(60);
-    expect(heights.at(-1)!).toBeLessThan(8);
+    const animated = await page.evaluate(() => (window as unknown as { __animated: { testId: string | null; to: string | undefined }[] }).__animated);
+    expect(animated).toContainEqual({ testId: "contacts-group-requests", to: "0px" });
   });
 
   test("a refused accept turns back into Accept, and the row stays", async ({ page }) => {

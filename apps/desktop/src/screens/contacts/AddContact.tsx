@@ -159,7 +159,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
             onText={setText}
             onPick={(h) => pickHit(h, text)}
             result={result}
-            onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code))}
+            onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code, "link"))}
             ways={
               <div className="add-contact-ways" data-testid="add-contact-ways">
                 <QrSources
@@ -464,6 +464,7 @@ function SearchTab({
             const got = carried(e);
             if (!onCode || !(got.file || isDashPayCode(got.text))) return;
             e.preventDefault();
+            onText("");
             onCode(got);
           }}
         />

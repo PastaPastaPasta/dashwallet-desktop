@@ -93,9 +93,11 @@ test("Add contact on a phone takes a pasted DashPay code or QR image in its sear
     }, data);
   await paste({ text: `dashpay://user?id=${IDENTITY.mallory}&username=mallory` });
   await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a link");
   await expect(field).toHaveValue("");
   await paste({ image: `dashpay://user?id=${IDENTITY.marta}&username=marta` });
   await expect(page.getByTestId("add-contact-name")).toHaveText("Marta");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a QR code");
   // A plain name is still a search.
   await paste({ text: "mal" });
   await field.fill("mal");
@@ -138,7 +140,7 @@ test("Join DashPay: three short rows, no fee line or voting, and Create pinned i
 });
 
 for (const [w, h] of [[390, 844], [360, 780], [375, 667]] as const)
-  test(`Join DashPay is composed for the height: the pitch sits centred between the title and Create, no empty band (${w}×${h})`, async ({ page }) => {
+  test(`Join DashPay is composed for the height: the pitch sits between the title and Create with the space shared, no empty band (${w}×${h})`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await openPhone(page, "dashpay-no-identity");
     await tab(page, "contacts");
