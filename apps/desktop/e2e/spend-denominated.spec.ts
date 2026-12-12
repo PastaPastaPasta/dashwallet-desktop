@@ -54,3 +54,14 @@ test("while mixing, the Dash wallet leaves the CoinJoin coins alone", async ({ p
   await expect(page.getByTestId("pay-from-core-balance")).toHaveText(/\d/);
   expect(digits(await page.getByTestId("pay-from-core-balance").innerText())).toBeLessThanOrEqual(plain);
 });
+
+test("stopped mixing: a payment over everything is refused with no mixing advice", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await stopMixing(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("100000");
+  await expect(page.locator(".field-error")).toHaveText("The amount exceeds your balance.");
+  await expect(page.getByTestId("pay-problem")).not.toContainText(/Fully mixed|Selected coins|mixing/);
+});

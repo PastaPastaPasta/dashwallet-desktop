@@ -384,7 +384,7 @@ export function Pay({
   const mixedDuffs = core?.mixed;
   // No mixing session running: a normal payment may spend the CoinJoin denominations too (after the ordinary
   // coins), so the Dash wallet holds what Max sends, the engine's `maxSpendable`, not what Mixed and Mixing leave.
-  const corePool = coinjoin?.state === "idle" && plainSpendable !== undefined ? plainSpendable : core?.core;
+  const corePool = coinjoin?.state === "idle" && coinjoin.sessions.length === 0 && plainSpendable !== undefined ? plainSpendable : core?.core;
   const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const mixedAvailable = mixedAvailableRead.duffs;
   const live = liveSources(network.kind);
