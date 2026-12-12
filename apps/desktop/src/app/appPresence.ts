@@ -1,9 +1,10 @@
-// Whether the user left the app: the one seam a phone's Auto-Lock reads. Where the shell sends
-// `presence` (iOS: away, covered by a system prompt, front again), the shell keeps Auto-Lock's
-// clock and locks the vault itself before it says `front` (dw-app shell/mobile.rs): from its first
-// such event the renderer keeps none. Elsewhere (Android until its plugin sends the same, a
-// browser) leaving is the page hidden; a surface of our own that the OS draws over the app (the
-// share sheet, the scanner, a photo or file picker) is not leaving, even where it hides the page.
+// Whether the user left the app: the one seam a phone's Auto-Lock reads. A phone's shell sends
+// `presence` (iOS from its plugin: away, covered by a system prompt, front again; Android from the
+// window's Suspended/Resumed), keeps Auto-Lock's clock and locks the vault itself before it says
+// `front` (dw-app shell/mobile.rs): from its first such event the renderer keeps none. Without a
+// shell (a browser) leaving is the page hidden; a surface of our own that the OS draws over the
+// app (the share sheet, the scanner, a photo or file picker) is not leaving, even where it hides
+// the page.
 
 import type { ShellEvent } from "../api/generated/types";
 
@@ -43,7 +44,10 @@ export function watchAppPresence(
   let away = false;
   let shellClock = false;
   const changed = () => {
-    if (shellClock) return;
+    if (shellClock) {
+      if (page?.visibilityState !== "hidden") untilReturn = false;
+      return;
+    }
     if (page?.visibilityState === "hidden") {
       if (away || open > 0 || untilReturn) return;
       away = true;
