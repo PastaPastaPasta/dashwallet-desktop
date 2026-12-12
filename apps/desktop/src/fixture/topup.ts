@@ -118,7 +118,7 @@ function withdrawPlan(balance: bigint, amount: WithdrawAmount): bigint {
     return credits;
   }
   const credits = BigInt(amount.credits);
-  if (credits < R.min || credits > R.max) throw fail("credits.withdrawal_out_of_range", "out of range", { kind: "creditRange", min: String(R.min), max: String(R.max) });
+  if (credits < R.min || credits > R.max) throw fail("credits.withdrawal_out_of_range", "credits outside the payout range", { kind: "creditRange", min: String(R.min), max: String(R.max) });
   if (balance < credits + R.fee) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + R.fee), available: String(balance) });
   return credits;
 }

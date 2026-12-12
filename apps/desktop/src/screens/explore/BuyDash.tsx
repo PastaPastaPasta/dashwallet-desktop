@@ -40,7 +40,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
     <div className="explore-buy" data-testid="explore-buy">
       <section className="explore-buy-hero card-l1" aria-labelledby="explore-buy-swap">
         <div className="explore-buy-hero-text">
-          <span className="explore-tag is-app">{t("explore.buy.inApp")}</span>
           <h2 id="explore-buy-swap">{t("explore.buy.swapTitle")}</h2>
         </div>
         <DashButton variant="filledBlue" size="large" data-testid="explore-buy-swap" onClick={() => navigate("swap")}>
@@ -51,7 +50,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
       {testnet && (
         <section className="explore-buy-card card-l1" data-testid="explore-buy-faucet">
           <div>
-            <span className="explore-tag">{t("explore.buy.inBrowser")}</span>
             <h3>{t("explore.buy.faucetTitle")}</h3>
           </div>
           <DashButton variant="tintedBlue" disabled={busy !== null} onClick={() => void open("faucet", t("explore.buy.faucetTitle"))}>
@@ -64,7 +62,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
         <h2 id="explore-buy-providers" className="explore-section-title">
           {t("explore.buy.providersTitle")}
         </h2>
-        <p className="explore-muted explore-section-body">{t("explore.buy.providersBody")}</p>
         <ul className="explore-list card-l1" role="list" data-testid="explore-buy-providers">
           {BUY_OPTIONS.map((o) => (
             <li key={o.id}>
@@ -84,7 +81,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
             </li>
           ))}
         </ul>
-        <p className="explore-muted explore-section-note">{t("explore.buy.addressNote")}</p>
       </section>
 
       <section className="explore-buy-card card-l1" data-testid="explore-buy-atms">

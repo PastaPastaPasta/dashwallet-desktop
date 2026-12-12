@@ -26,10 +26,10 @@ async function signIn(page: Page, theme: Theme) {
 
 async function quote(page: Page, theme: Theme, cents = 2500) {
   await signIn(page, theme);
-  await page.getByLabel("Search merchants").fill("Groceries");
-  await expect(page.getByTestId("gift-merchant-fixture books")).toHaveCount(0);
+  await page.getByLabel("Search merchants").fill("Market");
+  await expect(page.getByTestId("gift-merchant-pagebound books")).toHaveCount(0);
   await expect(page.getByText("1 merchant", { exact: true })).toBeVisible();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId(`gift-amount-${cents}`).click();
   await page.getByTestId("gift-quote-submit").click();
 }
@@ -37,9 +37,9 @@ async function quote(page: Page, theme: Theme, cents = 2500) {
 for (const theme of THEMES) {
   test(`catalog distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
     await signIn(page, theme);
-    const groceries = page.getByTestId("gift-merchant-fixture groceries");
-    const books = page.getByTestId("gift-merchant-fixture books");
-    await page.getByLabel("Search merchants").fill("FIXTURE-groceries");
+    const groceries = page.getByTestId("gift-merchant-hudson market");
+    const books = page.getByTestId("gift-merchant-pagebound books");
+    await page.getByLabel("Search merchants").fill("HUDSON-market");
     await expect(groceries).toBeVisible();
     await expect(books).toHaveCount(0);
     await page.getByLabel("Search merchants").fill("");
@@ -65,13 +65,13 @@ for (const theme of THEMES) {
     await ctxToggle(page).check({ timeout: 3000 });
     await page.getByTestId("sidebar-explore").click();
 
-    // Both providers appear in one unified merchant grid without duplicate Fixture Groceries.
-    await expect(page.getByTestId("gift-merchant-fixture groceries")).toHaveCount(1);
-    await expect(page.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
-    await expect(page.getByTestId("gift-merchant-fixture groceries")).toContainText("Save 5%");
+    // Both providers appear in one unified merchant grid without duplicate Hudson Market.
+    await expect(page.getByTestId("gift-merchant-hudson market")).toHaveCount(1);
+    await expect(page.getByTestId("gift-merchant-corner roast coffee")).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-hudson market")).toContainText("Save 5%");
 
     // Selecting merged merchant shows both Fixed and Custom amount modes.
-    await page.getByTestId("gift-merchant-fixture groceries").click();
+    await page.getByTestId("gift-merchant-hudson market").click();
     await expect(page.getByTestId("gift-mode-fixed")).toBeVisible();
     await expect(page.getByTestId("gift-mode-custom")).toBeVisible();
 
@@ -127,7 +127,7 @@ for (const theme of THEMES) {
     await ctxToggle(page).check({ timeout: 3000 });
     await page.getByTestId("sidebar-explore").click();
 
-    const row = page.getByTestId("gift-merchant-fixture groceries");
+    const row = page.getByTestId("gift-merchant-hudson market");
     await expect(row.getByTestId("gift-provider-ctx")).toContainText("CTX");
     await expect(row.getByTestId("gift-provider-piggy")).toContainText("PiggyCards");
     await row.click();
@@ -241,8 +241,8 @@ async function pricesOn(page: Page, price: string) {
 }
 
 async function pickGroceries(page: Page, cents: number) {
-  await page.getByLabel("Search merchants").fill("Groceries");
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByLabel("Search merchants").fill("Market");
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId(`gift-amount-${cents}`).click();
 }
 
@@ -378,7 +378,8 @@ for (const network of ["testnet", "regtest"]) {
     await expect(ctxToggle(page)).toBeInViewport();
     await piggyToggle(page).uncheck();
     await page.getByTestId("sidebar-explore").click();
-    await expect(page.getByTestId("explore-gift-consent")).toBeVisible();
+    // Settings were already chosen here once: nothing turns on by itself again.
+    await expect(page.getByTestId("gift-unavailable")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
   });
 }
@@ -439,7 +440,7 @@ test("expired unpaid orders delete in one click while paid orders ask for confir
 
   // Create and pay a new order, then verify deletion requires confirmation with a warning.
   await page.getByTestId("gift-tab-shop").click();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-amount-2500").click();
   await page.getByTestId("gift-quote-submit").click();
   await openConfirmation(page);
@@ -463,7 +464,7 @@ test("CTX orders can be deleted from My gift cards", async ({ page }) => {
   await page.getByTestId("sidebar-settings").click();
   await ctxToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-custom").click();
   await page.getByTestId("gift-custom-input").fill("25");
   await page.getByTestId("gift-quote-submit").click();
@@ -490,7 +491,7 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await page.getByTestId("sidebar-settings").click();
   await ctxToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-custom").click();
   await page.getByTestId("gift-custom-input").fill("25");
   await page.getByTestId("gift-quote-submit").click();
@@ -547,11 +548,12 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await page.getByTestId("sidebar-explore").click();
 
   // US Bitrefill catalog loads immediately without login.
-  await expect(page.getByTestId("gift-country-select")).toHaveValue("US");
-  await expect(page.getByTestId("gift-merchant-steam")).toBeVisible();
+  await expect(page.getByTestId("gift-country-select")).toContainText("United States (USD)");
+  await expect(page.getByTestId("gift-merchant-pixel arcade")).toBeVisible();
 
   // Switch to Germany (EUR) — shows EUR catalog.
-  await page.getByTestId("gift-country-select").selectOption("DE");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-DE").click();
   await expect(page.getByTestId("gift-merchant-amazon de")).toBeVisible();
   await page.getByTestId("gift-merchant-amazon de").click();
 
@@ -587,10 +589,10 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await bitrefillToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
 
-  // Fixture Groceries merges CTX + Bitrefill without duplication and picks CTX's 5% discount,
+  // Hudson Market merges CTX + Bitrefill without duplication and picks CTX's 5% discount,
   // while still letting a signed-out user switch to Bitrefill guest checkout.
-  await expect(page.getByTestId("gift-merchant-fixture groceries")).toHaveCount(1);
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await expect(page.getByTestId("gift-merchant-hudson market")).toHaveCount(1);
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
   await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
@@ -602,16 +604,18 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
   // Switching to Japan preserves non-Latin merchants, formats ¥1,000 chips accurately, and avoids fake fee-free totals.
-  await page.getByTestId("gift-country-select").selectOption("JP");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-JP").click();
   await expect(page.getByTestId("gift-merchant-楽天ポイント")).toBeVisible();
   await page.getByTestId("gift-merchant-amazon co jp").click();
   await expect(page.getByTestId("gift-amount-100000")).toContainText("1,000");
   await page.getByTestId("gift-amount-100000").click();
   await expect(page.getByTestId("gift-estimate-unavailable")).toBeVisible();
-  await page.getByTestId("gift-country-select").selectOption("US");
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId("gift-country-select-US").click();
 
   // Sign in with Bitrefill in one click directly from the purchase pane — guest email prompt disappears immediately.
-  await page.getByTestId("gift-merchant-steam").click();
+  await page.getByTestId("gift-merchant-pixel arcade").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-2000").click();
   await expect(page.getByTestId("bitrefill-guest-email")).toBeVisible();
@@ -620,7 +624,7 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
 
   // Once signed in to Bitrefill, a merged merchant's alternate button labels it as an account purchase (not guest).
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
   await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50 USD)");
@@ -649,7 +653,7 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await page.getByRole("button", { name: "Send email code" }).click();
   await page.getByLabel("Email code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify email" }).click();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-amount-2500").click();
   await page.getByTestId("gift-quote-submit").click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
@@ -666,7 +670,7 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 
   // Control: an idle confirmation sheet (Send not pressed) still closes when its quote expires.
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-amount-2500").click();
   await page.getByTestId("gift-quote-submit").click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
@@ -685,7 +689,7 @@ test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-sen
   await page.getByTestId("sidebar-explore").click();
 
   // CTX checkout: hold draft_prepare, press Send, expire the 120s quote.
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
   await page.getByTestId("gift-quote-submit").click();
@@ -710,7 +714,7 @@ test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-sen
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 
   // Bitrefill checkout: hold draft_prepare, press Send, expire the 900s quote.
-  await page.getByTestId("gift-merchant-steam").click();
+  await page.getByTestId("gift-merchant-pixel arcade").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-2000").click();
   await page.getByTestId("bitrefill-inline-signin").click();
@@ -738,12 +742,12 @@ test("CTX offers stay visible when switching A to B and back", async ({ page }) 
   await bitrefillToggle(page).check();
   await page.getByTestId("sidebar-explore").click();
   const picker = page.getByTestId("toolbar-wallet-picker");
-  const row = page.getByTestId("gift-merchant-fixture groceries");
+  const row = page.getByTestId("gift-merchant-hudson market");
 
   const assertProviders = async () => {
     await expect(row.getByTestId("gift-provider-ctx")).toBeVisible();
     await expect(row.getByTestId("gift-provider-bitrefill")).toBeVisible();
-    await expect(page.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-corner roast coffee")).toBeVisible();
   };
   await assertProviders();
   await selectWallet(page, { index: 1 });
@@ -772,7 +776,7 @@ test("a $100 CTX amount can be quoted while Bitrefill details are loading", asyn
   await page.getByTestId("gift-accounts-drawer").getByRole("button", { name: "Close", exact: true }).click();
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("bitrefill_gift_card_merchant"));
   try {
-    const row = page.getByTestId("gift-merchant-fixture groceries");
+    const row = page.getByTestId("gift-merchant-hudson market");
     await expect(row.getByTestId("gift-provider-bitrefill")).toBeVisible();
     await row.click();
     await page.getByTestId("gift-custom-input").fill("100");

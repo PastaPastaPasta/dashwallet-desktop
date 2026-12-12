@@ -377,7 +377,7 @@ export function contactPayoutQuote(world: Ctx["world"], walletId: string, credit
   if (held.length > 0) throw moveHeld(held[0].id);
   const c = BigInt(credits);
   if (c < PAYOUT_MIN_CREDITS || c > PAYOUT_MAX_CREDITS)
-    throw fail("credits.withdrawal_out_of_range", "out of range", { kind: "creditRange", min: String(PAYOUT_MIN_CREDITS), max: String(PAYOUT_MAX_CREDITS) });
+    throw fail("credits.withdrawal_out_of_range", "credits outside the payout range", { kind: "creditRange", min: String(PAYOUT_MIN_CREDITS), max: String(PAYOUT_MAX_CREDITS) });
   const most = c + 3n * PAYOUT_FEE_CREDITS;
   if (most > total(p)) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(most), available: String(total(p)) });
   const expectedDuffs = Math.max(0, Number(c / CREDITS_PER_DUFF) - UNLOCK_FEE_DUFFS);
