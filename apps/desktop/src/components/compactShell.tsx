@@ -16,7 +16,6 @@ import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
 import { resetMore } from "../screens/moreSection";
 import { DashLogo } from "./basics";
-import { giftCardsOn } from "../screens/explore/GiftCardsTab";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "./icons/vector";
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
@@ -200,11 +199,10 @@ type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "s
 type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; run: () => void };
 
 /** The tab bar's centre: moving your own Dash first, then where to spend and buy it, one tap each.
- * A product this network or build lacks is left out; what decides it is known before the sheet opens. */
-export function MoneySheet({ walletId, network, swap, onClose }: { walletId: string; network: string; swap: boolean; onClose: () => void }) {
+ * A product this build lacks is left out; what decides it is known before the sheet opens. */
+export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const giftCards = useUi((s) => giftCardsOn(s.prefs, network));
   const actions: MoneyAction[] = [
     { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), run: () => openPayForm() },
     { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), run: () => navigate("receive") },
@@ -222,7 +220,7 @@ export function MoneySheet({ walletId, network, swap, onClose }: { walletId: str
     },
   ];
   const products: Product[] = [
-    ...(giftCards ? [{ id: "giftCards", icon: "giftCard" as const, tone: "reward" as const, title: t("explore.tabs.giftCards"), run: () => openExplore("giftCards") }] : []),
+    { id: "giftCards", icon: "giftCard", tone: "reward", title: t("explore.tabs.giftCards"), run: () => openExplore("giftCards") },
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },

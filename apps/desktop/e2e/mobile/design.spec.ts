@@ -68,6 +68,8 @@ test("the shortcut editor reorders by dragging a slot", async ({ page }) => {
 
 test("a long press on a Dash-only balance shows every decimal", async ({ page }) => {
   await open(page, "fiat-testnet-dash-only", "&device=ios");
+  // The press starts once Home has its prices: the amount is not redrawn under the finger.
+  await expect(page.getByTestId("hero-fiat-row")).toBeVisible();
   await page.getByTestId("hero-amount").evaluate(async (el) => {
     const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 5 };
     el.dispatchEvent(new PointerEvent("pointerdown", init));
@@ -202,7 +204,7 @@ test("the money sheet moves your Dash first, then spends and buys it; titles onl
   const sheet = page.getByTestId("money-sheet");
   await sheet.waitFor();
   expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-send", "money-receive", "money-scan", "money-transfer"]);
-  expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
+  expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
   await expect(page.getByTestId("money-scan")).toHaveText("Scan");
   await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");
   await expect(sheet).not.toContainText(/Explore|Between your/);
