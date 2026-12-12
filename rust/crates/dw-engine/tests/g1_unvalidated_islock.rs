@@ -192,12 +192,24 @@ impl Fixture {
             .into_iter()
             .filter(|c| c.outpoint.txid == *txid)
             .collect();
-        let auto_spendable = (self.engine)
-            .block_on(self.session.max_spendable(
-                wallet,
-                CoinSource::Any,
-                FeeMode::Recommended { target_blocks: 6 },
-            ))
+        let max = || {
+            (self.engine)
+                .block_on(self.session.max_spendable(
+                    wallet,
+                    CoinSource::Any,
+                    FeeMode::Recommended { target_blocks: 6 },
+                ))
+                .unwrap()
+        };
+        let auto_spendable = max();
+        // With "Spend unconfirmed funds" off, only final coins: what a lock
+        // that made the payment final would add.
+        (self.engine)
+            .block_on(self.session.set_spend_unconfirmed_change(false))
+            .unwrap();
+        let final_spendable = max();
+        (self.engine)
+            .block_on(self.session.set_spend_unconfirmed_change(true))
             .unwrap();
         View {
             status,
@@ -211,6 +223,7 @@ impl Fixture {
                 .map(|c| (c.instant_locked, c.confirmations, c.asset_lock_spendable))
                 .collect(),
             auto_spendable,
+            final_spendable,
         }
     }
 }
@@ -224,13 +237,17 @@ struct View {
     balances: WalletBalances,
     /// Its coins: `(instant_locked, confirmations, asset_lock_spendable)`.
     coins: Vec<(bool, u32, bool)>,
-    /// What a send without coin control may spend.
+    /// What a send without coin control may spend: unconfirmed funds too,
+    /// with "Spend unconfirmed funds" on (owner ruling 2026-12-12).
     auto_spendable: u64,
+    /// The same with the setting off: confirmed or InstantSend-locked only.
+    final_spendable: u64,
 }
 
 /// The payment is in the wallet and pending: unconfirmed, not
 /// InstantSend-locked, its coin neither locked nor confirmed, counted as
-/// pending balance only, and not spendable without coin control.
+/// pending balance only, and spendable without coin control only as
+/// unconfirmed funds, never as final.
 fn assert_not_final(view: &View, what: &str) {
     let pending = TxStatus {
         kind: TxStatusKind::Unconfirmed,
@@ -251,7 +268,11 @@ fn assert_not_final(view: &View, what: &str) {
             "the balance buckets",
         ),
         (view.coins != [(false, 0, false)], "the coin"),
-        (view.auto_spendable != 0, "what a send may spend"),
+        (
+            view.auto_spendable != AMOUNT,
+            "what a send may spend as unconfirmed funds",
+        ),
+        (view.final_spendable != 0, "what a send may spend as final"),
     ]
     .into_iter()
     .filter_map(|(bad, check)| bad.then_some(check))
@@ -283,6 +304,7 @@ fn assert_final(view: &View, what: &str) {
     );
     assert_eq!(view.coins, [(true, 0, true)], "{what}: the coin");
     assert_eq!(view.auto_spendable, AMOUNT, "{what}: what a send may spend");
+    assert_eq!(view.final_spendable, AMOUNT, "{what}: final, too");
 }
 
 /// A payment of [`AMOUNT`] to `address` from an outpoint the wallet does not
