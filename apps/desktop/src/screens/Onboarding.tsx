@@ -13,7 +13,7 @@ import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
+import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
@@ -593,6 +593,7 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
         {RecoveryText.warning}
       </p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
+      <PhraseCopy words={model.phraseWords} />
       {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">
         <input type="checkbox" data-testid="onboarding-written-down" checked={written} onChange={(e) => setWritten(e.target.checked)} />

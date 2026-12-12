@@ -487,7 +487,8 @@ Welcome:            [Dash wordmark]
                     Advanced options ▸  (plainBlue S; reveals network + phrase length in a MenuCard)
 Phrase:   ‹ Back    Your recovery phrase (title2) + warning text (subhead secondary)
                     ‹PhraseGrid card: 1 galaxy  2 rocket  3 velvet …›
-                    ☐ I have written down my recovery phrase   (checkbox row, iOS)
+                    [ Copy recovery phrase… ] → clipboard warning, [ Cancel ] [ Copy anyway ]
+                    ☐ I have saved my recovery phrase somewhere safe
                     [ Continue ] filledBlue, disabled until checked
 Verify:             Tap the words in the correct order (iOS DWVerifySeedPhrase)
                     ‹slots card: 1 ___  2 ___ …›   ‹chips: [rocket][maple]…›

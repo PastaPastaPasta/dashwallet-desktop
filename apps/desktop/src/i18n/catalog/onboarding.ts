@@ -135,7 +135,7 @@ export const onboarding = {
   },
   showPhrase: {
     title: "Your recovery phrase",
-    writtenDown: "I have written down my recovery phrase",
+    writtenDown: "I have saved my recovery phrase somewhere safe",
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
