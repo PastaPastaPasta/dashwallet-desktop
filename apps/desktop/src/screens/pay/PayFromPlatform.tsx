@@ -226,10 +226,12 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
   );
 }
 
+/** Per wallet, the last Platform send from Send that may still land, and the recipient entry it was
+ * sent from (PayFromPlatform `landing`). */
+const landingSends = new Map<string, { outcome: PlatformSendOutcome; revision: string }>();
+
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
-/** Per wallet, the last Platform send from Send that may still land (PayFromPlatform `landing`). */
-const landingSends = new Map<string, PlatformSendOutcome>();
 
 export function PayFromPlatform({ walletId, network, to, amount, onSent, recipientBusy, recipientRevision, inputRef }: { walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
@@ -273,10 +275,16 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
     void requote();
   }, [activity.data, confirmed, flow.step, flow.running, requote]);
   // The last send that may still land (pending, or failed but may land), from the moment its outcome
-  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it.
-  const [landing, setLandingState] = useState<PlatformSendOutcome | null>(() => landingSends.get(walletId) ?? null);
+  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it. A
+  // recipient entered anew (another revision) is another payment: the entry is dropped for it.
+  const [landing, setLandingState] = useState<PlatformSendOutcome | null>(() => {
+    const kept = landingSends.get(walletId);
+    if (kept?.revision === recipientRevision) return kept.outcome;
+    landingSends.delete(walletId);
+    return null;
+  });
   const setLanding = (o: PlatformSendOutcome | null) => {
-    if (o) landingSends.set(walletId, o);
+    if (o) landingSends.set(walletId, { outcome: o, revision: recipientRevision });
     else landingSends.delete(walletId);
     setLandingState(o);
   };
@@ -288,18 +296,20 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   // pays its recipient, as a result that went does; a refused one leaves the form to send again.
   const landedAs = landing === null ? null : settledBy(landing, activity.data);
   useEffect(() => {
-    if (landing === null || landedAs === null || flow.step === "done") return;
-    if (landedAs !== "refused" && landing.to === to) {
+    if (landing === null || landedAs === null || flow.step === "done" || flow.running || confirmed !== null) return;
+    // The engine answers an address in its canonical lower case; bech32m is never mixed case.
+    if (landedAs !== "refused" && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
       amount.setText("");
       setMax(false);
       onSent();
     }
     setLanding(null);
-  }, [landedAs, flow.step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [landedAs, flow.step, flow.running, confirmed]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = (sent: boolean) => {
     setConfirmed(null);
     flow.reset();
     if (sent) {
+      setLanding(null);
       amount.setText("");
       setMax(false);
       onSent();

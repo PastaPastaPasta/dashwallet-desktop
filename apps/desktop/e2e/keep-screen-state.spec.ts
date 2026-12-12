@@ -272,11 +272,13 @@ async function settlePlatformSends(page: Page) {
   });
 }
 
-async function platformSendTo(page: Page, scenario: string, nextSend?: "pending") {
+const PLATFORM_TO = "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
+
+async function platformSendTo(page: Page, scenario: string, nextSend?: "pending", to = PLATFORM_TO) {
   await open(page, scenario);
   if (nextSend) await page.evaluate((n) => (window.__dwFixture!.world.pending.platform!.nextSend = n), nextSend);
   await page.getByTestId("sidebar-pay").click();
-  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
+  await page.getByTestId("pay-address").fill(to);
   await page.getByTestId("platform-send-intro").waitFor();
   await page.getByTestId("pay-amount").fill("0.01");
   await page.getByTestId("pay-continue").click();
@@ -298,8 +300,10 @@ test("a Platform send that may still land, retried and cancelled, then landed wh
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });
 
-test("a pending Platform send whose result was closed ends the form once it lands, Send shown or not", async ({ page }) => {
-  await platformSendTo(page, "funded", "pending");
+// Upper case: a QR code's bech32m, which the engine answers in lower case.
+for (const to of [PLATFORM_TO, PLATFORM_TO.toUpperCase()])
+test(`a pending Platform send whose result was closed ends the form once it lands, Send shown or not (${to === PLATFORM_TO ? "lower" : "upper"} case)`, async ({ page }) => {
+  await platformSendTo(page, "funded", "pending", to);
   await page.getByTestId("platform-send-done").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.01");
   await settlePlatformSends(page);
@@ -308,4 +312,20 @@ test("a pending Platform send whose result was closed ends the form once it land
   await page.getByTestId("sidebar-receive").click();
   await page.getByTestId("sidebar-pay").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("a Platform send that went leaves no trace on a new payment to the same address", async ({ page }) => {
+  await platformSendTo(page, "platform-send-failed");
+  await page.getByTestId("platform-send-retry").click();
+  await page.getByTestId("platform-send-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
+  await page.getByTestId("platform-send-done").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
+  await page.getByTestId("platform-send-intro").waitFor();
+  await page.getByTestId("pay-amount").fill("0.02");
+  await settlePlatformSends(page);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.02");
+  await expect(page.getByTestId("pay-address")).toHaveValue("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
 });
