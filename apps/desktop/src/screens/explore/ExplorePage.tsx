@@ -33,8 +33,8 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   const requested = useUi((s) => s.exploreTab);
   const [tab, setTabState] = useState<ExploreTabId>(() => (lastTab = requested ?? lastTab ?? "spend"));
   const [myCards, setMyCards] = useState(false);
-  // "Find in Stores" from an order: Stores opens again, searched for the order's merchant.
-  const [find, setFind] = useState<{ text: string; run: number } | null>(null);
+  // "Choose another store" from an order: Stores opens again showing every merchant (once).
+  const [reopen, setReopen] = useState<{ run: number; everything: boolean } | null>(null);
   const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
   const setTab = (next: ExploreTabId) => {
     lastTab = next;
@@ -47,10 +47,9 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
   useSubPage(compact && myCards, t("giftCards.myCards"), () => setMyCards(false));
-  // The handed-over search is used once: Stores, opened again later, starts empty.
   useEffect(() => {
-    if (find?.text && tab === "spend" && !myCards) setFind((f) => f && { ...f, text: "" });
-  }, [find?.text, tab, myCards]);
+    if (reopen?.everything && tab === "spend" && !myCards) setReopen((r) => r && { ...r, everything: false });
+  }, [reopen?.everything, tab, myCards]);
   const net = network.dirName;
   if (myCards)
     return (
@@ -61,8 +60,8 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
         <MyGiftCards
           wallet={wallet}
           network={network}
-          onFindStore={(text) => {
-            setFind((f) => ({ text, run: (f?.run ?? 0) + 1 }));
+          onOtherStore={() => {
+            setReopen((r) => ({ run: (r?.run ?? 0) + 1, everything: true }));
             setMyCards(false);
             setTab("spend");
           }}
@@ -83,7 +82,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
               )
             }
           >
-            <SpendTab key={find?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} initialText={find?.text} />
+            <SpendTab key={reopen?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} everything={reopen?.everything} />
           </ExploreGate>
         )}
         {tab === "atms" && (

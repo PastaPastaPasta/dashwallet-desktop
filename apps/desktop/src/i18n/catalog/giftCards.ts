@@ -81,7 +81,7 @@ export const giftCards = {
   orderId: "Order ID",
   buyAgain: "Buy again",
   newPrice: "Get a new price",
-  findInStores: "Find in Stores",
+  otherStore: "Choose another store",
   issuingStatus: "Issuing gift card",
   issuingTitle: "Payment sent — issuing your gift card…",
   issuingStillWaiting: "Waiting for your gift card code…",
@@ -126,6 +126,8 @@ export const giftCards = {
   redeemOnline: "Redeem online",
   redeemBarcode: "Barcode",
   redeemQr: "QR",
+  redrawn: "Redrawn from the card's {format} code.",
+  redrawnOther: "Redrawn from the card's own code.",
   details: "Details",
   bitrefill: {
     guestBadge: "Guest checkout active",
@@ -152,7 +154,8 @@ export const giftCards = {
     continue: "Continue to Pay",
     preparing: "Estimating the network fee…",
     expired: "This price expired.",
-    invoicePending: "Bitrefill hasn't confirmed this price yet.",
+    // A Bitrefill order is unverifiable only when its payment request contradicts the quote.
+    invoicePending: "Bitrefill's payment request doesn't match this price.",
     sentPending: "Your payment may have been sent and could still reach Bitrefill. Check Activity or Bitrefill support with order {id}.",
     loadingOrder: "Checking your Bitrefill order…",
     noCodes: "Check your receipt email for redemption details.",

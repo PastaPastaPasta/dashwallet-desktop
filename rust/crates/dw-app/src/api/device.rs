@@ -9,8 +9,8 @@ use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
 use crate::shell::notices::ShellTexts;
 use crate::shell::device::{
-    BarStyle, DeviceError, DeviceInfo, HapticKind, NativeDevice, NotificationPermission,
-    ShareContent, ShareOutcome,
+    BarStyle, DeviceError, DeviceInfo, HapticKind, Located, NativeDevice, NotificationPermission,
+    PasteHint, PastePlace, ShareContent, ShareOutcome,
 };
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
@@ -130,6 +130,55 @@ commands! {
     #[facade()]
     fn device_notify(state, title: String, body: String) -> () {
         native(state.shell.device(), move |d| d.notify(&title, &body, None)).await
+    }
+
+    /// The pasteboard's text (`null`: none, or the user refused). iOS 16+
+    /// asks the user each time ("Allow Paste") unless the app's "Paste from
+    /// Other Apps" setting allows it; iOS 15 shows a "pasted from" banner.
+    /// The one-tap way is `device_paste_button`.
+    #[facade()]
+    fn device_paste_text(state) -> Option<String> {
+        native(state.shell.device(), |d| d.paste_text()).await
+    }
+
+    /// Whether the pasteboard holds text, without reading it: no prompt,
+    /// no banner. For offering Paste only when it would paste something.
+    #[facade()]
+    fn device_paste_hint(state) -> PasteHint {
+        native(state.shell.device(), |d| d.paste_hint()).await
+    }
+
+    /// Puts the system's own Paste button (iOS 16+) over the renderer's at
+    /// `place`, or removes it (`null`). One tap pastes with no prompt; the
+    /// text arrives as the shell event `pasted`. `true` when it is shown.
+    /// The renderer moves it whenever its button moves, and removes it when
+    /// the button goes.
+    #[facade()]
+    fn device_paste_button(state, place: Option<PastePlace>) -> bool {
+        native(state.shell.device(), move |d| d.paste_button(place)).await
+    }
+
+    /// Opens the app's page in the system settings (a permission the user
+    /// refused: camera, location).
+    #[facade()]
+    fn device_open_app_settings(state) -> () {
+        native(state.shell.device(), |d| d.open_app_settings()).await
+    }
+
+    /// Full screen brightness, and the screen kept on, while `on` (a gift
+    /// card's code at a till). The user's brightness returns with `off` and
+    /// whenever the app leaves the front, and comes back on return.
+    #[facade()]
+    fn device_set_screen_bright(state, on: bool) -> () {
+        native(state.shell.device(), move |d| d.set_screen_bright(on)).await
+    }
+
+    /// Where the device is, once, behind the OS's when-in-use permission
+    /// (asked the first time). `denied` leads to Settings, `unavailable` to
+    /// the manual place entry.
+    #[facade()]
+    fn device_locate(state) -> Located {
+        native(state.shell.device(), |d| d.locate()).await
     }
 
     /// The renderer's words, in the user's language, for what the shell

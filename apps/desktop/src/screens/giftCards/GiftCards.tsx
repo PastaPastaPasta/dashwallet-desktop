@@ -3,7 +3,7 @@
 // gift cards (`MyGiftCards`) holds the cards bought and the providers' accounts.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -256,13 +256,16 @@ export function GiftBuyPane({
   network,
   merchant,
   onClose,
-  onFindStore,
+  onOtherStore,
+  details,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
   merchant: UnifiedMerchant;
   onClose: () => void;
-  onFindStore?: (name: string) => void;
+  onOtherStore?: () => void;
+  /** Where the merchant is, under its purchase (Stores' directory). */
+  details?: ReactNode;
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
@@ -285,7 +288,7 @@ export function GiftBuyPane({
         piggyCatalogReady={catalog.piggyCatalogReady}
         onClose={onClose}
         onBuyAgain={() => setActive(null)}
-        onFindStore={onFindStore}
+        onOtherStore={onOtherStore}
       />
     );
   return (
@@ -301,6 +304,7 @@ export function GiftBuyPane({
       bitrefillAccount={catalog.bitrefillAccount.data ?? null}
       onClose={onClose}
       onOrderCreated={created}
+      details={details}
     />
   );
 }
@@ -309,7 +313,7 @@ export function GiftBuyPane({
 
 /** The cards bought, newest first, each opening its voucher (and "Buy again" its purchase); the
  * providers' accounts behind Accounts. With every provider off, the way to turn them on. */
-export function MyGiftCards({ wallet, network, onFindStore }: { wallet: WalletSummary; network: NetworkInfo; onFindStore?: (name: string) => void }) {
+export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletSummary; network: NetworkInfo; onOtherStore?: () => void }) {
   const t = useT();
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive } = useActiveOrder(catalog, wallet.walletId);
@@ -333,7 +337,7 @@ export function MyGiftCards({ wallet, network, onFindStore }: { wallet: WalletSu
   if (again)
     return (
       <div className="gift-body has-detail">
-        <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} onFindStore={onFindStore} />
+        <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} onOtherStore={onOtherStore} />
       </div>
     );
   return (
@@ -443,7 +447,7 @@ export function MyGiftCards({ wallet, network, onFindStore }: { wallet: WalletSu
               setActive(null);
               if (m) setAgain(m);
             }}
-            onFindStore={onFindStore}
+            onOtherStore={onOtherStore}
           />
         )}
       </div>

@@ -46,6 +46,17 @@ struct ShareArgs: Decodable {
 class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler {
   private var secure = false
   private var cover: UIView?
+  /// Presence.swift: whether the app is in the background, the brightness asked for and the one it
+  /// replaced, the system Paste button and its target, and a location fix under way.
+  var away = false
+  /// The last presence sent: "front", "covered" or "away".
+  var presence = "front"
+  var brightWanted = false
+  var savedBrightness: CGFloat?
+  var pasteControl: UIView?
+  var pasteTarget: PasteTarget?
+  var locating: LocateOnce?
+  weak var hostWebView: WKWebView?
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.
@@ -68,7 +79,9 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     center.addObserver(
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
       object: nil)
+    hostWebView = webview
     coverLaunch()
+    followPresence()
     followKeyboard(webview)
     installBackSwipe(webview)
   }
