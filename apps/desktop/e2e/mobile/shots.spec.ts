@@ -166,7 +166,7 @@ const SHOTS: Shot[] = [
       await p.getByTestId("page-profile").waitFor();
     },
   },
-  { name: "21-more", go: async (p) => void (await tab(p, "more")) },
+  { name: "21-more", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").locator(".more-row").first().waitFor()) },
   {
     name: "22-settings-general",
     go: async (p) => {

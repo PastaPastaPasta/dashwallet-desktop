@@ -18,33 +18,38 @@ const settings = (tab: string) => async (p: Page) => {
   await p.getByTestId("page-settings").waitFor();
 };
 
+const more = async (p: Page) => {
+  await p.getByTestId("tab-more").tap();
+  await p.getByTestId("page-more").locator(".more-row").first().waitFor();
+};
+
 const SHOTS: Shot[] = [
-  { name: "01-more", go: async (p) => void (await p.getByTestId("tab-more").tap()) },
-  { name: "01-more-scrolled", go: async (p) => void (await p.getByTestId("tab-more").tap()), scroll: true },
-  { name: "01b-more-joined", scenario: "fiat-contacts", go: async (p) => void (await p.getByTestId("tab-more").tap()) },
+  { name: "01-more", go: more },
+  { name: "01-more-scrolled", go: more, scroll: true },
+  { name: "01b-more-joined", scenario: "fiat-contacts", go: more },
   {
     name: "01c-more-advanced",
     go: async (p) => {
-      await p.getByTestId("tab-more").tap();
-      const advanced = p.getByTestId("more-advanced-toggle");
-      if (await advanced.isVisible()) await advanced.tap();
+      await more(p);
+      await p.getByTestId("more-advanced-toggle").tap();
+      await p.getByTestId("more-coinJoin").waitFor();
     },
     scroll: true,
   },
   {
     name: "01d-more-settings",
     go: async (p) => {
-      await p.getByTestId("tab-more").tap();
-      const s = p.getByTestId("more-settings");
-      if (await s.isVisible()) await s.tap();
+      await more(p);
+      await p.getByTestId("more-settings").tap();
+      await p.getByTestId("more-list-settings").waitFor();
     },
   },
   {
     name: "01e-more-help",
     go: async (p) => {
-      await p.getByTestId("tab-more").tap();
-      const s = p.getByTestId("more-help");
-      if (await s.isVisible()) await s.tap();
+      await more(p);
+      await p.getByTestId("more-help").tap();
+      await p.getByTestId("more-list-help").waitFor();
     },
   },
   { name: "02-settings-general", scenario: "fiat-contacts", go: settings("general") },

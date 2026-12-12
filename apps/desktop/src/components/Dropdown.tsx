@@ -74,6 +74,7 @@ export function Dropdown<T>({
   className,
   holdFocus = false,
   pressProps,
+  role = "listbox",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -92,7 +93,10 @@ export function Dropdown<T>({
   holdFocus?: boolean;
   /** Given to the trigger and each value (`useKeepsKeypad`'s, with `holdFocus`). */
   pressProps?: { onPointerDown?: (e: { preventDefault: () => void }) => void; onMouseDown?: (e: { preventDefault: () => void }) => void };
+  /** `menu`: a list of actions (a "More" button's), with no chosen value and no check. */
+  role?: "listbox" | "menu";
 }) {
+  const menu = role === "menu";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -105,7 +109,7 @@ export function Dropdown<T>({
   const changeOpen = useRef(onOpenChange);
   changeOpen.current = onOpenChange;
 
-  const items = () => [...(list.current?.querySelectorAll<HTMLLIElement>('[role="option"]') ?? [])];
+  const items = () => [...(list.current?.querySelectorAll<HTMLLIElement>('[role="option"], [role="menuitem"]') ?? [])];
   const focus = (el: HTMLElement | null | undefined) => el?.focus({ preventScroll: true });
 
   const close = () => {
@@ -222,7 +226,7 @@ export function Dropdown<T>({
         type="button"
         {...triggerProps}
         className={triggerProps?.className ? `dropdown-trigger ${triggerProps.className}` : "dropdown-trigger"}
-        aria-haspopup="listbox"
+        aria-haspopup={role}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         {...pressProps}
@@ -241,7 +245,7 @@ export function Dropdown<T>({
         <ul
           ref={list}
           id={id}
-          role="listbox"
+          role={role}
           aria-label={label}
           className="dropdown-menu"
           data-testid={testId}
@@ -251,21 +255,21 @@ export function Dropdown<T>({
           onKeyDown={onListKey}
         >
           {options.map((o) => {
-            const chosen = Object.is(o.value, value);
+            const chosen = !menu && Object.is(o.value, value);
             return (
               <li
                 key={String(o.value)}
-                role="option"
+                role={menu ? "menuitem" : "option"}
                 tabIndex={-1}
                 className="dropdown-option"
-                aria-selected={chosen}
+                aria-selected={menu ? undefined : chosen}
                 aria-disabled={o.disabled || undefined}
                 data-value={String(o.value)}
                 data-testid={o.testId}
                 {...pressProps}
                 onClick={() => pick(o)}
               >
-                <span className="dropdown-check">{chosen && <CheckIcon />}</span>
+                {!menu && <span className="dropdown-check">{chosen && <CheckIcon />}</span>}
                 <span className="dropdown-option-body">{o.content}</span>
               </li>
             );

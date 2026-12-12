@@ -26,6 +26,7 @@ const turnOn = async (p: Page, id: string) => {
 };
 const masternodes = (tabId?: string) => async (p: Page) => {
   await fromMore(p, "masternodes");
+  await p.getByTestId("page-masternodes").waitFor();
   if (tabId) await p.getByTestId(`masternodes-tabs-${tabId}`).tap();
 };
 const governance = masternodes("governance");

@@ -33,6 +33,8 @@ const STATES: State[] = [
   { name: "money-sheet-gifts", scenario: "funded", extra: "&network=mainnet&giftCards=on", go: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-sheet").waitFor()) },
   { name: "spend-buy", scenario: "funded", extra: "&network=mainnet", go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)) },
   { name: "more-mainnet", scenario: "funded", extra: "&network=mainnet", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
+  { name: "balance-sheet", scenario: "fiat", go: async (p) => void (await p.getByTestId("breakdown-core").tap(), await p.getByTestId("balance-info-sheet").waitFor()) },
+  { name: "shortcut-editor", scenario: "fiat", go: async (p) => void (await p.getByTestId("shortcut-edit").tap(), await p.getByTestId("shortcut-editor").waitFor()) },
   { name: "money-sheet", scenario: "fiat", go: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-sheet").waitFor()) },
   { name: "more", scenario: "dashpay-registered", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
   { name: "more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },

@@ -249,3 +249,42 @@ test("a Shielded balance still syncing turns a small glyph beside its name, with
   await expect(row.locator(".breakdown-sync")).toBeVisible();
   await expect(row.locator(".breakdown-subtitle")).toBeHidden();
 });
+
+test("an iPhone SE's Home shows three history rows: the balances fold into one line", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await open(page, "fiat", "&device=ios&safeTop=20");
+  await page.getByTestId("hero").waitFor();
+  await settle(page);
+  const bar = await box(page, "tab-bar");
+  const rows = await page.locator(".page-overview .tx-row").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  expect(rows.filter((b) => b <= bar.y - 16).length).toBeGreaterThanOrEqual(3);
+  // Each balance is still there, its glyph and amount, and still opens its sheet.
+  const cells = page.getByTestId("hero-breakdown").locator(".breakdown-cell");
+  const first = (await cells.first().boundingBox())!;
+  expect(Math.round((await cells.nth(1).boundingBox())!.y)).toBe(Math.round(first.y));
+  await cells.nth(1).tap();
+  await expect(page.getByTestId("balance-info-sheet")).toBeVisible();
+});
+
+test("the balance sheet gives the exact amount, with no paragraph and no tooltip over the next row", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await page.getByTestId("breakdown-core").tap();
+  const sheet = page.getByTestId("balance-info-sheet");
+  await expect(sheet.getByTestId("balance-info-exact")).toBeVisible();
+  await expect(sheet).not.toContainText("Your everyday Dash");
+  await expect(page.locator(".breakdown-tooltip:visible")).toHaveCount(0);
+});
+
+test("on iOS the page fades and blurs under and beside the floating capsule, down to the home indicator", async ({ page }) => {
+  await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
+  const scrim = page.locator(".tab-bar-scrim");
+  const vh = page.viewportSize()!.height;
+  const s = (await scrim.boundingBox())!;
+  const bar = await box(page, "tab-bar");
+  expect(s.x).toBe(0);
+  expect(Math.round(s.y + s.height)).toBe(vh);
+  expect(s.y).toBeLessThan(bar.y);
+  await expect(scrim).toHaveCSS("backdrop-filter", /blur/);
+  await open(page, "fiat", "&device=android");
+  await expect(page.locator(".tab-bar-scrim")).toBeHidden();
+});

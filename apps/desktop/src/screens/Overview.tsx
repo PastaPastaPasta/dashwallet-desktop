@@ -65,11 +65,11 @@ const RECENT_READ = 100;
 const RECENT_PAGES = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
-  core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
-  mixing: { get title() { return t("home.poolInfo.mixing.title"); }, get text() { return t("home.poolInfo.mixing.text"); } },
-  mixed: { get title() { return t("home.poolInfo.mixed.title"); }, get text() { return t("home.poolInfo.mixed.text"); } },
-  shielded: { get title() { return t("home.poolInfo.shielded.title"); }, get text() { return t("home.poolInfo.shielded.text"); } },
-  platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
+  core: { get title() { return t("home.poolInfo.core.title"); } },
+  mixing: { get title() { return t("home.poolInfo.mixing.title"); } },
+  mixed: { get title() { return t("home.poolInfo.mixed.title"); } },
+  shielded: { get title() { return t("home.poolInfo.shielded.title"); } },
+  platform: { get title() { return t("home.poolInfo.platform.title"); } },
 } as const;
 
 
@@ -311,8 +311,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
-          <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
-          {shown.shortens && !discreet && home && known(home.pools[infoPool]) && (
+          {!discreet && home && known(home.pools[infoPool]) && (
             <p className="field-hint" data-testid="balance-info-exact">
               {tr("home.poolInfo.exact", { amount: shown.withUnit(home.pools[infoPool] as number) })}
             </p>

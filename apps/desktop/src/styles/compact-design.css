@@ -1104,6 +1104,7 @@
   --ph-glass-shadow: 0 10px 30px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 1px 3px color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
   --ph-tab-selected: color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
   --ph-money-size: 48px;
+  --ph-scrim-fade: 16px;
 }
 
 [data-layout="compact"][data-os="ios"][data-theme="dark"] {
@@ -1157,13 +1158,13 @@
   scroll-padding-bottom: var(--compact-chrome-bottom);
 }
 
-/* The page runs under the capsule, ending clear of it. */
+/* The page runs under the capsule, ending clear of it and of the scrim's fade above it. */
 [data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main::after {
   content: "";
   display: block;
   flex: none;
   order: 99;
-  height: var(--compact-chrome-bottom);
+  height: calc(var(--compact-chrome-bottom) + var(--ph-scrim-fade));
 }
 
 [data-layout="compact"][data-os="ios"] .tab-bar-item {
@@ -1687,4 +1688,127 @@
   margin-bottom: 0;
   padding-block: var(--dw-space-s);
   box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* ------------------------------------------------------------------ a short phone's Home */
+
+/* On a screen too short for the balance rows and History both (an iPhone SE, a 640 pt Android),
+   the breakdown folds into one line under the total: each balance its glyph and amount, side by
+   side, each still opening its sheet. The join offer, which the DashPay tab makes too, gives way.
+   History keeps the room: three rows on an iPhone SE. */
+@media (max-height: 720px) {
+  [data-layout="compact"] .page-overview .home-join-row {
+    display: none;
+  }
+
+  [data-layout="compact"] .page-overview .page-column {
+    padding-top: calc(var(--compact-under-card) - var(--dw-space-l));
+  }
+
+  [data-layout="compact"] .page-overview .shortcut-item {
+    padding-block: var(--dw-space-xxs);
+  }
+
+  [data-layout="compact"] .page-overview :is(.tx-groups, .tx-list) {
+    gap: var(--dw-space-xs);
+  }
+
+  [data-layout="compact"] .page-overview .tx-group-rows {
+    padding-bottom: 0;
+  }
+
+  [data-layout="compact"] .page-overview .tx-row {
+    min-height: 54px;
+    padding-block: var(--dw-space-s);
+  }
+
+  [data-layout="compact"] .page-overview .hero-amount {
+    font-size: 36px;
+    line-height: 42px;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown {
+    flex-direction: row;
+    margin-top: var(--dw-space-s);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {
+    inset-block: var(--dw-space-s);
+    inset-inline: 0 auto;
+    border-top: 0;
+    border-inline-start: var(--ph-hairline) solid color-mix(in srgb, var(--dw-role-text-on-hero) 24%, transparent);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dw-space-xs);
+    min-height: 44px;
+    padding: 0 var(--dw-space-xs);
+    border-radius: 0;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell :is(.breakdown-title, .breakdown-subtitle, .breakdown-fiat) {
+    display: none;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-amounts, .breakdown-cell > .breakdown-amount) {
+    min-width: 0;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
+    font-size: var(--ph-footnote-size);
+    white-space: nowrap;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :first-child .breakdown-cell,
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-cell:first-child {
+    border-start-start-radius: var(--ph-radius-card);
+    border-end-start-radius: var(--ph-radius-card);
+  }
+}
+
+/* ------------------------------------------------------------------ the scrim under iOS's capsule */
+
+/* The page fades into its own colour and blurs as it reaches the floating tab bar, beside it and
+   under it down to the home indicator, so no text reads there. A pinned action bar or a pushed
+   pane already covers the foot; the keyboard hides the bar. */
+[data-layout="compact"] .tab-bar-scrim {
+  display: none;
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-scrim {
+  position: fixed;
+  z-index: var(--z-sticky);
+  display: block;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(var(--ph-tab-float-bottom) + var(--dw-layout-tab-bar-height) + var(--ph-scrim-fade));
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--dw-role-canvas) 0%, transparent), color-mix(in srgb, var(--dw-role-canvas) 88%, transparent) 38%, var(--dw-role-canvas));
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--dw-c-primary-background) var(--ph-scrim-fade));
+  mask-image: linear-gradient(to bottom, transparent, var(--dw-c-primary-background) var(--ph-scrim-fade));
+}
+
+[data-layout="compact"][data-os="ios"]:is([style*="--keyboard-inset"], [data-keyboard]) .tab-bar-scrim,
+[data-layout="compact"][data-os="ios"]:has(.action-bar, .pushed-pane) .tab-bar-scrim {
+  display: none;
+}
+
+/* A phone has no hover: a balance's detail is in its sheet, never a tooltip over the next row. */
+[data-layout="compact"] .hero-breakdown .breakdown-cell .breakdown-tooltip {
+  display: none;
 }

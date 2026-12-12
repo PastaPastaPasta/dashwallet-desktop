@@ -70,6 +70,8 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
 }
 
 export async function settle(page: Page) {
+  // A page whose code is still loading draws its skeleton (app/lazyScreens.ts): wait for the page.
+  await expect(page.getByTestId("page-skeleton")).toHaveCount(0, { timeout: 15_000 });
   await fontsReady(page);
   // Sheets slide up in 240 ms; let every animation end (a spinner's never does).
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
