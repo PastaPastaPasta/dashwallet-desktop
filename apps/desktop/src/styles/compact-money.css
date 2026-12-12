@@ -2198,3 +2198,8 @@
   min-width: 0;
   text-align: end;
 }
+
+/* The request's amount in the other currency: room kept, shown only once there is an amount. */
+[data-layout="compact"] .fold-sheet .request-form .request-amount-other[data-empty] {
+  visibility: hidden;
+}

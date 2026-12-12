@@ -62,7 +62,9 @@ export const receive = {
     clear: "Clear",
     loadingUsername: "Loading…",
     enterAmount: "Enter an amount first.",
-    create: "Create request",
+    create: "Create",
+    /** A phone's one optional row for what the request is for (its message), and its sheet. */
+    note: "Note",
     /** The phone's row that opens this form in a sheet. */
     phoneTitle: "Request an amount",
   },

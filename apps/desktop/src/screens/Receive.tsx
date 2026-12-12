@@ -13,7 +13,7 @@ import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQ
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { device } from "../app/device";
-import { FoldOnPhone, CompactOnly, RegularOnly } from "../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
@@ -383,8 +383,15 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
   const [amountText, setAmountText] = useState("");
   const [message, setMessage] = useState("");
   const allowed = useUsernameAllowed(walletId);
+  // The username choice is offered only to a wallet that has one (its main DashPay name).
+  const dashpay = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
+  const hasUsername = dashpay.data?.kind === "ready";
   const [includeUsername, setIncludeUsername] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  // A phone asks for the amount first on its own keypad; the note (and the username choice) is one
+  // optional row that opens its own sheet.
+  const compact = useCompact();
+  const [noting, setNoting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const amt = amountText.trim();
   const checked = useDebounced(amt, 300);
@@ -438,21 +445,27 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
     <form
       inert={inactive}
       className="receive-card card-l1 request-form"
-      aria-labelledby={`${id}-title`}
+      aria-labelledby={compact ? undefined : `${id}-title`}
       data-testid="request-form"
       onSubmit={(e) => {
         e.preventDefault();
         void create();
       }}
     >
-      <h2 id={`${id}-title`} className="card-title">
-        {t("receive.request.title")}
-      </h2>
-      <p className="placeholder-note">{t("receive.request.intro")}</p>
-      <div className="form-field">
-        <label htmlFor={`${id}-label`}>{t("receive.request.label")}</label>
-        <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
-      </div>
+      {!compact && (
+        <>
+          <h2 id={`${id}-title`} className="card-title">
+            {t("receive.request.title")}
+          </h2>
+          <p className="placeholder-note">{t("receive.request.intro")}</p>
+        </>
+      )}
+      {!compact && (
+        <div className="form-field">
+          <label htmlFor={`${id}-label`}>{t("receive.request.label")}</label>
+          <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
+        </div>
+      )}
       <div className="form-field">
         <label htmlFor={`${id}-amount`}>{t("receive.request.amount", { unit: fiat.unitName })}</label>
         <span className="amount-entry">
@@ -461,7 +474,9 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
             data-testid="request-amount"
             unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
             value={fiat.value}
-            placeholder={t("receive.request.amountPlaceholder")}
+            dock={compact}
+            data-autofocus={compact || undefined}
+            placeholder={compact ? shown.placeholder : t("receive.request.amountPlaceholder")}
             autoComplete="off"
             aria-invalid={!!amountError}
             aria-describedby={amountError ? `${id}-amount-error` : undefined}
@@ -469,30 +484,67 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
           />
           <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
         </span>
-        <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
+        <span className="request-amount-other" data-empty={fiat.value.trim() === "" || undefined}>
+          <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
+        </span>
         {amountError && (
           <span id={`${id}-amount-error`} className="field-error">
             {amountError}
           </span>
         )}
       </div>
-      <div className="form-field">
-        <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
-        <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
-      </div>
-      <label className="checkbox-row">
-        <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
-        {t("receive.request.includeUsername")}
-      </label>
+      {compact ? (
+        <InsetGroup>
+          <ActionOnPhone variant="plainBlue" label={t("receive.request.note")} value={message.trim() || undefined} aria-haspopup="dialog" data-testid="request-note" onClick={() => setNoting(true)} />
+        </InsetGroup>
+      ) : (
+        <>
+          <div className="form-field">
+            <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
+            <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
+          </div>
+          {hasUsername && (
+            <label className="checkbox-row">
+              <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+              {t("receive.request.includeUsername")}
+            </label>
+          )}
+        </>
+      )}
+      {noting && (
+        <Sheet title={t("receive.request.note")} width="small" testId="request-note-sheet" onClose={() => setNoting(false)}>
+          <div className="form-stack">
+            <div className="form-field">
+              <label className="sr-only" htmlFor={`${id}-message`}>
+                {t("receive.request.note")}
+              </label>
+              <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
+            </div>
+            {hasUsername && (
+              <label className="checkbox-row">
+                <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+                {t("receive.request.includeUsername")}
+              </label>
+            )}
+            <div className="sheet-actions">
+              <DashButton variant="filledBlue" size="large" data-testid="request-note-done" onClick={() => setNoting(false)}>
+                {t("pay.coins.done")}
+              </DashButton>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {problem && (
         <p className="form-problem" role="alert">
           {problem}
         </p>
       )}
       <div className="card-actions">
-        <DashButton variant="tintedGray" onClick={clear}>
-          {t("receive.request.clear")}
-        </DashButton>
+        {!compact && (
+          <DashButton variant="tintedGray" onClick={clear}>
+            {t("receive.request.clear")}
+          </DashButton>
+        )}
         <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={allowed === undefined ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
