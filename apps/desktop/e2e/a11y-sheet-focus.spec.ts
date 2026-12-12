@@ -57,7 +57,7 @@ async function unlock(page: Page) {
 /** A pay link fills Pay ▸ To an address with 0.5 to PAYEE; Review is reached with Tab and pressed. */
 async function review(page: Page) {
   await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null, memo: null }, username: null }]), PAYEE);
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50");
   const next = page.getByTestId("pay-continue");
   await expect(next).toBeEnabled();
   await tabTo(page, next);

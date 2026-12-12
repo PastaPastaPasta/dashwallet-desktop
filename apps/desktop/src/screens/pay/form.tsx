@@ -15,7 +15,7 @@ import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { AmountText, DashButton, Glyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
-import type { useDisplay } from "../../format/display";
+import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
@@ -390,9 +390,12 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const normal = spec?.source.kind === "any";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   // A disabled query keeps its cached data: the hints are for the normal source alone.
-  const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
-  const stalled = denominated > fullyMixed + mixableUnfinished;
-  const hints = normal ? { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled } : undefined;
+  const { fullyMixed = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
+  // With no mixing session running, a normal payment already counts the CoinJoin coins: nothing to point at.
+  // Denominations the wallet cannot mix (restored BIP44 ones) are the send account's: a normal payment counts
+  // them too, so none "stays apart".
+  const idle = mixing.data?.state === "idle" && mixing.data.sessions.length === 0;
+  const hints = normal ? { mixed: !idle && fullyMixed > 0, mixing: !idle && mixableUnfinished > 0, stalled: false } : undefined;
   const pending = usePaymentPending(walletId).confirming;
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
@@ -470,7 +473,7 @@ export function useMax(
       // With added recipients, Max is what is left once they are paid.
       if (!current()) return;
       if (max > asked) {
-        set(shown.full(max - asked));
+        set(fieldAmount(shown, max - asked));
       } else {
         setError((advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null)
           ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));

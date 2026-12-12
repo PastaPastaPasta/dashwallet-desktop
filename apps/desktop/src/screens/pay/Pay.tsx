@@ -13,7 +13,7 @@ import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { useDisplay } from "../../format/display";
+import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { sendFor } from "../../platform/send";
@@ -22,9 +22,11 @@ import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
-import { QuestionSheet } from "../../components/sheet";
+import { QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
-import { FoldOnPhone, CompactOnly } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
+import { InsetGroup } from "../../components/InsetGroup";
+import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -98,7 +100,7 @@ export function Pay({
   }, []);
   const inputProblem = validation?.text === entry.text ? validation.problem : null;
 
-  const rawAmount = usePayAmount(shown, prefill?.amount ? shown.full(prefill.amount) : "");
+  const rawAmount = usePayAmount(shown, prefill?.amount ? fieldAmount(shown, prefill.amount) : "");
   const amountOrigin = useRef<"none" | "user" | "link" | "coreMax">(prefill?.amount ? "link" : "none");
   const setAmountFrom = useCallback((origin: "none" | "user" | "link" | "coreMax", text: string) => {
     amountOrigin.current = text.trim() === "" ? "none" : origin;
@@ -152,6 +154,12 @@ export function Pay({
   // follows what it holds: a note, hand-picked coins, or a watch-only wallet's unsigned transaction.
   const [noteOpen, setNoteOpen] = useState<boolean | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
+  // A phone's note or Advanced, each in its own sheet over Options.
+  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | null>(null);
+  // A phone's Note sheet shows the address-book label too when one is set (a link's or a scan's), so it can be
+  // seen and cleared; it stays while the sheet is open.
+  const [phoneLabel, setPhoneLabel] = useState(false);
+  const compact = useCompact();
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
@@ -266,7 +274,7 @@ export function Pay({
     }
   };
   const fillRequest = (s: Scanned) => {
-    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", shown.full(s.amount));
+    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", fieldAmount(shown, s.amount));
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
     if (s.memo) setMemo(s.memo);
@@ -375,11 +383,14 @@ export function Pay({
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
   };
   const mixedDuffs = core?.mixed;
+  // No mixing session running: a normal payment may spend the CoinJoin denominations too (after the ordinary
+  // coins), so the Dash wallet holds what Max sends, the engine's `maxSpendable`, not what Mixed and Mixing leave.
+  const corePool = coinjoin?.state === "idle" && coinjoin.sessions.length === 0 && plainSpendable !== undefined ? plainSpendable : core?.core;
   const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const mixedAvailable = mixedAvailableRead.duffs;
   const live = liveSources(network.kind);
   const rows = fromRows({
-    coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowDuffs(advanced.coins === "selected", available, corePool), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
@@ -851,15 +862,76 @@ export function Pay({
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
                 <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold">
-                  {(closeOptions) => (<>
-                {!balance.active && (
-                  <CompactOnly>
-                    <label className="checkbox-row pay-options-subtract">
-                      <input type="checkbox" data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
-                      {t("pay.form.subtractFee")}
-                    </label>
-                  </CompactOnly>
-                )}
+                  {(closeOptions) => compact ? (<>
+                    {/* A phone's options are one group of rows; the note and Advanced open their own sheets,
+                        so a field never sits under the keyboard and nothing grows in place. */}
+                    <InsetGroup testId="pay-options-rows">
+                      {!balance.active && (
+                        <label className="checkbox-row pay-options-subtract">
+                          <input type="checkbox" data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
+                          {t("pay.form.subtractFee")}
+                        </label>
+                      )}
+                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || (contact ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
+                        setPhoneLabel(!contact && label !== "");
+                        setPhoneSheet("note");
+                      }} />
+                      {multi && (
+                        <ActionOnPhone variant="tintedGray" chevron={false} label={t("pay.more.add")} data-testid="pay-add-recipient" onClick={() => {
+                          setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
+                          closeOptions();
+                        }} />
+                      )}
+                      {!balance.active && (
+                        <ActionOnPhone variant="tintedGray" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
+                      )}
+                      {multi && more.length > 0 && (
+                        <ActionOnPhone variant="plainRed" label={t("pay.more.clearAll")} data-testid="pay-clear-all" onClick={() => {
+                          closeOptions();
+                          clearAll();
+                        }} />
+                      )}
+                    </InsetGroup>
+                    {phoneSheet === "note" && (
+                      <Sheet title={t("pay.options.note")} width="small" testId="pay-add-note" onClose={() => setPhoneSheet(null)}>
+                        <div className="form-stack">
+                          {/* The sheet's title names the one field. */}
+                          <input
+                            aria-label={t("pay.options.note")}
+                            data-testid={contact ? "pay-note" : "pay-message"}
+                            data-autofocus
+                            value={contact ? note : message}
+                            autoComplete="off"
+                            enterKeyHint="done"
+                            onChange={(e) => (contact ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
+                            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
+                          />
+                          {phoneLabel && (
+                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                              {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
+                            </FormField>
+                          )}
+                          <div className="sheet-actions">
+                            <DashButton variant="filledBlue" size="large" data-testid="pay-add-note-done" onClick={() => setPhoneSheet(null)}>
+                              {t("pay.coins.done")}
+                            </DashButton>
+                          </div>
+                        </div>
+                      </Sheet>
+                    )}
+                    {phoneSheet === "advanced" && !balance.active && (
+                      <Sheet title={t("pay.form.advanced")} width="small" testId="pay-more-options" onClose={() => setPhoneSheet(null)}>
+                        <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                        {contact === null && (
+                          <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                            setPhoneSheet(null);
+                            closeOptions();
+                            review("psbt");
+                          }} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                        )}
+                      </Sheet>
+                    )}
+                  </>) : (<>
                 <div className="pay-options-bar">
                   <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-note-toggle`} data-testid="pay-add-note-toggle" aria-expanded={noteShown} aria-controls={`${instance}-note`} onClick={() => setNoteOpen(!noteShown)}>
                     {t("pay.form.addNote")}

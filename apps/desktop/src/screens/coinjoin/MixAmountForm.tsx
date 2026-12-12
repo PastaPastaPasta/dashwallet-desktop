@@ -12,7 +12,7 @@ import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
-import { useDisplay } from "../../format/display";
+import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
@@ -87,7 +87,7 @@ export function MixAmountForm({
     const result = mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others);
     if ("ok" in result) {
       setMaxProblem(null);
-      flow.setText(shown.full(most), true);
+      flow.setText(fieldAmount(shown, most), true);
     } else {
       setMaxProblem(result.text);
     }

@@ -12,6 +12,8 @@
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod appimage;
+#[cfg_attr(desktop, allow(dead_code))]
+pub mod away;
 pub mod camera;
 pub mod device;
 pub mod files;

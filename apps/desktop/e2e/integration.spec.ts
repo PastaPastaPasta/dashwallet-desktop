@@ -196,7 +196,8 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     const shielded = page.getByTestId("breakdown-shielded");
     await expect(shielded.locator(".amount-number")).toHaveText("1.25");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    // The lock's coins have left the Dash wallet; whether Shielded holds them is what Check again finds out.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.54698287 tDASH");
     const row = page.getByTestId("pending-checking");
     await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Shielded/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");

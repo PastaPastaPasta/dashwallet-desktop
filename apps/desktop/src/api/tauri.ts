@@ -154,6 +154,10 @@ export class IpcBackend implements Backend {
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
+  phraseBackups = cmd.phraseBackups;
+  checkNewPhrase = cmd.checkNewPhrase;
+  confirmPhraseBackup = cmd.confirmPhraseBackup;
+  adoptPhraseBackups = cmd.adoptPhraseBackups;
   recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
     isPinCredential(newPassphrase)
       ? this.#pin(
@@ -217,6 +221,7 @@ export class IpcBackend implements Backend {
   sendRouteDismiss = cmd.sendRouteDismiss;
   platformFund: Backend["platformFund"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.platformFund(walletId, amount, grant, progressId ?? null));
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
+  incomingTransfers = (walletId: string) => cmd.incomingTransfers(walletId);
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;

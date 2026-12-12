@@ -124,7 +124,7 @@ test("Pay: the camera's payment link fills Pay as an image's would, closes the c
   expect(await tracksLive(page)).toBe(0);
   await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
   expect(await sent(page)).toBe(before);
   expect(errors).toEqual([]);
 });

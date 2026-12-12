@@ -25,7 +25,7 @@ test("the confirm's Details open over it; Send, the total and the header stay pu
   expect(before.every((b) => b !== null)).toBe(true);
   await page.getByTestId("pay-confirm-details").tap();
   await expect(page.getByTestId("pay-confirm-details-sheet")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-fee-exact")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
   expect(await boxes(page, confirmIds)).toEqual(before);
   await page.getByTestId("pay-confirm-details-sheet").getByRole("button", { name: "Close" }).tap();
   await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
@@ -86,9 +86,9 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
   await transferReview(page, info.project.name);
   const fees = page.getByTestId("shielded-quote-fees");
   await expect(fees.locator(".detail-label")).toHaveText("Fees");
-  await expect(page.getByTestId("shielded-quote-fees-total")).toHaveText(/^≈ 0\.\d{1,4} tDASH$/);
-  // What leaves, exactly: a short figure would say less.
-  await expect(page.getByTestId("shielded-quote-total")).toHaveText(/^0\.\d{8} tDASH$/);
+  // Money leaving the wallet is exact on a phone too: "≈" only before the estimate, no padding zeros.
+  await expect(page.getByTestId("shielded-quote-fees-total")).toHaveText(/^≈ 0\.\d*[1-9] tDASH$/);
+  await expect(page.getByTestId("shielded-quote-total")).toHaveText(/^0\.\d*[1-9] tDASH$/);
   await expect(page.getByTestId("shielded-quote-receive")).toHaveText("0.50 tDASH");
   // One line: every piece of the row on the same top.
   expect(new Set(await fees.locator(".detail-label, bdi").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top / 8))))).toHaveProperty("size", 1);
@@ -96,7 +96,7 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
   await fees.tap();
   const parts = page.getByTestId("shielded-quote-fees-sheet");
   await expect(parts).toBeVisible();
-  await expect(parts.getByTestId("shielded-quote-fee")).toHaveText(/^0\.\d{8} tDASH$/);
+  await expect(parts.getByTestId("shielded-quote-fee")).toHaveText(/^0\.\d*[1-9] tDASH$/);
   expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
   await parts.getByRole("button", { name: "Close" }).tap();
   await expect(parts).toHaveCount(0);

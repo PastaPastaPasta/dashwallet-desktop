@@ -16,8 +16,15 @@ export const TxTitle = {
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  assetLock: "Dash Platform funding",
+  /** A lock whose purpose the engine has not said yet: Dash moved to the wallet's Platform side. */
+  assetLock: "Moved to Platform",
   shield: "Added to Shielded",
+  platformTopUp: "Moved to Platform",
+  identityRegistration: "Identity created",
+  identityTopUp: "Identity balance top-up",
+  invitation: "Invitation",
+  fromPlatform: "From Platform",
+  fromShielded: "From Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -76,6 +83,18 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
       return TxTitle.shield;
     case "shieldPayment":
       return t("pay.route.sentToShielded");
+    case "platformTopUp":
+      return TxTitle.platformTopUp;
+    case "identityRegistration":
+      return TxTitle.identityRegistration;
+    case "identityTopUp":
+      return TxTitle.identityTopUp;
+    case "invitation":
+      return TxTitle.invitation;
+    case "fromPlatform":
+      return TxTitle.fromPlatform;
+    case "fromShielded":
+      return TxTitle.fromShielded;
     default:
       return null;
   }

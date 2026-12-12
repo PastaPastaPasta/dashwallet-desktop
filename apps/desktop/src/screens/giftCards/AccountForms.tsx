@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, CardsRelayAccount, CtxAccount, GiftAccount, GiftStoredAccount } from "../../api/generated/types";
+import { flushSync } from "react-dom";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -132,8 +133,10 @@ export function PiggyAccountPanel({
           onSubmit={(e) => {
             e.preventDefault();
             // The state is a menu, not a field the form's own check reaches.
-            setMissingState(!usState);
-            if (!usState) return void e.currentTarget.querySelector<HTMLElement>('[data-testid="gift-state"]')?.focus();
+            const form = e.currentTarget;
+            // Drawn before focus moves, so the menu is read out with its error.
+            flushSync(() => setMissingState(!usState));
+            if (!usState) return void form.querySelector<HTMLElement>('[data-testid="gift-state"]')?.focus();
             const fields = new FormData(e.currentTarget);
             const read = (name: string) => fields.get(name)?.toString() ?? "";
             void run(() =>

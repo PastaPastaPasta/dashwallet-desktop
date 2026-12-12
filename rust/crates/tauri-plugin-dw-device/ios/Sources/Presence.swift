@@ -261,6 +261,7 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
   private var reply: (([String: Any]) -> Void)?
   private var asked = false
   private var requested = false
+  private var prompting = false
 
   init(reply: @escaping ([String: Any]) -> Void) {
     self.reply = reply
@@ -285,7 +286,15 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
     finish(["kind": "unavailable"])
   }
 
+  private func endPrompt() {
+    if prompting {
+      prompting = false
+      OwnPrompts.end()
+    }
+  }
+
   private func finish(_ value: [String: Any]) {
+    endPrompt()
     guard let reply else { return }
     self.reply = nil
     manager.delegate = nil
@@ -294,10 +303,14 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    if manager.authorizationStatus != .notDetermined { endPrompt() }
     switch manager.authorizationStatus {
     case .notDetermined:
       guard !asked else { return }
       asked = true
+      // Its alert is the app's own: no switcher cover while it is up.
+      OwnPrompts.begin()
+      prompting = true
       manager.requestWhenInUseAuthorization()
     case .denied, .restricted:
       finish(["kind": "denied"])

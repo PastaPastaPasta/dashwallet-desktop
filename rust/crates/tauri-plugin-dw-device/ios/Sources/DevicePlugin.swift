@@ -62,6 +62,13 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var pasteTarget: PasteTarget?
   var locating: LocateOnce?
   weak var hostWebView: WKWebView?
+  /// Cover.swift: the switcher cover, a count that ignores stale lifts, and when the app left.
+  var snapshotCover: UIView?
+  var coverGeneration = 0
+  var backgroundSince: Date?
+  var returning = false
+  var lockSeen = false
+  var promptsAtReturn = 0
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.
@@ -87,6 +94,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     hostWebView = webview
     coverLaunch()
     followPresence()
+    followSnapshots()
     followKeyboard(webview)
     installBackSwipe(webview)
   }
@@ -395,6 +403,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   override init() {
     super.init()
     installQuickActions()
+    refuseKeyboardExtensions()
   }
 
   static func openShortcut(_ item: UIApplicationShortcutItem) -> Bool {

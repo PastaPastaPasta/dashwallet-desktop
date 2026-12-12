@@ -16,6 +16,9 @@ export const LOCK_ON_LEAVE_SECS = 1;
  * do; never on a computer. dw-app's `UiSettings::default()` (settings.rs) is the same per build. */
 export const defaultAutoLockSecs = (mobile: boolean): number | null => (mobile ? 60 : null);
 
+/** A wall clock this far behind the last input was set back (an NTP step is smaller): the lock is due. */
+export const CLOCK_BACK_MS = 5_000;
+
 /** The input that counts as activity. */
 export const ACTIVITY_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
 
@@ -50,9 +53,17 @@ export class AutoLockTimer {
     return this.#secs !== null;
   }
 
-  /** Whether the armed timer's idle deadline has already passed (`now >= last + secs * 1000`). */
+  /** Whether the armed timer's idle deadline has already passed (`now >= last + secs * 1000`), or
+   * the wall clock was set back past the last input (`CLOCK_BACK_MS`): a clock set back never
+   * holds the lock off. */
   expired(): boolean {
-    return this.#secs !== null && this.#last + this.#secs * 1000 <= this.clock.now();
+    return this.#secs !== null && this.#left(this.clock.now()) <= 0;
+  }
+
+  /** Milliseconds before the lock at `now`; none once the clock went back past the last input. */
+  #left(now: number): number {
+    if (now < this.#last - CLOCK_BACK_MS) return 0;
+    return this.#last + (this.#secs ?? 0) * 1000 - now;
   }
 
   /** Fires immediately if armed and the idle deadline has already passed; returns whether it fired. */
@@ -92,7 +103,7 @@ export class AutoLockTimer {
   #fire() {
     this.#timer = null;
     if (this.#secs === null) return;
-    const left = this.#last + this.#secs * 1000 - this.clock.now();
+    const left = this.#left(this.clock.now());
     if (left > 0) return this.#schedule(left);
     const expire = this.#onExpire;
     this.disarm();

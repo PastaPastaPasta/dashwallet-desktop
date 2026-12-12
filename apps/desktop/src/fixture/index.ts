@@ -7,7 +7,6 @@
 // `if (__DW_FIXTURES__) await import(...)`, which `vite build` drops, and
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
-import { notePhraseNotBackedUp } from "../app/phraseBackup";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
@@ -29,8 +28,9 @@ import {
   type UpgradeNoticeName,
 } from "./errors";
 import { landSend, PENDING_HANDLERS, switchedWorld } from "./pending";
+import { landIncoming } from "./incoming";
 import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
-import { acceptOutgoing, HANDLERS, registrationRun, type Ctx } from "./handlers";
+import { acceptOutgoing, HANDLERS, recordPhraseBackup, registrationRun, type Ctx } from "./handlers";
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
@@ -146,6 +146,8 @@ export interface FixtureHandle {
   deliverLinks(routes: LinkRoute[]): void;
   /** A native menu or tray command. */
   shellCommand(command: ShellCommand): void;
+  /** Any other shell event (`pasted` from the system Paste button, `presence`). */
+  shellEvent(event: ShellEvent): void;
   /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
   replaceWalletConnectProposals(): void;
   /** The app's language as Settings ▸ General sets it, with no navigation: what is open stays open. */
@@ -164,6 +166,10 @@ export interface FixtureHandle {
   /** Platform takes a held send after all (its row becomes `done`, the credits are debited), with
    * no signal to the app, as the engine settles it between two reads. */
   landPlatformSend(id: string): void;
+  /** Holds back the arrival of each later move between two balances (`incoming_transfers` lists it). */
+  deferArrivals(): void;
+  /** Every held arrival reaches its destination. */
+  landIncoming(): void;
   /** One step of `draft`'s registration run, where the network would answer (DP1-09);
    * `false` when it has no run. */
   advanceRegistration(draft: string, walletId?: string): boolean;
@@ -287,6 +293,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
   if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
+  // Before the phone: its PIN failures read the backup (a pending one never destroys the PIN).
+  if (!carried && opts.backupPending) for (const w of world.wallets.filter((x) => !x.summary.watchOnly).slice(0, 1)) recordPhraseBackup(world, w.summary.walletId, "pending");
   if (!carried && opts.phone) applyPhone(world, opts.phone);
   if (!carried && opts.phone) applyPhoneCoinJoin(world, opts.coinjoin);
   if (!carried && opts.spendUnconfirmedOff) world.settings.spendUnconfirmedChange = false;
@@ -318,7 +326,6 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
   if (opts.captureUnavailable) world.captureUnavailable = true;
-  if (!carried && opts.backupPending) for (const w of world.wallets.filter((x) => !x.summary.watchOnly).slice(0, 1)) notePhraseNotBackedUp(w.summary.walletId);
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
   if (!carried && opts.openRetry) world.openRetry = true;
@@ -449,6 +456,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);
     },
     shellCommand: (command) => void emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent),
+    shellEvent: (event) => void emit(SHELL_EVENT, event),
     replaceWalletConnectProposals: () => {
       replaceWalletConnectProposals(world);
       void emit(SHELL_EVENT, { kind: "walletConnectChanged" } satisfies ShellEvent);
@@ -467,6 +475,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     acceptRequest: (contact, walletId = FIXTURE_WALLET_ID) => acceptOutgoing(ctx, walletId, contact),
     relaunch,
     calls,
+    deferArrivals: () => void (world.incoming = { defer: true, arrivals: world.incoming?.arrivals ?? [] }),
+    landIncoming: () => landIncoming(ctx),
     landPlatformSend: (id) => {
       if (world.pending.platform) landSend(world.pending.platform, id);
     },
@@ -546,6 +556,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
+    pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {

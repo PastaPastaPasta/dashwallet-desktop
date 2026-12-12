@@ -554,7 +554,7 @@ test.describe("Transfer quotes", () => {
   test("discreet mode: no amount shows in clear on any route, Max's fill and the whole balance included", async ({ page }) => {
     await open(page, "funded");
     await page.getByTestId("toolbar-discreet").click();
-    for (const route of ["coreToShielded", "coreToPlatform", "shieldedToCore", "platformToCore"] as const) {
+    for (const route of ["coreToShielded", "coreToPlatform", "shieldedToCore", "platformToShielded", "platformToCore"] as const) {
       await openTransfer(page, route);
       if (route === "platformToCore") await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about /);
       else {
@@ -676,14 +676,15 @@ test.describe("Transfer quotes", () => {
     await authorize(page);
     const dialog = page.getByTestId("transfer-sheet");
     const close = dialog.getByRole("button", { name: "Close" });
-    await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
-    await expect(dialog.getByRole("button")).toHaveCount(1);
+    await expect(dialog.getByTestId("platform-move-progress")).toHaveCount(1);
+    await expect(dialog.getByRole("button")).toHaveCount(2);
     await close.click();
     await expect(dialog).toHaveCount(0);
 
     await page.getByTestId("shortcut-transfer").click();
     await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
     await expect(dialog.getByTestId("transfer-continue")).toHaveCount(0);
+    await dialog.getByTestId("platform-move-details-toggle").click();
     await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
     expect(await callsOf(page, "platform_move_to_core")).toBe(1);
     await release(page);
@@ -768,7 +769,7 @@ test("Transfer lists CoinJoin as a separate source and reviews its move to Core"
   await page.getByTestId("transfer-from").click();
   await expect(page.getByTestId("transfer-picker-core")).toContainText("30.19698287 tDASH");
   await expect(page.getByTestId("transfer-picker-mixed")).toContainText("0.20000200 tDASH");
-  await expect(page.getByTestId("transfer-picker-mixed-moves")).toHaveText("The move takes 0.30000300 tDASH from CoinJoin, coins still mixing included.");
+  await expect(page.getByTestId("transfer-picker-mixed-moves")).toHaveText("Takes all 0.30000300 tDASH in CoinJoin, coins still mixing included. The fee comes out of it.");
   await page.getByTestId("transfer-picker-mixed").click();
   await expect(page.getByTestId("transfer-from")).toHaveAttribute("data-pool", "mixed");
   await page.getByTestId("transfer-continue").click();

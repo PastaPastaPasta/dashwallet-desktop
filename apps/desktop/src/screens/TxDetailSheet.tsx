@@ -167,12 +167,15 @@ function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duf
 
 /** The transaction's label (QT-093): saved on Save, cleared when empty. */
 function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string; label: string | null }) {
+  const t = useT();
   const b = useBackend();
   // A phone edits in place: the field saves when it loses focus or on Done, with no Save button.
   const inPlace = useCompact();
   const client = useQueryClient();
   const id = useId();
-  const [text, setText] = useState(label ?? "");
+  // What is typed, over the stored label: a label saved as the sheet closed reads back when it reopens.
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? label ?? "";
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const changed = text.trim() !== (label ?? "");
@@ -204,19 +207,20 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
         if (changed && !busy) void save();
       }}
     >
-      <label htmlFor={id}>Label</label>
+      {/* A phone has one note on a transaction: this label (Activity's title, search, exports). */}
+      <label htmlFor={id}>{inPlace ? t("activity.label.note") : t("activity.label.title")}</label>
       <input
         id={id}
         data-testid="tx-label-input"
         value={text}
         autoComplete="off"
         enterKeyHint="done"
-        placeholder="Add a label"
+        placeholder={inPlace ? t("activity.label.notePlaceholder") : t("activity.label.placeholder")}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => inPlace && changed && !busy && void save()}
       />
       <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
-        Save
+        {t("activity.label.save")}
       </DashButton>
       {problem && (
         <span className="field-error" role="alert">
@@ -271,6 +275,18 @@ function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
   const pending = useRef<(() => void) | null>(null);
   pending.current = inPlace && canSave ? () => void persist(text).catch(() => undefined) : null;
   useEffect(() => () => pending.current?.(), []);
+  // A phone edits one note, the label; a private note already written shows here as it is.
+  if (inPlace) {
+    if (!text.trim()) return null;
+    return (
+      <div className="tx-notes-field" data-testid="tx-detail-note">
+        <span className="tx-notes-head">{t("activity.note.title")}</span>
+        <p className="tx-note-readonly" data-testid="tx-note-text">
+          {text}
+        </p>
+      </div>
+    );
+  }
   return (
     <form
       className="tx-notes-field"

@@ -172,18 +172,14 @@ export function confirmedFees(owner: object, key: unknown): FeeLineData | null {
  * to the line. A phone opens it as its own sheet. */
 export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
   const phone = usePhoneAmount();
-  return phone ? <PhoneFeeLine line={line} duffs={duffs} short={phone} testId={testId} /> : <WindowFeeLine line={line} duffs={duffs} testId={testId} />;
+  return phone ? <PhoneFeeLine line={line} phone={phone} testId={testId} /> : <WindowFeeLine line={line} duffs={duffs} testId={testId} />;
 }
 
-/** A phone's figure for `duffs` of `bound`, never less than what leaves: short where that keeps every digit;
- * else exact, but for an estimate whose exact parts are a tap away (`reachable`). An estimate always says
- * "≈"; a limit is always exact, as its label says "up to". */
-export function phoneFigure(duffs: number, bound: FeeBound, short: PhoneAmount, exact: (duffs: number) => string, approx: (amount: string) => string, reachable = false): string {
-  if (bound === "atMost") return exact(duffs);
-  const s = short(duffs);
-  if (s.exact) return bound === "about" ? approx(s.text) : s.text;
-  if (bound !== "about") return exact(duffs);
-  return approx(reachable ? s.text : exact(duffs));
+/** A phone's figure for money leaving the wallet: every duff, trailing zeros trimmed, "≈" before a real
+ * estimate. A limit's label says "up to". */
+export function phoneFigure(duffs: number, bound: FeeBound, phone: PhoneAmount, approx: (amount: string) => string): string {
+  const whole = phone(duffs).whole;
+  return bound === "about" ? approx(whole) : whole;
 }
 
 /** Every fee of `line` exactly, and their total: a phone's Fees sheet, and its result's Details. */
@@ -207,15 +203,15 @@ export function FeeParts({ line, duffs, testId }: { line: FeeLineData; duffs: (d
   );
 }
 
-/** A phone's fees line: one row, "Fee" or "Fees" and the total short; with more than one fee, a chevron
+/** A phone's fees line: one row, "Fee" or "Fees" and the exact total; with more than one fee, a chevron
  * that opens them in their own sheet, so nothing on the screen under it moves. */
-function PhoneFeeLine({ line, duffs, short, testId }: { line: FeeLineData; duffs: (duffs: number) => string; short: PhoneAmount; testId: string }) {
+function PhoneFeeLine({ line, phone, testId }: { line: FeeLineData; phone: PhoneAmount; testId: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const bound = line.bound ?? "exact";
   const many = line.parts.length > 1;
   const label = bound === "atMost" ? line.label : many ? t("transfer.review.rows.fees.exact") : t("transfer.review.rows.fee");
-  const value = phoneFigure(Number(line.total), bound, short, duffs, (amount) => t("transfer.review.approx", { amount }), many);
+  const value = phoneFigure(Number(line.total), bound, phone, (amount) => t("transfer.review.approx", { amount }));
   return (
     <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`} data-phone="">
       <dt className="detail-label">{label}</dt>
@@ -238,7 +234,7 @@ function PhoneFeeLine({ line, duffs, short, testId }: { line: FeeLineData; duffs
             </button>
             {open && (
               <Sheet title={t("transfer.review.rows.fees.exact")} width="small" testId={`${testId}-fees-sheet`} onClose={() => setOpen(false)}>
-                <FeeParts line={line} duffs={duffs} testId={`${testId}-fees-parts`} />
+                <FeeParts line={line} duffs={(d) => phone(d).whole} testId={`${testId}-fees-parts`} />
               </Sheet>
             )}
           </>
@@ -328,13 +324,9 @@ export function ReviewSummary({
   const phone = usePhoneAmount();
   const d = reviewDuffs(taken, fees.map((f) => f.credits), received);
   const shown = (v: bigint) => duffs(Number(v));
-  // A phone says what arrives short where the caption bounds it, and the total as its fees line does.
-  const hero = (v: bigint) => {
-    if (!phone) return shown(v);
-    const s = phone(Number(v));
-    return receivedBound === "exact" && !s.exact ? shown(v) : s.text;
-  };
-  const total = (v: bigint) => (phone ? phoneFigure(Number(v), takenBound, phone, duffs, (amount) => t("transfer.review.approx", { amount })) : shown(v));
+  // A phone shows a review's money exactly too, trailing zeros trimmed; its caption bounds what arrives.
+  const hero = (v: bigint) => (phone ? phone(Number(v)).whole : shown(v));
+  const total = (v: bigint) => (phone ? phoneFigure(Number(v), takenBound, phone, (amount) => t("transfer.review.approx", { amount })) : shown(v));
   const totalLabel = phone && takenBound !== "atMost" ? "transfer.review.rows.total" : takenBound === "about" ? "transfer.review.rows.totalAbout" : takenBound === "atMost" ? "transfer.review.rows.totalAtMost" : "transfer.review.rows.total";
   const who = recipient ? "recipient" : "you";
   const line: FeeLineData = {

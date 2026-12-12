@@ -43,7 +43,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const credits = (c: string | bigint) => amount(creditsToDuffs(String(c)));
   const { step, quote: q } = flow;
   const row = activity.data?.find((a) => a.id === flow.outcome?.id);

@@ -396,6 +396,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       passphraseSet: "Passphrase set",
       confirmEvery: "Confirm every payment",
       turnOnText: "Turn on: every payment asks you to confirm it.",
+      /** The spending limit on a PIN wallet: payments up to it skip the prompt for 5 minutes after
+       * unlocking; Face ID or fingerprint confirms any amount, so it is no cap. */
+      turnOffText: "Turn off: payments up to your limit won't ask for 5 minutes after you unlock.",
+      spendLimit: "Pay without confirming up to",
+      spendLimitUnreadable: "This limit couldn't be read, so every payment asks you to confirm it. Set it again.",
     },
     status: "Status",
     encrypted: "Encrypted",

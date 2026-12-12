@@ -166,6 +166,7 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
           entry={entry}
           disabled={working || lock.working || lock.blocked || waiting || rechecking}
           status={problem ?? lock.message}
+          attemptsLeft={step === "currentPin" ? unlock?.pinAttemptsLeft : null}
           waitSecs={step === "currentPin" ? wait : null}
           verifying={step === "currentPin"}
         />

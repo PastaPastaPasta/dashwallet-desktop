@@ -93,12 +93,12 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const keepTax = (r: TxRow, n: ReadonlyMap<string, TxNote> | undefined = notes.data) => tax === "all" || taxClassOf(r, n) === tax;
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
+  const shieldedStatus = useShieldedStatus(walletId);
   const coreRows = useMemo(() => {
-    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data);
+    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
     const routed = routeFilter ? all.filter(keepRow(routeFilter)) : all;
     return tax === "all" ? routed : routed.filter((r) => keepTax(r));
-  }, [history.data, routeFilter, shielded.data, tax, notes.data]);
-  const shieldedStatus = useShieldedStatus(walletId);
+  }, [history.data, routeFilter, shielded.data, shieldedStatus.data, tax, notes.data]);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(

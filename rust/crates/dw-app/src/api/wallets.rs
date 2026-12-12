@@ -534,13 +534,18 @@ commands! {
         bip39_passphrase: Option<String>,
         options: ImportOptions
     ) -> String {
-        let mnemonic = Zeroizing::new(mnemonic.into_bytes());
+        let phrase = Zeroizing::new(mnemonic);
+        let mnemonic = Zeroizing::new(phrase.as_bytes().to_vec());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.unwrap_or_default().into_bytes());
-        let id = state
-            .session()
-            .await?
+        let session = state.session().await?;
+        let id = session
             .import_wallet(mnemonic, bip39_passphrase, options.into())
             .await?;
+        // Checked when generated here, "Later" when generated and not checked, a restore otherwise
+        // (src/phrase_backup.rs).
+        if let Err(e) = crate::phrase_backup::imported(session.data_dir(), &id.to_string(), &phrase) {
+            tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded");
+        }
         Ok(id.to_string())
     }
 
@@ -597,6 +602,9 @@ commands! {
         let result = session.remove_wallet(id, grant_id).await;
         if result.is_ok() {
             state.walletconnect.wallet_removed(&session, id).await;
+            if let Err(e) = crate::phrase_backup::forget(session.data_dir(), &id.to_string()) {
+                tracing::warn!(error = %e, "the removed wallet's phrase backup record stays");
+            }
         }
         state.gift_cards.forget_wallet(session.network(), id).await;
         result?;

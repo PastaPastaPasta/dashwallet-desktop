@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
 
 /**
  * Error returned by every command.
@@ -1503,7 +1503,13 @@ pin: boolean,
 /**
  * A PIN wallet's wait before the next PIN attempt, after wrong ones.
  */
-pinWaitSecs: number | null, };
+pinWaitSecs: number | null,
+/**
+ * A PIN wallet's attempts left before its last one destroys the PIN,
+ * once [`PIN_WARN_LEFT`] or fewer remain; `None` while the last attempt
+ * destroys nothing (its phrase is not backed up).
+ */
+pinAttemptsLeft: number | null, };
 
 export type DexAsset = {
 /**
@@ -3328,6 +3334,21 @@ proved: boolean,
 consumptionUnknown: boolean, };
 
 /**
+ * A wallet's recovery phrase, as far as backing it up goes.
+ */
+export type PhraseBackup = "verified" | "pending";
+
+/**
+ * One wallet's fact, for `phraseBackups`.
+ */
+export type PhraseBackupEntry = { walletId: string, state: PhraseBackup, };
+
+/**
+ * A check to ask: the words at `positions` (0-based, ascending), answered with `ticket`.
+ */
+export type PhraseCheck = { ticket: string, positions: Array<number>, };
+
+/**
  * A city (or the area of a ZIP code) to measure distances from.
  */
 export type Place = { label: string, coord: Coord, };
@@ -4366,7 +4387,12 @@ phrase: string,
 /**
  * The BIP39 passphrase ("25th word"); empty when none.
  */
-bip39Passphrase: string, };
+bip39Passphrase: string,
+/**
+ * The written-down check to ask before the wallet counts as backed up
+ * (`confirmPhraseBackup`).
+ */
+check: PhraseCheck, };
 
 export type RevokeCauseName = "lock" | "close" | "passphraseChange" | "walletRemoved" | "walletClosed";
 

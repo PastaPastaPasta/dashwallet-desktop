@@ -97,7 +97,7 @@ test("transaction details: facts as two columns, a tap shows a shortened value w
 
   await expect(sheet.getByTestId("tx-label-save")).toBeHidden();
   await sheet.getByTestId("tx-label-input").fill("Rent");
-  await sheet.getByTestId("tx-note-input").tap();
+  await sheet.getByTestId("tx-label-input").blur();
   await expect(page.locator("[data-txid]").first()).toContainText("Rent");
   await expect(sheet.getByTestId("tx-detail-explorer-row")).toBeVisible();
   await expect(sheet.getByTestId("tx-detail-explorer")).toBeHidden();
@@ -109,11 +109,32 @@ test("transaction details: a note typed and left with back or Escape, no blur, i
   await openActivity(page);
   const row = page.locator("[data-txid]").first();
   await row.tap();
-  await page.getByTestId("tx-note-input").fill("Paid the plumber");
-  await page.getByTestId("tx-note-input").press("Escape");
+  await page.getByTestId("tx-label-input").fill("Paid the plumber");
+  await page.getByTestId("tx-label-input").press("Escape");
   await expect(page.getByTestId("tx-detail")).toHaveCount(0);
   await row.tap();
-  await expect(page.getByTestId("tx-note-input")).toHaveValue("Paid the plumber");
+  await expect(page.getByTestId("tx-label-input")).toHaveValue("Paid the plumber");
+});
+
+test("transaction details: one Note (the label); a private note already written shows as it is, read only", async ({ page }) => {
+  await openPhone(page);
+  // A private note written earlier (in a window, or before), on the newest transaction.
+  const [noted, plain] = await page.evaluate(() => {
+    const w = window.__dwFixture!.world.wallets[0] as unknown as { rows: { txid: string; timestamp: number | null }[]; notes?: Record<string, unknown> };
+    const ids = [...w.rows].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)).map((r) => r.txid);
+    (w.notes ??= {})[ids[0]] = { txid: ids[0], note: "Plumber, March", category: null, updatedAt: 0 };
+    return [ids[0], ids[1]];
+  });
+  await openActivity(page);
+  await page.locator(`[data-txid="${plain}"]`).tap();
+  await expect(page.getByTestId("tx-detail-label").locator("label")).toHaveText("Note");
+  await expect(page.getByTestId("tx-label-input")).toHaveAttribute("placeholder", "Add a note");
+  await expect(page.getByTestId("tx-detail-note")).toHaveCount(0);
+  await page.getByTestId("tx-label-input").press("Escape");
+  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  await page.locator(`[data-txid="${noted}"]`).tap();
+  await expect(page.getByTestId("tx-note-text")).toHaveText("Plumber, March");
+  await expect(page.getByTestId("tx-note-input")).toHaveCount(0);
 });
 
 test("Activity: every filter choice in the sheet takes a 44 pt press", async ({ page }) => {
@@ -223,7 +244,8 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   // The fixture wallet's phrase (src/fixture/vault.ts MAIN_PHRASE), copied with stray case and spaces.
   const phrase = "address army metal boil club conduct ill trash thing dynamic trumpet prevent";
   await page.addInitScript((text) => {
-    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => text, writeText: async () => undefined }, configurable: true });
+    let held = text;
+    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => held, writeText: async (next: string) => void (held = next) }, configurable: true });
   }, `  ${phrase.toUpperCase()}\n`);
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
@@ -239,8 +261,21 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   await expect(input).toHaveValue(/^abandon ability ?$/);
   await page.getByTestId("restore-paste").tap();
   await expect(input).toHaveValue(phrase);
+  // The pasted phrase leaves the clipboard.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("");
   await expect(page.getByTestId("restore-valid")).toBeVisible();
   await expect(page.getByTestId("restore-finish")).toBeEnabled();
+});
+
+test("restore: Paste with an empty clipboard says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { readText: async () => "  ", writeText: async () => undefined }, configurable: true });
+  });
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-paste").tap();
+  await expect(page.getByTestId("restore-paste-empty")).toBeVisible();
+  await expect(page.getByTestId("restore-input")).toHaveValue("");
 });
 
 test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Security", async ({ page }) => {

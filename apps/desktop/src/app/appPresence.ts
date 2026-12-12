@@ -34,15 +34,17 @@ const back = () => void (untilReturn = false);
 
 /** `onLeave` when the user leaves the app, `onReturn` when they come back to it after one;
  * `onShellClock` once the shell says it keeps the clock (its first `presence`), after which
- * neither comes again. */
+ * neither comes again. `shellKeepsClock`: a phone app's shell, which always keeps it: neither
+ * comes at all, so no timer of the page's, frozen while the app was away, decides on its return. */
 export function watchAppPresence(
   page: Page | null,
   target: EventTarget | null,
   handlers: { onLeave: () => void; onReturn: () => void; onShellClock: () => void },
   shellEvents?: ShellEvents,
+  shellKeepsClock = false,
 ): () => void {
   let away = false;
-  let shellClock = false;
+  let shellClock = shellKeepsClock;
   const changed = () => {
     if (shellClock) {
       if (page?.visibilityState !== "hidden") untilReturn = false;

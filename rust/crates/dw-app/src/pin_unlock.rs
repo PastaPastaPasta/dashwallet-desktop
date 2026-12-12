@@ -14,7 +14,10 @@
 //!   only by a right one. Waits follow the vault throttle's schedule
 //!   ([`dw_vault::throttle_wait_secs`]) on a clock that counts from boot, so
 //!   neither a restart nor a wall-clock change shortens one; at
-//!   [`PIN_MAX_ATTEMPTS`] the PIN and biometric items are destroyed.
+//!   [`PIN_MAX_ATTEMPTS`] the PIN and biometric items are destroyed, but
+//!   only when every wallet's recovery phrase was backed up ([`Cap`]).
+//! - A store error is never read as a destroyed PIN: a `KeyLost` read is
+//!   checked against the store's own key state first.
 //!
 //! Nothing here stores, logs or returns the PIN; every copy of it, the
 //! derived key and S is zeroed on drop.
@@ -24,11 +27,12 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use zeroize::Zeroizing;
 
-use crate::device_unlock::{DeviceSecret, DeviceStoreError, SECRET_LEN};
+use crate::device_unlock::{DeviceKeyState, DeviceSecret, DeviceStoreError, SECRET_LEN};
 
 /// Digits in a PIN.
 pub const PIN_LENGTH: usize = 6;
-/// Failed PINs before the PIN and biometric items are destroyed.
+/// Failed PINs before the PIN and biometric items are destroyed, on a wallet
+/// whose recovery phrase was backed up ([`Cap`]).
 pub const PIN_MAX_ATTEMPTS: u32 = 10;
 /// Argon2id cost of one PIN try: 64 MiB, 3 passes, one lane.
 const KDF_M_KIB: u32 = 64 * 1024;
@@ -39,8 +43,8 @@ const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 /// version ‖ salt ‖ nonce ‖ AES-GCM(S) with its tag.
 pub const SEALED_LEN: usize = 1 + SALT_LEN + NONCE_LEN + SECRET_LEN + TAG_LEN;
-const RECORD_VERSION: u8 = 1;
-/// version ‖ failures (u32 BE) ‖ has-last ‖ boot id (16) ‖ ms since boot (u64 BE).
+const RECORD_VERSION: u8 = 2;
+/// version ‖ failures (u32 BE) ‖ has-last ‖ clock tag (16; a boot id in version 1) ‖ ms on that clock (u64 BE).
 pub const RECORD_LEN: usize = 1 + 4 + 1 + 16 + 8;
 
 /// A PIN as typed: exactly [`PIN_LENGTH`] ASCII digits.
@@ -126,78 +130,85 @@ pub fn open(pin: &str, sealed: &[u8], label: &str) -> Result<DeviceSecret, OpenE
     DeviceSecret::from_key(Zeroizing::new(secret)).map_err(|e| OpenError::Failed(e.message))
 }
 
-/// A point on the clock waits run on: time since boot, which a wall-clock
-/// change does not move and which restarts (with a new id) at a reboot.
+/// A point on the clock waits run on: the device's boot clock, which counts
+/// sleep, which a wall-clock change does not move and which restarts near
+/// zero at a reboot. No boot id: iOS 18 refuses `kern.bootsessionuuid` to
+/// apps (docs/design/MOBILE-UNLOCK.md, "Attempts").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BootInstant {
-    pub boot_id: [u8; 16],
+    /// Which clock `since_boot_ms` was read on: [`BOOT_CLOCK`], or this
+    /// process's own monotonic clock (a random tag per process) when the
+    /// boot clock could not be read.
+    pub clock: [u8; 16],
     pub since_boot_ms: u64,
+}
+
+/// The tag of a reading on the device's boot clock.
+pub const BOOT_CLOCK: [u8; 16] = [0; 16];
+
+impl BootInstant {
+    pub fn boot(since_boot_ms: u64) -> Self {
+        Self {
+            clock: BOOT_CLOCK,
+            since_boot_ms,
+        }
+    }
 }
 
 pub trait BootClock: Send + Sync {
     fn now(&self) -> Result<BootInstant, DeviceStoreError>;
 }
 
-/// The device's boot clock: Linux/Android `CLOCK_BOOTTIME` and
-/// `/proc/sys/kernel/random/boot_id`; Darwin `CLOCK_MONOTONIC` (it counts
-/// sleep) and `kern.bootsessionuuid`.
+/// The device's boot clock: Linux/Android `CLOCK_BOOTTIME`, Darwin
+/// `CLOCK_MONOTONIC`; both count sleep, neither can be set.
 pub struct SystemBootClock;
+
+impl SystemBootClock {
+    /// The device's boot clock as it reads, or why it can't be read. Auto-Lock
+    /// takes this one: an unreadable clock locks.
+    pub fn read(&self) -> Result<BootInstant, DeviceStoreError> {
+        since_boot_ms().map(BootInstant::boot)
+    }
+}
+
+/// A reading that always exists, for PIN waits: when the boot clock can't be
+/// read, this process's monotonic clock under this process's tag. A wait
+/// recorded on one clock counts no time on another until the record is
+/// anchored again ([`AttemptRecord::anchored`]), so a failing clock only
+/// lengthens a wait and never makes the wallet unusable.
+pub fn reading(
+    since_boot_ms: Result<u64, DeviceStoreError>,
+    process: impl FnOnce() -> BootInstant,
+) -> BootInstant {
+    since_boot_ms
+        .map(BootInstant::boot)
+        .unwrap_or_else(|_| process())
+}
+
+fn process_reading() -> BootInstant {
+    static START: std::sync::OnceLock<(std::time::Instant, [u8; 16])> = std::sync::OnceLock::new();
+    let (start, tag) = START.get_or_init(|| {
+        let mut tag = [0u8; 16];
+        if getrandom::getrandom(&mut tag).is_err() {
+            tag = [0xA5; 16];
+        }
+        tag[0] |= 0x80;
+        (std::time::Instant::now(), tag)
+    });
+    BootInstant {
+        clock: *tag,
+        since_boot_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    }
+}
 
 impl BootClock for SystemBootClock {
     fn now(&self) -> Result<BootInstant, DeviceStoreError> {
-        Ok(BootInstant {
-            boot_id: boot_id()?,
-            since_boot_ms: since_boot_ms()?,
-        })
+        let since = since_boot_ms();
+        if let Err(e) = &since {
+            tracing::warn!(error = %e, "the boot clock is not readable: PIN waits count from now on this process's clock");
+        }
+        Ok(reading(since, process_reading))
     }
-}
-
-fn uuid_bytes(text: &str) -> Result<[u8; 16], DeviceStoreError> {
-    let hex: String = text.trim().chars().filter(|c| *c != '-').collect();
-    let bytes = hex::decode(hex).map_err(|e| DeviceStoreError::Failed(format!("boot id: {e}")))?;
-    bytes
-        .try_into()
-        .map_err(|_| DeviceStoreError::Failed("boot id: not 16 bytes".into()))
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    let text = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map_err(|e| DeviceStoreError::Failed(format!("boot id: {e}")))?;
-    uuid_bytes(&text)
-}
-
-#[cfg(target_vendor = "apple")]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    let mut buf = [0u8; 64];
-    let mut len = buf.len();
-    let name = c"kern.bootsessionuuid";
-    // SAFETY: `buf` and `len` describe a writable buffer; the name is NUL-terminated.
-    let rc = unsafe {
-        libc::sysctlbyname(
-            name.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if rc != 0 {
-        return Err(DeviceStoreError::Failed(format!(
-            "boot id: {}",
-            std::io::Error::last_os_error()
-        )));
-    }
-    let text = std::str::from_utf8(&buf[..len])
-        .map_err(|_| DeviceStoreError::Failed("boot id: not text".into()))?;
-    uuid_bytes(text.trim_end_matches('\0'))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    Err(DeviceStoreError::Failed(
-        "no boot clock on this platform".into(),
-    ))
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
@@ -243,7 +254,7 @@ impl AttemptRecord {
         match self.last {
             Some(at) => {
                 out.push(1);
-                out.extend_from_slice(&at.boot_id);
+                out.extend_from_slice(&at.clock);
                 out.extend_from_slice(&at.since_boot_ms.to_be_bytes());
             }
             None => out.extend_from_slice(&[0u8; 1 + 16 + 8]),
@@ -251,41 +262,76 @@ impl AttemptRecord {
         out
     }
 
+    /// Version 1 (before 2026-12) held a boot id where version 2 holds the
+    /// clock tag: its reading was always on the boot clock.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != RECORD_LEN || bytes[0] != RECORD_VERSION {
+        if bytes.len() != RECORD_LEN || !(1..=RECORD_VERSION).contains(&bytes[0]) {
             return None;
         }
         let failures = u32::from_be_bytes(bytes[1..5].try_into().ok()?);
+        let since_boot_ms = u64::from_be_bytes(bytes[22..30].try_into().ok()?);
         let last = match bytes[5] {
             0 => None,
+            // A version-1 "no boot clock" stand-in counted from its process's start: not the boot clock.
+            1 if bytes[0] == 1 && bytes[6..22] != [0xFC; 16] => {
+                Some(BootInstant::boot(since_boot_ms))
+            }
             1 => Some(BootInstant {
-                boot_id: bytes[6..22].try_into().ok()?,
-                since_boot_ms: u64::from_be_bytes(bytes[22..30].try_into().ok()?),
+                clock: bytes[6..22].try_into().ok()?,
+                since_boot_ms,
             }),
             _ => return None,
         };
         Some(Self { failures, last })
     }
 
-    /// Seconds before the next PIN may be tried. The wait counts on the
-    /// boot clock from the last failure; after a reboot it counts from
-    /// boot, so a restart never shortens it.
+    /// Seconds before the next PIN may be tried: the wait less the time
+    /// [`elapsed_ms`] counts since the last failure.
     pub fn wait_secs(&self, now: BootInstant) -> u64 {
         let wait_ms = dw_vault::throttle_wait_secs(self.failures).saturating_mul(1000);
         let Some(last) = self.last else {
             return 0;
         };
-        let elapsed = if last.boot_id == now.boot_id {
-            now.since_boot_ms.saturating_sub(last.since_boot_ms)
-        } else {
-            now.since_boot_ms
-        };
-        wait_ms.saturating_sub(elapsed).div_ceil(1000)
+        wait_ms.saturating_sub(elapsed_ms(last, now)).div_ceil(1000)
+    }
+
+    /// The record with its last failure moved to `now` when that failure was
+    /// read on another clock: the wait then restarts once, in full, and
+    /// counts down on the clock that reads now. `None` when nothing changes.
+    pub fn anchored(&self, now: BootInstant) -> Option<Self> {
+        let last = self.last?;
+        (last.clock != now.clock).then_some(Self {
+            last: Some(now),
+            ..*self
+        })
     }
 
     pub fn attempts_left(&self) -> u32 {
         PIN_MAX_ATTEMPTS.saturating_sub(self.failures)
     }
+
+    /// The record as `cap` reads it: under [`Cap::Waits`] it holds no more
+    /// failures than the longest wait's.
+    pub fn under(mut self, cap: Cap) -> Self {
+        if cap == Cap::Waits {
+            self.failures = self.failures.min(WAITS_CAP);
+        }
+        self
+    }
+}
+
+/// Time since `last` that counts toward a wait, never more than has passed:
+/// - on the same clock, `now − last`. A boot clock behind `last` was reset
+///   by a reboot: the time since boot, which is less than the time since
+///   `last`. Ahead of `last` after a reboot, `now − last` is less again;
+/// - across clocks (a process's stand-in and the boot clock): nothing.
+pub fn elapsed_ms(last: BootInstant, now: BootInstant) -> u64 {
+    if last.clock != now.clock {
+        return 0;
+    }
+    now.since_boot_ms
+        .checked_sub(last.since_boot_ms)
+        .unwrap_or(now.since_boot_ms)
 }
 
 /// Bytes of the install mark: random, kept in a file that backups leave out
@@ -332,8 +378,24 @@ pub trait PinItems {
     /// Durable before it returns: a PIN is tried only after this.
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError>;
     fn read_seal(&self) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError>;
+    /// What the store says of the seal's entry and key, asked whenever a
+    /// read says `KeyLost`: only `Missing` and `Invalidated` are believed.
+    fn seal_state(&self) -> Result<DeviceKeyState, DeviceStoreError>;
+    /// The same for the attempt record's entry.
+    fn record_state(&self) -> Result<DeviceKeyState, DeviceStoreError>;
     /// The PIN, record and biometric items: the last attempt failed.
     fn destroy(&self) -> Result<(), DeviceStoreError>;
+}
+
+/// What the last failure may do (docs/design/MOBILE-UNLOCK.md, "App PIN").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cap {
+    /// Every wallet's recovery phrase was backed up: the [`PIN_MAX_ATTEMPTS`]th
+    /// failure destroys the PIN and biometric items.
+    Destroys,
+    /// A wallet's phrase was never backed up: nothing is destroyed; past the
+    /// cap every attempt waits the longest wait.
+    Waits,
 }
 
 /// Why a PIN attempt released nothing.
@@ -343,28 +405,80 @@ pub enum PinRefusal {
     Wrong { attempts_left: u32 },
     /// Not counted: the wait after earlier failures runs.
     Wait { secs: u64 },
-    /// The last attempt failed (now or before): the items are gone.
+    /// The last attempt failed (now or before), or the seal's entry is
+    /// verifiably gone or damaged: the items are gone, the biometric item
+    /// with them.
     Destroyed,
+    /// The store says the seal's key was permanently invalidated (on Android,
+    /// the screen lock was removed): the PIN can never open it again. Nothing
+    /// is deleted; the biometric item may still open the wallet.
+    Invalidated,
     /// The store failed; nothing was tried after the record failed to write.
     Store(DeviceStoreError),
 }
 
-/// The record as it stands: a missing or damaged one reads as tampering
-/// while the seal exists, and as destroyed once the seal is gone too. The
-/// tampered record is written back, so its wait runs from the first time it
-/// was seen rather than from every read.
-pub fn current_record(
+/// A read that said `KeyLost`, checked against the store's own state of the
+/// seal: a store that fails, or one that says the key is lost while its state
+/// says present, is a store failure, never a destroyed PIN.
+fn lost_seal(items: &dyn PinItems, why: String) -> PinRefusal {
+    match items.seal_state() {
+        Ok(DeviceKeyState::Missing) => PinRefusal::Destroyed,
+        Ok(DeviceKeyState::Invalidated) => PinRefusal::Invalidated,
+        Ok(DeviceKeyState::Present) => PinRefusal::Store(DeviceStoreError::Failed(format!(
+            "the store refused a seal it holds: {why}"
+        ))),
+        Err(e) => PinRefusal::Store(e),
+    }
+}
+
+/// The most failures a record holds under [`Cap::Waits`]: the longest wait.
+const WAITS_CAP: u32 = PIN_MAX_ATTEMPTS - 1;
+
+/// One reader-writer of attempt records at a time: an attempt and a status
+/// read that anchors or rebuilds a record never overwrite each other.
+static RECORDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The record as it stands at `now`, for a status read, and `now` itself:
+/// the clock is read once, so the wait is reckoned at the reading the
+/// record was anchored to.
+pub fn record_now(
     items: &dyn PinItems,
     clock: &dyn BootClock,
-) -> Result<AttemptRecord, PinRefusal> {
+) -> Result<(AttemptRecord, BootInstant), PinRefusal> {
+    let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
+    Ok((current_record(items, now)?, now))
+}
+
+/// The record as it stands at `now`: a missing or damaged one reads as
+/// tampering while the seal exists, and as destroyed once the seal is gone
+/// too. The tampered record is written back, so its wait runs from the first
+/// time it was seen rather than from every read; so is one anchored to `now`.
+fn current_record(items: &dyn PinItems, now: BootInstant) -> Result<AttemptRecord, PinRefusal> {
     match items.read_record() {
         Ok(Some(bytes)) => {
             if let Some(record) = AttemptRecord::decode(&bytes) {
-                return Ok(record);
+                let Some(anchored) = record.anchored(now) else {
+                    return Ok(record);
+                };
+                items
+                    .write_record(&anchored.encode())
+                    .map_err(PinRefusal::Store)?;
+                return Ok(anchored);
             }
         }
-        Ok(None) | Err(DeviceStoreError::KeyLost(_)) => {}
+        Ok(None) => {}
+        // Believed only when the store's state agrees the entry is gone (or
+        // its key is, which the seal's check below says).
+        Err(DeviceStoreError::KeyLost(why)) => match items.record_state() {
+            Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated) => {}
+            Ok(DeviceKeyState::Present) => {
+                return Err(PinRefusal::Store(DeviceStoreError::Failed(format!(
+                    "the store refused a record it holds: {why}"
+                ))));
+            }
+            Err(e) => return Err(PinRefusal::Store(e)),
+        },
         Err(e) => return Err(PinRefusal::Store(e)),
     }
     match items.read_seal() {
@@ -375,7 +489,7 @@ pub fn current_record(
                 .map_err(PinRefusal::Store)?;
             Ok(record)
         }
-        Err(DeviceStoreError::KeyLost(_)) => Err(PinRefusal::Destroyed),
+        Err(DeviceStoreError::KeyLost(why)) => Err(lost_seal(items, why)),
         Err(e) => Err(PinRefusal::Store(e)),
     }
 }
@@ -383,19 +497,24 @@ pub fn current_record(
 /// One PIN attempt. The caller holds the store's one-at-a-time lock, so no
 /// two attempts read the same count.
 ///
-/// 1. At the cap: destroy, refuse. During a wait: refuse, count nothing.
+/// 1. At the cap: destroy, refuse ([`Cap::Destroys`]). During a wait:
+///    refuse, count nothing.
 /// 2. Write the record with one more failure (durably).
 /// 3. Open the seal. Right: reset the record and return S. Wrong: refuse,
-///    destroying the items if that was the last attempt.
+///    destroying the items if that was the last attempt under
+///    [`Cap::Destroys`]; under [`Cap::Waits`] the count stops at the longest
+///    wait and nothing is destroyed.
 pub fn attempt(
     items: &dyn PinItems,
     clock: &dyn BootClock,
     pin: &str,
     label: &str,
+    cap: Cap,
 ) -> Result<DeviceSecret, PinRefusal> {
+    let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
-    let record = current_record(items, clock)?;
-    if record.failures >= PIN_MAX_ATTEMPTS {
+    let record = current_record(items, now)?.under(cap);
+    if cap == Cap::Destroys && record.failures >= PIN_MAX_ATTEMPTS {
         let _ = items.destroy();
         return Err(PinRefusal::Destroyed);
     }
@@ -403,8 +522,15 @@ pub fn attempt(
     if wait > 0 {
         return Err(PinRefusal::Wait { secs: wait });
     }
+    // A seal key the phone invalidated for good opens nothing: no attempt counts.
+    if items.seal_state().map_err(PinRefusal::Store)? == DeviceKeyState::Invalidated {
+        return Err(PinRefusal::Invalidated);
+    }
     let counted = AttemptRecord {
-        failures: record.failures + 1,
+        failures: match cap {
+            Cap::Destroys => record.failures + 1,
+            Cap::Waits => (record.failures + 1).min(WAITS_CAP),
+        },
         last: Some(now),
     };
     items
@@ -412,7 +538,7 @@ pub fn attempt(
         .map_err(PinRefusal::Store)?;
     let sealed = match items.read_seal() {
         Ok(sealed) => sealed,
-        Err(DeviceStoreError::KeyLost(_)) => return Err(PinRefusal::Destroyed),
+        Err(DeviceStoreError::KeyLost(why)) => return Err(lost_seal(items, why)),
         Err(e) => return Err(PinRefusal::Store(e)),
     };
     match open(pin, &sealed, label) {
@@ -423,7 +549,7 @@ pub fn attempt(
             Ok(secret)
         }
         Err(OpenError::Wrong) | Err(OpenError::Malformed)
-            if counted.failures >= PIN_MAX_ATTEMPTS =>
+            if cap == Cap::Destroys && counted.failures >= PIN_MAX_ATTEMPTS =>
         {
             if let Err(e) = items.destroy() {
                 tracing::warn!(error = %e, "the PIN items were not all destroyed");
@@ -431,7 +557,10 @@ pub fn attempt(
             Err(PinRefusal::Destroyed)
         }
         Err(OpenError::Wrong) => Err(PinRefusal::Wrong {
-            attempts_left: counted.attempts_left(),
+            attempts_left: match cap {
+                Cap::Destroys => counted.attempts_left(),
+                Cap::Waits => u32::MAX,
+            },
         }),
         Err(OpenError::Malformed) => {
             if let Err(e) = items.destroy() {

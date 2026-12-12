@@ -189,7 +189,8 @@ function SendSheet({
 function useCredits(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return { shown, credits: (c: string) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(c))} ${shown.name}`) };
+  // Money leaving the wallet, exactly: every duff (trailing zeros trimmed on a phone).
+  return { shown, credits: (c: string) => (discreet ? shown.masked() : `${shown.exact(creditsToDuffs(c))} ${shown.name}`) };
 }
 
 /** The wallet's send when the form holds no Platform address to show it under (a lock took the page

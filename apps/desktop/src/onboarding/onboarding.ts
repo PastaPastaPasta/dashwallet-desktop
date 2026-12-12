@@ -8,8 +8,7 @@ import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
-import { notePhraseNotBackedUp } from "../app/phraseBackup";
-import type { LockStateName, NetworkInfo, TrezorAccount } from "../api/generated/types";
+import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
 import { birthHeightFor } from "./birthHeight";
@@ -67,7 +66,7 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
@@ -139,6 +138,9 @@ export class OnboardingModel extends Model {
   account: TrezorAccount | null = null;
 
   #phrase: string | null = null;
+  /** dw-app's check for the new phrase: the positions asked, and the ticket that records the answer
+   * (src/phrase_backup.rs). Without it the wallet is added as not backed up. */
+  #check: PhraseCheck | null = null;
   #bip39: string | null = null;
   #vaultPassphrase: string | null = null;
   #skipEncryption = false;
@@ -258,7 +260,7 @@ export class OnboardingModel extends Model {
   /** The user wrote the phrase down: hide it and draw the verify challenge (D4). */
   confirmWrittenDown() {
     if (this.step !== "showPhrase" || !this.#phrase) return;
-    const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random);
+    const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random, this.#check?.positions);
     this.verifyChallenge = challenge;
     this.verifyChips = chips;
     this.verifiedWords = [];
@@ -284,7 +286,7 @@ export class OnboardingModel extends Model {
       this.verifiedWords = [...this.verifiedWords, chip.word];
       this.verifyMistake = false;
       this.changed();
-      if (this.isVerified) await this.#exclusive(() => this.#finish());
+      if (this.isVerified) await this.#exclusive(() => this.#confirmCheck().then(() => this.#finish()));
     } else {
       this.verifyMistake = true;
       this.verifyMistakes++;
@@ -639,7 +641,6 @@ export class OnboardingModel extends Model {
             lookahead: null,
           });
       if (withBip39) noteBip39Restore(id);
-      if (this.flow === "create" && this.#backupLater) notePhraseNotBackedUp(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
@@ -718,6 +719,8 @@ export class OnboardingModel extends Model {
       const phrase = await this.api.generateMnemonic(this.wordCount);
       if (this.#stale) return;
       this.#phrase = phrase;
+      this.#check = (await this.api.checkNewPhrase?.(phrase).catch(() => null)) ?? null;
+      if (this.#stale) return;
     } catch (e) {
       if (this.#stale) return;
       // Nothing will use the vault passphrase now (review r1-Sol minor 2).
@@ -727,6 +730,15 @@ export class OnboardingModel extends Model {
       return;
     }
     this.#toPhrase();
+  }
+
+  /** The check answered: dw-app records the phrase as checked, and the wallet as backed up when it
+   * is added. A refusal (an expired check) leaves it to be backed up later; nothing stops here. */
+  async #confirmCheck() {
+    const check = this.#check;
+    this.#check = null;
+    if (!check || check.positions.length !== this.verifiedWords.length) return;
+    await this.api.confirmPhraseBackup?.(check.ticket, this.verifiedWords).catch(() => null);
   }
 
   /** The new phrase's first step: on a phone the backup offer, else the phrase itself. */
@@ -811,6 +823,7 @@ export class OnboardingModel extends Model {
     this.restoredSkipped = null;
     this.file?.reset();
     this.#phrase = null;
+    this.#check = null;
     this.#bip39 = null;
     this.#dropVaultChoice();
     this.phraseWords = [];

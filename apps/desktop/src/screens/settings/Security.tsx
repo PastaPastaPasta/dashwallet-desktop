@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DeviceUnlockStatus, LockStatus } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
-import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -26,7 +26,7 @@ import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
-import { usePhraseNotBackedUp } from "../../app/phraseBackup";
+import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):
@@ -197,7 +197,9 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
-  const notBackedUp = usePhraseNotBackedUp(walletId);
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const notBackedUp = phraseNotBackedUp(facts, wallets.data?.find((w) => w.walletId === walletId));
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
@@ -450,6 +452,8 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
   // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
   const method = useUnlockMethodName();
   const requireLabel = pinWallet ? t("settings.security.pin.confirmEvery") : deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
+  // A PIN wallet's biometric confirms any amount: its limit only spares the prompt after unlocking.
+  const limitLabel = pinWallet ? t("settings.security.pin.spendLimit") : SecurityText.spendLimit;
   const backend = useBackend();
   const id = useId();
   const [model] = useState(() => new PaymentAuthModel(backend));
@@ -485,7 +489,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       {!(device.info.mobile && askEveryTime) && (
         <>
       <ChoiceOnPhone
-        title={SecurityText.spendLimit}
+        title={limitLabel}
         icon="coins"
         choices={SPEND_LIMITS.map((c) => ({ value: c.duffs, label: c.label, testId: `settings-spend-limit-${c.duffs}` }))}
         current={limit.unreadable ? null : limit.limit}
@@ -496,7 +500,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
-          {SecurityText.spendLimit}
+          {limitLabel}
         </label>
         <select
           id={`${id}-spend-limit`}
@@ -519,7 +523,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       </ChoiceOnPhone>
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
-          <span className="form-problem">{t("settings.security.spendLimitUnreadable")}</span>
+          <span className="form-problem">{pinWallet ? t("settings.security.pin.spendLimitUnreadable") : t("settings.security.spendLimitUnreadable")}</span>
           <DashButton variant="tintedBlue" size="small" data-testid="settings-spend-limit-set-again" disabled={!known || !encrypted || limit.busy} onClick={() => limit.ask(DEFAULT_SPEND_LIMIT)}>
             {t("settings.security.spendLimitSetAgain")}
           </DashButton>
@@ -543,7 +547,9 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
                 : deviceLock
                   ? t("settings.security.turnOnDeviceText", { method })
                   : t("settings.security.turnOnText")
-              : t("settings.security.turnOffText")}
+              : pinWallet
+                ? t("settings.security.pin.turnOffText")
+                : t("settings.security.turnOffText")}
           </p>
           <PassphrasePrompt
             testId="settings-payment-auth-passphrase"
@@ -557,7 +563,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         </Sheet>
       )}
       {limit.pending !== null && (
-        <Sheet title={SecurityText.spendLimit} width="small" testId="settings-spend-limit-sheet" closable={!limit.busy} onClose={() => limit.cancel()}>
+        <Sheet title={limitLabel} width="small" testId="settings-spend-limit-sheet" closable={!limit.busy} onClose={() => limit.cancel()}>
           <p className="sheet-text" data-testid="settings-spend-limit-pending">
             {t("settings.security.spendLimitChange", { from: spendLimitLabel(limit.limit ?? 0), to: spendLimitLabel(limit.pending) })}
           </p>

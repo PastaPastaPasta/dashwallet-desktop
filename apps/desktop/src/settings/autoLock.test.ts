@@ -9,7 +9,7 @@ function clock() {
   let now = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let next = 1;
-  const c: AutoLockClock & { advance(ms: number): void; pending(): number } = {
+  const c: AutoLockClock & { advance(ms: number): void; pending(): number; setBack(ms: number): void } = {
     now: () => now,
     setTimeout: (fn, ms) => {
       timers.set(next, { at: now + ms, fn });
@@ -28,6 +28,7 @@ function clock() {
       now = end;
     },
     pending: () => timers.size,
+    setBack: (ms) => void (now -= ms),
   };
   return c;
 }
@@ -53,6 +54,23 @@ describe("auto lock", () => {
     expect(locks).toBe(1);
     expect(t.armed).toBe(false);
     c.advance(120_000);
+    expect(locks).toBe(1);
+  });
+
+  it("a wall clock set back never holds the lock off; a small NTP step does not lock", () => {
+    const c = clock();
+    const t = new AutoLockTimer(c);
+    let locks = 0;
+    t.arm(60, () => locks++);
+    c.advance(30_000);
+    c.setBack(2_000);
+    t.activity();
+    expect(locks).toBe(0);
+    c.advance(10_000);
+    c.setBack(86_400_000);
+    // The next input, or the timer, finds the lock due.
+    expect(t.expired()).toBe(true);
+    t.activity();
     expect(locks).toBe(1);
   });
 

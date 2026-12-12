@@ -352,9 +352,9 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
   rescanHeld(world);
   const reach = source.kind === "any" && world.settings.spendUnconfirmedChange;
   const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || (reach && isFreeUnconfirmed(u)));
-  const picked = pickCoins(world, coins, source);
+  const picked = pickCoins(world, wallet, coins, source);
   return source.kind === "any"
-    ? picked.toSorted((a, b) => autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
+    ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
     : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
@@ -365,17 +365,29 @@ export function isAssetLockSpendable(coin: Utxo): boolean {
   return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
 }
 
+/** The engine's `mixing_idle`: no session mixing, and none still winding down. */
+const mixerIdle = (world: World, wallet: FixtureWallet) => {
+  const m = world.coinjoin.mixers[wallet.summary.walletId];
+  return !m || (m.state === "idle" && m.sessions.length === 0);
+};
+
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
 
-function pickCoins(world: World, coins: Utxo[], source: CoinSource): Utxo[] {
+/** A normal payment's rounds: the ordinary coins, then (no mixing session running) the CoinJoin
+ * denominations not fully mixed, then the fully mixed (dw-engine send/mod.rs, coins.rs). */
+const denomRound = (u: Utxo) => (isSendAccount(u) ? 0 : isFullyMixed(u) ? 2 : 1);
+
+function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: CoinSource): Utxo[] {
   switch (source.kind) {
-    // A normal payment leaves the CoinJoin account's coins, mixed or still mixing, alone.
+    // A normal payment leaves the CoinJoin account's coins alone while a session mixes them; idle, it may
+    // spend them after the ordinary coins.
     case "any":
-      return coins.filter(isSendAccount);
+      // A restored BIP44 denomination is the send account's own coin (coins.rs `denomination_round`).
+      return mixerIdle(world, wallet) ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":
@@ -621,6 +633,15 @@ function changed({ world, emit }: Ctx, wallet: FixtureWallet, txids: string[]) {
   const network = world.launch.network.dirName;
   emit({ kind: "balances", network, walletId: wallet.summary.walletId, balances: wallet.summary.balances });
   emit({ kind: "historyChanged", network, walletId: wallet.summary.walletId, txids });
+}
+
+/** Moves the Dash wallet's balance by `delta` duffs, as a lock's coins leave it or a move back to it
+ * arrives, and says so as the engine's balances event does. */
+export function moveCoreBalance(ctx: Ctx, walletId: string, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId);
+  if (!w) return;
+  moveBalance(w, delta, bucket);
+  ctx.emit({ kind: "balances", network: ctx.world.launch.network.dirName, walletId, balances: w.summary.balances });
 }
 
 function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {

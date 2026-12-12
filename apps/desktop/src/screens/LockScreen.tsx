@@ -326,7 +326,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                       {t(scanned.key)}
                     </p>
                   ) : (
-                    <PinStatus testId="lock-error" status={lineError} waitSecs={pinWait} wrong={pinEntry.refused} />
+                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} />
                   )}
                   {model.canRecover && (
                     <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>

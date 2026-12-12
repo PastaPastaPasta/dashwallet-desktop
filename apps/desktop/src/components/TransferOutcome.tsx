@@ -7,11 +7,12 @@ import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { CopyValue } from "./detail";
 import { DetailsSheet } from "./DetailsSheet";
+import { usePhoneAmount } from "./phoneAmount";
 import { DetailsPanel, FeeParts, type FeeLineData } from "./ReviewSummary";
 
 export function TransferOutcome({
   title, text, balance, refreshing, success = false, details, identifiers = [],
-  kind, prefix, onDone, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false, fees,
+  kind, prefix, onDone, focusDone = true, doneId, progressTextId, currentStep, fees,
 }: {
   title: ReactNode;
   text?: ReactNode;
@@ -27,7 +28,6 @@ export function TransferOutcome({
   doneId?: string;
   progressTextId?: string;
   currentStep?: string;
-  detailsOpen?: boolean;
   /** The fees, under Details: the line the confirmation showed, or what was paid. */
   fees?: { line: FeeLineData; duffs: (duffs: number) => string } | null;
   onDone?: () => void;
@@ -40,6 +40,7 @@ export function TransferOutcome({
   // as its own sheet.
   const phone = useCompact();
   const paid = success && fees ? fees : null;
+  const trimmed = usePhoneAmount();
 
   return (
     <section className="transfer-outcome" data-result-success={success || undefined}>
@@ -53,10 +54,11 @@ export function TransferOutcome({
           {text && <p data-testid={success ? `${prefix}-outcome-text` : progressTextId}>{text}</p>}
         </div>
       </div>
-      {detailsOpen ? details : details || balance || refreshing || identifiers.length > 0 || paid ? (
+      {/* While it runs: the ring, its title and the step it is on; the engine's steps wait under Details. */}
+      {details || balance || refreshing || identifiers.length > 0 || paid ? (
         <Disclosure phone={phone} testId={`${prefix}-details`} label={t("transfer.outcome.details")}>
           <div className="transfer-outcome-details">
-            {paid && <FeeParts line={paid.line} duffs={paid.duffs} testId={`${prefix}-outcome-fee-line`} />}
+            {paid && <FeeParts line={paid.line} duffs={trimmed ? (d) => trimmed(d).whole : paid.duffs} testId={`${prefix}-outcome-fee-line`} />}
             <div role="status">
               {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
               {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}

@@ -11,6 +11,7 @@ import { shieldedSpendsOff } from "../../shielded/spends";
 import { shieldedWait } from "../../shielded/syncing";
 import { shieldedPayWhy, useFormats } from "../ShieldedSheet";
 import { FormField } from "./form";
+import { fieldAmount } from "../../format/display";
 
 const MEMO_BYTES = 36;
 
@@ -90,7 +91,7 @@ export function useShieldedPay({
     maxError: line.state.kind === "refused" ? errorText(line.state.error) : null,
     max: {
       run: () => {
-        if (available) void sendMax(line, available).then((d) => d !== null && setAmount(fmt.shown.full(d)));
+        if (available) void sendMax(line, available).then((d) => d !== null && setAmount(fieldAmount(fmt.shown, d)));
       },
       disabled: why !== null || (!to && !coreRecipient) || !available || line.maxing || flow.running,
       busy: line.maxing,

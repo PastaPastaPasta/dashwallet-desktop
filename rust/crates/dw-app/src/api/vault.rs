@@ -722,17 +722,60 @@ fn check_new_pin(pin: &str) -> Result<(), AppError> {
 }
 
 /// Purposes the PIN itself must grant, never the biometric item: the
-/// recovery phrase and keys, Wipe, and changing the credential.
+/// recovery phrase and keys, Wipe, changing the credential, connecting an
+/// app, and masternode operations.
 fn pin_only(purpose: &GrantPurpose) -> bool {
     matches!(
         purpose,
-        GrantPurpose::RevealSecret | GrantPurpose::ChangeCredential | GrantPurpose::Wipe
+        GrantPurpose::RevealSecret
+            | GrantPurpose::ChangeCredential
+            | GrantPurpose::Wipe
+            | GrantPurpose::AppConnect { .. }
+            | GrantPurpose::MasternodeOp { .. }
+    )
+}
+
+/// A vault this build created holds no wallet from before dw-app kept the
+/// backup fact: there is no earlier list to take, so none is ever taken and
+/// every wallet it gets is recorded by the path that adds it (or reads as
+/// pending).
+fn new_vault_phrase_backups(session: &NetworkSession) {
+    if let Err(e) = crate::phrase_backup::mark_migrated(session.data_dir()) {
+        tracing::warn!(error = %e, "the new vault's phrase backups were not marked migrated");
+    }
+}
+
+/// The fact in force for each wallet that has one or holds secrets.
+fn phrase_backup_entries(
+    session: &NetworkSession,
+    facts: &crate::phrase_backup::Facts,
+) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+    let status: LockStatus = session.vault().status().into();
+    let mut ids: std::collections::BTreeSet<String> = facts.wallets.keys().cloned().collect();
+    ids.extend(status.wallets_with_secrets);
+    ids.into_iter()
+        .filter_map(|wallet_id| {
+            facts
+                .of(&wallet_id)
+                .map(|state| crate::phrase_backup::PhraseBackupEntry { wallet_id, state })
+        })
+        .collect()
+}
+
+/// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
+/// only while every wallet with secrets has its recovery phrase backed up.
+fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
+    let status: LockStatus = session.vault().status().into();
+    crate::phrase_backup::cap(
+        &crate::phrase_backup::read(session.data_dir()),
+        &status.wallets_with_secrets,
     )
 }
 
 /// One counted PIN attempt (`pin_unlock::attempt`), then the PIN wallet's
 /// passphrase and its PIN slot. The last failed attempt destroys the seal
-/// and the biometric item too.
+/// and the biometric item too, but only while every wallet is backed up
+/// ([`pin_cap`]).
 async fn pin_passphrase(
     state: &AppState,
     session: &NetworkSession,
@@ -752,9 +795,11 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"));
     }
-    match state.device.pin_attempt(&slot, pin).await {
+    match state.device.pin_attempt(&slot, pin, pin_cap(session)).await {
         Ok(secret) => Ok((secret, slot)),
         Err(e) => {
+            // The seal is gone: its biometric item goes with it. An invalidated key
+            // (`app.pin_invalidated`) leaves the biometric item to open the wallet.
             if e.code_str() == AppCode::PinDestroyed.as_str()
                 && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
             {
@@ -774,7 +819,9 @@ async fn pin_biometric_passphrase(
     prompt: DevicePrompt,
 ) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
     let pin = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
-    if state.device.pin_state(&pin).await?.destroyed {
+    // A seal that is gone takes the biometric item with it; one whose key
+    // the store invalidated leaves it to open the wallet.
+    if state.device.pin_state(&pin, pin_cap(session)).await?.destroyed {
         if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
             tracing::warn!(error = %f, "the PIN's biometric item was not removed");
         }
@@ -944,6 +991,7 @@ async fn device_unlock_status_of(
             vault.vault_id(),
             status.encrypted,
             status.quick_unlock_enrolled,
+            pin_cap(session),
         )
         .await
 }
@@ -1198,6 +1246,9 @@ pub struct RevealedMnemonic {
     pub phrase: String,
     /// The BIP39 passphrase ("25th word"); empty when none.
     pub bip39_passphrase: String,
+    /// The written-down check to ask before the wallet counts as backed up
+    /// (`confirmPhraseBackup`).
+    pub check: crate::phrase_backup::PhraseCheck,
 }
 
 impl std::fmt::Debug for RevealedMnemonic {
@@ -1210,7 +1261,7 @@ impl RevealedMnemonic {
     /// Text for the renderer. The vault's copies are zeroed on drop; the
     /// BIP39 passphrase of a Dash Core import can be any bytes, and text
     /// cannot carry those unchanged.
-    fn from_vault(revealed: dw_vault::RevealedMnemonic) -> Result<Self, AppError> {
+    fn from_vault(revealed: dw_vault::RevealedMnemonic, dir: &std::path::Path, wallet: &str) -> Result<Self, AppError> {
         let dw_vault::RevealedMnemonic {
             phrase,
             bip39_passphrase,
@@ -1223,9 +1274,12 @@ impl RevealedMnemonic {
                 )
             })
         };
+        let phrase = text(&phrase, "recovery phrase")?;
+        let check = crate::phrase_backup::for_reveal(dir, wallet, &phrase)?;
         Ok(RevealedMnemonic {
-            phrase: text(&phrase, "recovery phrase")?,
+            phrase,
             bip39_passphrase: text(&bip39_passphrase, "BIP39 passphrase")?,
+            check,
         })
     }
 }
@@ -1363,6 +1417,18 @@ fn mnemonic_error(e: MnemonicError) -> AppError {
     .into()
 }
 
+/// The user just typed `id`'s recovery phrase to restore it: it counts as
+/// backed up.
+fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
+    if let Err(e) = crate::phrase_backup::record(
+        session.data_dir(),
+        &id.to_string(),
+        crate::phrase_backup::PhraseBackup::Verified,
+    ) {
+        tracing::warn!(error = %e, "the restored wallet's phrase backup was not recorded");
+    }
+}
+
 /// A fresh phrase as text; the vault-side buffer is zeroed on drop.
 fn generated_phrase(word_count: u8, language: Language) -> Result<String, AppError> {
     let phrase = dw_vault::mnemonic::generate(word_count.into(), language).map_err(mnemonic_error)?;
@@ -1479,6 +1545,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -1649,7 +1716,54 @@ commands! {
         let revealed = session
             .vault_op(move |v| v.reveal_mnemonic(&id.0, &grant_id))
             .await?;
-        RevealedMnemonic::from_vault(revealed)
+        RevealedMnemonic::from_vault(revealed, session.data_dir(), &id.to_string())
+    }
+
+    /// Each wallet's recovery-phrase backup as recorded here
+    /// (src/phrase_backup.rs); a wallet not listed has no record yet and
+    /// counts as not backed up. Works while locked.
+    #[facade()]
+    fn phrase_backups(state) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+        let session = state.session().await?;
+        let facts = crate::phrase_backup::read(session.data_dir())
+            .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        Ok(phrase_backup_entries(&session, &facts))
+    }
+
+    /// The written-down check for a phrase `generateMnemonic` handed out in
+    /// this run of the app; any other phrase is refused.
+    #[facade()]
+    fn check_new_phrase(state, phrase: String) -> crate::phrase_backup::PhraseCheck {
+        let phrase = Zeroizing::new(phrase);
+        crate::phrase_backup::for_generated(&phrase)
+    }
+
+    /// The words at the check's positions. Right: a revealed wallet's phrase
+    /// is recorded as backed up, a generated one as checked for
+    /// `importWallet`. A check is used once, right or wrong.
+    #[facade()]
+    fn confirm_phrase_backup(state, ticket: String, words: Vec<String>) -> () {
+        let words = Zeroizing::new(words);
+        crate::phrase_backup::confirm(&ticket, &words)
+    }
+
+    /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
+    /// for the vault's wallets made before dw-app kept the fact: pending when
+    /// named, backed up otherwise. Taken once only: afterwards it changes
+    /// nothing, and a wallet with no fact reads as pending. The facts in
+    /// force come back, as `phraseBackups`.
+    #[facade()]
+    fn adopt_phrase_backups(state, later: Vec<String>) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+        let later = later
+            .iter()
+            .map(|id| parse_wallet_id(id).map(|id| id.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let session = state.session().await?;
+        let status: LockStatus = session.vault().status().into();
+        let facts =
+            crate::phrase_backup::migrate(session.data_dir(), &status.wallets_with_secrets, &later)
+                .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        Ok(phrase_backup_entries(&session, &facts))
     }
 
     #[facade("NetworkSession::vault_op", "Vault::device_available")]
@@ -1766,6 +1880,7 @@ commands! {
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
         forget_device(&state, &session, ALL_SLOTS).await;
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -1850,6 +1965,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2002,6 +2118,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2181,6 +2298,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2395,6 +2513,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2445,7 +2564,9 @@ commands! {
         if let Ok(session) = state.session().await {
             dw_engine::store_upgrade::refuse_while_restored(session.data_dir())?;
         }
-        generated_phrase(word_count, language.into())
+        let phrase = generated_phrase(word_count, language.into())?;
+        crate::phrase_backup::note_generated(&phrase);
+        Ok(phrase)
     }
 
     /// Validates a typed or pasted phrase without importing it.
@@ -2623,16 +2744,17 @@ mod tests {
         let ok = RevealedMnemonic::from_vault(dw_vault::RevealedMnemonic {
             phrase: Zeroizing::new(ABANDON_12.as_bytes().to_vec()),
             bip39_passphrase: Zeroizing::new(Vec::new()),
-        })
+        }, tempfile::tempdir().unwrap().path(), "w")
         .unwrap();
         assert_eq!(ok.phrase, ABANDON_12);
         assert!(ok.bip39_passphrase.is_empty());
+        assert_eq!(ok.check.positions.len(), 4);
         assert_eq!(format!("{ok:?}"), "RevealedMnemonic(<redacted>)");
 
         let err = RevealedMnemonic::from_vault(dw_vault::RevealedMnemonic {
             phrase: Zeroizing::new(ABANDON_12.as_bytes().to_vec()),
             bip39_passphrase: Zeroizing::new(vec![0xff, 0xfe]),
-        })
+        }, tempfile::tempdir().unwrap().path(), "w")
         .unwrap_err();
         assert_eq!(err.code_str(), "internal");
     }
