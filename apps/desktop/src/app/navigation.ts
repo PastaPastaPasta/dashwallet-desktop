@@ -284,6 +284,8 @@ function scheduleGuard() {
 export function installSystemBack() {
   if (installed || typeof window === "undefined") return;
   installed = true;
+  // A reload keeps the entry's state: a guard left by the page before it is this page's to keep or drop.
+  guarded = (history.state as Record<string, unknown> | null)?.[GUARD] === true;
   window.addEventListener("popstate", () => {
     if (swallowPop) {
       swallowPop = false;

@@ -15,10 +15,7 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
-    // A phone stays in portrait (the compact layout is built for it); a tablet turns freely.
-    if (resources.configuration.smallestScreenWidthDp < 600) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-    }
+    lockPhoneToPortrait(resources.configuration)
     fontScale = resources.configuration.fontScale
     densityDpi = resources.configuration.densityDpi
     // Back goes back in the renderer while it has somewhere to go (its history guard,
@@ -41,6 +38,15 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
   }
 
+  // A phone stays in portrait (the compact layout is built for it); a tablet turns freely.
+  private fun lockPhoneToPortrait(config: Configuration) {
+    requestedOrientation = if (config.smallestScreenWidthDp < 600) {
+      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+      ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     super.onWebViewCreate(webView)
@@ -52,6 +58,7 @@ class MainActivity : TauriActivity() {
   // view takes a new display size only with a new view size, so it is resized for a frame.
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    lockPhoneToPortrait(newConfig)
     if (newConfig.fontScale != fontScale) {
       fontScale = newConfig.fontScale
       webView?.evaluateJavascript("dispatchEvent(new CustomEvent('dw-text-scale', { detail: $fontScale }))", null)
