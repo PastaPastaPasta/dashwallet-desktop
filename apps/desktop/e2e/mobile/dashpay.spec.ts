@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
+import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // DashPay on a phone: a contact and Add contact as pages of their own over the list, requests
@@ -98,6 +99,11 @@ test("Add contact on a phone takes a pasted DashPay code or QR image in its sear
   await paste({ image: `dashpay://user?id=${IDENTITY.marta}&username=marta` });
   await expect(page.getByTestId("add-contact-name")).toHaveText("Marta");
   await expect(page.getByTestId("add-contact-source")).toHaveText("From a QR code");
+  // A contact code carries a key: it is verified and never left in the field.
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  await paste({ text: `dash:?du=mallory&dapk=${now + 1800}` });
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
+  await expect(field).toHaveValue("");
   // A link that can't be verified says so where the user looks, with nothing left in the field.
   await paste({ text: `dashpay://user?id=${"1".repeat(44)}&username=nobody` });
   await expect(page.getByTestId("add-contact-scan-error")).toBeVisible();

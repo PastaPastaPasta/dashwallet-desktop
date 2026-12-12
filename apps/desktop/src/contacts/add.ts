@@ -189,10 +189,11 @@ export function claimLine(line: CardLine | undefined, claim: Candidate["claim"],
   return line?.next === "send" && claimExpired(claim, now) ? { text: AddText.scanExpired, next: null } : line;
 }
 
-/** Whether a text pasted or typed into the search field is a DashPay code (a whole `dashpay://…?…`
- * link) to verify rather than a name to search; "dashpay" being typed is still a search. */
+/** Whether a text pasted or typed into the search field is a code to verify rather than a name to
+ * search: a whole `dashpay://…?…` link, or a contact code (`dash:?du=…&dapk=…`, which carries a key
+ * and so must never stay in the field, D16). "dashpay" being typed is still a search. */
 export function isDashPayCode(text: string): boolean {
-  return /^\s*dashpay:\/\/[a-z]+\?\S/i.test(text);
+  return /^\s*(?:dashpay:\/\/[a-z]+\?\S|dash:\?\S*\b(?:du|dapk)=)/i.test(text);
 }
 
 /** The `username` a `dashpay://user` link names, or `null`. */
