@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
 
-const base: ShortcutContext = { compact: false, walletConnect: false, joined: false, canLock: false, shielded: false };
+const base: ShortcutContext = { compact: false, walletConnect: false, joined: false, canLock: false, shielded: false, mainnet: true };
 const phone: ShortcutContext = { ...base, compact: true };
-const everything: ShortcutContext = { compact: true, walletConnect: true, joined: true, canLock: true, shielded: true };
+const everything: ShortcutContext = { compact: true, walletConnect: true, joined: true, canLock: true, shielded: true, mainnet: true };
 
 describe("Home's shortcuts", () => {
   it("shows what the bar always showed to a wallet that chose nothing", () => {
@@ -17,6 +17,12 @@ describe("Home's shortcuts", () => {
     expect(available(base)).not.toContain("payContact");
     expect(available(base)).not.toContain("lock");
     expect(available(everything)).toEqual(SHORTCUTS.map((s) => s.id));
+  });
+
+  it("offers Swap on mainnet only, and a saved Swap on testnet gives its slot to the next one", () => {
+    const testnet = { ...phone, mainnet: false };
+    expect(available(testnet)).not.toContain("swap");
+    expect(shownShortcuts(["swap", "receive", "send", "scan"], testnet)).toEqual(["receive", "send", "scan", "transfer"]);
   });
 
   it("keeps the saved order and fills a slot whose destination is gone from the defaults", () => {

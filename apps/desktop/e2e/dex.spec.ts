@@ -988,4 +988,6 @@ test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();
   await expect(page.getByTestId("dex-unavailable")).toBeVisible();
+  await page.getByTestId("dex-network-settings").click();
+  await expect(page.getByTestId("settings-network")).toBeVisible();
 });

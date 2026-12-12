@@ -6,6 +6,8 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { pendingCoreDuffs } from "../../format/spendable";
+import { corePools } from "../../format/homeBalance";
+import { useCompact } from "../../app/layout";
 import { useBackend, useBalance, useConfirmedPlainSpendable, useLockStatus, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
@@ -51,6 +53,13 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
+  // Stopped, a phone's Home counts what CoinJoin held as Dash (homeBalance's fold): the page says so,
+  // with Home's figure.
+  const compact = useCompact();
+  const balance = useBalance(walletId).data;
+  const split = balance && status ? corePools(balance, status) : null;
+  const held = split ? (split.mixing === "absent" ? 0 : split.mixing) + (split.mixed === "absent" ? 0 : split.mixed) : 0;
+  const stoppedHere = compact && status?.state === "idle" && view.state !== "disabled" && held > 0 ? (masked ?? amount(held)) : null;
   const caveat = lockNote && (
     <div className="coinjoin-caveats">
       <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
@@ -76,11 +85,6 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   ));
   return (
     <Page route="coinJoin">
-      {view.state !== "disabled" && (
-        <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
-          {t("coinjoin.explainer.link")}
-        </DashButton>
-      )}
       {explainer && (
         <CoinJoinExplainer
           returnFocus={() => (explainer === "start" ? actionButton.current : explainerOpener.current)}
@@ -98,6 +102,11 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
             </h2>
             {/* Off, the title and its one action say it all. */}
             {view.state === "disabled" ? null : <ViewFacts view={facts} testId="coinjoin-status" />}
+            {stoppedHere !== null && (
+              <p className="field-hint coinjoin-in-dash" data-testid="coinjoin-in-dash">
+                {t("coinjoin.page.inDash", { amount: stoppedHere })}
+              </p>
+            )}
           </div>
           {view.state === "disabled" && primary && primary(false)}
           {act.problem && (
@@ -128,6 +137,9 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
         </h2>
         <p className="field-hint" data-testid="coinjoin-keep-open">{CoinJoinText.keepOpen}</p>
         <div className="coinjoin-more-actions">
+          <DashButton ref={explainerOpener} variant="tintedGray" size="small" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+            {t("coinjoin.explainer.link")}
+          </DashButton>
           {status && <SessionDetails status={status} network={network} />}
           <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
             {t("coinjoin.settingsButton")}

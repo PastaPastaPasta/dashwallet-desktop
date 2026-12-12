@@ -177,20 +177,37 @@ export function releaseVersion(build: string): string {
   return m ? m[1] : build;
 }
 
-/** A phone's version row: the release, and the whole build one tap away, to copy. */
+/** The build's commit: the one a stamped dev build names (`….g1a2b3c4`), else the renderer's own. */
+export function buildCommit(build: string, renderer: string = __DW_COMMIT__): string | null {
+  return /\.g([0-9a-f]{7,40})(?=$|[-+.])/.exec(build.trim())?.[1] ?? (renderer || null);
+}
+
+/** The whole build, with the renderer's commit where the build string does not name one. */
+export function fullBuild(build: string, renderer: string = __DW_COMMIT__): string {
+  const commit = buildCommit(build, renderer);
+  return commit && !build.includes(commit) ? `${build} (${commit})` : build;
+}
+
+/** The version as a phone's row shows it: the release and its commit. */
+export function versionWithCommit(build: string, renderer: string = __DW_COMMIT__): string {
+  const commit = buildCommit(build, renderer);
+  return commit ? `${releaseVersion(build)} · ${commit.slice(0, 9)}` : releaseVersion(build);
+}
+
+/** A phone's version row: the release and its commit, and the whole build one tap away, to copy. */
 function VersionRow() {
   const t = useT();
   const { buildVersion } = useLaunch();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <ActionOnPhone icon="info" tone="gray" variant="tintedGray" data-testid="settings-about-version" label={t("settings.about.version")} value={<bdi dir="ltr">{releaseVersion(buildVersion)}</bdi>} onClick={() => setOpen(true)}>
+      <ActionOnPhone icon="info" tone="gray" variant="tintedGray" data-testid="settings-about-version" label={t("settings.about.version")} value={<bdi dir="ltr">{versionWithCommit(buildVersion)}</bdi>} onClick={() => setOpen(true)}>
         {t("settings.about.version")}
       </ActionOnPhone>
       {open && (
         <Sheet title={t("settings.about.version")} width="small" testId="settings-about-version-sheet" onClose={() => setOpen(false)}>
           <p className="sheet-text settings-about-build" data-testid="settings-about-build">
-            <CopyValue value={buildVersion} action={t("settings.about.copyVersion")} mono ltr />
+            <CopyValue value={fullBuild(buildVersion)} action={t("settings.about.copyVersion")} mono ltr />
           </p>
         </Sheet>
       )}
@@ -239,7 +256,7 @@ export function AboutTab() {
         <RegularOnly>
         <dl className="detail-list settings-details">
           <DetailRow label={t("settings.about.version")} testId="settings-about-version">
-            <bdi dir="ltr">{launch.buildVersion}</bdi>
+            <bdi dir="ltr">{fullBuild(launch.buildVersion)}</bdi>
           </DetailRow>
             <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
               <bdi dir="ltr">{launch.engineVersion}</bdi>
