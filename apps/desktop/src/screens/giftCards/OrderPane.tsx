@@ -1016,6 +1016,7 @@ function BitrefillOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
+                <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.newPrice")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
               </div>
             )}
           {!inGraceWindow && details.order.status === "processing" && (

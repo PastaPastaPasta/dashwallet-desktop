@@ -89,7 +89,10 @@ export function SpendTab({
       }, giftNames.data ?? null),
     [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, giftNames.data],
   );
-  const rows = needsPlace ? [] : merged.rows;
+  // Until the names are in, a provider row may be a directory merchant on a later page: those rows
+  // and the count wait for them.
+  const namesPending = providerRows && giftNames.isPending;
+  const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
   const changed = filtersChanged(filters, scope);
   const split = !compact;
@@ -136,7 +139,7 @@ export function SpendTab({
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
     <MapBox points={points} center={at} selected={selected} onSelect={pinned} testId="explore-map" />
   );
-  const counted = needsPlace || list.isPending ? null : t("explore.list.results", { count: total });
+  const counted = needsPlace || list.isPending || namesPending ? null : t("explore.list.results", { count: total });
 
   const header = (
     <div className="explore-controls">

@@ -59,6 +59,8 @@ describe("mergeStoreRows", () => {
     expect(two.rows.find((r) => r.directory)?.gift).toBeNull();
     // Part of a word does not match.
     expect(mergeStoreRows([dir("Star")], true, [gift("starbucks", "Starbucks")], q()).rows.find((r) => r.directory)?.gift).toBeNull();
+    // Nor a longer directory name: "Target Optical" is not Target.
+    expect(mergeStoreRows([dir("Target Optical")], true, [gift("target", "Target")], q()).rows.find((r) => r.directory)?.gift).toBeNull();
   });
 
   it("sorted by saving, a directory row shows the directory's figure, the one it is sorted by", () => {

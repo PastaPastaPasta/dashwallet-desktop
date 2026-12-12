@@ -102,5 +102,7 @@ describe("a bought card at the till", () => {
     expect(extraLabel("security code")).toBe("Security code");
     expect(extraLabel("Answer")).toBe("Answer");
     expect(extraLabel("PIN 2")).toBe("PIN 2");
+    expect(extraLabel("pin")).toBe("PIN");
+    expect(extraLabel("card_cvv")).toBe("Card CVV");
   });
 });

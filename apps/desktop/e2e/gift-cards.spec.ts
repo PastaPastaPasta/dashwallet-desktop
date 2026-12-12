@@ -717,6 +717,25 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(page.getByTestId("gift-order-br-order-1")).toContainText("EUR");
 });
 
+test("a Bitrefill order whose payment request contradicts its quote says so and offers a new price", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await expect(page.getByTestId("sidebar-home")).toBeVisible();
+  await page.getByTestId("sidebar-settings").click();
+  await bitrefillToggle(page).check({ timeout: 3000 });
+  await toStores(page);
+  await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = true));
+  await openGift(page, "pixel arcade");
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-2000").click();
+  await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+  await page.getByTestId("gift-quote-submit").click();
+  const state = page.getByTestId("bitrefill-invoice-unverifiable");
+  await expect(state).toContainText("Bitrefill's payment request doesn't match this price.");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await state.getByRole("button", { name: "Get a new price" }).click();
+  await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
+});
+
 test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in US", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();

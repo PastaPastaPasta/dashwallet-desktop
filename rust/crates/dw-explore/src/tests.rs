@@ -582,6 +582,18 @@ fn online_all_payment_and_text_filters() {
     let dash = store.merchants(&q).unwrap();
     assert!(dash.items.iter().all(|m| m.payment == PaymentMethod::Dash));
     assert_eq!(dash.total, 2);
+    q.payment = PaymentFilter::GiftCard;
+    let gift = store.merchants(&q).unwrap();
+    assert!(
+        gift.items
+            .iter()
+            .all(|m| m.payment == PaymentMethod::GiftCard)
+    );
+    assert_eq!(
+        gift.total + dash.total,
+        all.total,
+        "every merchant is paid in Dash or sold by gift card, as its summary says"
+    );
 
     q.payment = PaymentFilter::Any;
     q.text = "bre".into();

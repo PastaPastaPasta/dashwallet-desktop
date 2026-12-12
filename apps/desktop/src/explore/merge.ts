@@ -6,8 +6,8 @@
 // Matching is by name only (the providers give no shared id or domain): `merchantMatchKey` folds
 // case, accents, punctuation, a country suffix ("… USA", "… Germany") and a few known aliases. Only
 // a merchant the directory lists as sold by gift card takes an offer, since a wrong merge (a local
-// shop given a chain's card) is worse than the same name twice; a name that is a whole-word start of
-// exactly one provider's name ("Domino's" and "Domino's Pizza") matches too.
+// shop given a chain's card) is worse than the same name twice; a directory name that is the
+// whole-word start of exactly one provider's name ("Domino's" and "Domino's Pizza") matches too.
 
 import type { ExploreSort, MerchantScope, MerchantSummary, PaymentFilter } from "../api/generated/types";
 import { matchesMerchantSearch, merchantMatchKey, type UnifiedMerchant } from "../screens/giftCards/model";
@@ -65,30 +65,39 @@ function before(a: [number, number, string], b: [number, number, string]): boole
   return nocase(a[2], b[2]) < 0;
 }
 
-/** A directory merchant's provider offer: by its name's key, else by the one provider name that
- * starts with it (or that it starts with), word for word, when there is exactly one. */
-export function offerFor(d: Pick<MerchantSummary, "name" | "payment">, byKey: ReadonlyMap<string, UnifiedMerchant>): UnifiedMerchant | null {
+/** The catalog's merchants by match key, one per name (a second offer under a name is a row of its
+ * own), and the keys in order for the word-start match. */
+export interface Offers {
+  byKey: Map<string, UnifiedMerchant>;
+  sorted: string[];
+}
+
+export function offersByKey(catalog: readonly UnifiedMerchant[]): Offers {
+  const byKey = new Map<string, UnifiedMerchant>();
+  for (const m of catalog) if (m.key === baseKey(m.key)) byKey.set(m.key, m);
+  return { byKey, sorted: [...byKey.keys()].sort() };
+}
+
+/** A directory merchant's provider offer: by its name's key, else the one provider whose name
+ * starts with it word for word, when there is exactly one. */
+export function offerFor(d: Pick<MerchantSummary, "name" | "payment">, offers: Offers): UnifiedMerchant | null {
   if (d.payment !== "giftCard") return null;
   const k = merchantMatchKey(d.name);
   if (!k) return null;
-  const exact = byKey.get(k);
+  const exact = offers.byKey.get(k);
   if (exact) return exact;
   if (k.length < 4) return null;
-  let found: UnifiedMerchant | null = null;
-  for (const [c, m] of byKey) {
-    if (c.length < 4 || !(c.startsWith(`${k} `) || k.startsWith(`${c} `))) continue;
-    if (found) return null;
-    found = m;
+  const start = `${k} `;
+  let lo = 0;
+  let hi = offers.sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offers.sorted[mid] < start) lo = mid + 1;
+    else hi = mid;
   }
-  return found;
-}
-
-/** The catalog's merchants by match key, one per name (a second offer under a name is a row of its
- * own). */
-export function offersByKey(catalog: readonly UnifiedMerchant[]): Map<string, UnifiedMerchant> {
-  const byKey = new Map<string, UnifiedMerchant>();
-  for (const m of catalog) if (m.key === baseKey(m.key)) byKey.set(m.key, m);
-  return byKey;
+  const first = offers.sorted[lo];
+  if (!first?.startsWith(start) || offers.sorted[lo + 1]?.startsWith(start)) return null;
+  return offers.byKey.get(first) ?? null;
 }
 
 /** The provider merchants a query shows that the directory does not: none for Nearby, for "Pay
@@ -114,14 +123,14 @@ export function mergeStoreRows(
   q: MergeQuery,
   giftNames: readonly string[] | null = null,
 ): { rows: StoreRow[]; count: number } {
-  const byKey = offersByKey(catalog);
+  const offers = offersByKey(catalog);
   const matched = new Set<string>();
   for (const name of giftNames ?? []) {
-    const m = offerFor({ name, payment: "giftCard" }, byKey);
+    const m = offerFor({ name, payment: "giftCard" }, offers);
     if (m) matched.add(m.key);
   }
   const dirRows: StoreRow[] = directory.map((d) => {
-    const gift = offerFor(d, byKey);
+    const gift = offerFor(d, offers);
     if (gift) matched.add(gift.key);
     return { key: `d:${d.merchantId}`, name: d.name, directory: d, gift };
   });
