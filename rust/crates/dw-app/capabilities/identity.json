@@ -35,6 +35,7 @@
     "allow-contest-status",
     "allow-search-users",
     "allow-resolve-user",
+    "allow-refresh-usernames",
     "allow-search-marketplace-names",
     "allow-marketplace-name-state",
     "allow-marketplace-name-history",

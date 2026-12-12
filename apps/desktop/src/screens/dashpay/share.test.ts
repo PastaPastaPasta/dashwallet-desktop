@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -27,13 +28,15 @@ const identity = (over: Partial<IdentitySummary>) =>
   ({ identity: "ID", index: 0, names: [], mainName: null, namesUpdating: false, namesCheck: null, isMain: true, balance: null, profile: null, ...over }) as IdentitySummary;
 
 const header = (main: IdentitySummary, contest: string | null = null) =>
-  renderToStaticMarkup(createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main, contest, walletId: "w", onEdit: () => undefined })));
+  renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
+    createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main, contest, walletId: "w", onEdit: () => undefined }))));
 
 describe("Share username on My Profile (PRODUCT #12)", () => {
   it("shows the button beside Edit Profile when the identity has a username", () => {
     const html = header(identity({ names: ["alice"], mainName: "alice" }));
     expect(html).toMatch(/data-testid="profile-share"[^>]*>Share Username</);
     expect(html).toContain('data-testid="profile-edit"');
+    expect(html).not.toContain("identity-check-transfers");
     // The sheet waits for the button.
     expect(html).not.toContain("profile-share-sheet");
   });
@@ -41,9 +44,12 @@ describe("Share username on My Profile (PRODUCT #12)", () => {
   it("has no Share button without a username, while names update, or while a requested name is voted on", () => {
     expect(header(identity({}))).not.toContain("profile-share");
     expect(header(identity({}))).toContain('data-testid="profile-choose-name"');
-    expect(header(identity({ namesUpdating: true }))).not.toContain("profile-share");
-    expect(header(identity({ namesCheck: "failed" }))).not.toContain("profile-share");
-    expect(header(identity({}), "alice")).not.toContain("profile-share");
+    expect(header(identity({}))).toContain('data-testid="identity-check-transfers"');
+    for (const html of [header(identity({}), "alice"), header(identity({ namesUpdating: true })), header(identity({ namesCheck: "failed" }))]) {
+      expect(html).toContain("identity-check-transfers");
+      expect(html).not.toContain("profile-choose-name");
+      expect(html).not.toContain("profile-share");
+    }
   });
 
   it("hides the button while a held username updates or is rechecked: the engine gives no link then", () => {

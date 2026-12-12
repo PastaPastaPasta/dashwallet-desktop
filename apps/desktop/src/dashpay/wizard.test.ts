@@ -421,6 +421,23 @@ describe("DP5-03 the claim (invitation mode)", () => {
 });
 
 describe("the source step (C-funding F18, F19, mobile parity)", () => {
+  it("only skips the name for the advanced flow and keeps that choice through Back and a changed quote", async () => {
+    const { wiz } = setup();
+    wiz.begin({ kind: "core", identityOnly: true }, "source");
+    wiz.withoutPrivacy();
+    expect(wiz.step).toBe("confirm");
+    expect(wiz.request()).toEqual({ ...coreRequest(""), identityOnly: true });
+    wiz.back();
+    expect(wiz.step).toBe("source");
+    await wiz.reconfirm(row({ label: "", identityOnly: true, fromPlatform: true, fundsCommitted: false }));
+    expect(wiz.request()).toEqual({ ...platformRequest(""), identityOnly: true });
+    wiz.close();
+    wiz.begin({ kind: "core" }, "source");
+    wiz.withoutPrivacy();
+    expect(wiz.step).toBe("name");
+    expect(wiz.request().identityOnly).toBeFalsy();
+  });
+
   it("opens with nothing chosen every time, never the last choice", () => {
     const { wiz } = setup();
     wiz.begin({ kind: "core" }, "source");
@@ -618,6 +635,18 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     expect(vault.calls.authorize).toEqual([]);
     expect(api.resumeRegistration).toHaveBeenCalledTimes(1);
     expect(api.resumeRegistration.mock.calls[0][2]).toBeNull();
+  });
+
+  it("finishes a recorded Shielded identity after restart without a spending grant", async () => {
+    const { wiz, api, vault } = setup();
+    await wiz.resume(row({
+      phase: "identityRegistered", identityOnly: true, identity: "ID", label: "",
+      waiting: "authorize", running: false, fundsCommitted: true, fromShielded: true,
+    }));
+    expect(api.registrationResumeGrant).not.toHaveBeenCalled();
+    expect(api.registrationQuote).not.toHaveBeenCalled();
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.resumeRegistration).toHaveBeenCalledWith(WALLET_A, "reg-1", null);
   });
 
   it("a Shielded row resumes under its own grant and reconfirms on Shielded", async () => {

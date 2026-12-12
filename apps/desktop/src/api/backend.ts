@@ -449,6 +449,7 @@ export interface Backend {
   /** DPNS usernames starting with `prefix` (DP2-03). */
   searchUsers(walletId: string, prefix: string, limit: number): Promise<UserHit[]>;
   // Username marketplace (browse).
+  refreshUsernames(walletId: string, identity: string): Promise<null>;
   /** DPNS names with sale state, ordered by normalized label. Empty prefix browses alphabetically. */
   searchMarketplaceNames(walletId: string, prefix: string, limit: number, startAfter: string | null): Promise<MarketplaceName[]>;
   /** The marketplace state of a single DPNS name. */

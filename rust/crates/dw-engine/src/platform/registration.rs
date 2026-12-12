@@ -40,6 +40,8 @@ use crate::{EngineError, NetworkSession, WalletId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationRequest {
+    #[serde(default)]
+    pub identity_only: bool,
     pub label: String,
     pub temporary_label: Option<String>,
     pub funding: RegistrationFunding,
@@ -203,6 +205,7 @@ pub struct RegistrationQuote {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationStatus {
     pub draft: String,
+    pub identity_only: bool,
     pub phase: RegistrationPhase,
     pub label: String,
     pub temporary_label: Option<String>,
@@ -541,8 +544,26 @@ async fn plan<L: RegistrationLib>(
     lib: &L,
     req: &RegistrationRequest,
 ) -> Result<Plan, RegistrationError> {
-    let check = valid_label(&req.label)?;
-    let temp_label = match (&req.temporary_label, check.contested) {
+    let contested = if req.identity_only {
+        if !req.label.is_empty()
+            || req.temporary_label.is_some()
+            || req.initial_profile.is_some()
+            || !matches!(
+                req.funding,
+                RegistrationFunding::CoreBalance
+                    | RegistrationFunding::PlatformAddresses { .. }
+                    | RegistrationFunding::Shielded { .. }
+            )
+        {
+            return Err(invalid(
+                "identity-only registration requires wallet funding and no name or profile",
+            ));
+        }
+        false
+    } else {
+        valid_label(&req.label)?.contested
+    };
+    let temp_label = match (&req.temporary_label, contested) {
         (Some(temp), true) => {
             let temp_check = valid_label(temp)?;
             if temp_check.contested {
@@ -570,7 +591,11 @@ async fn plan<L: RegistrationLib>(
     if let RegistrationFunding::Shielded { .. } = &req.funding {
         registration_shielded::refuse_on_mainnet(&lib.network())?;
     }
-    let mut credits = lib.name_credits(&req.label).await?;
+    let mut credits = if req.identity_only {
+        0
+    } else {
+        lib.name_credits(&req.label).await?
+    };
     if let Some(temp) = &temp_label {
         credits = credits.saturating_add(lib.name_credits(temp).await?);
     }
@@ -579,7 +604,7 @@ async fn plan<L: RegistrationLib>(
     }
     let base = Plan {
         funding: Funding::ExistingIdentity,
-        contested: check.contested,
+        contested,
         temp_label,
         identity: None,
         profile,
@@ -595,7 +620,7 @@ async fn plan<L: RegistrationLib>(
     match &req.funding {
         RegistrationFunding::CoreBalance => {
             let credits = credits.saturating_add(flow::IDENTITY_CREATE_CREDITS);
-            let floor = if check.contested {
+            let floor = if contested {
                 flow::contested_lock_duffs(lib.platform_version().await)
             } else {
                 flow::LOCK_DUFFS
@@ -1013,7 +1038,7 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
     if row.identity.is_none() {
         credits = credits.saturating_add(create);
     }
-    if phase < Phase::NameRegistered {
+    if phase < Phase::NameRegistered && !row.label.is_empty() {
         credits = credits.saturating_add(lib.name_credits(&row.label).await?);
         if let Some(temp) = &row.temp_label {
             credits = credits.saturating_add(lib.name_credits(temp).await?);
@@ -1300,6 +1325,9 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     if let Some(draft) = blocking {
         return Err(RegistrationError::InProgress { draft });
     }
+    if req.identity_only && (found || !identities.is_empty()) {
+        return Err(invalid("this wallet already has an identity"));
+    }
     // D24: a claim refused for the seed's other identity refuses the next
     // claim too, until the discovery finds that identity (DP5-02 D7).
     if found && matches!(plan.funding, Funding::Invitation { .. }) {
@@ -1536,6 +1564,7 @@ pub(crate) async fn statuses<L: RegistrationLib>(
         };
         out.push(RegistrationStatus {
             draft: row.id.to_string(),
+            identity_only: row.label.is_empty(),
             phase: match (&failure, phase) {
                 (Some(_), _) => RegistrationPhase::Failed,
                 (None, Some(p)) => p.facade(),
@@ -1599,6 +1628,7 @@ pub(crate) async fn statuses<L: RegistrationLib>(
     for (draft, unknown) in ledger.orphans() {
         out.push(RegistrationStatus {
             draft: flow::funding_step(draft),
+            identity_only: false,
             phase: RegistrationPhase::KeysPrepared,
             label: String::new(),
             temporary_label: None,

@@ -35,6 +35,7 @@ import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet, useCanShareUsername } from "./ShareSheet";
+import { CheckTransfers } from "./IdentityTransfer";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 import { TokensCard } from "./TokensCard";
@@ -121,10 +122,15 @@ export function ProfileHeader({
           {h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : h.username}
         </p>
         {h.message && <p className="profile-message">{h.message}</p>}
-        {h.names === "none" && contest === null && (
-          <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
-            {PROFILE_COPY.chooseName}
-          </DashButton>
+        {h.names !== "named" && (
+          <div className="profile-username-actions">
+            {h.names === "none" && contest === null && (
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
+                {PROFILE_COPY.chooseName}
+              </DashButton>
+            )}
+            <CheckTransfers key={main.identity} walletId={walletId} identity={main.identity} />
+          </div>
         )}
       </div>
       <div className="profile-edit">

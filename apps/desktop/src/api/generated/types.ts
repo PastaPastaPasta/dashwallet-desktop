@@ -3733,7 +3733,7 @@ platform: PlatformRegistrationQuote | null, };
 /**
  * What to register. Passed to the quote and to the start alike.
  */
-export type RegistrationRequest = { label: string,
+export type RegistrationRequest = { identityOnly?: boolean, label: string,
 /**
  * A non-contested name registered next to a contested `label`.
  */
@@ -3742,7 +3742,7 @@ temporaryLabel: string | null, funding: RegistrationFunding, initialProfile: Ini
 /**
  * One persisted registration.
  */
-export type RegistrationStatus = { draft: string, phase: RegistrationPhaseName, label: string, temporaryLabel: string | null, identity: string | null, txid: string | null,
+export type RegistrationStatus = { identityOnly?: boolean, draft: string, phase: RegistrationPhaseName, label: string, temporaryLabel: string | null, identity: string | null, txid: string | null,
 /**
  * `resumeRegistration` needs a grant exactly when this is `unlock` or
  * `authorize`.

@@ -556,6 +556,63 @@ fn a_shielded_row_is_run_by_this_build() {
     }
 }
 
+#[test]
+fn shielded_identity_only_charges_just_the_denomination() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().shielded = ready();
+    lib.w().names_offline = true;
+    let req = RegistrationRequest {
+        funding: shielded(0).funding,
+        ..identity_only()
+    };
+    let quote = f.engine.block_on(registration::quote(&*lib, &req)).unwrap();
+    assert_eq!(
+        Some(quote.grant.max_credits),
+        quote.readiness.unwrap().denomination
+    );
+    let draft = f.insert(NewRegistration {
+        label: String::new(),
+        initial_profile: None,
+        ..shielded_row(None)
+    });
+    let id = created();
+    script(
+        &lib,
+        [(Some(id.clone()), Ok(ShieldedOutcome::Registered(id)))],
+    );
+    f.drive(&lib, draft, Some(f.lease()), false);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+    assert!(lib.w().names.is_empty());
+}
+
+#[test]
+fn shielded_identity_only_resumes_after_recording_the_identity_without_a_grant() {
+    let fixture = fixture(false);
+    let lib = fixture.fake();
+    let identity = created();
+    let draft = fixture.insert(NewRegistration {
+        label: String::new(),
+        initial_profile: None,
+        phase: Phase::IdentityRegistered.as_str().into(),
+        identity: Some(identity.clone()),
+        ..shielded_row(Some(identity.clone()))
+    });
+    let status = fixture.status(&lib, draft);
+    assert!(status.identity_only && !status.running);
+    assert_eq!(
+        status.phase,
+        registration::RegistrationPhase::IdentityRegistered
+    );
+    assert_eq!(status.identity, Some(identity));
+    super::resume(&fixture, &lib, draft, None);
+    fixture.settle(draft);
+    assert_eq!(phase(&fixture.row(draft)), Phase::Done);
+    assert!(lib.w().shielded_asks.is_empty());
+    assert!(lib.w().names.is_empty());
+    assert!(lib.w().profiles.is_empty());
+}
+
 /// F11: the create the hook named and Platform proved is the row's
 /// identity, and the flow goes on to its name; the pass carries the row's
 /// claim, slot, denomination and fallback, and no identity.

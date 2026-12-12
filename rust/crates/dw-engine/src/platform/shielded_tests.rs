@@ -4620,6 +4620,7 @@ fn a_shielded_registration_refuses_before_the_pool_while_spends_are_off() {
             .await)
             .unwrap();
         let req = || RegistrationRequest {
+            identity_only: false,
             label: "spendsoff2".into(),
             temporary_label: None,
             funding: RegistrationFunding::Shielded { denomination: 0 },

@@ -210,6 +210,15 @@ Every call's status today: **stub**, except §2.10, BL-153's `status` (§2.1), D
 
 ### 2.2 Registration (DASHPAY §3.4)
 
+`identity_only` defaults to false. Set it only for a first wallet-derived identity with an empty
+`label`, no `temporary_label` or `initial_profile`, and Core, Shielded or Platform-address funding.
+The usual funding checks, grants and network gates apply. No name is priced or submitted. After
+identity creation the persisted empty-label draft can finish without DPNS, including on resume.
+`RegistrationStatus.identity_only` also covers a recovered asset lock once it has a registration
+row: it resumes with its existing payment and no name to register. An orphan funding step without
+a row also has an empty label but is not resumable and reports `identity_only: false`.
+A wallet that already has an identity cannot start a new identity-only registration.
+
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|
 | `registration_quote(req)` | async | The real costs for `req`: contested, lock, fee, total, credits left, what the funding can spend now (`available_duffs`, item 52), and the `grant` to ask for (`max_duffs` and `max_credits`). Refuses a bad label (`name.*`) and bad invitation funding (`invitation.*`, `name.unavailable_for_invite`) before any prompt. A `Shielded` request's quote also carries `readiness`, and ignores the request's `denomination` (§7 item 94); while `spends_available` is false it is `platform.unavailable` (§7 item 114). A `PlatformAddresses` request's quote carries `platform`, from one proved read of the Platform addresses, and ignores the request's numbers; on mainnet it is `platform.feature_off{feature: "platform_registration"}` (§7 item 97). | `RegistrationError` |
@@ -1128,6 +1137,7 @@ every network: mainnet, testnet, devnet and regtest.
 
 | Call | Kind | Description | Errors |
 |---|---|---|---|
+| `refresh_usernames(identity)` | async | Run the wallet's DPNS marketplace sync. If this wallet identity still has no main name, verify absence with a separate Platform query: a skipped page, failed query or owned name not yet loaded cannot establish absence. The whole check has a 30-second timeout. Read `identities()` for owned names and the local primary. | `NameError` |
 | `search_marketplace_names(prefix, limit, start_after)` | async | Browse DPNS names with their sale state, ordered by normalized label. An empty prefix browses alphabetically. `start_after` is the last returned document id for cursor pagination. The limit is capped to 100. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_state(name)` | async | The marketplace state of a single DPNS name: its document id, label, owner, sale price (if listed) and timestamps. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_history(name)` | async | The trade history of a DPNS name: registrations, price changes, purchases and transfers, ordered by block time. **Implemented (#1386).** | `NameError` |
@@ -2211,6 +2221,7 @@ pub enum MarketplaceHistoryKind {
 }
 impl From<DpnsNameHistoryEvent> for MarketplaceHistoryEvent;
 impl DashPay {
+    pub async fn refresh_usernames(&self, identity: String) -> Result<(), NameError>;
     pub async fn search_marketplace_names(&self, prefix: String, limit: u32, start_after: Option<String>) -> Result<Vec<MarketplaceName>, NameError>;
     pub async fn marketplace_name_state(&self, name: String) -> Result<Option<MarketplaceName>, NameError>;
     pub async fn marketplace_name_history(&self, name: String) -> Result<Vec<MarketplaceHistoryEvent>, NameError>;
@@ -2711,6 +2722,7 @@ impl NetworkSession {
 // src/platform/registration.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationRequest {
+    pub #[serde(default)] identity_only: bool,
     pub label: String,
     pub temporary_label: Option<String>,
     pub funding: RegistrationFunding,
@@ -2785,6 +2797,7 @@ pub struct RegistrationQuote {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationStatus {
     pub draft: String,
+    pub identity_only: bool,
     pub phase: RegistrationPhase,
     pub label: String,
     pub temporary_label: Option<String>,

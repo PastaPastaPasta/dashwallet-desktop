@@ -6422,6 +6422,26 @@ button.bell-row-open:focus-visible {
   margin-bottom: 0;
 }
 
+.join-advanced summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: var(--dw-type-footnote-size);
+}
+
+.join-advanced .join-line {
+  margin-block: var(--dw-space-s);
+  max-width: 60ch;
+}
+
+.identity-transfer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-s);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .join-line {
   margin: 0;
   font-size: var(--dw-type-footnote-size);
