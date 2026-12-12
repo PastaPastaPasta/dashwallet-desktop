@@ -271,6 +271,21 @@ test("sidebar redesign puts the panel control in the header and keeps it under t
   expect(await toggle.boundingBox()).toEqual(before);
 });
 
+test("the narrow Send hint leaves the balance visible and stays reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("dashpay-avatars", "light"));
+  const sidebar = page.getByTestId("sidebar");
+  await sidebar.getByTestId("sidebar-toggle").click();
+  await sidebar.getByTestId("sidebar-pay").hover();
+  const tooltip = sidebar.locator('[role="tooltip"]:visible');
+  await expect(tooltip).toHaveText("Send");
+  const hint = (await tooltip.boundingBox())!;
+  const total = (await page.getByTestId("hero-amount").boundingBox())!;
+  expect(hint.x + hint.width <= total.x || hint.y >= total.y + total.height).toBe(true);
+  await page.mouse.move(hint.x + hint.width / 2, hint.y + hint.height / 2, { steps: 10 });
+  await expect(tooltip).toBeVisible();
+});
+
 test("sidebar toggle tooltip stays reachable across the gap in both panel states", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   const toggle = page.getByTestId("sidebar-toggle");

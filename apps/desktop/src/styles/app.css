@@ -711,6 +711,11 @@ select.verbatim,
 @media (max-height: 680px) {
   .sidebar-item { min-height: 36px; }
   .sidebar-header { padding-block: var(--dw-space-xs); }
+  .sidebar-nav .sidebar-tooltip {
+    inset-inline-start: calc(var(--shell-rail-width) - var(--dw-space-s));
+    padding-inline: var(--dw-space-xs);
+  }
+  .sidebar-nav .sidebar-tooltip::before { inline-size: var(--dw-space-xs); }
 }
 
 .sidebar-item[aria-disabled="true"] {
@@ -1980,6 +1985,7 @@ select.verbatim,
 }
 
 .hero-breakdown {
+  position: relative;
   display: flex;
   width: 100%;
   /* Home's one column: the strip, the action bar and the history share the page column width. */
@@ -1994,7 +2000,6 @@ select.verbatim,
 }
 
 .breakdown-cell {
-  position: relative;
   flex: 1 1 0;
   min-width: 0;
   display: grid;
@@ -2113,13 +2118,14 @@ select.verbatim,
 }
 
 .breakdown-tooltip {
-  display: none;
+  visibility: hidden;
+  transition: visibility 0s var(--dw-motion-overlay);
   position: absolute;
   inset-block-end: 100%;
-  inset-inline-start: 0;
+  inset-inline-start: min(360px, 55%);
   z-index: var(--z-popover);
   inline-size: max-content;
-  max-inline-size: min(280px, 100%);
+  max-inline-size: min(280px, 45%);
   padding: var(--dw-space-s);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-standard);
@@ -2132,7 +2138,14 @@ select.verbatim,
 }
 
 .breakdown-cell:is(:hover, :focus):not([data-dismissed]) .breakdown-tooltip {
-  display: block;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.breakdown-cell[data-dismissed] .breakdown-tooltip,
+.hero-breakdown:has(.breakdown-cell:hover .breakdown-tooltip) .breakdown-cell:not(:hover) .breakdown-tooltip {
+  visibility: hidden;
+  transition-delay: 0s;
 }
 
 .breakdown-amount {
@@ -4145,7 +4158,7 @@ select.verbatim,
   justify-content: center;
 }
 
-.receive-columns > .receive-card > .shielded-receive-scan {
+.receive-columns > .receive-card > :is(.shielded-receive-scan, .shielded-receive-why) {
   align-items: center;
   text-align: center;
 }
@@ -9582,6 +9595,30 @@ details[open]:not(.row-menu) > summary::before,
   margin: var(--dw-space-s) 0 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.mg-sheet-body:has(.mg-create-credential) {
+  min-height: 0;
+}
+
+.mg-step:has(> .mg-create-credential) {
+  overflow: auto;
+  margin-inline: calc(-1 * var(--dw-space-s));
+  padding: var(--dw-space-s);
+  scroll-padding-block: var(--dw-space-xxl);
+}
+
+.mg-step:has(> .mg-create-credential) .detail-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  padding-block: var(--dw-space-s);
+}
+
+.mg-step:has(> .mg-create-credential) .mg-json {
+  padding: 0 var(--dw-space-l) var(--dw-space-l);
+}
+
+.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer {
+  padding: var(--dw-space-m) 0 0;
 }
 
 .mg-create-credential {

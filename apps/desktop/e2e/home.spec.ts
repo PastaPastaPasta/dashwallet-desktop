@@ -174,16 +174,23 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
-test("the balance explanation stays open when the pointer moves onto it", async ({ page }) => {
+test("the balance explanation stays clear of the total and open on pointer crossing", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   const core = page.getByTestId("breakdown-core");
   await core.hover();
   const tooltip = core.getByRole("tooltip");
   await expect(tooltip).toBeVisible();
+  const total = (await page.getByTestId("hero-amount").boundingBox())!;
   const box = (await tooltip.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(total.x + total.width);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
   await expect(tooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toBeHidden();
   await core.focus();
+  await expect(tooltip).toBeVisible();
+  expect((await tooltip.boundingBox())!.x).toBeGreaterThanOrEqual(total.x + total.width);
+  await page.getByTestId("shortcut-receive").hover();
   await page.keyboard.press("Escape");
   await expect(tooltip).toBeHidden();
 });
