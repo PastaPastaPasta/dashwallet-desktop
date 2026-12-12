@@ -224,6 +224,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 let pasteQueue: Promise<unknown> = Promise.resolve();
+let pasteAsked = 0;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
 let bridge: DeviceBridge = fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))));
@@ -435,8 +436,10 @@ export const device = {
   async placePaste(place: PastePlace | null): Promise<boolean> {
     if (!bridge.info.capabilities.pasteButton || !bridge.pasteButton) return false;
     const show = bridge.pasteButton;
-    // In the order asked: a removal never overtakes a placement, nor an old place a new one.
-    const run = pasteQueue.then(() => show(place)).catch(() => false);
+    // In the order asked: a removal never overtakes a placement, nor an old place a new one. A place a newer
+    // call replaced before its turn is skipped (a slide asks once a frame).
+    const asked = ++pasteAsked;
+    const run = pasteQueue.then(() => (place !== null && asked !== pasteAsked ? true : show(place))).catch(() => false);
     pasteQueue = run;
     return run;
   },
@@ -455,16 +458,7 @@ export const device = {
       return null;
     }
   },
-  /** The clipboard's text, `null` when there is none or it may not be read. */
-  async pasteText(): Promise<string | null> {
-    if (!bridge.info.capabilities.pasteText) return null;
-    try {
-      const text = bridge.pasteText ? await bridge.pasteText() : await nav!.clipboard!.readText();
-      return text.trim() || null;
-    } catch {
-      return null;
-    }
-  },
+
   /** The status bar's icon colour for the page under it; remembered in `<html data-status-bar>`. */
   statusBar(style: StatusBarStyle) {
     if (!bridge.info.mobile) return;

@@ -70,7 +70,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
     const stop = b.onShellEvent((e) => {
       if (e.kind === "presence" && e.state === "front") hint();
     });
-    // A copy in the app, or one that arrives while it is in view (Universal Clipboard), offers Paste again.
+    // A copy or cut in the page, or a return to the window, offers Paste again.
     document.addEventListener("copy", hint);
     document.addEventListener("cut", hint);
     window.addEventListener("focus", hint);
@@ -90,6 +90,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
     let frame = 0;
     // The system button could not show (before iOS 16): this button reads the clipboard itself from then on.
     let unsupported = false;
+    let everShown = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
     // holds still (or for two seconds at most).
     let seen = "";
@@ -117,9 +118,15 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
       owner = me;
       placed = key;
       void device.placePaste(at).then((shown) => {
-        if (shown || placed !== key) return;
+        if (shown) {
+          everShown = true;
+          return;
+        }
+        if (placed !== key) return;
         placed = "";
         unsupported = true;
+        // A failed call may have left an earlier placement standing: take it away.
+        if (everShown) void device.placePaste(null);
         if (owner === me) owner = null;
       });
     };
