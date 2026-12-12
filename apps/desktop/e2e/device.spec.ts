@@ -191,7 +191,8 @@ for (const theme of THEMES) {
   });
 
   for (const amount of ["0.1", "0.25"]) test(`device approval checks both payment grants for ${amount} DASH, ${theme}`, async ({ page }) => {
-    await page.goto(fixtureUrl("funded", theme));
+    const overLimit = amount === "0.25";
+    await page.goto(fixtureUrl("funded", theme, overLimit ? "&hold=device_approval_eligible" : ""));
     await lockEnrolled(page);
     await page.getByTestId("lock-device").click();
     await page.getByTestId("sidebar-pay").click();
@@ -203,7 +204,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("device_approval_eligible"))).toBe(true);
     const approve = page.getByTestId("grant-device");
-    if (amount === "0.25") {
+    if (overLimit) {
+      await page.evaluate(() => window.__dwFixture!.release("device_approval_eligible"));
+      await expect.poll(() => page.evaluate(() => {
+        const queries = JSON.parse(window.__dwCachedText!())[0] as [unknown[], unknown][];
+        return queries.find(([key]) => key[0] === "deviceApprovalEligible" && Array.isArray(key[1]) && key[1].length === 2)?.[1];
+      })).toBe(false);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await expect(approve).toHaveCount(0);
       return;
     }
