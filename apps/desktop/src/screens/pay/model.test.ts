@@ -274,6 +274,14 @@ describe("a contact payment waiting for the contacts to be re-checked after a la
     expect(contactsUpdatingNotice(err("platform.context_unavailable"), true, "You and Erin are now contacts.")).toEqual({ kind: "updating", text: `You and Erin are now contacts. ${NOTICE}` });
   });
 
+  it("says syncing only while the wallet syncs; once caught up it names no cause it cannot know", () => {
+    const UNPAYABLE = "This contact can't be paid right now, so nothing was sent. Try again later.";
+    expect(contactsUpdatingNotice(err("platform.context_unavailable"), true, null, false)).toEqual({ kind: "updating", text: UNPAYABLE });
+    expect(estimateRefusal(err("platform.context_unavailable"), true, null, false)).toEqual({ general: null, notice: { kind: "updating", text: UNPAYABLE } });
+    expect(failureText(err("platform.context_unavailable"), "test", "DASH", true, false)).toBe(UNPAYABLE);
+    expect(failureText(err("platform.context_unavailable"), "test", "DASH", true, true)).toBe("The wallet is still syncing, so nothing was sent. Try again in a few minutes.");
+  });
+
   it("keeps a mismatch an error", () => {
     expect(contactsUpdatingNotice(err("platform.trust_mismatch"), true)).toBeNull();
     expect(estimateRefusal(err("platform.trust_mismatch"), true, null)).toEqual({ general: MISMATCH, notice: null });

@@ -68,17 +68,28 @@ export function AcceptMark() {
 }
 
 /** The moment once the network said yes (the check shows while `ContactActions.isSettling`): a
- * success haptic, then (`leave`) the row collapses out of its list. Resolves when it is done; the
+ * success haptic, then (`row`) the row collapses out of its list. Resolves when it is done; the
  * lists re-read after it. */
-export async function acceptMoment(leave: HTMLElement | null, contact: string): Promise<void> {
+export async function acceptMoment(row: HTMLElement | null, contact: string): Promise<void> {
   const reduced = reducedMotion();
   device.haptic("success");
   await wait(reduced ? 120 : CHECK_MS);
   arrivals.add(contact);
   setTimeout(() => arrivals.delete(contact), 1500);
-  if (!leave || typeof leave.animate !== "function") return;
+  if (!row || typeof row.animate !== "function") return;
+  row.dataset.leaving = "";
+  // The last request takes its section (title and card) with it, gap and all, so nothing below jumps.
+  const section = row.closest<HTMLElement>(REQUEST_SECTIONS);
+  const others = [...(row.parentElement?.children ?? [])].filter((el) => el !== row && !(el as HTMLElement).dataset.leaving);
+  const leave = section && others.length === 0 ? section : row;
   const height = leave.getBoundingClientRect().height;
-  const frames: Keyframe[] = reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: `${height}px`, opacity: 1 }, { height: "0px", opacity: 0 }];
+  const gap = leave === section ? parseFloat(getComputedStyle(section.parentElement ?? section).rowGap) || 0 : 0;
+  const frames: Keyframe[] = reduced
+    ? [{ opacity: 1 }, { opacity: 0 }]
+    : [
+        { height: `${height}px`, opacity: 1, marginBlockEnd: "0px" },
+        { height: "0px", opacity: 0, marginBlockEnd: `${-gap}px` },
+      ];
   leave.style.overflow = "hidden";
   const animation = leave.animate(frames, { duration: LEAVE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" });
   await animation.finished.catch(() => undefined);
@@ -86,8 +97,12 @@ export async function acceptMoment(leave: HTMLElement | null, contact: string): 
   setTimeout(() => {
     animation.cancel();
     leave.style.overflow = "";
+    delete row.dataset.leaving;
   }, SETTLE_HOLD_MS);
 }
+
+/** The lists whose last request leaves with its section: Contact Requests and the bell's. */
+const REQUEST_SECTIONS = '[data-testid="contacts-group-requests"], [data-testid="notifications-requests"]';
 
 export function RequestButtons({
   contact: c,

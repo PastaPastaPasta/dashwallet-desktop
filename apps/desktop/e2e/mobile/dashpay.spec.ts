@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, trackPageErrors } from "../helpers";
+import { IDENTITY } from "../../src/fixture/dashpay";
+import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // DashPay on a phone: a contact and Add contact as pages of their own over the list, requests
@@ -78,6 +80,43 @@ test("Add contact is a page: the search field, then Scan and My QR side by side;
   await expect(page.getByTestId("add-contact")).toHaveCount(0);
 });
 
+test("Add contact on a phone takes a pasted DashPay code or QR image in its search field; the code never stays in the field", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-add").tap();
+  const field = page.getByTestId("add-contact-search").locator("input");
+  const paste = (data: { text: string } | { image: string }) =>
+    field.evaluate((el, d) => {
+      const dt = new DataTransfer();
+      if ("text" in d) dt.setData("text/plain", d.text);
+      else dt.items.add(new File([`fixture-qr:\n${d.image}`], "pasted.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, data);
+  await paste({ text: `dashpay://user?id=${IDENTITY.mallory}&username=mallory` });
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a link");
+  await expect(field).toHaveValue("");
+  await paste({ image: `dashpay://user?id=${IDENTITY.marta}&username=marta` });
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Marta");
+  await expect(page.getByTestId("add-contact-source")).toHaveText("From a QR code");
+  // A contact code carries a key: it is verified and never left in the field.
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  await paste({ text: `dash:?du=mallory&dapk=${now + 1800}` });
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
+  await expect(field).toHaveValue("");
+  // A link that can't be verified says so where the user looks, with nothing left in the field.
+  await paste({ text: `dashpay://user?id=${"1".repeat(44)}&username=nobody` });
+  await expect(page.getByTestId("add-contact-scan-error")).toBeVisible();
+  await expect(field).toHaveValue("");
+  // Typing the word is a search, not a code.
+  await field.fill("dashpay");
+  await expect(field).toHaveValue("dashpay");
+  // A plain name is still a search.
+  await field.fill("mal");
+  await expect(page.getByTestId("add-contact-hit").first()).toBeVisible();
+  await noOverflow(page);
+});
+
 test("a request is answered from its row with a tick and a cross that name the person", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
@@ -111,6 +150,26 @@ test("Join DashPay: three short rows, no fee line or voting, and Create pinned i
   await noOverflow(page);
   expect(errors).toEqual([]);
 });
+
+for (const [w, h] of [[390, 844], [360, 780], [375, 667]] as const)
+  test(`Join DashPay is composed for the height: the pitch sits between the title and Create with the space shared, no empty band (${w}×${h})`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await openPhone(page, "dashpay-no-identity");
+    await tab(page, "contacts");
+    await page.getByTestId("join-create").waitFor();
+    await settle(page);
+    const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+    const title = await box('[data-testid="page-header"]');
+    const intro = await box('[data-testid="join-intro"]');
+    const about = await box('[data-testid="join-faq"]');
+    const actions = await box(".join-actions.action-bar");
+    const above = intro.y - (title.y + title.height);
+    const below = actions.y - (about.y + about.height);
+    // About DashPay is above the pinned actions, and the space is shared, not one band under it.
+    expect(below).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(above - below)).toBeLessThan(48);
+    await noOverflow(page);
+  });
 
 test("the wizard: the name with its live checks, the cost, then the three steps under way", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity");
@@ -186,6 +245,31 @@ test("My Profile is one identity block (the code, Share, a quiet Edit) and one l
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }
+  await noOverflow(page);
+});
+
+test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My Profile and My QR", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shared: unknown[] };
+    w.__shared = [];
+    navigator.share = async (data) => void w.__shared.push(data);
+  });
+  await openPhone(page, "dashpay-registered");
+  await fromMore(page, "profile");
+  const header = page.getByTestId("profile-header");
+  await expect(header.getByTestId("my-code-share")).toHaveText("Share");
+  await expect(header.getByTestId("my-code-copy")).toHaveCount(0);
+  const share = (await header.getByTestId("my-code-share").boundingBox())!;
+  const copy = (await header.getByTestId("my-code-copy-icon").boundingBox())!;
+  expect(Math.abs(share.y + share.height / 2 - (copy.y + copy.height / 2))).toBeLessThan(2);
+  expect(copy.width).toBeGreaterThanOrEqual(44);
+  await header.getByTestId("my-code-share").tap();
+  expect(await page.evaluate(() => (window as unknown as { __shared: { text: string }[] }).__shared.map((s) => s.text.startsWith("dashpay:")))).toEqual([true]);
+  await page.getByTestId("compact-back").tap();
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-add").tap();
+  await page.getByTestId("add-contact-my-code").tap();
+  await expect(page.getByTestId("add-contact-my-code-sheet").getByTestId("my-code-share")).toBeVisible();
   await noOverflow(page);
 });
 
