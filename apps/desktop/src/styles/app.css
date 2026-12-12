@@ -8843,6 +8843,7 @@ details[open]:not(.row-menu) > summary::before,
 .mg-menu-anchor {
   position: relative;
   display: inline-flex;
+  min-width: auto;
 }
 
 .mg-menu {

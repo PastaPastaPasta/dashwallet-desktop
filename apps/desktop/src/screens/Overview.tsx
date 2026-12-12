@@ -311,9 +311,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
-          {!discreet && home && known(home.pools[infoPool]) && (
+          {home && (
             <p className="field-hint" data-testid="balance-info-exact">
-              {tr("home.poolInfo.exact", { amount: shown.withUnit(home.pools[infoPool] as number) })}
+              {tr("home.poolInfo.exact", { amount: discreet ? shown.masked() : known(home.pools[infoPool]) ? shown.withUnit(home.pools[infoPool] as number) : "—" })}
             </p>
           )}
           {infoPool === "mixing" && <ResumeSheetPart r={resume} />}

@@ -149,8 +149,9 @@ export function Dropdown<T>({
     const outside = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) dismiss();
     };
+    // A menu of actions stays open as its page scrolls, as a menu button's does; a list of values closes.
     const scrolled = (e: Event) => {
-      if (!list.current?.contains(e.target as Node)) dismiss();
+      if (!menu && !list.current?.contains(e.target as Node)) dismiss();
     };
     const resized = dismiss;
     document.addEventListener("keydown", escape, true);

@@ -232,6 +232,7 @@ const SHOTS: Shot[] = [
   },
   { name: "42-home-pending", scenario: "home-pending-shield", go: home },
   { name: "43-home-attention", scenario: "home-pending-failed", go: async (p) => void (await home(p), await p.getByTestId("transfer-attention").waitFor()) },
+  { name: "44-home-mixing", scenario: "coinjoin-resume", extra: "&coinjoin=on", go: home },
   { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-pin-keys").waitFor()) },
 ];
 

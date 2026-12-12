@@ -1730,11 +1730,12 @@
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown {
     flex-direction: row;
     margin-top: var(--dw-space-s);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 0 auto;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {
@@ -1744,27 +1745,56 @@
     border-inline-start: var(--ph-hairline) solid color-mix(in srgb, var(--dw-role-text-on-hero) 24%, transparent);
   }
 
+  /* A cell: the glyph, the amount, the sync glyph when it syncs, and under the amount what is
+     pending or unverified, in a caption. */
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
-    display: flex;
-    align-items: center;
+    grid-template-columns: auto auto auto;
+    grid-template-rows: auto auto;
     justify-content: center;
-    gap: var(--dw-space-xs);
+    align-content: center;
+    column-gap: var(--dw-space-xs);
     min-height: 44px;
-    padding: 0 var(--dw-space-xs);
+    padding: var(--dw-space-xxxs) var(--dw-space-s);
     border-radius: 0;
   }
 
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell :is(.breakdown-title, .breakdown-subtitle, .breakdown-fiat) {
-    display: none;
-  }
-
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-icon {
+    grid-row: 1 / span 2;
+    grid-column: 1;
     width: 18px;
     height: 18px;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-amounts, .breakdown-cell > .breakdown-amount) {
-    min-width: 0;
+    grid-row: 1;
+    grid-column: 2;
+    align-items: flex-start;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-title {
+    grid-row: 1;
+    grid-column: 3;
+    font-size: 0;
+    line-height: 0;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-sync {
+    margin: 0;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-subtitle {
+    grid-row: 2;
+    grid-column: 2 / span 2;
+    max-width: 14ch;
+    overflow: hidden;
+    font-size: calc(10rem / 16);
+    line-height: calc(13rem / 16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-fiat, .breakdown-action) {
+    display: none;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
@@ -1811,4 +1841,9 @@
 /* A phone has no hover: a balance's detail is in its sheet, never a tooltip over the next row. */
 [data-layout="compact"] .hero-breakdown .breakdown-cell .breakdown-tooltip {
   display: none;
+}
+
+/* A menu of actions has no check column: its items start at the menu's own padding. */
+[data-layout="compact"] .dropdown-menu[role="menu"] .dropdown-option {
+  padding-inline-start: var(--dw-space-m);
 }
