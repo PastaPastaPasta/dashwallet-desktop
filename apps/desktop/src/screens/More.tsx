@@ -9,7 +9,8 @@
 import { useDeferredValue, useEffect, useState } from "react";
 import { setOpenSection, useOpenSection, type Section } from "./moreSection";
 import type { WalletSummary } from "../api/generated/types";
-import { useBackend, useRestored } from "../api/queries";
+import { useBackend } from "../api/queries";
+import { useRestoredGate } from "../api/restoreGate";
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { useSubPage } from "../app/navigation";
@@ -221,7 +222,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
   const [advanced, setAdvanced] = useState(() => readAdvanced() ?? masternodes.shown);
-  const restoreOnly = useRestored().data === true;
+  const restoreOnly = useRestoredGate() === true;
   const masternodesOff = useUi((s) => s.prefs.masternodesItem === "off");
   // A wallet that turns out to hold masternode keys opens Advanced, unless it was folded by hand.
   useEffect(() => {
