@@ -628,6 +628,8 @@ export function Pay({
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
+    // The payment is Swap's now: Send, kept, must not offer it again.
+    clearAll();
   };
 
   // A Shielded address has its balances first, as a Platform one: its amount and memo show only

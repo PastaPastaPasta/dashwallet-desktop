@@ -167,4 +167,8 @@ test("a hand-off from Send to a Swap left on Review starts Sell over with the ne
   await expect(page.getByTestId("dex-prefill-banner")).toBeVisible();
   await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText(handedOff);
   await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.5 DASH");
+  // The payment is Swap's now: Send does not offer it again.
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });
