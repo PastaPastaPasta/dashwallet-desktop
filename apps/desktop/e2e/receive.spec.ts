@@ -120,35 +120,47 @@ for (const pool of ["platform", "shielded"] as const) {
 }
 
 for (const theme of THEMES) {
-  test(`Shielded Receive polls for new notes only while showing the address (${theme})`, async ({ page }, info) => {
+  test(`Shielded Receive checks for new notes only while showing the address (${theme})`, async ({ page }, info) => {
     await page.clock.install();
     const errors = await open(page, theme);
-    const scans = () => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "shielded_sync").length);
-    expect(await scans()).toBe(0);
-    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shielded_sync"));
+    const checks = () => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "shielded_check_notes").length);
+    expect(await checks()).toBe(0);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shielded_check_notes"));
     await pick(page, "shielded");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `${theme}-receive-shielded.png`) });
-    await expect.poll(scans).toBe(1);
+    await expect.poll(checks).toBe(1);
+    // One check at a time.
     await page.clock.fastForward(12_000);
-    expect(await scans()).toBe(1);
+    expect(await checks()).toBe(1);
+    await page.evaluate(() => window.__dwFixture!.fail("shielded_check_notes", "none"));
     await release.evaluate((resume) => resume());
-    await page.evaluate(() => window.__dwFixture!.fail("shielded_sync", "none"));
     await page.clock.fastForward(5_000);
-    await expect.poll(scans).toBe(2);
+    await expect.poll(checks).toBe(2);
     await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
-    await page.evaluate(() => window.__dwFixture!.fail("shielded_sync", null));
+    // Failed: the next waits 10 s, then 20 s.
     await page.clock.fastForward(5_000);
-    await expect.poll(scans).toBe(3);
+    expect(await checks()).toBe(2);
+    await page.clock.fastForward(5_000);
+    await expect.poll(checks).toBe(3);
+    await page.evaluate(() => window.__dwFixture!.fail("shielded_check_notes", null));
+    await page.clock.fastForward(10_000);
+    expect(await checks()).toBe(3);
+    await page.clock.fastForward(10_000);
+    await expect.poll(checks).toBe(4);
+    // Answered: back to every 5 s.
+    await page.clock.fastForward(5_000);
+    await expect.poll(checks).toBe(5);
     await pick(page, "platform");
     await page.clock.fastForward(12_000);
-    expect(await scans()).toBe(3);
+    expect(await checks()).toBe(5);
     await pick(page, "shielded");
-    await expect.poll(scans).toBe(4);
+    await expect.poll(checks).toBe(6);
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("hero")).toBeVisible();
     await page.clock.fastForward(12_000);
-    expect(await scans()).toBe(4);
+    expect(await checks()).toBe(6);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_sync");
     expect(errors).toEqual([]);
   });
 }
@@ -162,7 +174,6 @@ test("Shielded shows its address while the first scan runs", async ({ page }) =>
   await expect(page.getByTestId("shielded-receive-address")).toBeVisible();
   await expect(page.getByTestId("shielded-receive-scan")).toContainText("Syncing Shielded… 42.0%");
   await expect(page.getByTestId("shielded-receive-scan")).toContainText("You can receive now.");
-  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_sync");
 });
 
 test("Shielded waiting for an unlock says so and shows no address", async ({ page }) => {
@@ -172,7 +183,7 @@ test("Shielded waiting for an unlock says so and shows no address", async ({ pag
   await expect(page.getByTestId("shielded-receive-locked")).toContainText("Unlock the wallet to show your Shielded address.");
   await expect(page.getByTestId("shielded-receive-unlock")).toHaveText("Unlock");
   await expect(page.getByTestId("shielded-receive-address")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_sync");
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_check_notes");
 });
 
 test("Shielded unlocked for mixing only shows no address, and its Unlock fully shows it", async ({ page }) => {

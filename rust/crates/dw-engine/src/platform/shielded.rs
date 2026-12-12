@@ -663,6 +663,15 @@ impl DashPay {
         .await
     }
 
+    /// Receive's check for a payment while it shows the Shielded address:
+    /// Platform's proved note count, and one pass in the background only
+    /// when the count moved since the last check. Whether a pass was asked
+    /// for. `platform.unavailable` while the pool is not active, the account
+    /// is not bound or the count cannot be read.
+    pub async fn shielded_check_notes(&self) -> Result<bool, ShieldedError> {
+        pool::check_wallet_notes(&self.session, self.wallet_id).await
+    }
+
     /// Where the wallet's Shielded sync stands ([`ShieldedSyncInfo`]), with
     /// no read of the note store.
     pub async fn shielded_sync_info(&self) -> Result<ShieldedSyncInfo, ShieldedError> {

@@ -1,11 +1,11 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
 // shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, latestSyncRead, SHIELDED_SCAN_POLL_MS, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, latestSyncRead, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
@@ -19,6 +19,7 @@ import { useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
 import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
+import { startReceiveCheck } from "../shielded/receiveCheck";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { coreMaxNotes } from "../transfer/model";
@@ -439,14 +440,8 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
     return loading;
   })();
   const shown = !spendsOff && gate === "address" && !address.isError && address.data;
-  useQuery({
-    queryKey: ["shieldedReceiveSync", walletId],
-    queryFn: () => status?.syncing ? null : b.shieldedSync(walletId),
-    enabled: enabled && !!shown,
-    staleTime: 0,
-    refetchInterval: SHIELDED_SCAN_POLL_MS,
-    retry: false,
-  });
+  const checking = enabled && !!shown;
+  useEffect(() => (checking ? startReceiveCheck(() => b.shieldedCheckNotes(walletId)) : undefined), [checking, b, walletId]);
   return {
     text: <p className="sheet-text">{C.receive.text}</p>,
     before,

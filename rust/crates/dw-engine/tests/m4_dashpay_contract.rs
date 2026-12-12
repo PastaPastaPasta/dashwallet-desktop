@@ -169,6 +169,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_status",
     "DashPay.shielded_sync_info",
     "DashPay.shielded_sync",
+    "DashPay.shielded_check_notes",
     "DashPay.shielded_receive_address",
     "DashPay.shield_quote",
     "DashPay.shield_from_core",
@@ -1793,6 +1794,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.shielded_status().await.map(drop),
             dp.shielded_sync_info().await.map(drop),
             dp.shielded_sync().await.map(drop),
+            dp.shielded_check_notes().await.map(drop),
             dp.shielded_receive_address().await.map(drop),
             dp.shield_quote(FundAmount::Duffs { duffs: 1 })
                 .await

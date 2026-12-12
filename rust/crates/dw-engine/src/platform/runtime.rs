@@ -86,6 +86,38 @@ pub(crate) enum PlatformSignal {
     /// background ([`PlatformRuntime::refresh_shielded`]), for that ask of
     /// [`ShieldedRefreshes`].
     ShieldedRefresh(RefreshAsk),
+    /// Receive's check proved Platform's note count moved since the last
+    /// check: a pass in the background, one at a time
+    /// (`shielded_pool::check_pass`).
+    ShieldedCheck,
+}
+
+/// Receive's check passes (`NetworkSession::kick_shielded_check`): whether
+/// one runs, and whether another was asked for while it ran.
+#[derive(Debug, Default)]
+pub(crate) struct CheckPasses {
+    running: bool,
+    again: bool,
+}
+
+impl CheckPasses {
+    /// Whether the caller starts the passes; else the running ones go once
+    /// more.
+    pub(crate) fn start(&mut self) -> bool {
+        self.again = self.running;
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> bool {
+        self.running
+    }
+
+    /// Whether the running passes go once more; else they end.
+    pub(crate) fn next(&mut self) -> bool {
+        self.running = std::mem::take(&mut self.again);
+        self.running
+    }
 }
 
 /// One ask for a move's background refresh.
@@ -313,6 +345,11 @@ pub(crate) struct PlatformRuntime {
     /// Platform's last proved shielded note count and when it was proved
     /// (unix seconds), for the registration's pool check (C-funding F16).
     pub(crate) pool_notes: std::sync::Mutex<Option<(u64, u64)>>,
+    /// The note count Receive's last check saw (`shielded_pool::check_notes`).
+    pub(crate) shielded_check_count: std::sync::Mutex<Option<u64>>,
+    /// Receive's check passes: one runs, and whether another was asked for
+    /// meanwhile (`NetworkSession::kick_shielded_check`).
+    pub(crate) shielded_check_passes: std::sync::Mutex<CheckPasses>,
     /// The shield locks of unknown consumption marked this session, kept
     /// also in `app.sqlite` (`shielded_pool::ShieldedLib::unknown_locks`).
     pub(crate) shield_unknown: std::sync::Mutex<std::collections::HashSet<dashcore::Txid>>,
@@ -687,6 +724,8 @@ impl PlatformRuntime {
             #[cfg(test)]
             registration_faults: std::sync::Mutex::default(),
             pool_notes: std::sync::Mutex::default(),
+            shielded_check_count: std::sync::Mutex::default(),
+            shielded_check_passes: std::sync::Mutex::default(),
             shield_unknown: std::sync::Mutex::default(),
             key_work: Arc::default(),
             restoring: Mutex::new(HashMap::new()),
@@ -775,6 +814,12 @@ impl PlatformRuntime {
         if !self.send_signal(self.stamp(), PlatformSignal::ShieldedRefresh(ask)) {
             self.shielded_refreshes.end(ask);
         }
+    }
+
+    /// Asks the supervisor for Receive's check pass
+    /// ([`PlatformSignal::ShieldedCheck`]); whether a supervisor took it.
+    pub(crate) fn check_shielded(&self) -> bool {
+        self.send_signal(self.stamp(), PlatformSignal::ShieldedCheck)
     }
 
     /// [`Self::signal_at`]; whether a supervisor took it.

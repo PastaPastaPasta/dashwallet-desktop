@@ -2583,6 +2583,202 @@ mod idle_tests {
         assert!(!engine.block_on(pass).unwrap(), "no pass after the stop");
         assert_eq!(session.platform.passes_run.load(Ordering::SeqCst), before);
     }
+
+    /// A supervisor slot whose signals the test reads, as `start_spv`
+    /// installs one.
+    fn supervised(
+        session: &NetworkSession,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<crate::platform::runtime::Stamped> {
+        use crate::platform::runtime::{Supervisor, guard};
+        let (cancel, _) = tokio::sync::watch::channel(false);
+        let (signals, rx) = tokio::sync::mpsc::unbounded_channel();
+        *guard(&session.platform.supervisor) = Some(Supervisor {
+            cancel,
+            signals,
+            task: None,
+            running: false,
+        });
+        rx
+    }
+
+    /// Whether the supervisor was asked for Receive's check pass since the
+    /// last call.
+    fn asked(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::platform::runtime::Stamped>,
+    ) -> bool {
+        use crate::platform::runtime::PlatformSignal;
+        let mut asked = false;
+        while let Ok((_, signal)) = rx.try_recv() {
+            asked |= matches!(signal, PlatformSignal::ShieldedCheck);
+        }
+        asked
+    }
+
+    /// Waits for the library's pass in flight to end.
+    fn passes_ended(session: &NetworkSession) {
+        let manager = session.manager().unwrap();
+        assert!(eventually(60, || !manager.shielded_sync().is_syncing()));
+    }
+
+    /// #2170: Receive's check asks the supervisor for no pass while
+    /// Platform's note count stands where the last check saw it, so nothing
+    /// scans and no event is sent; a moved count asks for one. The check
+    /// itself never scans, and an unreadable count asks for nothing. With no
+    /// supervisor to take it the ask is not spent: the next check asks
+    /// again. The facade answers the same, an unreadable count as
+    /// `platform.unavailable`.
+    #[test]
+    fn receives_check_asks_a_pass_only_when_the_note_count_moves() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        let check = |count: Option<u64>| {
+            *session.platform.notes_count.lock().unwrap() = Some(count);
+            let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+            engine.block_on(pool::check_notes(s, m))
+        };
+        let passes = || session.platform.passes_run.load(Ordering::SeqCst);
+        let before = passes();
+        assert_eq!(check(Some(3)), Some(false), "no supervisor took it");
+        let mut rx = supervised(&session);
+        assert_eq!(check(Some(3)), Some(true), "asked once a supervisor runs");
+        assert!(asked(&mut rx));
+        assert_eq!(check(Some(3)), Some(false), "unchanged");
+        assert_eq!(check(Some(3)), Some(false), "still unchanged");
+        assert_eq!(check(None), None, "the read fails");
+        assert_eq!(check(Some(3)), Some(false), "unchanged after a failed read");
+        assert!(!asked(&mut rx), "nothing asked while the count stands");
+        assert_eq!(check(Some(4)), Some(true), "a new note on Platform");
+        assert!(asked(&mut rx));
+        assert_eq!(check(Some(4)), Some(false));
+        assert!(!asked(&mut rx));
+        assert_eq!(passes(), before, "no check scans by itself");
+        assert_eq!(
+            session.platform.pool_notes.lock().unwrap().map(|c| c.0),
+            Some(4)
+        );
+
+        let facade = |count: Option<u64>| {
+            *session.platform.notes_count.lock().unwrap() = Some(count);
+            let checked = engine.block_on(session.dashpay(wallet).shielded_check_notes());
+            checked.map_err(|e| e.code())
+        };
+        assert_eq!(facade(Some(4)), Ok(false), "the facade: unchanged");
+        assert!(!asked(&mut rx));
+        assert_eq!(facade(None), Err("platform.unavailable"), "the read fails");
+        assert_eq!(facade(Some(5)), Ok(true), "the facade: a new note");
+        assert!(asked(&mut rx));
+        assert_eq!(passes(), before);
+    }
+
+    /// #2170: the supervisor's kick of Receive's check runs a pass in the
+    /// background with Platform's last proved count: it skips the library's
+    /// scan where the scans already caught up, and reaches it for a count
+    /// past the local tree.
+    #[test]
+    fn a_kicked_check_scans_only_past_the_local_tree() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        let epoch = loops_started(&session);
+        let manager = session.manager().unwrap();
+        let passes = || session.platform.passes_run.load(Ordering::SeqCst);
+        let before = passes();
+        let proved = crate::events::unix_now() + 1_000;
+        *session.platform.pool_notes.lock().unwrap() = Some((3, proved));
+        session.kick_shielded_check(&manager, epoch);
+        let checked = || session.platform.shielded_checked_at.load(Ordering::Acquire);
+        assert!(eventually(60, || checked() == proved), "the idle skip");
+        assert_eq!(passes(), before, "caught up: no scan");
+
+        *session.platform.pool_notes.lock().unwrap() = Some((4, proved + 1));
+        assert!(eventually(60, || {
+            session.kick_shielded_check(&manager, epoch);
+            passes() > before
+        }));
+        passes_ended(&session);
+        session.hub.forget_shielded_failures();
+    }
+
+    /// #2170: Receive's check passes run one at a time: kicks while one runs
+    /// have it go once more after it, not once per kick.
+    #[test]
+    fn kicks_during_a_check_pass_add_one_pass() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        let epoch = loops_started(&session);
+        let manager = session.manager().unwrap();
+        *session.platform.pool_notes.lock().unwrap() = Some((4, crate::events::unix_now()));
+        let (reached_tx, reached) = tokio::sync::oneshot::channel();
+        let (resume, resume_rx) = tokio::sync::oneshot::channel();
+        *session.platform.pass_pause.lock().unwrap() = Some(pool::PassPause {
+            reached: reached_tx,
+            resume: resume_rx,
+        });
+        let passes = || session.platform.passes_run.load(Ordering::SeqCst);
+        let before = passes();
+        session.kick_shielded_check(&manager, epoch);
+        engine
+            .block_on(async { tokio::time::timeout(Duration::from_secs(60), reached).await })
+            .expect("the first pass is admitted")
+            .unwrap();
+        for _ in 0..5 {
+            session.kick_shielded_check(&manager, epoch);
+        }
+        resume.send(()).unwrap();
+        assert!(eventually(90, || passes() == before + 2), "one more pass");
+        let running =
+            || crate::platform::runtime::guard(&session.platform.shielded_check_passes).running();
+        assert!(eventually(60, || !running()), "the passes ended");
+        passes_ended(&session);
+        assert_eq!(passes(), before + 2, "not one per kick");
+        session.hub.forget_shielded_failures();
+    }
+
+    /// #2170: while a stored spend waits to be sent again, Receive's check
+    /// runs no pass: its re-sends stay at the periodic pass's pace.
+    #[test]
+    fn a_check_pass_waits_for_the_periodic_pass_while_a_spend_awaits_a_resend() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        store_spends(&engine, &session, wallet);
+        *session.platform.pool_notes.lock().unwrap() = Some((4, crate::events::unix_now()));
+        let passes = || session.platform.passes_run.load(Ordering::SeqCst);
+        let before = passes();
+        let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+        assert!(!engine.block_on(pool::check_pass(s, m, |_| true)));
+        assert_eq!(passes(), before);
+    }
+
+    /// #2170: a check whose count read stalls holds nothing of the session:
+    /// the network closes and reopens at once, and the old session's check,
+    /// released, asks for no pass.
+    #[test]
+    fn a_stalled_check_holds_nothing_of_the_session() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, _) = first_launch(&engine);
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        *session.platform.notes_count.lock().unwrap() = Some(Some(7));
+        let (unblock, block) = std::sync::mpsc::channel();
+        *session.platform.probe_block.lock().unwrap() = Some(block);
+        let check = pool::check_notes(Arc::clone(&session), session.manager().unwrap());
+        let check = session.rt.spawn(check);
+        engine
+            .block_on(engine.close_network(DashNetwork::Regtest))
+            .unwrap();
+        let reopened = engine.block_on(engine.open_network(DashNetwork::Regtest, options()));
+        assert!(reopened.is_ok(), "the reopen: {:?}", reopened.err());
+        unblock.send(()).unwrap();
+        assert_ne!(engine.block_on(check).unwrap(), Some(true), "no pass asked");
+        assert_eq!(session.platform.passes_run.load(Ordering::SeqCst), before);
+    }
 }
 
 /// The rows of `shielded_pending_spends` for `wallet`, read from the file.

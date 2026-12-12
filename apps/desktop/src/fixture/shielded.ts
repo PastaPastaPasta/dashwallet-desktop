@@ -487,7 +487,11 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number): ShieldOutcome
 
 export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   shielded_status: ({ walletId }: { walletId: string }, ctx: Ctx) => status(shieldedOf(ctx, walletId, "shielded_status", false)),
-  shielded_sync: ({ walletId }: { walletId: string }, ctx: Ctx) => status(shieldedOf(ctx, walletId, "shielded_sync")),
+  // The engine's count check (shielded_pool.rs `check_notes`): the fixture's pool never moves.
+  shielded_check_notes: ({ walletId }: { walletId: string }, ctx: Ctx): boolean => {
+    if (!shieldedOf(ctx, walletId, "shielded_check_notes", false).active) raise("platform.unavailable", "the fixture network takes no shielded transitions");
+    return false;
+  },
   // The engine's reads with no read of the note store (shielded_pool.rs `sync_info`).
   shielded_sync_info: ({ walletId }: { walletId: string }, ctx: Ctx): ShieldedSyncInfo => {
     const s = shieldedOf(ctx, walletId, "shielded_sync_info", false);

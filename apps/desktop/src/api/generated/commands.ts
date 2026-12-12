@@ -2602,6 +2602,15 @@ export function shieldedSync(walletId: string): Promise<ShieldedStatus> {
 }
 
 /**
+ * Receive's check for a payment while it shows the Shielded address:
+ * Platform's proved note count, and a pass in the background only when
+ * it moved since the last check. Whether a pass was asked for.
+ */
+export function shieldedCheckNotes(walletId: string): Promise<boolean> {
+  return invoke<boolean>("shielded_check_notes", { walletId });
+}
+
+/**
  * The wallet's shielded receive address, for Receive and its QR.
  */
 export function shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress> {
@@ -4923,6 +4932,7 @@ export type CommandArgs = {
   shielded_status: { walletId: string };
   shielded_sync_info: { walletId: string };
   shielded_sync: { walletId: string };
+  shielded_check_notes: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
@@ -5449,6 +5459,7 @@ export type CommandResults = {
   shielded_status: ShieldedStatus;
   shielded_sync_info: ShieldedSyncInfo;
   shielded_sync: ShieldedStatus;
+  shielded_check_notes: boolean;
   shielded_receive_address: ShieldedAddress;
   shield_quote: ShieldQuote;
   shield_from_core: ShieldOutcome;
@@ -5977,6 +5988,7 @@ export const COMMANDS: Record<CommandName, string> = {
   shielded_status: "identity",
   shielded_sync_info: "identity",
   shielded_sync: "identity",
+  shielded_check_notes: "identity",
   shielded_receive_address: "identity",
   shield_quote: "identity",
   shield_from_core: "identity",

@@ -6559,28 +6559,11 @@ pub(crate) async fn periodic_pass(
     runs: impl Fn(&NetworkSession) -> bool + Sync,
 ) -> bool {
     #[cfg(test)]
-    let (injected, pause, block) = (
-        *session.platform.notes_count.lock().unwrap(),
-        session.platform.probe_pause.lock().unwrap().take(),
-        session.platform.probe_block.lock().unwrap().take(),
-    );
-    let sdk = manager.sdk_arc();
+    let pause = session.platform.probe_pause.lock().unwrap().take();
+    let probe = probe_notes_count(&session, &manager);
     let (weak_session, weak_manager) = (Arc::downgrade(&session), Arc::downgrade(&manager));
     drop((session, manager));
-    // Its own task: verification can block its thread past any timer.
-    let probe = tokio::spawn(async move {
-        #[cfg(test)]
-        if let Some(block) = block {
-            tokio::task::block_in_place(|| block.recv().ok());
-        }
-        #[cfg(test)]
-        if let Some(count) = injected {
-            return count.map(|c| (c, crate::events::unix_now()));
-        }
-        notes_count(&sdk).await
-    });
-    let count = tokio::time::timeout(NOTES_COUNT_BUDGET, probe).await;
-    let count = count.ok().and_then(Result::ok).flatten();
+    let count = probe.await;
     #[cfg(test)]
     if let Some(pause) = pause {
         let _ = pause.reached.send(());
@@ -6599,6 +6582,158 @@ pub(crate) async fn periodic_pass(
         pass(&session, &manager, false, count, &runs).await,
         PassRun::Ran(_)
     )
+}
+
+/// Platform's proved note count and its proof's time, read in a task of its
+/// own that holds only the SDK (verification can block its thread past any
+/// timer); `None` when the read fails or outlasts [`NOTES_COUNT_BUDGET`].
+fn probe_notes_count(
+    session: &NetworkSession,
+    manager: &Manager,
+) -> impl Future<Output = Option<(u64, u64)>> + Send + 'static {
+    #[cfg(test)]
+    let (injected, block) = (
+        *session.platform.notes_count.lock().unwrap(),
+        session.platform.probe_block.lock().unwrap().take(),
+    );
+    #[cfg(not(test))]
+    let _ = session;
+    let sdk = manager.sdk_arc();
+    let probe = tokio::spawn(async move {
+        #[cfg(test)]
+        if let Some(block) = block {
+            tokio::task::block_in_place(|| block.recv().ok());
+        }
+        #[cfg(test)]
+        if let Some(count) = injected {
+            return count.map(|c| (c, crate::events::unix_now()));
+        }
+        notes_count(&sdk).await
+    });
+    async move {
+        let count = tokio::time::timeout(NOTES_COUNT_BUDGET, probe).await;
+        count.ok().and_then(Result::ok).flatten()
+    }
+}
+
+/// Receive's check for a payment to the Shielded address it shows:
+/// `platform.unavailable` while the pool is not active or the wallet's
+/// account is not bound, else [`check_notes`] on the engine's runtime,
+/// whose failed count read is `platform.unavailable` too. The session's
+/// operation is held only for the wallet's check, never for the count read
+/// or a pass.
+pub(crate) async fn check_wallet_notes(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+) -> Result<bool, ShieldedError> {
+    let manager = on_wallet(session, wallet, |session, pw| async move {
+        if !pool_active(&pw) || !pw.wallet.is_shielded_bound().await {
+            return Err(PlatformError::Unavailable.into());
+        }
+        Ok(session.manager().map_err(PlatformError::from)?)
+    })
+    .await?;
+    let check = session.rt.spawn(check_notes(Arc::clone(session), manager));
+    let asked = check
+        .await
+        .map_err(|e| PlatformError::from(crate::EngineError::from(e)))?;
+    asked.ok_or_else(|| PlatformError::Unavailable.into())
+}
+
+/// Platform's proved note count, read as [`periodic_pass`] reads it while
+/// holding nothing of the session. Only a count other than the one the last
+/// check saw asks the supervisor for a pass
+/// ([`PlatformRuntime::check_shielded`], [`check_pass`]): an unchanged
+/// count runs none, so it sends no event and no sync read says syncing. A
+/// pass that fails is not asked for again until the count moves; the
+/// periodic pass tries a failed one again. Whether a pass was asked for;
+/// `None` when the count cannot be read.
+///
+/// [`PlatformRuntime::check_shielded`]: super::runtime::PlatformRuntime::check_shielded
+pub(crate) async fn check_notes(
+    session: Arc<NetworkSession>,
+    manager: Arc<Manager>,
+) -> Option<bool> {
+    let probe = probe_notes_count(&session, &manager);
+    let weak_session = Arc::downgrade(&session);
+    drop((session, manager));
+    let count = probe.await?;
+    let session = weak_session.upgrade()?;
+    let count = keep_pool_count(&session, count).0;
+    let seen = super::runtime::guard(&session.platform.shielded_check_count).replace(count);
+    if seen == Some(count) {
+        return Some(false);
+    }
+    if !session.platform.check_shielded() {
+        // No supervisor took it: the next check asks again.
+        *super::runtime::guard(&session.platform.shielded_check_count) = seen;
+        return Some(false);
+    }
+    Some(true)
+}
+
+/// [`check_notes`]'s pass, which the supervisor kicks on its signal: a
+/// [`periodic_pass`] with Platform's last proved count, so a pool the scans
+/// already caught up with still skips the library's scan, and forced past
+/// the library's caught-up cooldown, which would hold back the note the
+/// count announced. While a spend waits to be sent again it runs none: the
+/// periodic pass keeps those re-sends at its own pace. When the library
+/// scanned nothing because another pass held its slot, once more after that
+/// pass ends. `false` when it did not run, scanned nothing or was held back.
+pub(crate) async fn check_pass(
+    session: Arc<NetworkSession>,
+    manager: Arc<Manager>,
+    runs: impl Fn(&NetworkSession) -> bool + Sync,
+) -> bool {
+    let Some(count) = *super::runtime::guard(&session.platform.pool_notes) else {
+        return false;
+    };
+    if redrives_pending(&manager).await {
+        return false;
+    }
+    let (weak_session, weak_manager) = (Arc::downgrade(&session), Arc::downgrade(&manager));
+    drop((session, manager));
+    for _ in 0..2 {
+        let (Some(session), Some(manager)) = (weak_session.upgrade(), weak_manager.upgrade())
+        else {
+            return false;
+        };
+        if !runs(&session) || session.enter().await.is_err() {
+            return false;
+        }
+        let runs = |s: &NetworkSession| runs(s) && s.try_enter().is_ok();
+        match refresh_next(&pass(&session, &manager, true, Some(count), &runs).await) {
+            RefreshNext::Scanned => return true,
+            RefreshNext::Retry if manager.shielded_sync().is_syncing() => {}
+            RefreshNext::Retry | RefreshNext::Stop => return false,
+        }
+        drop((session, manager));
+        wait_for_running_pass(&weak_manager).await;
+    }
+    false
+}
+
+/// Whether a stored spend waits to be sent again, or the store cannot say.
+async fn redrives_pending(manager: &Manager) -> bool {
+    let Some(coordinator) = manager.shielded_coordinator().await else {
+        return false;
+    };
+    let wallets = pass_wallets(manager, &coordinator).await;
+    !no_redrives(&coordinator, &wallets).await
+}
+
+/// No stored spend of `wallets` waits to be sent again, nor a reserved one
+/// of the coordinator's subwallets with no record.
+async fn no_redrives(
+    coordinator: &NetworkShieldedCoordinator,
+    wallets: &BTreeSet<[u8; 32]>,
+) -> bool {
+    let subwallets = coordinator.registered_subwallets().await;
+    let store = coordinator.store().read().await;
+    wallets
+        .iter()
+        .all(|&w| (store.pending_redrives_for_wallet(w)).is_ok_and(|r| r.is_empty()))
+        && (subwallets.iter()).all(|&s| store.stale_pending_spends(s).is_ok_and(|r| r.is_empty()))
 }
 
 /// A pass like [`periodic_pass`]'s for a confirmed move's background
@@ -6971,13 +7106,7 @@ async fn pool_is_idle(
             return None;
         }
     }
-    let subwallets = coordinator.registered_subwallets().await;
-    let store = coordinator.store().read().await;
-    let idle = wallets
-        .iter()
-        .all(|&w| (store.pending_redrives_for_wallet(w)).is_ok_and(|r| r.is_empty()))
-        && (subwallets.iter()).all(|&s| store.stale_pending_spends(s).is_ok_and(|r| r.is_empty()));
-    idle.then_some(())
+    no_redrives(coordinator, &wallets).await.then_some(())
 }
 
 fn keep_pool_count(session: &NetworkSession, count: (u64, u64)) -> (u64, u64) {

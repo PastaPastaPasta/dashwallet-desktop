@@ -1129,6 +1129,14 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.shielded_sync().await?.into())
     }
 
+    /// Receive's check for a payment while it shows the Shielded address:
+    /// Platform's proved note count, and a pass in the background only when
+    /// it moved since the last check. Whether a pass was asked for.
+    #[facade("DashPay::shielded_check_notes")]
+    fn shielded_check_notes(state, wallet_id: String) -> bool {
+        Ok(state.dashpay(&wallet_id).await?.shielded_check_notes().await?)
+    }
+
     /// The wallet's shielded receive address, for Receive and its QR.
     #[facade("DashPay::shielded_receive_address")]
     fn shielded_receive_address(state, wallet_id: String) -> ShieldedAddress {

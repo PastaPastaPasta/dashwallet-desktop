@@ -65,6 +65,11 @@ pub(super) const FLOW_QUEUE_WAIT: Duration = Duration::from_secs(30);
 /// How often a start retries starting the loops while a pass of an earlier
 /// start is still in flight.
 const LOOP_RETRY: Duration = Duration::from_secs(30);
+
+/// The least time from one of Receive's check passes to the next
+/// (`NetworkSession::kick_shielded_check`): a pool that keeps moving gets a
+/// pass at most this often.
+const CHECK_PASS_SPACING: Duration = Duration::from_secs(15);
 /// How long Platform's proof that a seed owns no identity is trusted
 /// (E0-05 r1 ruling): after that, discovery runs again.
 pub(super) const NO_IDENTITY_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -401,6 +406,12 @@ impl NetworkSession {
                     }
                     continue;
                 }
+                PlatformSignal::ShieldedCheck => {
+                    if shielded && !loops_pending {
+                        this.kick_shielded_check(&manager, epoch);
+                    }
+                    continue;
+                }
                 PlatformSignal::Unlocked => {
                     this.platform.contact_drains_unlocked();
                     let ids = manager.wallet_ids().await.into_iter().map(WalletId);
@@ -510,6 +521,36 @@ impl NetworkSession {
             }
             let runs = move |s: &Self| s.platform.loops_run(epoch);
             super::shielded_pool::periodic_pass(this, manager, runs).await;
+        });
+    }
+
+    /// [`Self::kick_shielded_pass`] for Receive's check, which proved
+    /// Platform's note count moved (`PlatformSignal::ShieldedCheck`). One
+    /// runs at a time: a kick while one runs has it go once more after,
+    /// however many kicks came, and no sooner than [`CHECK_PASS_SPACING`]
+    /// after its start.
+    pub(super) fn kick_shielded_check(self: &Arc<Self>, manager: &Arc<Manager>, epoch: u64) {
+        if !guard(&self.platform.shielded_check_passes).start() {
+            return;
+        }
+        let (session, manager) = (Arc::downgrade(self), Arc::downgrade(manager));
+        let mut ends = EndsCheckPasses(Some(session.clone()));
+        self.rt.spawn(async move {
+            loop {
+                let started = tokio::time::Instant::now();
+                let (Some(this), Some(manager)) = (session.upgrade(), manager.upgrade()) else {
+                    return;
+                };
+                let runs = move |s: &Self| s.platform.loops_run(epoch);
+                super::shielded_pool::check_pass(Arc::clone(&this), manager, runs).await;
+                if !guard(&this.platform.shielded_check_passes).next() {
+                    // Ended under the lock: a kick since starts new passes.
+                    ends.disarm();
+                    return;
+                }
+                drop(this);
+                tokio::time::sleep_until(started + CHECK_PASS_SPACING).await;
+            }
         });
     }
 
@@ -1213,6 +1254,24 @@ async fn local_identity(manager: &Manager, id: WalletId) -> Option<String> {
 /// Ends its refresh ask when dropped: a refresh's task ends it however it
 /// ends, a panic included.
 struct EndsRefreshing(std::sync::Weak<NetworkSession>, RefreshAsk);
+
+/// Ends Receive's check passes when their task ends before they do (a
+/// dropped task), so a later kick starts them again.
+struct EndsCheckPasses(Option<std::sync::Weak<NetworkSession>>);
+
+impl EndsCheckPasses {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for EndsCheckPasses {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.as_ref().and_then(Weak::upgrade) {
+            *guard(&session.platform.shielded_check_passes) = Default::default();
+        }
+    }
+}
 
 impl Drop for EndsRefreshing {
     fn drop(&mut self) {
