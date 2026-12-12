@@ -837,18 +837,30 @@ export function SellFlow({
   const asset = useMemo(() => resolveCatalogAsset(assets, assetId), [assets, assetId]);
   const discreet = useUi((state) => state.discreet);
   const pricing = buildExternalPricing({ fiat: useFiat(), catalog: useDexAssets(walletId).data, asset, assetSymbol: asset?.symbol ?? "", discreet });
-  const [fiatInput, setFiatInput] = useState({ text: "", currency: pricing.fiatCurrency, error: null as string | null });
-  if (unit === "fiat" && (!pricing.fiatPrice || fiatInput.currency !== pricing.fiatCurrency)) setUnit("dash");
+  const [fiatInput, setFiatInput] = useState({ text: null as string | null, currency: pricing.fiatCurrency });
+  const fiatPrice = fiatInput.currency === pricing.fiatCurrency ? pricing.fiatPrice : null;
+  const typedFiat = step === "amount" && unit === "fiat" && fiatPrice && fiatInput.text !== null
+    ? fiatAmountToDuffs(fiatInput.text, fiatPrice, fiatInput.currency) : null;
+  const converted = typedFiat === null ? null : typedFiat.kind === "ok" ? duffsToDashString(typedFiat.duffs) : "";
+  useLayoutEffect(() => {
+    if (converted !== null && converted !== amountText) setAmountText(converted);
+  }, [converted, amountText, setAmountText]);
   const assetReady = !!asset?.nearAssetId && !asset.halted;
   const units = useExternalUnits({ unit, shown: dash, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
+  const fiatText = fiatInput.text ?? (unit !== "fiat" || duffs === null ? "" : duffsToUnitInput(duffs, "fiat", dash, pricing, isMaxInput ? "floor" : "round"));
+  if (unit === "fiat" && (!fiatPrice || (duffs !== null && fiatInput.text === null && !fiatText))) setUnit("dash");
   const amountForQuote = isMaxInput ? amountText : debouncedAmount;
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
   const destination = destAddress.trim();
 
-  const amountFormatProblem = unit === "fiat" ? fiatInput.error
+  const fiatError = typedFiat?.kind === "invalid" ? ENTRY_TEXT.invalid(fiatInput.currency)
+    : typedFiat?.kind === "tooSmall" ? t("pay.external.amountTooSmall")
+    : typedFiat?.kind === "tooLarge" ? ENTRY_TEXT.tooLarge
+    : typedFiat?.kind === "zero" ? t("dex.amount.notPositive") : null;
+  const amountFormatProblem = unit === "fiat" ? fiatError
     : exactOutput && !assetReady ? t("dex.sell.inputOnly")
     : exactOutput && asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals)
     : amountProblemText(t, amountText, "DASH", 8);
@@ -1003,18 +1015,8 @@ export function SellFlow({
     resetMax();
     switcher.reset();
     setMaxInput(null);
-    if (unit !== "fiat" || !pricing.fiatPrice) {
-      setAmountText(text);
-      return;
-    }
-    const currency = pricing.fiatCurrency;
-    const parsed = fiatAmountToDuffs(text, pricing.fiatPrice, currency);
-    const error = parsed.kind === "invalid" ? ENTRY_TEXT.invalid(currency)
-      : parsed.kind === "tooSmall" ? t("pay.external.amountTooSmall")
-      : parsed.kind === "tooLarge" ? ENTRY_TEXT.tooLarge
-      : parsed.kind === "zero" ? t("dex.amount.notPositive") : null;
-    setFiatInput({ text, currency, error });
-    setAmountText(parsed.kind === "ok" ? duffsToDashString(parsed.duffs) : "");
+    if (unit === "fiat") setFiatInput({ text, currency: pricing.fiatCurrency });
+    else setAmountText(text);
   };
 
   const selectUnit = (next: ExternalUnit) => {
@@ -1029,14 +1031,8 @@ export function SellFlow({
     const spend = exactOutput ? switcher.toSpend(normalizedSellAmount ?? "") : null;
     const nextDuffs = spend?.duffs ?? estimatedDuffs;
     const deposit = nextDuffs === null ? "" : duffsToDashString(nextDuffs);
-    if (next === "fiat") {
-      const text = nextDuffs === null ? "" : duffsToUnitInput(nextDuffs, next, dash, pricing, spend?.mode ?? (isMaxInput ? "floor" : "round"));
-      setFiatInput({ text, currency: pricing.fiatCurrency, error: null });
-      if (!text) setMaxInput(null);
-      setAmountText(text ? deposit : "");
-    } else {
-      setAmountText(deposit);
-    }
+    if (next === "fiat") setFiatInput({ text: null, currency: pricing.fiatCurrency });
+    setAmountText(deposit);
   };
 
   const fillMax = () => {
@@ -1110,7 +1106,7 @@ export function SellFlow({
                 maxPending={max.isPending}
                 amount={{
                   ...units,
-                  value: unit === "fiat" ? fiatInput.text : amountText,
+                  value: unit === "fiat" ? fiatText : amountText,
                   shownError: amountProblem,
                   maxError: maxProblem,
                   secondary: formatExternalSecondary(estimatedDuffs, unit, dash, { ...pricing, assetPriceUsd: null }, b.locale),
