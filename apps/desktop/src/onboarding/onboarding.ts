@@ -115,6 +115,14 @@ export class OnboardingModel extends Model {
   /** A phone: a new wallet's backup can wait ("Later"), and a restore's biometric is the system
    * prompt itself, not a question first (it was just typed in full). */
   phone = false;
+  /** A new vault is protected by a passphrase (Advanced) rather than the phone's PIN: no "Use Face ID?" step. */
+  passphraseRoute = false;
+
+  setPassphraseRoute(on: boolean) {
+    if (this.passphraseRoute === on) return;
+    this.passphraseRoute = on;
+    this.changed();
+  }
 
   walletId: string | null = null;
   /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
@@ -575,6 +583,9 @@ export class OnboardingModel extends Model {
     if ((this.flow === "file" ? !this.#fileInputs : !phrase) || this.step === "working") return;
     if (this.vaultState === "noVault" && !this.#vaultPassphrase && !this.#skipEncryption) return this.#go("choosePassphrase");
     this.#go("working");
+    // A restore's biometric is asked once the wallet is added, over Done: a prompt the phone never
+    // shows, or that times out, holds nothing up, and the PIN opens the wallet meanwhile.
+    let enrollWith: string | null = null;
     if (this.vaultState === "noVault") {
       const credential = this.#skipEncryption ? null : this.#vaultPassphrase;
       const enroll = this.#enrollBiometric && isPinCredential(credential);
@@ -582,8 +593,7 @@ export class OnboardingModel extends Model {
         const status = await this.api.createVault(credential);
         if (this.#stale) return;
         this.vaultState = status.state;
-        if (enroll) await this.#enroll(credential!);
-        if (this.#stale) return;
+        if (enroll) enrollWith = credential;
       } catch (e) {
         if (this.#stale) return;
         this.passphraseError = failureText(e);
@@ -610,8 +620,11 @@ export class OnboardingModel extends Model {
       this.walletId = id;
       this.withBip39Passphrase = withBip39Passphrase;
       this.#go("done");
+      if (enrollWith) void this.#enroll(enrollWith);
     } catch (e) {
       if (this.#stale) return;
+      // The vault is made with its PIN: the Face ID asked for goes with it, whatever the import did.
+      if (enrollWith) void this.#enroll(enrollWith);
       if (hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only")) {
         this.vaultState = "locked";
         await this.#askUnlock("finish");
@@ -622,8 +635,9 @@ export class OnboardingModel extends Model {
     }
   }
 
-  /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal leaves it
-   * off: the wallet opens with the PIN, and Security turns it on later. */
+  /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal, a cancel or
+   * a timeout leaves it off: the wallet opens with the PIN, and Security turns it on later. Never
+   * asked again by itself. */
   async #enroll(credential: string) {
     try {
       await this.api.setPinBiometric?.(credential, true);
@@ -768,6 +782,7 @@ export class OnboardingModel extends Model {
   }
 
   #clear() {
+    this.passphraseRoute = false;
     this.#backupLater = false;
     this.#fileInputs = null;
     this.#optionsInline = false;

@@ -229,10 +229,13 @@ test("welcome: the title alone, the phone's name, Create and Restore at the thum
   await noOverflow(page);
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "1");
-  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
+  // Set a PIN, Use Face ID?, the phrase, its check.
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 4");
   await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
   await page.getByTestId("onboarding-pin-advanced").tap();
   await page.getByTestId("onboarding-use-passphrase").tap();
+  // A passphrase has no "Use Face ID?" after it: one step fewer.
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
   await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("You'll use it to unlock the wallet and to send Dash.");
   await expect(page.getByTestId("onboarding-choosePassphrase")).not.toContainText("computer");
 });

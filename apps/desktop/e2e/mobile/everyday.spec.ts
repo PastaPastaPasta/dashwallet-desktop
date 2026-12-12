@@ -227,6 +227,21 @@ test.describe("Scan to pay reads the code", () => {
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
   });
 
+  test("on a PIN wallet a scan's answer replaces a plain Wrong PIN, and a wrong PIN after it says so again", async ({ page }) => {
+    await stubCamera(page);
+    await lockFromMore(page, "&prompt=cancel");
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    for (const d of "000000") await page.getByTestId(`lock-pin-key-${d}`).tap();
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await page.getByTestId("lock-scan-pay").tap();
+    await expect(page.getByTestId("lock-scan-camera-sheet-view")).toHaveAttribute("data-state", "live");
+    await page.evaluate((a) => window.__camera!.show([`dash:${a}?amount=0.25`]), ADDRESS);
+    await expect(page.getByTestId("lock-scan-ready")).toBeVisible({ timeout: FRAME_WAIT });
+    for (const d of "000000") await page.getByTestId(`lock-pin-key-${d}`).tap();
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-scan-ready")).toHaveCount(0);
+  });
+
   test("a code that is not a payment request says so and stays on the lock screen", async ({ page }) => {
     await stubCamera(page);
     await lockFromMore(page);

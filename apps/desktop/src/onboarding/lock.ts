@@ -137,6 +137,7 @@ export class LockModel extends Model {
   async attempt(passphrase: string, check: (passphrase: string) => Promise<LockStatus | void>): Promise<boolean> {
     if (this.working) return false;
     this.refresh();
+    this.code = null;
     if (this.disabled) return this.#say(LockText.disabled);
     const wait = this.retryAfterSecs;
     if (wait !== null) return this.#say(tryAgainIn(wait));
