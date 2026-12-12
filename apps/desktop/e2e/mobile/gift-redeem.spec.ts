@@ -21,6 +21,23 @@ async function shot(page: Page, theme: Theme, name: string) {
   await page.screenshot({ path: join(dir, `${name}-${page.viewportSize()!.width}.png`) });
 }
 
+/** Pixel Arcade's $20 Bitrefill card, bought as a guest and delivered. */
+async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = false) {
+  await stubMapTiles(page);
+  await openPhone(page, "funded", theme, "&network=mainnet");
+  if (noBarcode) await page.evaluate(() => (window.__dwFixture!.world.bitrefillNoBarcode = true));
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-gift-cards-bitrefill").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "pixel arcade");
+  await page.getByTestId("gift-mode-fixed").tap();
+  await page.getByTestId("gift-amount-2000").tap();
+  await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+  await pay(page);
+}
+
 /** What a camera reads from the drawn QR: the element's screenshot, decoded. */
 async function decodeQr(page: Page, testId: string): Promise<string | null> {
   const png = await page.getByTestId(testId).screenshot();
@@ -84,27 +101,23 @@ for (const theme of THEMES) {
     await shot(page, theme, "03-piggy-details");
   });
 
-  test(`a Bitrefill card with a number and PIN draws a QR the instructions ask for, and reads back (${theme})`, async ({ page }) => {
-    await stubMapTiles(page);
-    await openPhone(page, "funded", theme, "&network=mainnet");
-    await fromMore(page, "settings-general");
-    await page.getByTestId("settings-gift-cards-bitrefill").check();
-    await page.getByTestId("compact-back").tap();
-    await fromMore(page, "explore");
-    await page.getByTestId("explore-scope-all").tap();
-    await openGiftOnPhone(page, "pixel arcade");
-    await page.getByTestId("gift-mode-fixed").tap();
-    await page.getByTestId("gift-amount-2000").tap();
-    await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
-    await pay(page);
+  test(`a Bitrefill card draws the QR it names, and reads back (${theme})`, async ({ page }) => {
+    await bitrefillPaid(page, theme);
     const code = page.getByTestId("gift-redeem-code");
     await expect(code).toHaveAttribute("data-format", "qr");
-    await expect(page.getByTestId("gift-barcode-qr")).toBeVisible();
+    await expect(page.getByTestId("gift-redeem-switch")).toHaveCount(0);
     await expect.poll(() => decodeQr(page, "gift-redeem-code"), { timeout: 15_000 }).toBe("FIXTURE-BITREFILL-CODE");
     await oneLine(page, "gift-redeem-number");
     await oneLine(page, "gift-redeem-pin");
     await expect(page.getByTestId("gift-redeem-pin")).toContainText("4321");
     await shot(page, theme, "04-bitrefill-qr");
+  });
+
+  test(`a Bitrefill card with a number and PIN alone starts on the QR its instructions ask for, bars one tap away (${theme})`, async ({ page }) => {
+    await bitrefillPaid(page, theme, true);
+    const code = page.getByTestId("gift-redeem-code");
+    await expect(code).toHaveAttribute("data-format", "qr");
+    await expect.poll(() => decodeQr(page, "gift-redeem-code"), { timeout: 15_000 }).toBe("FIXTURE-BITREFILL-CODE");
     await page.getByTestId("gift-redeem-code128").tap();
     await expect(code).toHaveAttribute("data-format", "code128");
     await shot(page, theme, "05-bitrefill-bars");

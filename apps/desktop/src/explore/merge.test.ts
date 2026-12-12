@@ -77,4 +77,10 @@ describe("mergeStoreRows", () => {
     const placeless = dir("Zed", { kind: "physical", nearest: { id: 1, address: [], city: null, territory: null, coord: { lat: 0, lon: 0 }, distanceKm: null, phone: null } });
     expect(names(mergeStoreRows([placeless, dir("Moon")], true, [gift("acme", "Acme")], q({ scope: "all", sort: "distance", located: true })).rows)).toEqual(["Zed", "Acme", "Moon"]);
   });
+
+  it("sorts an online-and-in-store merchant without coordinates with the online ones", () => {
+    const both = dir("Bo", { kind: "both", nearest: { id: 1, address: [], city: null, territory: null, coord: { lat: 0, lon: 0 }, distanceKm: null, phone: null } });
+    const near = dir("Zed Cafe", { kind: "physical", nearest: { id: 2, address: [], city: null, territory: null, coord: { lat: 0, lon: 0 }, distanceKm: 1, phone: null } });
+    expect(names(mergeStoreRows([near, both], true, [gift("acme", "Acme")], q({ scope: "all", sort: "distance", located: true })).rows)).toEqual(["Zed Cafe", "Acme", "Bo"]);
+  });
 });

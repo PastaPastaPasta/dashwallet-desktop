@@ -59,6 +59,9 @@ pub(super) struct Card {
         deserialize_with = "super::lenient_barcode_field"
     )]
     pub barcode_link: Option<String>,
+    /// Sent with some cards beside the code and PIN; shown as it came.
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
+    pub answer: Option<String>,
 }
 
 #[derive(Deserialize)]

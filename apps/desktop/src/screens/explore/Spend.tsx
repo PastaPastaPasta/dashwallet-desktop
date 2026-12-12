@@ -27,13 +27,26 @@ let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
 
-export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wallet: WalletSummary; network: NetworkInfo; onMyCards: () => void }) {
+export function SpendTab({
+  net,
+  wallet,
+  network,
+  onMyCards,
+  initialText = "",
+}: {
+  net: string;
+  wallet: WalletSummary;
+  network: NetworkInfo;
+  onMyCards: () => void;
+  initialText?: string;
+}) {
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  const [scope, setScopeState] = useState<MerchantScope>(lastScope);
-  const [filters, setFiltersState] = useState<SpendFilters>(lastFilters);
-  const [text, setText] = useState("");
+  // A search handed over ("Find in Stores") looks everywhere, whatever the last scope and payment.
+  const [scope, setScopeState] = useState<MerchantScope>(() => (initialText ? (lastScope = "all") : lastScope));
+  const [filters, setFiltersState] = useState<SpendFilters>(() => (initialText ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
+  const [text, setText] = useState(initialText);
   const query = useDeferredValue(text);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -216,7 +229,13 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
       </>
     );
 
-  const buyPane = buying && <GiftBuyPane key={buyRun} wallet={wallet} network={network} merchant={buying} onClose={() => setBuying(null)} />;
+  const findStore = (name: string) => {
+    setBuying(null);
+    setText(name);
+    setScope("all");
+    setFilters({ ...filters, payment: "any", territory: null });
+  };
+  const buyPane = buying && <GiftBuyPane key={buyRun} wallet={wallet} network={network} merchant={buying} onClose={() => setBuying(null)} onFindStore={findStore} />;
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
   return (

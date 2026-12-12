@@ -251,7 +251,19 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
 
 /** Buying one merchant's gift card, from its card in Stores: the purchase, then the order it made.
  * A window shows it beside the list; a phone covers the list with it. */
-export function GiftBuyPane({ wallet, network, merchant, onClose }: { wallet: WalletSummary; network: NetworkInfo; merchant: UnifiedMerchant; onClose: () => void }) {
+export function GiftBuyPane({
+  wallet,
+  network,
+  merchant,
+  onClose,
+  onFindStore,
+}: {
+  wallet: WalletSummary;
+  network: NetworkInfo;
+  merchant: UnifiedMerchant;
+  onClose: () => void;
+  onFindStore?: (name: string) => void;
+}) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
   // The catalog may re-read while buying: the newest copy of this merchant, else the one chosen.
@@ -273,6 +285,7 @@ export function GiftBuyPane({ wallet, network, merchant, onClose }: { wallet: Wa
         piggyCatalogReady={catalog.piggyCatalogReady}
         onClose={onClose}
         onBuyAgain={() => setActive(null)}
+        onFindStore={onFindStore}
       />
     );
   return (
@@ -296,7 +309,7 @@ export function GiftBuyPane({ wallet, network, merchant, onClose }: { wallet: Wa
 
 /** The cards bought, newest first, each opening its voucher (and "Buy again" its purchase); the
  * providers' accounts behind Accounts. With every provider off, the way to turn them on. */
-export function MyGiftCards({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+export function MyGiftCards({ wallet, network, onFindStore }: { wallet: WalletSummary; network: NetworkInfo; onFindStore?: (name: string) => void }) {
   const t = useT();
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive } = useActiveOrder(catalog, wallet.walletId);
@@ -320,7 +333,7 @@ export function MyGiftCards({ wallet, network }: { wallet: WalletSummary; networ
   if (again)
     return (
       <div className="gift-body has-detail">
-        <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} />
+        <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} onFindStore={onFindStore} />
       </div>
     );
   return (
@@ -430,6 +443,7 @@ export function MyGiftCards({ wallet, network }: { wallet: WalletSummary; networ
               setActive(null);
               if (m) setAgain(m);
             }}
+            onFindStore={onFindStore}
           />
         )}
       </div>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
@@ -346,7 +347,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await expect(short).toContainText("Nothing was paid");
   await expect(short).toContainText("Add 0.07345904 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
-  await expect(page.getByText("Waiting for PiggyCards to confirm the price", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("PiggyCards hasn't confirmed this price", { exact: false })).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).toContain("gift_card_create_order");
   expect(calls).not.toContain("gift_card_delete_order");
@@ -367,7 +368,7 @@ for (const theme of THEMES) {
     await pickGroceries(page, 2500);
     await page.getByTestId("gift-quote-submit").click();
     const order = page.getByTestId("gift-order-pane");
-    await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("Waiting for PiggyCards to confirm the price");
+    await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("PiggyCards hasn't confirmed this price");
     await expect(order.getByRole("button", { name: "Refresh order" })).toHaveCount(1);
     await expect(order.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
     await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = false));
@@ -382,7 +383,8 @@ test("an order fulfilled only by a link can be redeemed", async ({ page }) => {
   await openConfirmation(page);
   await send(page);
   await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
-  await page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" }).click();
+  await expect(page.getByTestId("gift-redeem-online")).toHaveAttribute("title", "link-only.fixture.invalid");
+  await page.getByRole("button", { name: "Redeem online" }).click();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.giftClaimOpened)).toBe("link-only.fixture.invalid");
 });
 
@@ -558,6 +560,56 @@ test("CTX orders can be deleted from My gift cards", async ({ page }) => {
   await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
 });
 
+test("an unpaid CTX order still offers Continue to Pay after a relaunch", async ({ page }) => {
+  await signIn(page, "light");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await toStores(page);
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await toStores(page);
+  await openMyCards(page);
+  await page.getByTestId("gift-order-ctx-order-1").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
+
+  // CTX re-quoted the order: no Pay, the reason, and a way to a new price.
+  await page.evaluate(() => {
+    window.__dwFixture!.world.ctxInvoiceProblem = "changed";
+  });
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toContainText("CTX changed this order's price.");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await page.getByTestId("ctx-new-price").click();
+  await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
+
+  // The same problem on a merchant the catalog no longer has: Stores, searched for its name.
+  await page.evaluate(() => {
+    window.__dwFixture!.world.ctxGiftCards!.orders[0].merchantName = "Closed Bakery";
+  });
+  await page.getByTestId("gift-purchase-pane").locator(".gift-close").click();
+  await expect(page.getByTestId("gift-cards")).toBeVisible();
+  await page.getByTestId("gift-order-ctx-order-1").click();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toContainText("CTX changed this order's price.");
+  await expect(page.getByTestId("ctx-new-price")).toHaveCount(0);
+  await page.getByTestId("gift-find-store").click();
+  await expect(page.getByTestId("gift-cards")).toHaveCount(0);
+  await expect(page.getByTestId("explore-search")).toHaveValue("Closed Bakery");
+});
+
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "dark");
@@ -596,7 +648,7 @@ test("signing out of a provider hides an open completed voucher immediately", as
   await quote(page, "dark", 5000);
   await openConfirmation(page);
   await send(page);
-  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redeem online" })).toBeVisible();
 
   await page.getByTestId("sidebar-settings").click();
   await ctxToggle(page).check({ timeout: 3000 });
@@ -604,13 +656,13 @@ test("signing out of a provider hides an open completed voucher immediately", as
   await openMyCards(page);
   await page.getByTestId("gift-order-fixture-order-1").click();
   await expect(page.getByTestId("gift-order-pane")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redeem online" })).toBeVisible();
 
   await openAccounts(page);
   await page.getByTestId("piggy-account-panel").getByRole("button", { name: "Sign out" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Redeem online" })).toHaveCount(0);
 });
 
 test("Bitrefill multi-country guest checkout works in EUR and shows provider fee and instructions", async ({ page }) => {
@@ -646,11 +698,10 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
   await expect(page.getByText("FIXTURE-BITREFILL-CODE")).toBeVisible();
   await expect(page.getByText("4321", { exact: true })).toBeVisible();
-  // A number and PIN alone: Code 128 by default (the instructions do not ask for a QR), QR one tap away.
-  await expect(page.getByTestId("gift-redeem-code")).toHaveAttribute("data-format", "code128");
-  await page.getByTestId("gift-redeem-qr").click();
+  // Bitrefill names a QR code for this card: drawn as given, with no switch.
   await expect(page.getByTestId("gift-redeem-code")).toHaveAttribute("data-format", "qr");
   await expect(page.getByTestId("gift-barcode-qr")).toBeVisible();
+  await expect(page.getByTestId("gift-redeem-switch")).toHaveCount(0);
   await page.getByTestId("gift-redeem-how").click();
   await expect(page.getByTestId("gift-instructions")).toContainText("amazon.de/einloesen");
   await page.getByTestId("gift-instructions").getByRole("button", { name: "Close" }).first().click();

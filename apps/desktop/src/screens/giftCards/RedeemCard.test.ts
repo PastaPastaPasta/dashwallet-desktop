@@ -1,6 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { code128Bars } from "../../explore/barcode";
-import { preferredPick, scannable } from "./RedeemCard";
+import { giftQrMatrix } from "./Barcode";
+import { expiryText, preferredPick, RedeemCard, scannable } from "./RedeemCard";
 
 /** Reads drawn Code 128 bars back the way a scanner does: module runs, six per symbol, against
  * the standard table (from widths, not from our own encoder's values). */
@@ -42,5 +45,47 @@ describe("a bought card at the till", () => {
 
   it("draws bars that read back to the card's number, digits and text alike", () => {
     for (const value of ["6006491234567890", "FIXTURE-GIFT-CODE", "AB12-34cd"]) expect(readCode128(code128Bars(value)!)).toBe(value);
+  });
+
+  it("prints a format it re-draws, and lists every extra the provider sent, one line each", () => {
+    const html = renderToStaticMarkup(
+      createElement(RedeemCard, {
+        code: "FIXTURE-CARD",
+        codeLabel: "Card code",
+        pin: null,
+        pinLabel: "PIN",
+        claimHost: null,
+        barcode: { format: "other", content: "FIXTURE-SCAN-9" },
+        extras: [
+          { label: "Expires", value: "2030-01-31" },
+          { label: "Security code", value: "FIX-77" },
+        ],
+      }),
+    );
+    expect(html).toContain('data-format="code128"');
+    expect(html).toMatch(/class="gift-barcode-text">FIXTURE-SCAN-9</);
+    expect(html.match(/data-testid="gift-extra-field"/g)).toHaveLength(2);
+    expect(html).toContain("Security code");
+    expect(html).toContain("FIX-77");
+  });
+
+  it("draws nothing for content too long for a QR code, rather than failing", () => {
+    expect(giftQrMatrix("FIXTURE".repeat(1000))).toBeNull();
+    expect(giftQrMatrix("FIXTURE-CTX-CODE")).not.toBeNull();
+  });
+
+  it("draws no code for a number too long for a QR code (and so for bars), and still shows the number", () => {
+    const html = renderToStaticMarkup(
+      createElement(RedeemCard, { code: "7".repeat(3000), codeLabel: "Card code", pin: null, pinLabel: "PIN", claimHost: null, instructions: "Scan the QR code." }),
+    );
+    expect(html).not.toContain('data-testid="gift-redeem-code"');
+    expect(html).not.toContain('data-testid="gift-redeem-switch"');
+    expect(html).toContain('data-testid="gift-redeem-number"');
+  });
+
+  it("writes a provider's ISO expiry as a date, anything else as sent", () => {
+    expect(expiryText("2031-12-31T23:59:59.000Z")).toMatch(/2031/);
+    expect(expiryText("2031-12-31T23:59:59.000Z")).not.toContain("T23");
+    expect(expiryText("Never expires")).toBe("Never expires");
   });
 });

@@ -47,9 +47,11 @@ function rank(row: StoreRow, q: MergeQuery): [number, number, string] {
   if (q.sort === "discount") return [-(d?.discountBps ?? row.gift?.bestDiscountBps ?? 0), 0, name];
   if (q.sort === "distance" && q.located) {
     const online = !d || d.kind === "online" || q.scope === "online";
-    // dw-explore sorts a place without coordinates (no distance) before every distance.
-    if (!online && d!.nearest?.distanceKm == null) return [-1, 0, name];
-    return online ? [1, 0, name] : [0, d!.nearest!.distanceKm!, name];
+    const km = d?.nearest?.distanceKm;
+    // dw-explore's MIN skips a place without coordinates: alone (physical) it sorts first; beside
+    // an online row (both), it sorts with the online ones.
+    if (!online && km == null) return d!.kind === "physical" ? [-1, 0, name] : [1, 0, name];
+    return online ? [1, 0, name] : [0, km!, name];
   }
   return [0, 0, name];
 }

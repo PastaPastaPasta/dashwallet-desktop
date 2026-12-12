@@ -152,6 +152,10 @@ test("the directory has no upkeep buttons; deleted in Settings, it stays deleted
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-setup")).toBeVisible();
   await expect(page.getByTestId("explore-footer")).toHaveCount(0);
+  // Gift cards bought stay a tap away while the directory is gone.
+  await page.getByTestId("explore-gate-my-cards").click();
+  await expect(page.getByTestId("gift-cards")).toBeVisible();
+  await page.getByTestId("explore-my-cards-back").click();
   await page.getByTestId("explore-agree").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
 });

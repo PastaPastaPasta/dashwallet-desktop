@@ -22,20 +22,21 @@ import { EXPLORE_ICONS, Glyph20 } from "./parts";
 import { SpendTab } from "./Spend";
 import "./explore.css";
 
-type ExploreTab = ExploreTabId;
-const TABS: ExploreTab[] = ["spend", "atms", "buy"];
+const TABS: ExploreTabId[] = ["spend", "atms", "buy"];
 
 // The tab lasts while the app runs: Back returns to it, unless a product's link asks for its own.
-let lastTab: ExploreTab | null = null;
+let lastTab: ExploreTabId | null = null;
 
 export function ExplorePage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
   const compact = useCompact();
   const requested = useUi((s) => s.exploreTab);
-  const [tab, setTabState] = useState<ExploreTab>(() => (lastTab = requested ?? lastTab ?? "spend"));
+  const [tab, setTabState] = useState<ExploreTabId>(() => (lastTab = requested ?? lastTab ?? "spend"));
   const [myCards, setMyCards] = useState(false);
+  // "Find in Stores" from an order: Stores opens again, searched for the order's merchant.
+  const [find, setFind] = useState<{ text: string; run: number } | null>(null);
   const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
-  const setTab = (next: ExploreTab) => {
+  const setTab = (next: ExploreTabId) => {
     lastTab = next;
     setTabState(next);
   };
@@ -46,6 +47,10 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
   useSubPage(compact && myCards, t("giftCards.myCards"), () => setMyCards(false));
+  // The handed-over search is used once: Stores, opened again later, starts empty.
+  useEffect(() => {
+    if (find?.text && tab === "spend" && !myCards) setFind((f) => f && { ...f, text: "" });
+  }, [find?.text, tab, myCards]);
   const net = network.dirName;
   if (myCards)
     return (
@@ -53,7 +58,15 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
         <DashButton variant="tintedGray" size="small" className="explore-my-cards-back" data-testid="explore-my-cards-back" onClick={() => setMyCards(false)}>
           ← {t("giftCards.backToMerchants")}
         </DashButton>
-        <MyGiftCards wallet={wallet} network={network} />
+        <MyGiftCards
+          wallet={wallet}
+          network={network}
+          onFindStore={(text) => {
+            setFind((f) => ({ text, run: (f?.run ?? 0) + 1 }));
+            setMyCards(false);
+            setTab("spend");
+          }}
+        />
       </Page>
     );
   return (
@@ -70,7 +83,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
               )
             }
           >
-            <SpendTab net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} />
+            <SpendTab key={find?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} initialText={find?.text} />
           </ExploreGate>
         )}
         {tab === "atms" && (

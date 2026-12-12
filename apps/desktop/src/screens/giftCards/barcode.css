@@ -52,6 +52,7 @@
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
 }
+
 .gift-cashier {
   display: flex;
   flex-direction: column;
