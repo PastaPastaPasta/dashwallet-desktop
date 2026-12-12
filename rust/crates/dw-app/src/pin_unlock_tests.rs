@@ -969,3 +969,39 @@ fn a_device_secret_the_vault_refuses_is_not_sealed_under_a_pin() {
     );
     assert!(pin_entries(&store).is_empty(), "{:?}", pin_entries(&store));
 }
+
+/// A quiet grant (no credential) is the vault's policy alone: with "every
+/// payment asks" on, a PIN wallet just unlocked by its PIN still refuses
+/// one, so nothing of the PIN is kept between calls; only the PIN itself
+/// (or the biometric item) grants the payment.
+#[test]
+fn a_quiet_grant_follows_the_vault_policy_and_no_pin_is_kept() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    let spend = json!({ "kind": "spend", "maxDuffs": 1000 });
+    let pin = json!({ "kind": "pin", "pin": PIN });
+    let change = demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "changeCredential" }, "walletId": null, "credential": pin }),
+    );
+    demo.ok(
+        "set_payment_authentication",
+        json!({ "on": true, "grantId": change["id"] }),
+    );
+    demo.err(
+        "authorize",
+        json!({ "purpose": spend, "walletId": wallet, "credential": { "kind": "unencrypted" } }),
+        "vault.credential_required",
+    );
+    unlock_pin(&demo, PIN).unwrap();
+    demo.err(
+        "authorize",
+        json!({ "purpose": spend, "walletId": wallet, "credential": { "kind": "unencrypted" } }),
+        "vault.credential_required",
+    );
+    demo.ok(
+        "authorize",
+        json!({ "purpose": spend, "walletId": wallet, "credential": pin }),
+    );
+}

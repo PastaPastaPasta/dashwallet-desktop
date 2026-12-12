@@ -333,7 +333,17 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 
 - `DeviceUnlockStatus.pin`: the network's vault is PIN-protected. `protected` is true as well (no
   passphrase field anywhere); `biometricUnlock` means the PIN's biometric item exists;
-  `pinWaitSecs` is the wait before the next PIN attempt after wrong ones (`null`: none).
+  `pinWaitSecs` is the wait before the next PIN attempt after wrong ones (`null`: none). It is
+  computed from the attempt record on the boot clock at every status read, so it is current after
+  every refused attempt and after a relaunch or a reboot; sheets read it to show the countdown.
+- A destroyed PIN (the last attempt failed, or its seal is gone) reads `pin: true, keyLost: true,
+  biometricUnlock: false`: only the recovery phrase restores the wallet. A PIN wallet whose index
+  can't be read reads the same.
+- `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
+  On a computer every PIN flow answers `app.pin_unavailable`.
+- A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
+  vault's policy alone, exactly as on a passphrase wallet: nothing of a PIN outlives the call it
+  was sent with.
 - `apps/desktop/src/app/deviceUnlock.ts`: `PIN_LENGTH` (6), `pinCredential(pin)` (a marker passed
   wherever a passphrase is), `isPinCredential(c)`, `isWellFormedPin(pin)`. `BIOMETRIC_CREDENTIAL`
   asks a PIN wallet for its biometric item, as it asks a passphrase wallet for slot B.
