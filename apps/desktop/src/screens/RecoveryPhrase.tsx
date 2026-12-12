@@ -6,7 +6,7 @@ import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
-import { CaptureUnavailableNotice, PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
+import { CaptureUnavailableNotice, PhraseCopy, PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
 import { WalletName } from "../components/walletName";
 import { useModel } from "../onboarding/model";
@@ -88,6 +88,7 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
             <>
               <p className="sheet-text">{RecoveryText.writeDown}</p>
               <PhraseGrid words={model.words} testId="recovery-words" />
+              <PhraseCopy words={model.words} />
               {model.hasBip39 && (
                 <p className="sheet-warning" data-testid="recovery-bip39">
                   {t("onboarding.recovery.bip39")}
