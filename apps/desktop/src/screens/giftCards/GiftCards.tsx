@@ -4,12 +4,14 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { giftFavoritesKey, readGiftFavorites, writeGiftFavorites } from "../../app/walletLocalState";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
 import { BitrefillAccountPanel, CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { merchantSections } from "./favorites";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
 import {
@@ -133,6 +135,17 @@ function UnifiedGiftCards({
   const { walletId } = wallet;
 
   const [country, setCountry] = useState("US");
+  const favoritesKey = giftFavoritesKey(walletId, network.dirName, country);
+  const [favorites, setFavorites] = useState(() => readGiftFavorites(favoritesKey));
+  const focusStar = useRef<string | null>(null);
+
+  function toggleFavorite(key: string) {
+    const next = new Set(favorites);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setFavorites(next);
+    writeGiftFavorites(favoritesKey, next);
+  }
 
   const piggyAccount = useQuery({
     queryKey: ["giftCards", walletId, "account"],
@@ -376,6 +389,13 @@ function UnifiedGiftCards({
     [piggySignedIn, piggyOrders.data, ctxSignedIn, ctxOrders.data, bitrefillSupported, bitrefillOrders.data, cardsrelaySignedIn, cardsrelayOrders.data],
   );
 
+  const { pinned, hasFavorites, rest } = useMemo(
+    () => search.trim()
+      ? { pinned: [], hasFavorites: false, rest: visibleMerchants }
+      : merchantSections(visibleMerchants, allOrders, favorites),
+    [visibleMerchants, allOrders, favorites, search],
+  );
+
   // PiggyCards-only mode before sign-in: show account setup/sign-in directly.
   if (piggySupported && !ctxEnabled && !bitrefillSupported && !cardsrelaySupported && !piggySignedIn) {
     if (piggyAccount.isPending) {
@@ -429,6 +449,80 @@ function UnifiedGiftCards({
       : null;
 
   const hasDetail = visibleOrder !== null || (tab === "shop" && selectedMerchant !== null);
+  const merchantGrid = (merchants: UnifiedMerchant[], testId: string) => (
+    <ul className="gift-grid" data-testid={testId}>
+      {merchants.map((merchant) => {
+        const favorite = favorites.has(merchant.key);
+        const selected = selectedMerchant?.key === merchant.key && activeOrder === null;
+        const rangeLabel =
+          merchant.minCents !== null && merchant.maxCents !== null
+            ? merchant.minCents === merchant.maxCents
+              ? chipMoney(merchant.minCents, merchant.currency)
+              : `${chipMoney(merchant.minCents, merchant.currency)}–${chipMoney(merchant.maxCents, merchant.currency)}`
+            : merchant.currency !== "USD"
+              ? merchant.currency
+              : null;
+        return (
+          <li key={merchant.key}>
+            <button
+              type="button"
+              className={`gift-merchant-card${selected ? " is-selected" : ""}`}
+              aria-pressed={selected}
+              data-testid={`gift-merchant-${merchant.key}`}
+              onClick={() => {
+                setSelectedKey(merchant.key);
+                setActiveOrder(null);
+              }}
+            >
+              <MerchantLogo
+                walletId={walletId}
+                networkDir={network.dirName}
+                merchant={merchant}
+                piggySignedIn={piggySignedIn}
+                piggyCatalogReady={piggyCatalogReady}
+              />
+              <span className="gift-merchant-info">
+                <span className="gift-merchant-name">{merchant.name}</span>
+                <MerchantProviders merchant={merchant} />
+                {(merchant.bestDiscountBps > 0 || rangeLabel) && (
+                  <span className="gift-merchant-meta">
+                    {merchant.bestDiscountBps > 0 && (
+                      <span className="gift-discount-pill">
+                        {t("giftCards.saveBadge", { percent: formatDiscountBps(merchant.bestDiscountBps) })}
+                      </span>
+                    )}
+                    {rangeLabel && <span className="gift-merchant-range">{rangeLabel}</span>}
+                  </span>
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="gift-star"
+              aria-label={t("giftCards.favoriteMerchant", { merchant: merchant.name })}
+              aria-pressed={favorite}
+              title={t(favorite ? "giftCards.removeFavorite" : "giftCards.addFavorite")}
+              ref={(button) => {
+                if (button && focusStar.current === merchant.key) {
+                  focusStar.current = null;
+                  button.focus();
+                }
+              }}
+              onClick={(event) => {
+                if (event.detail === 0) focusStar.current = merchant.key;
+                toggleFavorite(merchant.key);
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill={favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                <path d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z" />
+              </svg>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   const anySignedIn = piggySignedIn || ctxSignedIn || bitrefillSignedIn || cardsrelaySignedIn;
 
   return (
@@ -492,6 +586,7 @@ function UnifiedGiftCards({
               data-testid="gift-country-select"
               onChange={(e) => {
                 setCountry(e.target.value);
+                setFavorites(readGiftFavorites(giftFavoritesKey(walletId, network.dirName, e.target.value)));
                 setSelectedKey(null);
               }}
             >
@@ -640,57 +735,12 @@ function UnifiedGiftCards({
               {visibleMerchants.length > 0 && (
                 <>
                   <div className="gift-subbar">
+                    {pinned.length > 0 && <h3>{t(hasFavorites ? "giftCards.favorites" : "giftCards.recent")}</h3>}
                     <span className="gift-subbar-meta">{t("giftCards.merchantCount", { count: visibleMerchants.length })}</span>
                   </div>
-                  <ul className="gift-grid" data-testid="gift-merchant-grid">
-                    {visibleMerchants.map((m) => {
-                      const selected = selectedMerchant?.key === m.key && activeOrder === null;
-                      const rangeLabel =
-                        m.minCents !== null && m.maxCents !== null
-                          ? m.minCents === m.maxCents
-                            ? chipMoney(m.minCents, m.currency)
-                            : `${chipMoney(m.minCents, m.currency)}–${chipMoney(m.maxCents, m.currency)}`
-                          : m.currency !== "USD"
-                            ? m.currency
-                            : null;
-                      return (
-                        <li key={m.key}>
-                          <button
-                            type="button"
-                            className={`gift-merchant-card${selected ? " is-selected" : ""}`}
-                            aria-pressed={selected}
-                            data-testid={`gift-merchant-${m.key}`}
-                            onClick={() => {
-                              setSelectedKey(m.key);
-                              setActiveOrder(null);
-                            }}
-                          >
-                            <MerchantLogo
-                              walletId={walletId}
-                              networkDir={network.dirName}
-                              merchant={m}
-                              piggySignedIn={piggySignedIn}
-                              piggyCatalogReady={piggyCatalogReady}
-                            />
-                            <span className="gift-merchant-info">
-                              <span className="gift-merchant-name">{m.name}</span>
-                              <MerchantProviders merchant={m} />
-                              {(m.bestDiscountBps > 0 || rangeLabel) && (
-                                <span className="gift-merchant-meta">
-                                  {m.bestDiscountBps > 0 && (
-                                    <span className="gift-discount-pill">
-                                      {t("giftCards.saveBadge", { percent: formatDiscountBps(m.bestDiscountBps) })}
-                                    </span>
-                                  )}
-                                  {rangeLabel && <span className="gift-merchant-range">{rangeLabel}</span>}
-                                </span>
-                              )}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  {pinned.length > 0 && merchantGrid(pinned, "gift-pinned-grid")}
+                  {pinned.length > 0 && rest.length > 0 && <h3 className="gift-more">{t("giftCards.moreMerchants")}</h3>}
+                  {rest.length > 0 && merchantGrid(rest, "gift-merchant-grid")}
                 </>
               )}
             </>
