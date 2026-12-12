@@ -23,7 +23,7 @@ const open = (tab: string, row: string, sheet: string) => async (p: Page) => {
   await p.getByTestId(sheet).waitFor();
 };
 
-/** Bitrefill on (Settings ▸ Advanced on a phone; General before it moved), then Gift cards. */
+/** Bitrefill on (Settings ▸ Advanced on a phone; General before it moved), then the Stores filters, where its country is. */
 async function giftCards(p: Page) {
   await fromMore(p, "settings-advanced");
   let toggle = p.getByTestId("settings-gift-cards-bitrefill");
@@ -37,9 +37,7 @@ async function giftCards(p: Page) {
   await p.getByTestId("compact-back").tap();
   await fromMore(p, "explore");
   await p.getByTestId("page-explore").waitFor();
-  await p.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).tap();
-  const agree = p.getByTestId("explore-gift-agree");
-  if (await agree.isVisible()) await agree.tap();
+  await p.getByTestId("explore-filters").tap();
   await p.getByTestId("gift-country-select").waitFor();
 }
 
@@ -91,7 +89,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await giftCards(p);
       await p.getByTestId("gift-country-select").tap();
-      await p.getByTestId("gift-country-select-sheet").waitFor();
+      await p.getByTestId("gift-country-select-menu").waitFor();
     },
   },
 ];

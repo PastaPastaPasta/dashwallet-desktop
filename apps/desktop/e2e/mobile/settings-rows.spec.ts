@@ -66,16 +66,14 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "explore");
-  await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).tap();
-  const agree = page.getByTestId("explore-gift-agree");
-  if (await agree.isVisible()) await agree.tap();
+  await page.getByTestId("explore-filters").tap();
   const country = page.getByTestId("gift-country-select");
   await expect(country).toContainText("United States (USD)");
   await settle(page);
-  const shown = page.locator("main .page-column > *, main [data-testid^='gift-merchant']");
+  const shown = page.locator('[data-testid="gift-country-select"], [data-testid="explore-filter-apply"]');
   const before = await boxes(shown);
   await country.tap();
-  const sheet = page.getByTestId("gift-country-select-sheet");
+  const sheet = page.getByTestId("gift-country-select-menu");
   await sheet.waitFor();
   await settle(page);
   expect(await boxes(shown)).toEqual(before);
@@ -177,6 +175,8 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "explore");
+  await page.getByTestId("explore-my-cards").tap();
+  await page.getByTestId("gift-accounts-toggle").tap();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
