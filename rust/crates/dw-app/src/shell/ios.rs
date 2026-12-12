@@ -127,6 +127,58 @@ unsafe fn ns_string(s: &std::ffi::CStr) -> *mut AnyObject {
     unsafe { msg_send![class!(NSString), stringWithUTF8String: s.as_ptr()] }
 }
 
+#[link(name = "Foundation", kind = "framework")]
+unsafe extern "C" {
+    static NSURLIsExcludedFromBackupKey: *mut AnyObject;
+}
+
+/// Keeps `path` out of iCloud and computer backups
+/// (`NSURLIsExcludedFromBackupKey`), from any thread.
+pub(crate) fn exclude_from_backup(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: NSURL and NSNumber class methods with a NUL-terminated path; the
+        // autoreleased objects live until the pool drains; `error` is an out-pointer.
+        unsafe {
+            let path = ns_string(&path);
+            if path.is_null() {
+                return Err(std::io::Error::other("the path is not UTF-8"));
+            }
+            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: path];
+            if url.is_null() {
+                return Err(std::io::Error::other("no file URL"));
+            }
+            let yes: *mut AnyObject = msg_send![class!(NSNumber), numberWithBool: true];
+            let mut error: *mut AnyObject = ptr::null_mut();
+            let excluded: bool = msg_send![
+                url,
+                setResourceValue: yes,
+                forKey: NSURLIsExcludedFromBackupKey,
+                error: &mut error as *mut *mut AnyObject
+            ];
+            if excluded {
+                return Ok(());
+            }
+            let text: *mut AnyObject = match error.as_ref() {
+                Some(error) => msg_send![error, localizedDescription],
+                None => ptr::null_mut(),
+            };
+            let text: *const std::ffi::c_char = match text.as_ref() {
+                Some(text) => msg_send![text, UTF8String],
+                None => ptr::null(),
+            };
+            let text = match text.is_null() {
+                true => "unknown error".into(),
+                false => std::ffi::CStr::from_ptr(text).to_string_lossy(),
+            };
+            Err(std::io::Error::other(format!(
+                "not excluded from backup: {text}"
+            )))
+        }
+    })
+}
+
 define_class!(
     // SAFETY: NSObject has no subclassing requirements, and Shell has no Drop.
     #[unsafe(super(NSObject))]
