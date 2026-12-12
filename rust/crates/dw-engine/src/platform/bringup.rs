@@ -50,8 +50,9 @@ use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 /// and are on file. Restored and imported wallets get the library's
 /// `DEFAULT_STARTUP_BUDGET` (20 s).
 pub const CREATED_HERE_BUDGET: Duration = Duration::from_secs(3);
-/// How often masternode sync runs an unanswered bring-up again (strict
-/// trust), on the held-flow backoff: about half an hour in all.
+/// How often masternode sync runs an unanswered bring-up (strict trust):
+/// the look at sync and five more on the held-flow backoff, about a quarter
+/// of an hour in all.
 const LOOKS_AFTER_SYNC: u32 = 6;
 /// How long past the budget the engine waits before it stops waiting: the
 /// library bounds its awaits by the budget, not its synchronous work (the

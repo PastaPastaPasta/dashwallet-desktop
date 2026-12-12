@@ -43,3 +43,24 @@ Everything is read-only: DAPI queries, the trusted quorum service, public
 P2P peers for SPV (never the local oracles: dash-spv sends `getqrinfo` and
 `getmnlistdiff`, which are not pure reads there), and pure `getblockheader`
 calls on the testnet oracle.
+
+## `strict/`: strict mode at the desktop's pin (trust-spike.md §9)
+
+`strict/trust_probe.rs` runs platform-wallet's `SpvRuntime` as a session
+does (masternode sync on, anchored at the latest checkpoint like a wallet
+created now) and makes three proved reads every `--interval-secs` (the
+current epoch, the DPNS and DashPay contracts). It logs every quorum key a
+proof asks for, with SPV's status and whether the trusted service's key
+equals SPV's, and serves the key only when SPV holds it `Verified`: a read
+succeeds only on SPV-verified keys. It uses dw-engine's dependencies, so it
+builds as one of its examples; `strict/analyze.py` summarises a run.
+
+```bash
+cp strict/trust_probe.rs ../../rust/crates/dw-engine/examples/
+(cd ../../rust && cargo build -p dw-engine --example trust_probe)
+B=../../rust/target/debug/examples/trust_probe
+$B --network testnet --dir $R/spv-testnet --out $R/testnet.jsonl --duration-secs 21600 --interval-secs 30
+python3 strict/analyze.py $R/testnet.jsonl
+```
+
+A restart is the same command on the same `--dir`. Read-only, as above.
