@@ -115,6 +115,8 @@ export interface UiState {
   /** The wallet Show Recovery Phrase opens on when Settings ▸ Wallets picked one; `null`: the
    * window's wallet. */
   recoveryWallet: string | null;
+  /** The recovery phrase sheet is the backup: the phrase, then its check. */
+  recoveryBackup: boolean;
   /** The role Masternode keys opens on (`null`: owner). */
   mnKeysRole: MasternodeKeyRoleName | null;
   /** Onboarding covers the shell: the first wallet, or Wallet ▸ Add Wallet… (U-02 D1). Only
@@ -213,6 +215,7 @@ let state: UiState = {
   detail: null,
   dialog: null,
   recoveryWallet: null,
+  recoveryBackup: false,
   mnKeysRole: null,
   onboarding: false,
   forgotPassphrase: false,

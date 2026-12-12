@@ -197,7 +197,9 @@ URL parameters (`pnpm dev`, `pnpm preview:fixture`, Playwright):
 | `delay=<ms>` | every command but `launch_info` answers after this long (loading states) |
 | `device=ios\|android` | the phone layout's device (`src/app/device.ts`); the fixture phone has Face ID (iOS) or a fingerprint (Android) over a passcode, and its wallet is an **app PIN** (`123456`) with that biometric on top by default: every passphrase prompt takes the PIN or the biometric (`src/fixture/phone.ts`, `docs/design/MOBILE-UNLOCK.md`) |
 | `unlock=pin\|pin-nobio\|device\|passphrase\|biometric` | with `device=`: the wallet kind, an app PIN (`123456`) with Face ID or a fingerprint on top (default), a PIN alone, protected by the phone's lock (wallets made before the PIN), a passphrase (`demo`), or a passphrase with biometric unlock on; `biometrics=1` is kept as `unlock=biometric` |
-| `pinFailed=<n>` | with `device=` and a PIN wallet: wrong PINs so far; from 3 the vault waits, at 8 only the recovery phrase opens it |
+| `pinFailed=<n>` | with `device=` and a PIN wallet: wrong PINs so far; from 3 the vault waits, at 10 only the recovery phrase opens it |
+| `pin=unsupported` | a build that makes no PIN wallets: onboarding, Forgot and Security offer the phone's lock or a passphrase, and the PIN commands refuse (`app.pin_unavailable`) |
+| `backup=pending` | the open wallet was made with "Later": Home's row and Security's entry ask for its recovery phrase and check (`src/app/phraseBackup.ts`) |
 | `coinjoin=on\|off` | with `device=`: the CoinJoin option. A phone has it off by default, as the real app does; a scenario whose wallet mixes or holds mixed coins has it on |
 | `phoneLock=biometric\|passcode\|none` | with `device=`: the phone's own lock; `passcode` has no biometric, `none` no secure lock screen (a passphrase wallet only) |
 | `prompt=ok\|cancel\|fail\|lockedOut\|timeout\|hold` | with `device=`: how the phone's system prompts end, in order (repeat it); the last one stays. `hold` waits for `__dwFixture.answerPrompt(...)`; `__dwFixture.setPromptAnswers([...])` changes them later, `world.phone.prompts` counts them |

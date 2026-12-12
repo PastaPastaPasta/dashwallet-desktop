@@ -8,6 +8,7 @@ import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
+import { notePhraseNotBackedUp } from "../app/phraseBackup";
 import type { LockStateName, NetworkInfo } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
@@ -15,6 +16,7 @@ import { birthHeightFor } from "./birthHeight";
 import { LockModel } from "./lock";
 import { failureText, Model } from "./model";
 import { passphraseProblem } from "./passphrase";
+import { drawChallenge, systemRandom, type VerifyChip } from "./phraseCheck";
 import { PhraseEntry } from "./phraseEntry";
 import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
@@ -26,6 +28,8 @@ export type OnboardingStep =
   | "biometricOffer"
   /** The vault is locked or unlocked for mixing only: its passphrase comes first (D3). */
   | "unlockVault"
+  /** A phone's new wallet: "Back up now", or "Later" straight to Home (backed up from there). */
+  | "backupOffer"
   /** The new phrase is on screen (IOS-003). */
   | "showPhrase"
   /** Word chips (IOS-004). */
@@ -41,12 +45,7 @@ export type OnboardingStep =
 
 export type OnboardingFlow = "create" | "restore" | "file";
 
-/** One word chip on the verify screen. */
-export interface VerifyChip {
-  id: number;
-  word: string;
-  used: boolean;
-}
+export type { VerifyChip } from "./phraseCheck";
 
 /** Where a restore's scan starts: genesis, a creation date's estimate, or a block height. */
 export type ScanStart = "genesis" | "date" | "height";
@@ -70,7 +69,6 @@ type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createV
   Partial<Pick<Backend, "setPinBiometric">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
-const systemRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 /** Vault states that need the passphrase before a wallet can be added. */
 const NEEDS_UNLOCK: ReadonlySet<LockStateName> = new Set(["locked", "unlockedMixingOnly"]);
@@ -114,6 +112,10 @@ export class OnboardingModel extends Model {
   #optionsInline = false;
   #coreCompatChosen = false;
 
+  /** A phone: a new wallet's backup can wait ("Later"), and a restore's biometric is the system
+   * prompt itself, not a question first (it was just typed in full). */
+  phone = false;
+
   walletId: string | null = null;
   /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
   withBip39Passphrase = false;
@@ -132,6 +134,8 @@ export class OnboardingModel extends Model {
   #skipEncryption = false;
   /** The new PIN wallet also opens with the phone's biometric (the offer was taken). */
   #enrollBiometric = false;
+  /** "Later": the new wallet is made without its phrase shown, and is marked not backed up. */
+  #backupLater = false;
   /** The file's passphrase and the wallet name typed for it, kept from Restore until the vault exists. */
   #fileInputs: { passphrase: string | null; name: string } | null = null;
   /** What a successful unlock goes on with. */
@@ -189,17 +193,26 @@ export class OnboardingModel extends Model {
     });
   }
 
+  /** "Back up now": the phrase, then its check. */
+  backUpNow() {
+    if (this.step !== "backupOffer" || this.busy) return;
+    this.#backupLater = false;
+    this.#showPhrase();
+  }
+
+  /** "Later": the wallet is made now, its phrase unseen; Home and Security ask for the backup. */
+  async backUpLater() {
+    if (this.step !== "backupOffer" || this.busy || !this.#phrase) return;
+    this.#backupLater = true;
+    await this.#exclusive(() => this.#finish());
+  }
+
   /** The user wrote the phrase down: hide it and draw the verify challenge (D4). */
   confirmWrittenDown() {
     if (this.step !== "showPhrase" || !this.#phrase) return;
-    const words = wordsOf(this.#phrase);
-    const positions = this.#shuffled(words.map((_, i) => i));
-    const size = Math.min(4, words.length);
-    this.verifyChallenge = positions.slice(0, size).sort((a, b) => a - b);
-    const asked = new Set(this.verifyChallenge.map((i) => words[i]));
-    const decoys = [...new Set(positions.slice(size).map((i) => words[i]).filter((w) => !asked.has(w)))].sort().slice(0, 2);
-    const chipWords = this.#shuffled([...this.verifyChallenge.map((i) => words[i]), ...decoys]);
-    this.verifyChips = chipWords.map((word, id) => ({ id, word, used: false }));
+    const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random);
+    this.verifyChallenge = challenge;
+    this.verifyChips = chips;
     this.verifiedWords = [];
     this.verifyMistake = false;
     this.phraseWords = [];
@@ -262,8 +275,9 @@ export class OnboardingModel extends Model {
     this.#skipEncryption = false;
     this.#enrollBiometric = false;
     this.passphraseError = null;
-    if (offerBiometric) this.#go("biometricOffer");
-    else await this.#exclusive(() => this.#afterPassphrase());
+    if (offerBiometric && this.phone && this.flow === "restore") this.#enrollBiometric = true;
+    else if (offerBiometric) return this.#go("biometricOffer");
+    await this.#exclusive(() => this.#afterPassphrase());
   }
 
   /** This phone's lock instead (docs/design/MOBILE-UNLOCK.md), where the build makes no PIN wallet
@@ -467,6 +481,13 @@ export class OnboardingModel extends Model {
     if (this.busy) return;
     switch (this.step) {
       case "showPhrase":
+        if (this.phone && this.flow === "create") {
+          this.phraseWords = [];
+          this.#go("backupOffer");
+        }
+        else this.cancel();
+        return;
+      case "backupOffer":
       case "restorePhrase":
         this.cancel();
         return;
@@ -497,13 +518,13 @@ export class OnboardingModel extends Model {
           this.#go("restoreFile");
         }
         else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go(this.#optionsStep);
-        else if (this.#afterUnlock === "finish") this.#showPhrase();
+        else if (this.#afterUnlock === "finish") this.#backToPhrase();
         else this.cancel();
         return;
       case "failed":
         if (!this.#activePhrase) this.cancel();
         else if (this.flow === "restore") this.#go(this.#optionsStep);
-        else this.#showPhrase();
+        else this.#backToPhrase();
         return;
       default:
     }
@@ -582,6 +603,7 @@ export class OnboardingModel extends Model {
         lookahead: null,
       });
       if (withBip39) noteBip39Restore(id);
+      if (this.flow === "create" && this.#backupLater) notePhraseNotBackedUp(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
@@ -664,7 +686,13 @@ export class OnboardingModel extends Model {
       this.#go("failed");
       return;
     }
-    this.#showPhrase();
+    this.#toPhrase();
+  }
+
+  /** The new phrase's first step: on a phone the backup offer, else the phrase itself. */
+  #toPhrase() {
+    if (this.phone && this.flow === "create") this.#go("backupOffer");
+    else this.#showPhrase();
   }
 
   #showPhrase() {
@@ -677,7 +705,7 @@ export class OnboardingModel extends Model {
   async #afterPassphrase() {
     this.passphraseError = null;
     // A create flow comes back here verified when the vault refused its passphrase.
-    if (this.flow === "create" && !this.isVerified) await this.#generate();
+    if (this.flow === "create" && !this.isVerified && !this.#backupLater) await this.#generate();
     else if (this.flow === "file" && !this.#fileInputs) this.#go("restoreFile");
     else await this.#finish();
   }
@@ -715,15 +743,6 @@ export class OnboardingModel extends Model {
     this.verifyMistake = false;
   }
 
-  #shuffled<T>(items: T[]): T[] {
-    const out = [...items];
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(this.#random() * (i + 1));
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  }
-
   /** Where Back from after the restore options goes: their own step, or the phrase's screen. */
   get #optionsStep(): OnboardingStep {
     return this.#optionsInline ? "restorePhrase" : "restoreOptions";
@@ -740,7 +759,16 @@ export class OnboardingModel extends Model {
     this.#enrollBiometric = false;
   }
 
+  /** Back to the phrase from after it: the offer again when "Later" was taken. */
+  #backToPhrase() {
+    if (this.#backupLater) {
+      this.#backupLater = false;
+      this.#go("backupOffer");
+    } else this.#showPhrase();
+  }
+
   #clear() {
+    this.#backupLater = false;
     this.#fileInputs = null;
     this.#optionsInline = false;
     this.restoredCount = 0;

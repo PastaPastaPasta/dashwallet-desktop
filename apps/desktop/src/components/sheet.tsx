@@ -25,6 +25,8 @@ import { sheetOpened } from "./sheetOrder";
 
 /** App's layer for sheets opened inside the shell; `null` renders a sheet in place. */
 export const SheetLayer = createContext<HTMLElement | null>(null);
+/** The enclosing sheet's close: a step inside that hands over to another sheet closes this one first. */
+export const SheetClose = createContext<(() => void) | null>(null);
 
 let layered = 0;
 const watchers = new Set<() => void>();
@@ -241,6 +243,8 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${testId}-title`}
+        // Android's WebView can hand TalkBack the heading's id instead of its text: the name is said outright too.
+        aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
         data-testid={testId}
         onKeyDown={onKeyDown}
@@ -259,7 +263,9 @@ export function Sheet({
             </button>
           </span>
         </header>
-        <div className="sheet-body">{children}</div>
+        <div className="sheet-body">
+          <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
+        </div>
       </div>
     </div>
   );

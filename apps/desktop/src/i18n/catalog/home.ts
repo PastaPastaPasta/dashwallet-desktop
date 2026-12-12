@@ -176,6 +176,9 @@ export const home = {
       failed: "Your shortcuts couldn’t be saved. Try again.",
     },
   },
+  phraseBackup: {
+    title: "Back up your wallet",
+  },
   backupReminder: {
     title: "Back up your wallet",
     text: "Write down your recovery phrase so you can get your Dash back if this computer is lost.",

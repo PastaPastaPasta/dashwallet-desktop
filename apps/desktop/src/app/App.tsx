@@ -82,7 +82,7 @@ import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
 import { navigate, ui, useUi } from "./ui";
 
-const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
+const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
@@ -394,6 +394,7 @@ function Shell() {
   const detail = useUi((s) => s.detail);
   const dialog = useUi((s) => s.dialog);
   const recoveryWallet = useUi((s) => s.recoveryWallet);
+  const recoveryBackup = useUi((s) => s.recoveryBackup);
   const mnKeysRole = useUi((s) => s.mnKeysRole);
   const walletId = useUi((s) => s.walletId);
   const [lastWalletId, setLastWalletId] = useState<string | null>(() => {
@@ -566,8 +567,8 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {shown === "recoveryPhrase" && (
-        <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null]} onClose={closeDialog}>
-          <RecoveryPhraseSheet walletId={recoveryWallet ?? wallet?.walletId ?? null} onClose={closeDialog} />
+        <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null, recoveryBackup]} onClose={closeDialog}>
+          <RecoveryPhraseSheet key={recoveryBackup ? "backup" : "show"} walletId={recoveryWallet ?? wallet?.walletId ?? null} backup={recoveryBackup} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
       {shown === "mnKeys" && wallet && (

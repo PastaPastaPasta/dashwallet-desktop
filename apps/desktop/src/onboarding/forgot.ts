@@ -5,6 +5,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import { DEVICE_CREDENTIAL, isPinCredential, pinCredential } from "../app/deviceUnlock";
+import { notePhraseBackedUp } from "../app/phraseBackup";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
@@ -151,6 +152,8 @@ export class ForgotPassphraseModel extends Model {
     this.#go("working");
     try {
       const result = await this.api.recoverWithMnemonic(walletId, phrase, this.#bip39, passphrase);
+      // The phrase was just typed in full: the wallet is backed up.
+      notePhraseBackedUp(walletId);
       // Turned down or failed, the PIN alone opens it; Security turns the biometric on later.
       if (biometric && isPinCredential(passphrase)) await this.api.setPinBiometric?.(passphrase, true).catch(() => undefined);
       this.#dropSecrets();
@@ -178,8 +181,7 @@ export class ForgotPassphraseModel extends Model {
         else if (this.wallets.length > 1) this.#go("wallet");
         return;
       case "newPassphrase":
-        // The phrase field starts empty again, and so does the model's copy.
-        this.#dropSecrets();
+        // Back to the phrase as typed: only a refused reset or leaving the phrase drops it.
         this.#go("phrase");
         return;
       case "failed":
