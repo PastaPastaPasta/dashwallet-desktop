@@ -630,6 +630,7 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     await finish(page);
     await page.getByTestId("grant-sheet-biometric").tap();
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
     await enterPin(page, "grant-sheet-pin", "000000");
     await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);
     await enterPin(page, "grant-sheet-pin", PIN);
