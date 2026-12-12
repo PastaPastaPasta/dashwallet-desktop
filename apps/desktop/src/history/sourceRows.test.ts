@@ -727,7 +727,7 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
   it("reads a lock Shielded status lists as not applied yet as the shield, before the engine marks it (iOS I2)", () => {
     const [shown] = withShieldedLegs([lock], undefined, [{ txid: "lock1" }]);
     expect(txTitle(shown)).toBe(TxTitle.shield);
-    expect(defaultTaxClass(shown)).toBe("internal");
+    expect(defaultTaxClass(shown)).toBe("transferOut");
     // A lock no record names yet says where the money went, in plain words.
     expect(txTitle(withShieldedLegs([lock], undefined, [])[0])).toBe("Moved to Platform");
   });
