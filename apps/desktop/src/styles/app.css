@@ -8440,6 +8440,10 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
+.mg-pane p {
+  overflow-wrap: anywhere;
+}
+
 .mg-pane-title {
   margin: 0;
   font-size: var(--dw-type-title3-size);
