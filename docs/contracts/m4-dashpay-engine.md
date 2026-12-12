@@ -214,8 +214,10 @@ Every call's status today: **stub**, except §2.10, BL-153's `status` (§2.1), D
 `label`, no `temporary_label` or `initial_profile`, and Core, Shielded or Platform-address funding.
 The usual funding checks, grants and network gates apply. No name is priced or submitted. After
 identity creation the persisted empty-label draft can finish without DPNS, including on resume.
-`RegistrationStatus.identity_only` distinguishes it from an orphan funding step, which also has
-an empty label but is not resumable. A wallet that already has an identity cannot start this flow.
+`RegistrationStatus.identity_only` also covers a recovered asset lock once it has a registration
+row: it resumes with its existing payment and no name to register. An orphan funding step without
+a row also has an empty label but is not resumable and reports `identity_only: false`.
+A wallet that already has an identity cannot start a new identity-only registration.
 
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|

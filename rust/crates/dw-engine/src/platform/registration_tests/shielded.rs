@@ -556,9 +556,6 @@ fn a_shielded_row_is_run_by_this_build() {
     }
 }
 
-/// F11: the create the hook named and Platform proved is the row's
-/// identity, and the flow goes on to its name; the pass carries the row's
-/// claim, slot, denomination and fallback, and no identity.
 #[test]
 fn shielded_identity_only_charges_just_the_denomination() {
     let f = fixture(false);
@@ -589,6 +586,9 @@ fn shielded_identity_only_charges_just_the_denomination() {
     assert!(lib.w().names.is_empty());
 }
 
+/// F11: the create the hook named and Platform proved is the row's
+/// identity, and the flow goes on to its name; the pass carries the row's
+/// claim, slot, denomination and fallback, and no identity.
 #[test]
 fn a_proved_create_registers_the_named_identity() {
     let f = fixture(false);
