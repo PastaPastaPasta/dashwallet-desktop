@@ -2423,6 +2423,103 @@ fn a_held_flow_has_a_partial_bring_up_run_again() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A new install opens in strict mode in a release build: quorum keys from
+/// SPV only and the trusted service never asked, so no Platform read sets
+/// the fallback latch, before or after masternode sync, in this session or
+/// the next, and nothing it fetches reads unverified.
+#[test]
+fn a_new_install_never_latches_the_fallback() {
+    use super::startup::QuorumSource;
+    use super::trust::Rule5;
+
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path());
+    let open = |engine: &Engine| {
+        engine
+            .block_on(engine.open_network(
+                DashNetwork::Regtest,
+                SessionOptions {
+                    dapi_addresses: vec!["http://127.0.0.1:1".into()],
+                    quorum_url: Some("http://127.0.0.1:1".into()),
+                    spv_peers: vec!["127.0.0.1:1".into()],
+                    as_release_build: true,
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+    };
+    let s = open(&engine);
+    assert_eq!(s.quorum_source().unwrap(), QuorumSource::Spv);
+    assert_eq!(s.trust.rule_5(), Rule5::Enforce);
+    assert!(!s.trust.trusted_only_allowed());
+    for _ in 0..2 {
+        assert!(s.trust.quorum_public_key(6, [0xaa; 32], 1000).is_err());
+        s.trust.note_masternodes_synced();
+    }
+    assert!(!s.live().unwrap().provenance.fallback_used());
+    drop(s);
+    engine.block_on(engine.shutdown()).unwrap();
+    drop(engine);
+
+    let engine = self::engine(dir.path());
+    let s = open(&engine);
+    assert!(
+        !s.live().unwrap().provenance.fallback_used(),
+        "after a reopen"
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: the bring-up runs before SPV starts, when nothing on
+/// Platform can verify, so a restore's first look ends unanswered. Until
+/// masternode sync the status says DashPay is still starting, not that the
+/// look failed; masternode sync runs the bring-up again by itself, once.
+#[test]
+fn masternode_sync_runs_an_unanswered_bring_up_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        ..Platform::default()
+    });
+    let (engine, s) = session(dir.path(), Arc::clone(&platform));
+    assert!(s.trust.requires_spv(), "sessions open in strict mode");
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+            && s.platform.startup_of(&id).map(|s| s.startup)
+                == Some(StartupStatus::PartialNoIdentity)
+    });
+    assert_eq!(startup(&s, id), StartupStatus::Starting);
+    assert_eq!(
+        s.dashpay_status_of(id).unwrap(),
+        crate::platform::DashPayStatus::StartupIncomplete {
+            startup: StartupStatus::Starting
+        }
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        platform.bring_ups.load(Ordering::SeqCst),
+        1,
+        "not before sync"
+    );
+
+    s.trust.note_masternodes_synced();
+    wait_until("the bring-up again", || {
+        startup(&s, id) == StartupStatus::Ready
+    });
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().identity,
+        Some(base58(ALICE))
+    );
+    s.trust.note_masternodes_synced();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2, "once");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// dw-tdash B2: reruns a held flow asks for back off. The first runs at
 /// once; then 30 s, doubling, never more than 10 minutes apart, for as long
 /// as the outcome holds; and none while SPV is stopped.

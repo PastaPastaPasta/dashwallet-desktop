@@ -354,7 +354,7 @@ for (const theme of THEMES) {
 // DP6-03: Information's DashPay card alone (the tab's own shot ends above it), running on SPV
 // quorum keys and in the degraded mode.
 for (const theme of THEMES) {
-  for (const scenario of ["dashpay-info-spv", "dashpay-registered"]) {
+  for (const scenario of ["dashpay-info-spv", "dashpay-info-degraded"]) {
     test(`visual tools-dashpay-card ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));

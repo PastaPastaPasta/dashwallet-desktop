@@ -1297,6 +1297,11 @@ impl NetworkSession {
             .startup_of(wallet)
             .unwrap_or_else(|| DashPayStartup::new(StartupStatus::NotRun, read_only));
         startup.read_only = read_only;
+        // Strict trust: a look the bring-up could not answer before SPV ran
+        // again at masternode sync (`supervise`); until then it is starting.
+        if self.trust.awaits_spv() && startup.startup.is_incomplete() {
+            startup.startup = StartupStatus::Starting;
+        }
         Ok(startup)
     }
 

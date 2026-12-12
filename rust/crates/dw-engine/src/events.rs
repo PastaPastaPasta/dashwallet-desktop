@@ -2521,6 +2521,9 @@ impl SessionHub {
     }
 
     pub(crate) fn set_spv_running(&self, running: bool) {
+        if let Some(trust) = self.trust.get() {
+            trust.note_spv_running(running);
+        }
         if self.tracker().set_running(running) {
             self.pump.mark_sync();
         }

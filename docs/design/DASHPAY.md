@@ -44,7 +44,7 @@ Path shorthands: `PW/` = `packages/rs-platform-wallet/src/`, `PWS/` = `packages/
 | R4 | Runtime | Engine workers get 8 MiB stacks. The **engine** owns the bring-up order: host → Platform subsystems (≤ 20 s) → SPV → sync loops. It runs in a cancellable engine task, so `start_spv` returns at once. | locked; both gaps verified (§2.5) |
 | R5 | Authorization | `PlatformOp{max_duffs, max_credits}`, three signer scopes and flow leases. Contact payments keep `Spend`. | locked (§2.6) |
 | R6 | Contact payments | Through our own `TxDraft`. The confirm sheet shows a same-size estimate. After Confirm, the host authorizes, and `prepare` redeems the grant and only then reserves the DIP-15 address with `reserve_payment_address`; a retry reuses that address. Broadcast follows at once. | locked (§2.3) |
-| R7 | Proof trust | 1.0 requires SPV-verified quorum keys from a layered provider; money never moves on trust that came only from the fallback. If spike E0-10a fails, 1.0 ships in a degraded mode instead: the trusted provider, cross-checked against SPV wherever SPV has the quorum, and the gap disclosed. Full enforcement follows when the desktop's graph carries the dash-spv fix. | locked (§2.2) |
+| R7 | Proof trust | 1.0 requires SPV-verified quorum keys from a layered provider; money never moves on trust that came only from the fallback. If spike E0-10a fails, 1.0 ships in a degraded mode instead: the trusted provider, cross-checked against SPV wherever SPV has the quorum, and the gap disclosed. Full enforcement follows when the desktop's graph carries the dash-spv fix: on by default since 2026-12-12, with no trusted fallback at all. | locked (§2.2) |
 | R8 | UI | One UI codebase from now on; `MacUI` and `CrossUI` are frozen. The stack is chosen at gate G-UI, a head-to-head measured on agentbox and on CI's macOS and Windows runners. Recommendation: Tauri 2 + TypeScript/React. | the manager decides from the gate data (DEC-12) |
 | R9 | Releases | **1.0**: the DashPay core (identity, username with own-contest status and a temporary name, contacts, contact payments, notifications, profile and avatars, invitation claim), plus a read-only Platform-address balance (X1a). **1.1**: wallet-holder masternodes and governance (MG, DEC-01), invitation creation (X3), Platform-address transfers (X1b) and the shielded pool (X2). **1.2**: the username marketplace (X4). | locked (§2.10, §5a) |
 | R10 | Testing | Tiers T0–T4: unit, regtest, a dashmate devnet on agentbox, testnet nightly, mainnet canary. GitHub Actions runs Linux, macOS and Windows (DEC-13). A KVM Windows VM on agentbox only if the hosted runners fall short. | locked |
@@ -242,10 +242,11 @@ The layered provider's policy (`platform/trust.rs`):
 
 1. **Quorum keys come from dash-spv's masternode state** (`SpvRuntime::get_quorum_public_key`). They reach the
    synchronous `ContextProvider` through a cache that a background task fills.
-2. **The trusted HTTPS service is consulted only for reads, and only while dash-spv's masternode state is not
-   synced yet** (first launch, or after a long time offline). Results verified that way are marked unverified.
-   Platform **writes wait** until SPV has synced (§3.7).
-3. **Once SPV is synced, an unknown quorum never falls back.** Trying another DAPI node does not help, because every
+2. **The trusted HTTPS service is never consulted for quorum keys** (owner's ruling, 2026-12-12; it replaced a
+   read-only fallback before masternode sync). Before SPV has synced, Platform reads wait for SPV while it runs (rule
+   3's bounded wait) and fail at once while it does not; the DashPay bring-up, which runs before SPV starts, runs
+   again at masternode sync. Platform **writes wait** until SPV has synced (§3.7).
+3. **An unknown quorum never falls back.** Trying another DAPI node does not help, because every
    node's proof cites the same quorum. "Unknown" usually means SPV is behind a quorum that just formed, or has pruned
    an old one. So the engine waits a bounded time (default 2 minutes) for SPV to catch up, or rebuilds the lookup
    from storage, then fails closed. Otherwise an attacker who controls the fallback could cite a quorum SPV does not
@@ -270,7 +271,15 @@ The layered provider's policy (`platform/trust.rs`):
      an identity clears its rows in every wallet. Contact-request and DPNS rows are per wallet there and are cleared
      by the owning wallet's re-fetch.
 6. **Contracts and the activation height** may still come from the trusted provider; the SDK verifies contract
-   fetches through proofs as well.
+   fetches through proofs as well. Both are local to it (system contracts compiled in, the activation height a
+   constant); it makes no request for them, but it must have been built, which resolves its host name.
+
+**Status (2026-12-12): strict mode is the default on every platform** (`TrustMode::Enforcing`, `trust.rs`
+`DEFAULT_MODE`). dash-spv at the pin checks each masternode-list diff against its block's coinbase (#1200, fixing
+#1117) and verifies the first Platform quorum after a start on arrival (#1150), so the three items E0-10a named are
+in the graph. Re-measured at the pin: `docs/research/dashpay/trust-spike.md` §9. The degraded mode below is kept for
+tests only, and the developer toggle (trusted keys only) for developer builds. Installs that ran the degraded mode
+keep their latch; their data reads unverified until the re-fetch (E0-10b §5) records it against SPV-verified keys.
 
 **The gate (E0-10a, wave 2).** It measures, on testnet and mainnet, read-only:
 

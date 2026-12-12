@@ -2,15 +2,15 @@
 
 Status: design for ROADMAP row DP3-04. Builds on E0-10b's provider and positive provenance
 (`docs/design/E0-10b-trust-provider.md`, DEC-125, DEC-183), DP3-01's contact payments (`DP3-01-notes.md`), DP1-02's
-registration and DP1-06's top-up. H-09 (the trust release gate) makes `Enforcing` the default later; this task
-makes the gate correct in both modes now.
+registration and DP1-06's top-up. This task made the gate correct in both modes; since 2026-12-12 `Enforcing` is
+the default (strict mode, no trusted fallback: E0-10b §2), so every session applies `Enforce`.
 
 ## 1. What the rule asks
 
 Rule 5: money never moves on data verified only through the trusted-quorum fallback. Registration, top-up and a
 payment to a contact whose channel data or DPNS name was verified only through the fallback wait, behind a short
 "Verifying with the network…" step, until the data re-verifies against SPV. In the degraded mode (DEC-168, the
-default until #1117 is in the graph) rule 5 is suspended, and a mismatch between SPV and the trusted service still
+default until 2026-12-12, tests only since) rule 5 is suspended, and a mismatch between SPV and the trusted service still
 refuses (rule 4).
 
 "Verified" is E0-10b's positive provenance: once the fallback latch is set, an entity is unverified unless
@@ -188,7 +188,10 @@ dropped only when the payee's current content is unverified.
 | D39 | **Sol r4 on DP3-04b (D38's two findings closed; one fix), fixed at platform 82fb33aff8: what restore and backup create is owner-only at creation.** The proof's temporary directory is created 0700 (tempfile's `Builder::permissions`, applied at `mkdir`), where it was 0777 less the umask; a backup destination's missing parent directories are created 0700 (`DirBuilder` recursive, mode 0700), where they were `create_dir_all`'s default. Checked unchanged: the staged file (tempfile, 0600), the destination placeholder (`create_new`, 0600), the auto-backup directory and the proof's `backups` (`ensure_dir`, 0700), the proof's copy (`fs::copy` opens with the staged file's 0600), and SQLite's sidecars (the main file's mode). | Manager ruling: an ordinary bug in new code. Set at creation, never chmod-ed after. As a side effect a restore under umask 002 now passes: its proof directory used to fail the open's parent-permission check. The desktop never calls the platform restore (D32), so desktop behaviour is unchanged; the pin moves to the reviewed head. |
 | D40 | **H-09, MG's 1.0 ruling (11-22).** A contact payment and a masternode credit withdrawal hold `Enforce` in every mode but the trusted-only toggle (`TrustProvider::strict_rule_5`); top-ups, credit transfers and credit withdrawals keep D7's degraded `Probe`. The toggle exists in developer builds only: a release build ignores the stored setting. An address given back by an unsent broadcast keeps its re-check flag (`PaymentLocks::give_back`), so D14's drop applies only to an address kept while rule 5 did not. The strict gate refuses if the payee's data changes during its wait. Our own sent request held without the `autoAcceptProof` Platform has still matches if every other field is equal (`Held::SentRequest`, its own record kind `contact_request_sent`, so it never vouches for a received copy of the same document); a received one must match exactly. Every request a payment to a contact rests on must be between this wallet's identity and that contact, or the payment refuses as not payable, in every mode including the toggle (`names_another_party`). A record an earlier build wrote for a sent copy, under `contact_request`, can still vouch for a byte-identical received copy, only on an installation that holds both identities; the one field left unchecked (`autoAcceptProof`) chooses no address, and records written from this build on are kept apart (MG: disclosed, no migration). A contact payment needs a record of the current content whether or not the latch is set (`Provenance::lacks_record`), since a wallet store may come from an installation that used the fallback. A wallet store this installation never named sets the latch at open. The snapshot covers the profile and the shown label too, so a name or profile that lands during the wait refuses that attempt; a retry takes a fresh snapshot. The latch check compares wallet ids only: a store swapped for another installation's copy of a wallet this one already names is not caught. A wallet this app registered but failed to name (a crash or a failed name write) also latches, which costs one re-verification of its contacts, not a refusal. | The trust audit for H-09 found that under the degraded default a forged contact request, for a quorum SPV does not hold, was paid after the probe found no mismatch: the payee's request picks the addresses money goes to. Under `Enforce` a contact verifies once and stays verified for that content (DEC-183), so only a first payment to a new or changed contact waits. Re-keeping a given-back address unchecked would make every retry after `send.no_peers` take the contact's next address, walking past its gap limit. |
 
-**Release decision: the degraded default (D7).** The degraded mode is acceptable only under its trust model: the
+**Release decision: the degraded default (D7), superseded 2026-12-12.** Strict mode is the default now: no
+session serves a trusted key, so a new install never sets the latch and every gate below runs `Enforce`, which
+passes at once on data that was never fetched through the fallback. What follows is the record of the 1.0
+decision. The degraded mode is acceptable only under its trust model: the
 trusted quorum service and proof-bearing Platform responses stay trusted while SPV cannot verify, and a disagreement
 SPV finds is an extra refusal. Its probe proceeds on absence, timeout or an unverified result, so whoever controls the
 trusted responses can withhold or delay the comparison, or supply a false quorum key while SPV holds none, and so

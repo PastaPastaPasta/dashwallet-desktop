@@ -4,19 +4,21 @@
 //! synchronously from a tokio worker, and an `Err` fails the proof.
 //!
 //! Three ways to answer, by [`TrustMode`] and the developer toggle:
-//! - `Degraded` (the default, DEC-168): the trusted service supplies the
-//!   key, and whenever SPV holds the quorum its key is compared. A `Verified`
-//!   SPV key is served when the service is unreachable.
-//! - `Enforcing` (R7): SPV `Verified` keys only, with the trusted service as
-//!   a read-only fallback before masternode sync. After it, an unknown quorum
-//!   waits a bounded time for SPV, then fails closed.
-//! - trusted-only ([`TRUSTED_ONLY_KEY`]): the trusted service alone.
+//! - `Enforcing` (R7, the default): SPV `Verified` keys only, never the
+//!   trusted service. A quorum SPV has not verified waits a bounded time
+//!   while SPV runs, then fails closed; with SPV not running it fails at
+//!   once.
+//! - `Degraded` (DEC-168, tests only): the trusted service supplies the key,
+//!   and whenever SPV holds the quorum its key is compared. A `Verified` SPV
+//!   key is served when the service is unreachable.
+//! - trusted-only ([`TRUSTED_ONLY_KEY`], developer builds): the trusted
+//!   service alone.
 //!
 //! Whenever both sources answer, a mismatch refuses
-//! (`platform.trust_mismatch`, `Notice{PlatformTrustMismatch}`). In every
-//! mode a key SPV did not verify is served only after the durable fallback
-//! latch ([`Provenance::fallback_in_use`]): if the latch cannot be made
-//! durable, nothing is served.
+//! (`platform.trust_mismatch`, `Notice{PlatformTrustMismatch}`). A key SPV
+//! did not verify is served only after the durable fallback latch
+//! ([`Provenance::fallback_in_use`]): if the latch cannot be made durable,
+//! nothing is served.
 //!
 //! The provider holds SPV and provenance weakly: the SPV runtime's event
 //! handlers reach it through the session hub, and a strong handle would keep
@@ -51,7 +53,7 @@ pub(crate) const TRUSTED_ONLY_KEY: &str = "trust.trusted_only";
 /// `in_release_build`.
 const TRUSTED_ONLY_ALLOWED: bool = cfg!(any(debug_assertions, test));
 
-/// How long an unknown quorum waits for SPV once masternode sync is done
+/// How long a quorum SPV has not verified waits for it while SPV runs
 /// (rule 3).
 pub(crate) const UNKNOWN_QUORUM_WAIT: Duration = Duration::from_secs(120);
 /// A quorum that failed closed fails at once for this long: the SDK retries
@@ -71,19 +73,15 @@ const MISMATCH_MARKER: &str = "quorum key mismatch between SPV and the trusted s
 /// Which policy the provider applies (design §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TrustMode {
-    /// DASHPAY §2.2's degraded mode (DEC-168).
+    /// DASHPAY §2.2's degraded mode (DEC-168). No session opens in it; tests
+    /// select it.
     Degraded,
-    /// R7 in full. The default once chain anchoring of quorum lists
-    /// (dashpay/rust-dashcore#1117, fixed by #1200) is in the graph, a 1.0.x
-    /// item; until then no session opens in it, so nothing waits on
-    /// [`TrustProvider::writes_wait`]. H-09 holds contact payments and
-    /// masternode withdrawals to its rule 5 meanwhile
-    /// ([`TrustProvider::strict_rule_5`]).
+    /// R7 in full, with no trusted fallback before masternode sync either.
     Enforcing,
 }
 
 /// The mode sessions open with.
-pub(crate) const DEFAULT_MODE: TrustMode = TrustMode::Degraded;
+pub(crate) const DEFAULT_MODE: TrustMode = TrustMode::Enforcing;
 
 /// What rule 5 (money never moves on unverified data) is under the mode
 /// and the toggle: DP3-04's money-move gate (`money_gate.rs`).
@@ -222,6 +220,8 @@ pub(crate) struct TrustProvider {
     attached: OnceLock<Attached>,
     /// SPV's masternode state has synced in this session. Sticky (rule 3).
     synced: watch::Sender<bool>,
+    /// SPV runs now: a quorum it has not verified may still be verified.
+    spv_running: Arc<AtomicBool>,
     unknown_quorum_wait: Duration,
     spv_poll: Duration,
     spv_lookup_timeout: Duration,
@@ -247,6 +247,7 @@ impl TrustProvider {
             trusted,
             attached: OnceLock::new(),
             synced: watch::Sender::new(false),
+            spv_running: Arc::default(),
             unknown_quorum_wait: UNKNOWN_QUORUM_WAIT,
             spv_poll: SPV_POLL,
             spv_lookup_timeout: SPV_LOOKUP_TIMEOUT,
@@ -319,6 +320,11 @@ impl TrustProvider {
             .send_if_modified(|s| !std::mem::replace(s, true));
     }
 
+    /// SPV started or stopped.
+    pub(crate) fn note_spv_running(&self, running: bool) {
+        self.spv_running.store(running, Ordering::SeqCst);
+    }
+
     pub(crate) fn masternodes_synced(&self) -> bool {
         *self.synced.borrow()
     }
@@ -333,18 +339,28 @@ impl TrustProvider {
         match self.mode() {
             _ if self.trusted_only() => QuorumSource::Trusted,
             TrustMode::Degraded => QuorumSource::Trusted,
-            TrustMode::Enforcing if self.masternodes_synced() => QuorumSource::Spv,
-            TrustMode::Enforcing => QuorumSource::TrustedFallback,
+            TrustMode::Enforcing => QuorumSource::Spv,
         }
+    }
+
+    /// Only keys SPV verified are served: `Enforcing`, the toggle off. Then
+    /// nothing on Platform verifies before SPV runs.
+    pub(crate) fn requires_spv(&self) -> bool {
+        self.mode() == TrustMode::Enforcing && !self.trusted_only()
+    }
+
+    /// [`Self::requires_spv`] and masternode sync not done yet: Platform
+    /// reads may not verify yet.
+    pub(crate) fn awaits_spv(&self) -> bool {
+        self.requires_spv() && !self.masternodes_synced()
     }
 
     /// Platform writes must wait for masternode sync (rule 2). Only in
     /// `Enforcing`: the degraded mode suspends rule 5, and the toggle is the
-    /// developer's choice. DP2-02's send reads it for a scan shown on the
-    /// fallback's word; wiring it into every write flow comes with
-    /// `Enforcing` as the default (1.0.x).
+    /// developer's choice. Registration and top-up fundings hold on it, and
+    /// DP2-02's send for a scan shown on the fallback's word.
     pub(crate) fn writes_wait(&self) -> bool {
-        self.mode() == TrustMode::Enforcing && !self.trusted_only() && !self.masternodes_synced()
+        self.awaits_spv()
     }
 
     /// Rule 5 now (DP3-04): the toggle wins over the mode, as for keys.
@@ -425,17 +441,10 @@ impl TrustProvider {
                 _ => Ok(Served::by_spv(key)),
             },
             (TrustMode::Enforcing, SpvAnswer::Verified(key)) => Ok(Served::by_spv(key)),
-            (TrustMode::Enforcing, _) if self.masternodes_synced() => {
-                self.wait_for_verified(attached, quorum, height)
-            }
-            // Degraded, or Enforcing before masternode sync: the trusted key,
-            // compared with what SPV holds.
-            (_, held) => {
+            (TrustMode::Enforcing, _) => self.wait_for_verified(attached, quorum, height),
+            // Degraded: the trusted key, compared with what SPV holds.
+            (TrustMode::Degraded, held) => {
                 let t = trusted()?;
-                if matches!(mode, TrustMode::Enforcing) && self.masternodes_synced() {
-                    // Synced while the service answered: no fallback now.
-                    return self.wait_for_verified(attached, quorum, height);
-                }
                 if matches!(held, SpvAnswer::Held(k) if k != t) {
                     return Err(self.mismatch(quorum));
                 }
@@ -466,8 +475,10 @@ impl TrustProvider {
         cache.insert(quorum, key);
     }
 
-    /// Rule 3: once SPV has synced an unknown quorum never falls back. Waits
-    /// for SPV to verify it, then fails closed.
+    /// Rule 3 from the start: a quorum SPV has not verified never falls
+    /// back. While SPV runs, waits for SPV to verify it, then fails closed.
+    /// With SPV not running (the bring-up runs before SPV starts) it fails at
+    /// once: nothing would verify it meanwhile.
     fn wait_for_verified(
         &self,
         attached: &Attached,
@@ -476,10 +487,18 @@ impl TrustProvider {
     ) -> Result<Served, ContextProviderError> {
         let unknown = || {
             ContextProviderError::InvalidQuorum(format!(
-                "quorum {} is not verified by SPV after masternode sync",
+                "quorum {} is not verified by SPV",
                 hex::encode(quorum.1)
             ))
         };
+        let running = Arc::clone(&self.spv_running);
+        let waits = move || running.load(Ordering::SeqCst);
+        if !waits() {
+            return Err(ContextProviderError::InvalidQuorum(format!(
+                "quorum {} is not verified by SPV: SPV is not running",
+                hex::encode(quorum.1)
+            )));
+        }
         if guard(&self.failed_closed)
             .get(&quorum)
             .is_some_and(|at| at.elapsed() < FAILED_CLOSED_FOR)
@@ -497,7 +516,7 @@ impl TrustProvider {
                 if let SpvAnswer::Verified(key) = bounded(lookup, limit.min(left)).await {
                     return Some(key);
                 }
-                if tokio::time::Instant::now() + poll > deadline {
+                if tokio::time::Instant::now() + poll > deadline || !waits() {
                     return None;
                 }
                 tokio::time::sleep(poll).await;

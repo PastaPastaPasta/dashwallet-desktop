@@ -316,6 +316,11 @@ impl NetworkSession {
         // No pass before this, whatever asks for one: one a second at most.
         let mut contests_floor = Instant::now();
 
+        // Strict trust: the bring-up ran before SPV, when nothing on Platform
+        // could verify. Masternode sync runs it again for each wallet it left
+        // unanswered.
+        let mut synced = self.trust.subscribe_synced();
+        let mut look_again = self.trust.requires_spv();
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         drop(self);
@@ -354,6 +359,30 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_shielded_pass(&manager, epoch);
                     shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
+                    continue;
+                }
+                () = until(&mut synced, |s| *s), if look_again => {
+                    look_again = false;
+                    let Some(this) = session.upgrade() else { return };
+                    this.kick_protocol_refresh();
+                    let mut ids = Vec::new();
+                    for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+                        if this.platform.startup_of(&id).is_none_or(|s| s.startup.is_incomplete()) {
+                            ids.push(id);
+                        }
+                    }
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let stamp = this.platform.stamp();
+                    admitted.extend(ids.iter().map(|id| (*id, stamp)));
+                    if !this
+                        .for_wallets(&manager, ids.clone(), Job::BringUp, Instant::now(), &mut cancel)
+                        .await
+                        || !this.names_passes(&manager, ids, epoch, &mut cancel).await
+                    {
+                        return;
+                    }
                     continue;
                 }
                 // The balance pass (DP1-06, `balances.rs`), in the

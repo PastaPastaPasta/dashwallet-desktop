@@ -406,7 +406,7 @@ function base(theme: ThemeName | null, variant: HistoryVariant = "default", plai
     wallets: [main],
     sync: caughtUp(),
     dashpay: noIdentity(),
-    trust: { source: "trusted", trustedOnly: false },
+    trust: { source: "spv", trustedOnly: false },
     leases: [],
     grants: [],
     flowLeases: {},
@@ -2096,8 +2096,8 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
-  // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` is its degraded mode (the
-  // default quorum source, DEC-168); the states without an identity are the scenarios above.
+  // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
+  // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts
    * waiting to be built: the card says Running. Forward-looking: the engine reports no pass yet
    * (`last_pass` is `None`, DP6-03 D4/F2), so the Last pass row is ahead of today's engine. */
@@ -2106,6 +2106,9 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, contactAccountsPending: 2 };
     return w;
   },
+  /** DEC-168's degraded mode: the trusted service's keys, compared with SPV's. No session opens
+   * in it since strict mode became the default; the card still shows it. */
+  "dashpay-info-degraded": (t) => withSyncInfo(t, { source: "trusted", trustedOnly: false }),
   /** Before masternode sync: the trusted service's keys, results unverified. */
   "dashpay-info-fallback": (t) => withSyncInfo(t, { source: "trustedFallback", trustedOnly: false }),
   /** The developer toggle: the trusted service only. */
