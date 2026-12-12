@@ -5,13 +5,14 @@
 // so and holds the button for the vault's wait.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtected, useDeviceProtection, useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { useDeviceProtection, useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, useBiometricKey } from "../../components/passphrase";
@@ -52,7 +53,8 @@ export interface Credential {
  * sheet that can sign nothing): no lock or policy read, and never ready. */
 export function useCredential(walletId: string, ask: string, windowAmount: number | bigint | null, active = true): Credential {
   const b = useBackend();
-  const device = useDeviceProtected(active);
+  const queryClient = useQueryClient();
+  const { isProtected: device, pending: deviceUnknown } = useDeviceProtection(active);
   const status = useDeviceUnlock(active);
   const pin = isPinWallet(status);
   const pinBiometric = pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
@@ -61,7 +63,6 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
-  const { pending: deviceUnknown } = useDeviceProtection(active);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const heldPin = useRef("");
@@ -129,6 +130,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     try {
       return await b.authorize(purpose, walletId, credential);
     } catch (e) {
+      if (isAppError(e) && e.code === "app.device_unlock_required") void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (pin && refusal.kind !== "other") {
         // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.

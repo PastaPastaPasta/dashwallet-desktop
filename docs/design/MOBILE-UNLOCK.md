@@ -109,6 +109,11 @@ wherever a passphrase is accepted.
    dw-app shows the system prompt, reads the secret and hands the vault a
    `Credential::Passphrase`. Every flow that takes a passphrase therefore takes
    the device credential, with nothing added to the flow.
+   The markers (`\0dw:device-lock`, `\0dw:biometric`, `\0dw:pin:…`) are
+   public text, so no command seals a vault under one: `create_vault`,
+   `encrypt_vault`, `change_passphrase`, `recover_with_mnemonic` and
+   `add_passphrase` refuse a new passphrase that starts with `\0dw:`
+   (`invalid_argument`) before they touch anything.
 6. A device credential is bound to the vault id it was read for. If the vault
    changed in between, the result is `CredentialRequired`, and no failed
    attempt is counted.
@@ -300,6 +305,14 @@ shared `open_slot_b`, so there is one implementation.
   recovery phrase restores it.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.
+- Disclosed limit: a pending entry left by a device create or recovery killed
+  during its prompt resolves for any vault it does not replace. A passphrase
+  vault created over it removes the index after the vault is written, and a
+  failed removal is only logged. If that removal fails, or the app dies
+  between the write and the removal, the new passphrase wallet refuses its
+  typed passphrase and reads as key lost until its recovery phrase restores
+  it. It fails closed. Removing the index before the write instead would
+  drop the key of a device-protected vault whose create then refuses.
 - `device_unlock_status` reports `keyLost` only when the store says the key
   is missing, invalidated or lost. A state it can't read leaves the prompt
   offered, and the read reports what went wrong.

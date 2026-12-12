@@ -1066,3 +1066,67 @@ fn a_recovery_forgets_the_biometric_key() {
     assert!(biometric_index(&demo).is_none());
     assert!(store.entries.lock().unwrap().is_empty());
 }
+
+/// The renderer's credential markers are public text: no command seals a
+/// vault under one, so a routing slip in the renderer can't make one a
+/// passphrase.
+#[test]
+fn a_credential_marker_is_never_a_new_passphrase() {
+    const MARKERS: [&str; 3] = [
+        "\u{0}dw:device-lock",
+        "\u{0}dw:biometric",
+        "\u{0}dw:pin:123456",
+    ];
+    {
+        let demo = phone(&FakeStore::new());
+        for marker in MARKERS {
+            demo.err(
+                "create_vault",
+                json!({ "passphrase": marker }),
+                "invalid_argument",
+            );
+            demo.err(
+                "encrypt_vault",
+                json!({ "newPassphrase": marker, "grantId": "00" }),
+                "invalid_argument",
+            );
+        }
+        assert_eq!(lock_state(&demo)["state"], "noVault");
+    }
+    {
+        let store = FakeStore::new();
+        let (demo, wallet, phrase) = protected(&store);
+        let prompts = store.prompt_count();
+        for marker in MARKERS {
+            demo.err(
+                "add_passphrase",
+                json!({ "newPassphrase": marker, "prompt": prompt() }),
+                "invalid_argument",
+            );
+            demo.err(
+                "recover_with_mnemonic",
+                json!({
+                    "walletId": wallet,
+                    "mnemonic": phrase,
+                    "bip39Passphrase": "",
+                    "newPassphrase": marker,
+                }),
+                "invalid_argument",
+            );
+        }
+        assert_eq!(store.prompt_count(), prompts);
+        assert!(index(&demo).is_some());
+        assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+    }
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    for marker in MARKERS {
+        demo.err(
+            "change_passphrase",
+            json!({ "oldPassphrase": "typed", "newPassphrase": marker }),
+            "invalid_argument",
+        );
+    }
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+}

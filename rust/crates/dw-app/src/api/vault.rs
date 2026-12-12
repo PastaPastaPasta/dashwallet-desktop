@@ -656,6 +656,19 @@ fn not_protected() -> AppError {
     )
 }
 
+/// A passphrase a vault is about to be sealed under. The renderer's
+/// credential markers (`\0dw:device-lock`, `\0dw:biometric`,
+/// `\0dw:pin:…`) are public text, never a passphrase.
+fn new_passphrase(passphrase: String) -> Result<Zeroizing<Vec<u8>>, AppError> {
+    let passphrase = Zeroizing::new(passphrase.into_bytes());
+    if passphrase.starts_with(b"\0dw:") {
+        return Err(AppError::invalid_argument(
+            "a credential marker is not a passphrase",
+        ));
+    }
+    Ok(passphrase)
+}
+
 /// A typed passphrase is not offered to a device-protected vault: nobody
 /// knows its passphrase, so a typed one would only count failed attempts
 /// against the device unlock's own throttle. An index that can't be read
@@ -1257,7 +1270,7 @@ commands! {
     /// encrypted (Argon2id); `null` keeps the key in the OS secret store.
     #[facade("NetworkSession::vault_op", "Vault::create")]
     fn create_vault(state, passphrase: Option<String>) -> LockStatus {
-        let passphrase = passphrase.map(|p| Zeroizing::new(p.into_bytes()));
+        let passphrase = passphrase.map(new_passphrase).transpose()?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let status = session
@@ -1275,7 +1288,7 @@ commands! {
     /// lease and leaves the vault locked.
     #[facade("NetworkSession::encrypt_vault", "Vault::encrypt")]
     fn encrypt_vault(state, new_passphrase: String, grant_id: String) -> LockStatus {
-        let new_passphrase = Zeroizing::new(new_passphrase.into_bytes());
+        let new_passphrase = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let status = session.encrypt_vault(new_passphrase, grant_id).await?;
         Ok(status.into())
@@ -1291,7 +1304,7 @@ commands! {
     )]
     fn change_passphrase(state, old_passphrase: String, new_passphrase: String) -> LockStatus {
         let old = Zeroizing::new(old_passphrase.into_bytes());
-        let new = Zeroizing::new(new_passphrase.into_bytes());
+        let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
         let status = session.change_passphrase(old, new).await?;
@@ -1530,7 +1543,7 @@ commands! {
     ) -> VaultRecovery {
         let mnemonic = Zeroizing::new(mnemonic.into_bytes());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.into_bytes());
-        let new_passphrase = Zeroizing::new(new_passphrase.into_bytes());
+        let new_passphrase = self::new_passphrase(new_passphrase)?;
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         session.wallet_info(&id)?;
@@ -1678,7 +1691,7 @@ commands! {
         "Vault::apply_passphrase_change"
     )]
     fn add_passphrase(state, new_passphrase: String, prompt: DevicePrompt) -> LockStatus {
-        let new = Zeroizing::new(new_passphrase.into_bytes());
+        let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
