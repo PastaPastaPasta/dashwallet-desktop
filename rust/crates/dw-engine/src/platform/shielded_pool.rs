@@ -4621,7 +4621,14 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn sync_now(&self) -> PassOutcome {
-        match pass(&self.pw.session, &self.manager, true, None, &|_| true).await {
+        match pass(
+            &self.pw.session,
+            &self.manager,
+            PassTrigger::Forced,
+            &|_| true,
+        )
+        .await
+        {
             PassRun::Ran(Some(summary)) if wallet_scanned(&summary, self.pw.wallet_id) => {
                 PassOutcome::Ran
             }
@@ -6501,6 +6508,12 @@ pub(crate) enum PassOutcome {
     Stopped,
 }
 
+enum PassTrigger {
+    Forced,
+    Periodic(Option<(u64, u64)>),
+    Receive(u64),
+}
+
 pub(crate) enum PassRun {
     Ran(Option<ShieldedSyncPassSummary>),
     HeldImports,
@@ -6541,8 +6554,13 @@ pub(crate) async fn guarded_pass(
     manager: &Manager,
     force: bool,
 ) -> bool {
+    let trigger = if force {
+        PassTrigger::Forced
+    } else {
+        PassTrigger::Periodic(None)
+    };
     matches!(
-        pass(session, manager, force, None, &|_| true).await,
+        pass(session, manager, trigger, &|_| true).await,
         PassRun::Ran(_)
     )
 }
@@ -6557,6 +6575,15 @@ pub(crate) async fn periodic_pass(
     session: Arc<NetworkSession>,
     manager: Arc<Manager>,
     runs: impl Fn(&NetworkSession) -> bool + Sync,
+) -> bool {
+    poll_pass(session, manager, runs, false).await
+}
+
+pub(super) async fn poll_pass(
+    session: Arc<NetworkSession>,
+    manager: Arc<Manager>,
+    runs: impl Fn(&NetworkSession) -> bool + Sync,
+    receive: bool,
 ) -> bool {
     #[cfg(test)]
     let (injected, pause, block) = (
@@ -6579,8 +6606,15 @@ pub(crate) async fn periodic_pass(
         }
         notes_count(&sdk).await
     });
-    let count = tokio::time::timeout(NOTES_COUNT_BUDGET, probe).await;
-    let count = count.ok().and_then(Result::ok).flatten();
+    let count = if receive {
+        probe.await.ok().flatten()
+    } else {
+        tokio::time::timeout(NOTES_COUNT_BUDGET, probe)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    };
     #[cfg(test)]
     if let Some(pause) = pause {
         let _ = pause.reached.send(());
@@ -6593,10 +6627,18 @@ pub(crate) async fn periodic_pass(
     if !runs(&session) || session.enter().await.is_err() {
         return false;
     }
-    bind_new_tip_accounts(&session, &manager).await;
+    let trigger = if receive {
+        let Some((notes, _)) = count else {
+            return false;
+        };
+        PassTrigger::Receive(notes)
+    } else {
+        bind_new_tip_accounts(&session, &manager).await;
+        PassTrigger::Periodic(count)
+    };
     let runs = |s: &NetworkSession| runs(s) && s.try_enter().is_ok();
     matches!(
-        pass(&session, &manager, false, count, &runs).await,
+        pass(&session, &manager, trigger, &runs).await,
         PassRun::Ran(_)
     )
 }
@@ -6626,7 +6668,7 @@ pub(crate) async fn refresh_pass(
             bind_new_tip_accounts(&session, &manager).await;
         }
         let runs = |s: &NetworkSession| runs(s) && s.try_enter().is_ok();
-        match refresh_next(&pass(&session, &manager, true, None, &runs).await) {
+        match refresh_next(&pass(&session, &manager, PassTrigger::Forced, &runs).await) {
             RefreshNext::Scanned => return true,
             RefreshNext::Retry => {}
             RefreshNext::Stop => return false,
@@ -6748,8 +6790,7 @@ fn log_pass_phases(session: &NetworkSession, p: PassPhases) {
 async fn pass(
     session: &Arc<NetworkSession>,
     manager: &Manager,
-    force: bool,
-    count: Option<(u64, u64)>,
+    trigger: PassTrigger,
     runs: &(dyn Fn(&NetworkSession) -> bool + Sync),
 ) -> PassRun {
     #[cfg(test)]
@@ -6789,6 +6830,14 @@ async fn pass(
     }
     phases.admit_ms = lap.next();
     let wallets = pass_wallets(manager, &coordinator).await;
+    if let PassTrigger::Receive(count) = trigger {
+        let store = coordinator.store().read().await;
+        if !store.tree_size().is_ok_and(|size| count > size)
+            || !no_pending_redrives(&*store, &wallets)
+        {
+            return PassRun::Stopped;
+        }
+    }
     let mut kept = true;
     for &wallet in &wallets {
         kept &= keep_spend_rows(session, &coordinator, WalletId(wallet)).await;
@@ -6815,7 +6864,7 @@ async fn pass(
     {
         tracing::warn!(error = %e, "the orphaned dispatch anchors could not be recorded");
     }
-    if let Some((count, proved_at)) = count
+    if let PassTrigger::Periodic(Some((count, proved_at))) = trigger
         && orphaned.is_empty()
         && pool_is_idle(session, manager, &coordinator, count)
             .await
@@ -6828,15 +6877,16 @@ async fn pass(
         (session.platform.shielded_checked_at).fetch_max(proved_at, Ordering::AcqRel);
         return PassRun::Ran(None);
     }
+    prepare_drained_pass(session, &coordinator, !orphaned.is_empty()).await;
     // Again with no await until `sync_now` takes its slot: a stop moves the
     // epoch before its quiesce, which waits for a pass in the slot.
     if !runs(session) {
         return PassRun::Stopped;
     }
-    prepare_drained_pass(session, &coordinator, !orphaned.is_empty()).await;
     phases.orphans_ms = lap.next();
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
+    let force = !matches!(trigger, PassTrigger::Periodic(_));
     let summary = manager.shielded_sync().sync_now(force).await;
     end_unreported_scan(session, manager);
     phases.library_sync_ms = lap.next();
@@ -6973,11 +7023,17 @@ async fn pool_is_idle(
     }
     let subwallets = coordinator.registered_subwallets().await;
     let store = coordinator.store().read().await;
-    let idle = wallets
-        .iter()
-        .all(|&w| (store.pending_redrives_for_wallet(w)).is_ok_and(|r| r.is_empty()))
+    let idle = no_pending_redrives(&*store, &wallets)
         && (subwallets.iter()).all(|&s| store.stale_pending_spends(s).is_ok_and(|r| r.is_empty()));
     idle.then_some(())
+}
+
+fn no_pending_redrives(store: &impl ShieldedStore, wallets: &BTreeSet<[u8; 32]>) -> bool {
+    wallets.iter().all(|&wallet| {
+        store
+            .pending_redrives_for_wallet(wallet)
+            .is_ok_and(|pending| pending.is_empty())
+    })
 }
 
 fn keep_pool_count(session: &NetworkSession, count: (u64, u64)) -> (u64, u64) {

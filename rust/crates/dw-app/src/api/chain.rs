@@ -553,6 +553,11 @@ commands! {
         Ok(state.session().await?.dashpay_sync_soon()?)
     }
 
+    #[facade("NetworkSession::shielded_receive_check")]
+    fn shielded_receive_check(state) -> () {
+        Ok(state.session().await?.shielded_receive_check()?)
+    }
+
     /// The Platform sync loops this session runs.
     #[facade("NetworkSession::platform_loops")]
     fn platform_loops(state) -> Vec<SyncLoopStatus> {

@@ -440,8 +440,8 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
   })();
   const shown = !spendsOff && gate === "address" && !address.isError && address.data;
   useQuery({
-    queryKey: ["shieldedReceiveSync", walletId],
-    queryFn: () => status?.syncing ? null : b.shieldedSync(walletId),
+    queryKey: ["shieldedReceiveCheck", walletId],
+    queryFn: () => status?.syncing ? null : b.shieldedReceiveCheck(),
     enabled: enabled && !!shown,
     staleTime: 0,
     refetchInterval: SHIELDED_SCAN_POLL_MS,

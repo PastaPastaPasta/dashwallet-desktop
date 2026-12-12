@@ -200,6 +200,7 @@ pub(crate) struct PlatformRuntime {
     /// The moves' background shielded passes asked for and not ended: the
     /// sync reads say syncing from an ask on, before its pass starts.
     pub(crate) shielded_refreshes: ShieldedRefreshes,
+    pub(super) shielded_receive_check: Arc<tokio::sync::Mutex<()>>,
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
@@ -641,6 +642,7 @@ impl PlatformRuntime {
             drained_held: Mutex::default(),
             shielded_checked_at: AtomicU64::new(0),
             shielded_refreshes: ShieldedRefreshes::default(),
+            shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
@@ -1359,6 +1361,28 @@ impl NetworkSession {
         let _op = self.try_enter()?;
         let manager = self.manager()?;
         self.kick_dashpay_sync(&manager);
+        Ok(())
+    }
+
+    pub fn shielded_receive_check(self: &Arc<Self>) -> Result<(), EngineError> {
+        let _op = self.try_enter()?;
+        let epoch = self.platform.recovery.names_runs.epoch();
+        if !self.platform.loops_run(epoch) {
+            return Ok(());
+        }
+        let Ok(check) = Arc::clone(&self.platform.shielded_receive_check).try_lock_owned() else {
+            return Ok(());
+        };
+        let manager = self.manager()?;
+        if manager.shielded_sync().is_syncing() {
+            return Ok(());
+        }
+        let session = Arc::clone(self);
+        self.rt.spawn(async move {
+            let _check = check;
+            let runs = move |session: &Self| session.platform.loops_run(epoch);
+            super::shielded_pool::poll_pass(session, manager, runs, true).await;
+        });
         Ok(())
     }
 

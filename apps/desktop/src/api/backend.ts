@@ -68,7 +68,7 @@ export interface Backend {
   /** Where the wallet's Shielded sync stands, read with no read of the note store, so it answers
    * while a pass runs (`shielded_sync_info`): the status bar, Sync progress and Receive. */
   shieldedSyncInfo(walletId: string): Promise<ShieldedSyncInfo | null>;
-  shieldedSync(walletId: string): Promise<ShieldedStatus | null>;
+  shieldedReceiveCheck(): Promise<null>;
   /** The account's receive address, for Receive and its QR. */
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
   /** Core → Shielded: what `duffs` cost and buy. */

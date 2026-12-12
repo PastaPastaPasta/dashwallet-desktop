@@ -24,6 +24,7 @@
     "allow-spv-state",
     "allow-dashpay-startup",
     "allow-dashpay-sync-soon",
+    "allow-shielded-receive-check",
     "allow-platform-loops",
     "allow-set-platform-cadence",
     "allow-platform-status"

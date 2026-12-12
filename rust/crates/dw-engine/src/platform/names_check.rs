@@ -234,8 +234,7 @@ impl NamesRuns {
         runs.active && runs.epoch == epoch
     }
 
-    /// The epoch of the supervisor running, for a test's kicks.
-    #[cfg(test)]
+    /// The epoch of the supervisor running.
     pub(super) fn epoch(&self) -> u64 {
         guard(&self.0).epoch
     }
