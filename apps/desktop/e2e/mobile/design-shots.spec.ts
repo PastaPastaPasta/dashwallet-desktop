@@ -9,7 +9,8 @@ import { fromMore, protectWallet, settle, tab } from "./phone";
 // `inset-dark` are an iPhone 17 frame (402×874) with its safe areas (top 62, bottom 34) through the
 // fixture's `&safeTop=&safeBottom=` switch, `android` and `android-dark` a Pixel frame (360×800,
 // top 38, bottom 22), each with a drawn status bar and home indicator, the size the official
-// wallets' screenshots are compared at; `se` an iPhone SE (375×667, top 20, no home indicator).
+// wallets' screenshots are compared at; `se` an iPhone SE (375×667, top 20, no home indicator);
+// `640` a small Android phone (360×640).
 // DW_SHOT_VARIANTS=a,b shoots only those. Without
 // DW_DESIGN_SHOTS the spec walks the light set.
 
@@ -28,6 +29,7 @@ const ALL: Variant[] = [
   ANDROID,
   { ...ANDROID, dir: "android-dark", theme: "dark" },
   { dir: "se", theme: "light", width: 375, height: 667, extra: "&device=ios&safeTop=20" },
+  { dir: "640", theme: "light", width: 360, height: 640, extra: "&device=android&safeTop=24&safeBottom=16" },
 ];
 const VARIANTS: Variant[] = OUT ? ALL.filter((v) => !process.env.DW_SHOT_VARIANTS || process.env.DW_SHOT_VARIANTS.split(",").includes(v.dir)) : [LIGHT];
 
@@ -181,7 +183,7 @@ const SHOTS: Shot[] = [
     scenario: "no-wallet",
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
-      await p.getByTestId("onboarding-device-lock").waitFor();
+      await p.getByTestId("onboarding-pin-keys").waitFor();
     },
   },
   {
@@ -203,7 +205,34 @@ const SHOTS: Shot[] = [
   { name: "34-restore", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-restore").tap(), await p.getByTestId("restore-input").waitFor()) },
   { name: "35-more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
   { name: "36-lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-field").waitFor()) },
-  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-error").filter({ hasText: /./ }).waitFor()) },
+  {
+    name: "38-spend-buy",
+    scenario: "funded",
+    extra: "&network=mainnet",
+    go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
+  },
+  { name: "39-home-shielded-sync", scenario: "shielded-scanning", go: home },
+  {
+    name: "40-money-sheet-gifts",
+    scenario: "funded",
+    extra: "&network=mainnet&giftCards=on",
+    go: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-sheet").waitFor()),
+  },
+  {
+    name: "41-shortcut-picker",
+    scenario: "funded",
+    extra: "&network=mainnet&giftCards=on",
+    go: async (p) => {
+      await home(p);
+      await p.getByTestId("shortcut-edit").tap();
+      await p.getByTestId("shortcut-editor").waitFor();
+      await p.getByTestId("shortcut-editor").evaluate((sheet) => sheet.querySelectorAll<HTMLElement>("*").forEach((e) => e.scrollHeight > e.clientHeight + 4 && (e.scrollTop = e.scrollHeight)));
+      await p.waitForTimeout(300);
+    },
+  },
+  { name: "42-home-pending", scenario: "home-pending-shield", go: home },
+  { name: "43-home-attention", scenario: "home-pending-failed", go: async (p) => void (await home(p), await p.getByTestId("transfer-attention").waitFor()) },
+  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-pin-keys").waitFor()) },
 ];
 
 /** A phone's status bar and home indicator over the framed shots (the shell draws none in a

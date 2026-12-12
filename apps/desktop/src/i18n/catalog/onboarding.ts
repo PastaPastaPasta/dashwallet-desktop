@@ -101,6 +101,10 @@ export const onboarding = {
     usePassphrase: "Use a passphrase instead",
     unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
   },
+  /** A phone's app PIN (briefs/pin-unlock.md). */
+  pin: {
+    usePin: "Use a PIN instead",
+  },
   passphrase: {
     title: "Choose a passphrase",
     text: "You'll use it to unlock the wallet and to send Dash.",
@@ -266,6 +270,16 @@ export const onboarding = {
       device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
       device_unlock_required: "This wallet unlocks with the phone's lock.",
       device_unlock_restart: "Close and reopen the app to finish.",
+      /** The app PIN (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"): the pad says most of it. */
+      pin_wrong: "Wrong PIN",
+      pin_wait: "Too many attempts. Wait, then try again.",
+      pin_destroyed: "Restore this wallet with its recovery phrase.",
+      pin_biometric_changed: "Enter your PIN.",
+      pin_biometric_unavailable: "Enter your PIN.",
+      pin_required: "Enter your PIN.",
+      pin_not_protected: "This wallet has no PIN.",
+      pin_rejected: "A PIN is 6 digits.",
+      pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {
       corrupt: "The file is damaged.",

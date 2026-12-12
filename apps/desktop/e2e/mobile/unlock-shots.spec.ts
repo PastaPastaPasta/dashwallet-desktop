@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test, type Page } from "@playwright/test";
 import { THEMES, type Theme } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, openPhone, protectWallet, settle } from "./phone";
 
 // Unlocking, locking and first set-up on a phone, light and dark: DW_UNLOCK_SHOTS=<dir> writes
 // <dir>/<theme>/NN-name.png from the project DW_SHOT_PROJECT names (iphone-webkit by default);
@@ -16,16 +16,10 @@ type Shot = { name: string; scenario?: string; extra?: string; device?: "ios" | 
 
 const visible = async (p: Page, id: string) => p.getByTestId(id).isVisible();
 
-/** Create up to the recovery phrase, the phone's way (its lock), else a passphrase. */
+/** Create up to the recovery phrase, the phone's way (the app PIN), else a passphrase. */
 const toPhrase = async (p: Page) => {
   await p.getByTestId("onboarding-create").tap();
-  await p.getByTestId("onboarding-choosePassphrase").or(p.getByTestId("onboarding-showPhrase")).waitFor();
-  if (await visible(p, "onboarding-device-lock")) await p.getByTestId("onboarding-device-lock").tap();
-  else {
-    await p.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
-    await p.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
-    await p.getByTestId("onboarding-passphrase-submit").tap();
-  }
+  await protectWallet(p);
   await p.getByTestId("onboarding-showPhrase").waitFor();
 };
 
@@ -74,6 +68,8 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
       await p.getByTestId("onboarding-choosePassphrase").waitFor();
+      const advanced = p.getByTestId("onboarding-pin-advanced");
+      if (await advanced.isVisible()) await advanced.locator("summary").tap();
       if (await visible(p, "onboarding-use-passphrase")) await p.getByTestId("onboarding-use-passphrase").tap();
       await p.getByTestId("onboarding-passphrase-new").waitFor();
     },
@@ -180,7 +176,9 @@ for (const theme of THEMES as readonly Theme[])
       test.skip(info.project.name !== project && !!OUT, "shots come from one project");
       test.setTimeout(120_000);
       const os = shot.device ?? (process.env.DW_SHOT_OS as "ios" | "android" | undefined) ?? (info.project.name === "android-chromium" ? "android" : "ios");
-      await openPhone(page, shot.scenario ?? "funded", theme, `${shot.extra ?? ""}`, os);
+      // Wave 4's wallets: the phone's lock unless a shot says otherwise (PIN wallets: pin-shots.spec.ts).
+      const extra = shot.extra ?? "";
+      await openPhone(page, shot.scenario ?? "funded", theme, extra.includes("unlock=") ? extra : `&unlock=device${extra}`, os);
       await shot.go(page);
       await settle(page);
       if (!OUT) return;

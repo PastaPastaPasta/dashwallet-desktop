@@ -68,6 +68,8 @@ test("the shortcut editor reorders by dragging a slot", async ({ page }) => {
 
 test("a long press on a Dash-only balance shows every decimal", async ({ page }) => {
   await open(page, "fiat-testnet-dash-only", "&device=ios");
+  // The press starts once Home has its prices: the amount is not redrawn under the finger.
+  await expect(page.getByTestId("hero-fiat-row")).toBeVisible();
   await page.getByTestId("hero-amount").evaluate(async (el) => {
     const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 5 };
     el.dispatchEvent(new PointerEvent("pointerdown", init));
@@ -192,4 +194,58 @@ test("a pushed page's bar is native to each OS: a round back on iOS, Material's 
   await page.getByTestId("more-settings").tap();
   await expect(title).toHaveCSS("text-align", "start");
   await expect(page.getByTestId("compact-back").locator("path")).toHaveAttribute("d", /h-15/);
+});
+
+const ids = (page: Page, list: string) => page.getByTestId(list).locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+
+test("the money sheet moves your Dash first, then spends and buys it; titles only", async ({ page }) => {
+  await open(page, "funded", "&device=ios&network=mainnet");
+  await page.getByTestId("tab-money").tap();
+  const sheet = page.getByTestId("money-sheet");
+  await sheet.waitFor();
+  expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-send", "money-receive", "money-scan", "money-transfer"]);
+  expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
+  await expect(page.getByTestId("money-scan")).toHaveText("Scan");
+  await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");
+  await expect(sheet).not.toContainText(/Explore|Between your/);
+  // Nothing in it arrives late: once the sheet has slid in, the products row stays where it is.
+  await page.waitForTimeout(500);
+  const before = (await page.getByTestId("money-products").boundingBox())!;
+  await page.waitForTimeout(600);
+  expect((await page.getByTestId("money-products").boundingBox())!.y).toBe(before.y);
+  const vh = page.viewportSize()!.height;
+  expect(before.y + before.height).toBeLessThanOrEqual(vh);
+});
+
+test("a product in the money sheet opens its own tab of Spend & buy in one tap", async ({ page }) => {
+  await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
+  await page.getByTestId("tab-money").tap();
+  expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
+  await page.getByTestId("money-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("money-sheet")).toHaveCount(0);
+  for (const [id, tab] of [["money-atms", "ATMs"], ["money-buy", "Buy Dash"], ["money-giftCards", "Gift cards"], ["money-stores", "Stores"]] as const) {
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId(id).tap();
+    await expect(page.getByTestId("page-explore")).toBeVisible();
+    await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("compact-title")).toHaveText("Spend & buy");
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("hero").waitFor();
+  }
+});
+
+test("Home's shortcut editor offers the spend and buy products", async ({ page }) => {
+  await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
+  await page.getByTestId("shortcut-edit").tap();
+  const editor = page.getByTestId("shortcut-editor");
+  for (const name of ["Gift cards", "Stores", "ATMs", "Buy Dash"]) await expect(editor.getByText(name, { exact: true })).toHaveCount(1);
+  await expect(editor).not.toContainText("Explore");
+});
+
+test("a Shielded balance still syncing turns a small glyph beside its name, with no caption", async ({ page }) => {
+  await open(page, "shielded-scanning", "&device=ios");
+  const row = page.getByTestId("breakdown-shielded");
+  await expect(row).toHaveAttribute("data-syncing", "true");
+  await expect(row.locator(".breakdown-sync")).toBeVisible();
+  await expect(row.locator(".breakdown-subtitle")).toBeHidden();
 });

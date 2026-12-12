@@ -222,6 +222,20 @@ export const GLYPHS = {
   addressBook: <path d="M6.5 4.5h11v15h-11a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5Zm2.5 0v15m3.5-10h3" />,
   signVerify: <path d="M5 19l1-4L15.5 5.5l3 3L9 18l-4 1Zm8.5-11.5 3 3M12 19h7" />,
   document: <path d="M7 4.5h7l4 4v11H7ZM14 4.5v4h4M9.5 13h6m-6 3h4" />,
+  giftCard: <path d="M4 9.5h16v3H4ZM5.5 12.5h13v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1ZM12 9.5v11M12 9.5C10.6 6.3 7 5.6 7 7.6c0 1.4 2.4 1.9 5 1.9Zm0 0c1.4-3.2 5-3.9 5-1.9 0 1.4-2.4 1.9-5 1.9Z" />,
+  store: <path d="M3.5 9.5h17l-1.7 9.3a1.5 1.5 0 0 1-1.5 1.2H6.7a1.5 1.5 0 0 1-1.5-1.2ZM8.5 9.5l2.5-5.5M15.5 9.5 13 4M9 13.5v3M12 13.5v3M15 13.5v3" />,
+  atm: (
+    <>
+      <rect x="3.5" y="4" width="17" height="10.5" rx="2" />
+      <path d="M7 14.5v5.5h10v-5.5M9.5 9.25h5" />
+    </>
+  ),
+  buyDash: (
+    <>
+      <rect x="3" y="5.5" width="18" height="13" rx="2.25" />
+      <path d="M3 10h18M6.5 14.75h4" />
+    </>
+  ),
   coins: (
     <>
       <ellipse cx="12" cy="7" rx="6.5" ry="2.5" />

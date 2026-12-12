@@ -85,13 +85,16 @@ export function writeJson(path: string, value: unknown) {
 }
 
 /** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default); on a
- * fixture phone's device-protected wallet, its button raises the phone's prompt instead. */
+ * fixture phone's device-protected wallet, its button raises the phone's prompt instead, and on its
+ * PIN wallet the biometric button, or the pad (the fixture PIN), answers. */
 export async function authorize(page: Page, passphrase = "demo") {
   const sheet = page.getByTestId("grant-sheet");
   const field = sheet.locator("input[type=password]");
-  const deviceButton = page.getByTestId("grant-sheet-device");
-  await field.or(deviceButton).first().waitFor();
+  const deviceButton = page.getByTestId("grant-sheet-device").or(page.getByTestId("grant-sheet-biometric"));
+  const pad = page.getByTestId("grant-sheet-pin-keys");
+  await field.or(deviceButton).or(pad).first().waitFor();
   if (await deviceButton.isVisible()) await deviceButton.click();
+  else if (await pad.isVisible()) for (const d of "123456") await page.getByTestId(`grant-sheet-pin-key-${d}`).click();
   else {
     await field.fill(passphrase);
     await field.press("Enter");

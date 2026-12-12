@@ -14,6 +14,9 @@ import { PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
+/** On a PIN wallet these grants take the PIN itself, never the biometric (briefs/pin-unlock.md). */
+const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCredential"]);
+
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
 /** The passphrase for the grant a tab is waiting on, with U-02's lockout policy. */
@@ -35,6 +38,7 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
       <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>
       <PassphrasePrompt
         testId="grant-sheet"
+        pinOnly={PIN_ONLY.has(request.purpose.kind)}
         error={lock.message}
         busy={lock.working}
         disabled={lock.blocked}

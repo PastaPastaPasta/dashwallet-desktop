@@ -11,6 +11,12 @@ export const components = {
     checking: "Checking…",
     strength: "Strength: {strength}",
   },
+  /** The app PIN's pad (components/PinPad.tsx). */
+  pin: {
+    entered: "{count} of {total} entered",
+    pad: "PIN pad",
+    delete: "Delete",
+  },
   toast: {
     dismiss: "Dismiss",
   },

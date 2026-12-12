@@ -4,6 +4,7 @@
 // Nothing is stored before the wallet is added, and the phrase is dropped once it is.
 
 import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
@@ -19,8 +20,10 @@ import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
 export type OnboardingStep =
   | "welcome"
-  /** The vault passphrase for a network without a vault (QT-111, IOS-010). */
+  /** The vault passphrase for a network without a vault (QT-111, IOS-010); a phone's app PIN. */
   | "choosePassphrase"
+  /** A phone's PIN is set: "Use Face ID?" (briefs/pin-unlock.md). */
+  | "biometricOffer"
   /** The vault is locked or unlocked for mixing only: its passphrase comes first (D3). */
   | "unlockVault"
   /** The new phrase is on screen (IOS-003). */
@@ -63,7 +66,8 @@ export const OnboardingText = {
   },
 };
 
-type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet">;
+type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
+  Partial<Pick<Backend, "setPinBiometric">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 const systemRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -126,6 +130,8 @@ export class OnboardingModel extends Model {
   #bip39: string | null = null;
   #vaultPassphrase: string | null = null;
   #skipEncryption = false;
+  /** The new PIN wallet also opens with the phone's biometric (the offer was taken). */
+  #enrollBiometric = false;
   /** The file's passphrase and the wallet name typed for it, kept from Restore until the vault exists. */
   #fileInputs: { passphrase: string | null; name: string } | null = null;
   /** What a successful unlock goes on with. */
@@ -248,12 +254,31 @@ export class OnboardingModel extends Model {
     return true;
   }
 
-  /** This phone's lock instead of a passphrase (docs/design/MOBILE-UNLOCK.md): the vault's
-   * passphrase is a random secret the phone's secure store keeps behind its own prompt. */
+  /** A phone's app PIN, entered twice by the screen (briefs/pin-unlock.md): the vault's passphrase
+   * is its credential marker. `offerBiometric`: the phone has one, so "Use Face ID?" comes next. */
+  async choosePin(pin: string, offerBiometric: boolean) {
+    if (this.step !== "choosePassphrase" || this.busy) return;
+    this.#vaultPassphrase = pinCredential(pin);
+    this.#skipEncryption = false;
+    this.#enrollBiometric = false;
+    this.passphraseError = null;
+    if (offerBiometric) this.#go("biometricOffer");
+    else await this.#exclusive(() => this.#afterPassphrase());
+  }
+
+  /** This phone's lock instead (docs/design/MOBILE-UNLOCK.md), where the build makes no PIN wallet
+   * yet: the vault's passphrase is a random secret the phone keeps behind its own prompt. */
   async chooseDeviceLock() {
     if (this.step !== "choosePassphrase" || this.busy) return;
     this.#vaultPassphrase = DEVICE_CREDENTIAL;
     this.#skipEncryption = false;
+    await this.#exclusive(() => this.#afterPassphrase());
+  }
+
+  /** The answer to "Use Face ID?": the wallet is made with it (or without), then the flow goes on. */
+  async answerBiometric(use: boolean) {
+    if (this.step !== "biometricOffer" || this.busy) return;
+    this.#enrollBiometric = use;
     await this.#exclusive(() => this.#afterPassphrase());
   }
 
@@ -455,6 +480,10 @@ export class OnboardingModel extends Model {
         if (this.file?.step === "details") this.file.back();
         else this.cancel();
         return;
+      case "biometricOffer":
+        this.#dropVaultChoice();
+        this.#go("choosePassphrase");
+        return;
       case "choosePassphrase":
         if (this.flow === "restore") this.#go(this.#optionsStep);
         else if (this.flow === "file") {
@@ -526,10 +555,14 @@ export class OnboardingModel extends Model {
     if (this.vaultState === "noVault" && !this.#vaultPassphrase && !this.#skipEncryption) return this.#go("choosePassphrase");
     this.#go("working");
     if (this.vaultState === "noVault") {
+      const credential = this.#skipEncryption ? null : this.#vaultPassphrase;
+      const enroll = this.#enrollBiometric && isPinCredential(credential);
       try {
-        const status = await this.api.createVault(this.#skipEncryption ? null : this.#vaultPassphrase);
+        const status = await this.api.createVault(credential);
         if (this.#stale) return;
         this.vaultState = status.state;
+        if (enroll) await this.#enroll(credential!);
+        if (this.#stale) return;
       } catch (e) {
         if (this.#stale) return;
         this.passphraseError = failureText(e);
@@ -564,6 +597,16 @@ export class OnboardingModel extends Model {
         this.failure = failureText(e);
         this.#go("failed");
       }
+    }
+  }
+
+  /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal leaves it
+   * off: the wallet opens with the PIN, and Security turns it on later. */
+  async #enroll(credential: string) {
+    try {
+      await this.api.setPinBiometric?.(credential, true);
+    } catch {
+      // Cancelled or refused: the PIN alone.
     }
   }
 
@@ -694,6 +737,7 @@ export class OnboardingModel extends Model {
   #dropVaultChoice() {
     this.#vaultPassphrase = null;
     this.#skipEncryption = false;
+    this.#enrollBiometric = false;
   }
 
   #clear() {

@@ -11,7 +11,9 @@
 
 import type { Backend } from "../api/backend";
 import type { TxNote, TxRow } from "../api/generated/types";
+import { device } from "../app/device";
 import { saveText } from "../app/files";
+import { productName } from "../i18n/deviceCopy";
 import { localDate, type CsvFilter } from "./exportCsv";
 import { taxClassOf, type TaxClass } from "./taxCategory";
 
@@ -171,10 +173,11 @@ export async function allHistory(b: Pick<Backend, "historyPage">, walletId: stri
   }
 }
 
-/** `DashPay Desktop tax report 2026-11-01.csv` (or `… TaxBit …`), the local date. */
+/** `DashPay Desktop tax report 2026-11-01.csv` (or `… TaxBit …`), the local date, with the app named
+ * as the device does (`DashPay tax report …` on a phone). */
 export function taxFileName(format: TaxFormat, now: Date): string {
   const what = format === "taxBit" ? "TaxBit" : "tax report";
-  return `DashPay Desktop ${what} ${localDate(now)}.csv`;
+  return productName(`DashPay Desktop ${what} ${localDate(now)}.csv`, "en", device.info.mobile);
 }
 
 /** Builds and saves a tax export of the records `keep` lets through (Activity's tax category

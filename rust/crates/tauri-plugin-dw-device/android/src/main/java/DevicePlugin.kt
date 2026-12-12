@@ -22,6 +22,9 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,6 +55,18 @@ class ThemeArgs {
 }
 
 @InvokeArg
+class ShortcutArg {
+  lateinit var id: String
+  lateinit var title: String
+  lateinit var url: String
+}
+
+@InvokeArg
+class ShortcutsArgs {
+  var shortcuts: Array<ShortcutArg> = arrayOf()
+}
+
+@InvokeArg
 class SecureArgs {
   var on: Boolean = false
 }
@@ -66,6 +81,9 @@ class ShareArgs {
   var mimeType: String? = null
 }
 
+/** tauri-plugin-notification's intent extra for the tapped notification's id. */
+private const val NOTIFICATION_ID = "NotificationId"
+
 /** DashPay's Android shims (src/lib.rs). ios/Sources/DevicePlugin.swift has the same methods. */
 @TauriPlugin
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
@@ -73,9 +91,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   /** The system bars' and the cutout's insets, in CSS pixels: top, right, bottom, left. */
   private var insets = intArrayOf(0, 0, 0, 0)
   private var shareChosen = false
+  /** Taps before shell::mobile listened, for launchNotification. */
+  private val pendingTaps = mutableListOf<Int>()
 
   override fun load(webView: WebView) {
     this.webView = webView
+    takeTap(activity.intent)?.let(::tapped)
     // The theme's window background (the renderer's canvas) shows until the page paints: no white flash.
     webView.setBackgroundColor(Color.TRANSPARENT)
     // The web view draws under the system bars (MainActivity's enableEdgeToEdge). Android's web
@@ -137,6 +158,41 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /**
+   * The ids of the notifications tapped before shell::mobile listened (the one that started the
+   * app), once. A tap's intent carries only the id: tauri-plugin-notification never fills the
+   * notification object its own event reports.
+   */
+  @Command
+  fun launchNotification(invoke: Invoke) {
+    activity.runOnUiThread {
+      takeTap(activity.intent)?.let(pendingTaps::add)
+      val ids = org.json.JSONArray(pendingTaps)
+      pendingTaps.clear()
+      invoke.resolve(JSObject().put("ids", ids))
+    }
+  }
+
+  /** A notification tapped while the app runs: `notificationTap` with its id. */
+  override fun onNewIntent(intent: Intent) {
+    takeTap(intent)?.let(::tapped)
+  }
+
+  private fun tapped(id: Int) {
+    if (hasListener("notificationTap")) {
+      trigger("notificationTap", JSObject().put("id", id))
+    } else {
+      pendingTaps.add(id)
+    }
+  }
+
+  /** The tapped notification's id in `intent`, removed so it is reported once. */
+  private fun takeTap(intent: Intent?): Int? {
+    val id = intent?.getIntExtra(NOTIFICATION_ID, Int.MIN_VALUE) ?: return null
+    intent.removeExtra(NOTIFICATION_ID)
+    return id.takeIf { it != Int.MIN_VALUE }
+  }
+
   /** What this device has. */
   @Command
   fun info(invoke: Invoke) {
@@ -186,6 +242,24 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       activity.window.setBackgroundDrawable(ColorDrawable(if (night) 0xFF0D0D0F.toInt() else 0xFFF7F7F7.toInt()))
       invoke.resolve()
     }
+  }
+
+  /** The launcher's long-press shortcuts, titled in the user's language (dynamic, so the
+   * renderer's catalog names them; each opens its link in this activity). */
+  @Command
+  fun setShortcuts(invoke: Invoke) {
+    val args = invoke.parseArgs(ShortcutsArgs::class.java)
+    val shortcuts = args.shortcuts.map { s ->
+      val icon = activity.resources.getIdentifier("ic_shortcut_${s.id}", "drawable", activity.packageName)
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(s.url)).setPackage(activity.packageName)
+      ShortcutInfoCompat.Builder(activity, s.id)
+        .setShortLabel(s.title)
+        .setIntent(intent)
+        .apply { if (icon != 0) setIcon(IconCompat.createWithResource(activity, icon)) }
+        .build()
+    }
+    ShortcutManagerCompat.setDynamicShortcuts(activity, shortcuts)
+    invoke.resolve()
   }
 
   /** FLAG_SECURE: no screenshots, recordings, casting or app-switcher thumbnail. Answers once set. */

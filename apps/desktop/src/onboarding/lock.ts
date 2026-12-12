@@ -6,10 +6,11 @@
 // Show Recovery Phrase) goes through `LockModel.attempt`, as every one counts a failure (D12).
 
 import type { Backend } from "../api/backend";
-import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
+import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../api/backend";
 import { isBiometricCredential } from "../app/deviceUnlock";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
+import { isPinCredential } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
 
 export type LockVerdict = { kind: "allowed" } | { kind: "wait"; secs: number } | { kind: "disabled" };
@@ -58,6 +59,8 @@ export class LockModel extends Model {
   message: string | null = null;
   /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
   code: string | null = null;
+  /** The last attempt was an app PIN: its refusals read as the pad's (no sentence, a countdown). */
+  pin = false;
   working = false;
   /** The vault holds secrets of at least one wallet, so Forgot passphrase can recover it. */
   canRecover = false;
@@ -140,6 +143,7 @@ export class LockModel extends Model {
     if (!passphrase) return this.#say(t("lock.passphraseRequired"));
     this.working = true;
     this.code = null;
+    this.pin = isPinCredential(passphrase);
     this.#seq++;
     this.changed();
     try {
@@ -159,7 +163,21 @@ export class LockModel extends Model {
         this.#failed(failures, retryAfterSecs(e));
       } else if (hasCode(e, "vault.throttled")) {
         this.#wait(retryAfterSecs(e));
-        this.message = tryAgainIn(retryAfterSecs(e));
+        this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
+      } else if (hasCode(e, "app.pin_wrong")) {
+        // The dots shake; words only for the last few attempts (docs/design/MOBILE-UNLOCK.md "App PIN").
+        const left = pinAttemptsLeft(e);
+        this.message = left === null ? null : t("lock.pin.attemptsLeft", { count: left });
+      } else if (hasCode(e, "app.pin_wait")) {
+        this.#wait(retryAfterSecs(e));
+        this.message = null;
+      } else if (hasCode(e, "app.pin_destroyed")) {
+        // The PIN and its biometric are gone: only the recovery phrase opens the wallet now.
+        this.disabled = true;
+        this.retryAt = null;
+        this.message = null;
+      } else if (hasCode(e, "app.pin_biometric_changed") || hasCode(e, "app.pin_biometric_unavailable")) {
+        this.message = null;
       } else if (hasCode(e, "app.device_unlock_cancelled") || (isBiometricCredential(passphrase) && hasCode(e, "app.device_unlock_timeout"))) {
         // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
         this.message = null;

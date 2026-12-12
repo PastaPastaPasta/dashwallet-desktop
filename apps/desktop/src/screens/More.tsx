@@ -6,14 +6,15 @@
 // destination wherever it lives, Advanced or not, and each row opens its page on the stack; Back
 // returns to the list it was opened from.
 
-import { useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
+import { setOpenSection, useOpenSection, type Section } from "./moreSection";
 import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { useSubPage } from "../app/navigation";
 import type { SettingsTab, ToolsTab } from "../app/ui";
-import { navigate, ui, useUi } from "../app/ui";
+import { navigate, openExplore, ui, useUi } from "../app/ui";
 import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { badgeText, type ChipState } from "../components/shell";
 import { copyWithToast } from "../components/toast";
@@ -57,34 +58,6 @@ interface Row {
   kind?: "page" | "action" | "external";
 }
 
-/** The lists pushed over the hub. */
-type Section = "settings" | "tools" | "help";
-
-// The list the hub had open when a row on it opened a page: Back to the hub shows it again. A tab
-// bar tap on More starts at the hub (resetMore).
-let openSection: Section | null = null;
-const sectionWatchers = new Set<() => void>();
-const setOpenSection = (s: Section | null) => {
-  openSection = s;
-  for (const w of sectionWatchers) w();
-};
-
-/** The More tab tapped: the hub, with no list pushed over it. */
-export function resetMore() {
-  if (openSection !== null) setOpenSection(null);
-}
-
-function useOpenSection(): Section | null {
-  return useSyncExternalStore(
-    (w) => {
-      sectionWatchers.add(w);
-      return () => void sectionWatchers.delete(w);
-    },
-    () => openSection,
-    () => null,
-  );
-}
-
 // Whether Advanced is open, per device: a convenience, so storage that throws or is empty only
 // means the default.
 const ADVANCED_KEY = "dw.more.advanced";
@@ -110,7 +83,7 @@ const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "ad
 
 /** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
 const ICONS = {
-  buySell: "swap",
+  swap: "swap",
   coinJoin: "coinJoin",
   explore: "explore",
   masternodes: "masternodes",
@@ -296,8 +269,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   ];
 
   const everyday: Row[] = [
-    { id: "swap", title: t("shell.mobile.more.buySell"), hint: t("shell.mobile.more.hints.swap"), icon: ICONS.buySell, tone: "blue", run: () => navigate("swap") },
-    ...(explore ? [{ id: "explore", title: t("routes.explore"), hint: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
+    ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
+    { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") },
     { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
     { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
     { id: "help", title: t("shell.mobile.more.help"), about: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
@@ -331,6 +304,14 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...everyday.filter((r) => !r.section),
         ...status,
         ...expert.filter((r) => !r.section),
+        ...(explore
+          ? ([
+              { id: "explore-giftCards", title: t("explore.tabs.giftCards"), icon: "giftCard", tone: "orange", run: () => openExplore("giftCards") },
+              { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
+              { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
+              { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },
+            ] satisfies Row[])
+          : []),
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
         { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
       ],

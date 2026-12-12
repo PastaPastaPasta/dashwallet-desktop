@@ -298,6 +298,13 @@ export function startSpvPastLock(backend: Pick<Backend, "startSpv">): Promise<nu
   return unguarded.startSpv();
 }
 
+/** The ids of the wallets this network holds, also while locked (a tapped notification, which
+ * opens behind the lock screen). */
+export async function walletIdsPastLock(backend: Backend): Promise<string[]> {
+  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
+  return (await unguarded.listWallets()).map((w) => w.walletId);
+}
+
 /** The wallets Forgot passphrase can name while locked: their ids and names, nothing else. */
 export async function walletNamesForRecovery(backend: Backend): Promise<{ walletId: string; name: string }[]> {
   const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;

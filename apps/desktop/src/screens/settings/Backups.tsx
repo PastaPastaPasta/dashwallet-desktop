@@ -562,6 +562,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
           {model.encrypted ? (
             <PassphrasePrompt
               testId="settings-export-passphrase"
+              pinOnly
               error={model.message}
               busy={model.busy}
               disabled={model.lock.blocked}

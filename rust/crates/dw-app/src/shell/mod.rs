@@ -49,7 +49,7 @@ use self::links::{Inbox, LinkSource, link_scheme};
 pub const EVENT: &str = "shell://event";
 
 /// What the shell tells the renderer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -62,6 +62,21 @@ pub enum ShellEvent {
     Command { command: ShellCommand },
     /// WalletConnect proposals or sessions changed on the testnet relay.
     WalletConnectChanged,
+    /// The user tapped an OS notification: open what it is about.
+    Open { target: OpenTarget },
+}
+
+/// What a tapped OS notification is about (`shell::notices`), as the bell
+/// opens it: a wallet's transaction, or a contact's pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum OpenTarget {
+    Transaction { wallet_id: String, txid: String },
+    Contact { wallet_id: String, contact: String },
 }
 
 /// A command from the native menus or the tray.
@@ -170,7 +185,7 @@ pub struct Shell {
     /// Sends a command to the renderer ([`Shell::command`]); set by the shell that has one.
     emitter: std::sync::OnceLock<Box<dyn Fn(ShellEvent) + Send + Sync>>,
     /// Commands that came before the renderer took its first links.
-    deferred: Mutex<Option<Vec<ShellCommand>>>,
+    deferred: Mutex<Option<Vec<ShellEvent>>>,
     /// The self-test's link trace (`--selftest-link-trace`), behind a lock:
     /// lines come from concurrent commands and native callbacks.
     trace: Option<Mutex<PathBuf>>,
@@ -247,17 +262,23 @@ impl Shell {
     /// Sends `command` to the renderer (a launcher shortcut), or keeps it
     /// until the renderer has started: its first `take_links`.
     pub fn command(&self, command: ShellCommand) {
+        self.send(ShellEvent::Command { command });
+    }
+
+    /// Sends `event` to the renderer (a launcher shortcut, a tapped
+    /// notification), or keeps it until the renderer has started.
+    pub fn send(&self, event: ShellEvent) {
         if let Some(waiting) = self
             .deferred
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_mut()
         {
-            waiting.push(command);
+            waiting.push(event);
             return;
         }
         if let Some(emit) = self.emitter.get() {
-            emit(ShellEvent::Command { command });
+            emit(event);
         }
     }
 
@@ -269,8 +290,8 @@ impl Shell {
             .unwrap_or_else(|e| e.into_inner())
             .take();
         if let (Some(waiting), Some(emit)) = (waiting, self.emitter.get()) {
-            for command in waiting {
-                emit(ShellEvent::Command { command });
+            for event in waiting {
+                emit(event);
             }
         }
     }
