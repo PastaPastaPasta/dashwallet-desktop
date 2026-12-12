@@ -149,7 +149,6 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const tr = useT();
   useModel(wiz);
   const id = useId();
-  const [accepted, setAccepted] = useState(false);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
   const asking = wiz.requestInviter && inviter !== null;
@@ -159,7 +158,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
-  const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null || (contested && !accepted);
+  const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} />
@@ -192,12 +191,6 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
             </>
           )}
         </div>
-      )}
-      {contested && (
-        <label className="registration-accept">
-          <input type="checkbox" data-testid="registration-accept" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          {REG_COPY.confirm.accept}
-        </label>
       )}
       {waitingForSync && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">

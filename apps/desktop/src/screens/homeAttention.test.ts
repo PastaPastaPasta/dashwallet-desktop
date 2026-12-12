@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkInfo, ShieldedStatus, PendingPlatformFund, PlatformActivity } from "../api/generated/types";
+import type { NetworkInfo, ShieldedStatus, PendingPlatformFund, PlatformActivity, SendRouteView } from "../api/generated/types";
 import type { PoolReading } from "../format/homeBalance";
 import { resetShielded, shieldedFor } from "../shielded/flow";
 import { moveFor, resetPlatformMoves } from "../platform/move";
@@ -20,10 +20,12 @@ const reads = vi.hoisted(() => ({
   activityRead: { isPending: false, isError: false },
   platform: 40_000_000 as PoolReading,
   platformDust: "0",
+  routes: [] as SendRouteView[],
 }));
 vi.mock("../api/queries", async (original) => ({
   ...await original<typeof import("../api/queries")>(),
-  useBackend: () => ({}),
+  useBackend: () => ({ now: () => new Date(1_800_000_000_000) }),
+  useSendRoutes: () => ({ data: reads.routes }),
   useShieldedStatus: () => ({ data: reads.shielded }),
   usePendingPlatformFunds: () => ({ data: reads.funds }),
   usePlatformActivity: () => ({ data: reads.activity, ...reads.activityRead, refetch: () => undefined }),
@@ -62,6 +64,7 @@ beforeEach(() => {
   reads.activityRead = { isPending: false, isError: false };
   reads.platform = 40_000_000;
   reads.platformDust = "0";
+  reads.routes = [];
 });
 
 function expectNoPoolSection(html: string) {
@@ -173,5 +176,28 @@ describe("Home asks for attention only for what needs the user", () => {
     expect(html).toContain("Couldn&#x27;t check for a pending move.");
     expect(html).toContain('data-testid="platform-move-why-action"');
     expectNoPoolSection(html);
+  });
+});
+
+describe("a two-step payment asks on Home only when in trouble", () => {
+  const route = (o: Partial<SendRouteView>): SendRouteView => ({ id: "r1", source: "platform", recipient: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amountDuffs: 25_000_000, step1Credits: "1", step1FeeCredits: "1", step1ExpectedDuffs: 25_000_000, step2FeeDuffs: 226, ownAddress: "yOwn", createdAt: 1_800_000_000 - 60, state: { kind: "ready" }, arrivedDuffs: 25_000_226, step1Known: true, auto: { kind: "off" }, ...o });
+
+  it.each<[string, Partial<SendRouteView>]>([
+    ["ready, waiting on the user", {}],
+    ["armed", { auto: { kind: "armed" } }],
+    ["moving", { state: { kind: "moving" } }],
+    ["sent", { state: { kind: "sent", txid: "t" } }],
+  ])("nothing when %s", (_, o) => {
+    reads.routes = [route(o)];
+    expect(home()).toBe("");
+  });
+
+  it("one line and Details when step 1 didn't go through", () => {
+    reads.routes = [route({ state: { kind: "notMoved" } })];
+    const html = home();
+    expect(html).toContain('data-testid="route-notMoved"');
+    expect(html).toContain("Payment of 0.25000000 tDASH didn&#x27;t go through");
+    expect(html).toContain('data-testid="route-notMoved-action"');
+    expect(html).not.toMatch(/two-step|unfinished/i);
   });
 });

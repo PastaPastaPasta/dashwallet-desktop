@@ -3,16 +3,16 @@
 // onboarding unlock step. Each keeps the typed text only in its fields and clears them after
 // every submit.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
 import { ui } from "../app/ui";
 import { DashButton } from "./basics";
+import { SheetClose } from "./sheet";
 import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
 
 /** Four bars and the strength's name. */
@@ -120,8 +120,9 @@ export function useBiometricKey(onPress: () => void): PinBiometricKey {
 }
 
 /** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
-export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () => void }) {
+export function PinGone({ testId }: { testId: string }) {
   const t = useT();
+  const closeSheet = useContext(SheetClose);
   return (
     <div className="secret-form" data-testid={`${testId}-form`} data-pin>
       <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
@@ -133,7 +134,8 @@ export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () 
         fill
         data-testid={`${testId}-restore`}
         onClick={() => {
-          onRestore?.();
+          // The sheet it is in closes first: Forgot opens over the app, not over a dead prompt.
+          closeSheet?.();
           ui.set({ forgotPassphrase: true });
         }}
       >
@@ -166,7 +168,6 @@ export function PinPrompt({
   onSubmit: CredentialSubmit;
 }) {
   const t = useT();
-  const queryClient = useQueryClient();
   const status = useDeviceUnlock();
   const bio = !pinOnly && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padShown, setPadShown] = useState(!bio);
@@ -176,7 +177,8 @@ export function PinPrompt({
     return () => void (mounted.current = false);
   }, []);
   // The PIN's wait, and whether it is gone, are the phone's (`pinWaitSecs`, `keyLost`).
-  const settle = () => void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+  const { rechecking, recheck } = usePinRecheck();
+  const settle = () => void recheck();
   /** `true` when the prompt is gone (the credential was taken), checked once React has drawn. */
   const taken = async (result: unknown) => {
     if (typeof result === "boolean") return result;
@@ -194,10 +196,8 @@ export function PinPrompt({
     if (!(await taken(result)) && mounted.current) setPadShown(true);
   };
   const key = useBiometricKey(() => void submitBiometric());
-  const waitSecs = status?.pinWaitSecs ?? null;
-  const retryAt = useMemo(() => (waitSecs ? Date.now() + waitSecs * 1000 : null), [waitSecs]);
-  const countdown = useCountdown(retryAt);
-  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
+  const countdown = useCountdown(usePinWaitUntil());
+  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
   if (status?.keyLost) return <PinGone testId={testId} />;
   if (!padShown)
     return (
@@ -216,10 +216,11 @@ export function PinPrompt({
         title={t("lock.pin.enter")}
         testId={`${testId}-pin`}
         entry={entry}
-        disabled={disabled || busy || countdown !== null}
+        disabled={disabled || busy || countdown !== null || rechecking}
         biometric={bio ? key : null}
         status={error}
-        countdown={countdown}
+        waitSecs={countdown}
+        verifying
       />
     </div>
   );

@@ -134,7 +134,7 @@ export const wipeOpenText = () => t("app.link.whileWiping");
 export function applyLink(route: LinkRoute) {
   if (ui.get().wiping) return showShellToast(wipeOpenText());
   noteLiveLink();
-  ui.set({ dialog: null });
+  ui.set({ dialog: null, recoveryBackup: false });
   switch (route.kind) {
     case "pay": {
       const { uri, username } = route;
@@ -275,7 +275,7 @@ export function runCommand(command: ShellCommand, lock: () => void) {
       ui.set({ onboarding: true, dialog: null, detail: null });
       return;
     case "recoveryPhrase":
-      ui.set({ dialog: "recoveryPhrase", recoveryWallet: null });
+      ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false });
   }
 }
 

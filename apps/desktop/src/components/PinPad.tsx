@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
 import { PIN_LENGTH } from "../app/pin";
-import { useT } from "../i18n";
+import { useT, type Translate } from "../i18n";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
@@ -16,6 +16,8 @@ export interface PinEntry {
   count: number;
   /** Bumped by each refusal; the dots shake when it changes. */
   shake: number;
+  /** The last entry was refused and no key was pressed since: said as "Wrong PIN". */
+  refused: boolean;
   busy: boolean;
   press(digit: string): void;
   remove(): void;
@@ -44,6 +46,7 @@ export function usePinEntry({
   const digits = useRef("");
   const [count, setCount] = useState(0);
   const [shake, setShake] = useState(0);
+  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -71,12 +74,14 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setShake((n) => n + 1);
+    setRefused(true);
     device.haptic("error");
   }, []);
 
   const press = useCallback(
     (digit: string) => {
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      setRefused(false);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
@@ -103,6 +108,7 @@ export function usePinEntry({
 
   const remove = useCallback(() => {
     if (blocked) return;
+    setRefused(false);
     if (held.current) {
       reset();
       cleared.current?.();
@@ -136,12 +142,14 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, busy, press, remove, refuse, reset };
+  return { count, shake, refused, busy, press, remove, refuse, reset };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake">; testId: string }) {
+/** `verifying`: the pad checks a PIN (not a new one being set), so a refusal is said as "Wrong PIN". */
+export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string; verifying?: boolean }) {
   const t = useT();
+  const wrong = verifying && entry.refused;
   return (
     <div className="pin-dots-wrap">
       <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
@@ -149,8 +157,8 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
           <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
         ))}
       </div>
-      <span className="sr-only" role="status" aria-live="polite">
-        {t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+      <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
+        {wrong ? t("components.pin.wrong") : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>
   );
@@ -202,7 +210,7 @@ export function PinPad({
   active = true,
   biometric,
   status,
-  countdown,
+  waitSecs,
 }: {
   title: ReactNode;
   testId: string;
@@ -212,11 +220,11 @@ export function PinPad({
   biometric?: PinBiometricKey | null;
   /** One line under the dots (a wrong PIN); its height is kept when empty. */
   status?: ReactNode;
-  /** A wait's countdown, shown in that line in place of `status` and never announced each second. */
-  countdown?: string | null;
+  /** A wait's seconds left, shown in that line in place of `status`. */
+  waitSecs?: number | null;
 }) {
   const entry = usePinEntry({ onComplete, disabled, active });
-  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} countdown={countdown} />;
+  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} waitSecs={waitSecs} />;
 }
 
 /** `PinPad`'s drawing, for a caller that keeps the entry itself. */
@@ -227,8 +235,11 @@ export function PinPadView({
   disabled = false,
   biometric,
   status,
-  countdown,
+  waitSecs,
+  verifying = false,
 }: {
+  /** The pad checks a PIN: a refusal is said as "Wrong PIN". */
+  verifying?: boolean;
   /** The pad's own heading; leave it out where the screen's title says it. */
   title?: ReactNode;
   testId: string;
@@ -236,45 +247,58 @@ export function PinPadView({
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
   status?: ReactNode;
-  /** A wait's countdown: in the status line, but not a live region (it would be read every second). */
-  countdown?: string | null;
+  /** A wait's seconds left: in the status line, said at its start and at coarse steps. */
+  waitSecs?: number | null;
 }) {
   return (
     <div className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
-      <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} countdown={countdown} />
+      <PinDots entry={entry} testId={testId} verifying={verifying} />
+      <PinStatus testId={`${testId}-status`} status={status} waitSecs={waitSecs} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
 }
 
-/** A new PIN in a sheet: Set a PIN, then Confirm PIN; the first entry waits in a ref, and a
- * mismatch shakes and asks the confirmation again. `onPin` gets the PIN once both agree. */
-export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
-  const t = useT();
+/** A new PIN entered twice. A mismatch says so and asks for the confirmation again; a second one
+ * starts over from the first entry, so no Back is needed. The first entry is a ref, dropped on use. */
+export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin: string) => unknown }) {
   const first = useRef<string | null>(null);
+  const misses = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   useEffect(() => () => void (first.current = null), []);
   const entry = usePinEntry({
-    disabled: busy,
+    disabled,
     onComplete: async (pin) => {
       if (first.current === null) {
         first.current = pin;
+        misses.current = 0;
         setMismatch(false);
         setConfirming(true);
         return true;
       }
       if (pin !== first.current) {
         setMismatch(true);
+        if (++misses.current >= 2) {
+          first.current = null;
+          setConfirming(false);
+        }
         return false;
       }
       first.current = null;
+      setMismatch(false);
       await onPin(pin);
       return true;
     },
   });
+  return { entry, confirming, mismatch };
+}
+
+/** A new PIN in a sheet: Set a PIN, then Confirm PIN; `onPin` gets the PIN once both agree. */
+export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
+  const t = useT();
+  const { entry, confirming, mismatch } = useNewPin({ disabled: busy, onPin });
   return (
     <PinPadView
       title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
@@ -286,18 +310,23 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots: a refusal, announced once, or a wait's countdown, a timer a screen
- * reader does not read out each second; the wait's start is said once. Its height is kept when empty. */
-export function PinStatus({ testId, status, countdown }: { testId: string; status?: ReactNode; countdown?: string | null }) {
+/** The line under the dots: a refusal, announced once, or a wait ("Try again in 5:59"). The wait is
+ * a timer a screen reader does not read out each second: the same words are said when it starts
+ * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
+export function PinStatus({ testId, status, waitSecs }: { testId: string; status?: ReactNode; waitSecs?: number | null }) {
   const t = useT();
-  const waitFrom = useRef<string | null>(null);
-  if (!countdown) waitFrom.current = null;
-  else waitFrom.current ??= countdown;
+  const shown = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
+  const said = useRef<{ step: number; text: string } | null>(null);
+  if (!waitSecs || !shown) said.current = null;
+  else {
+    const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
+    if (said.current?.step !== step) said.current = { step, text: shown };
+  }
   return (
     <>
-      {countdown ? (
+      {shown ? (
         <p className="pin-status" role="timer" data-testid={testId}>
-          {countdown}
+          {shown}
         </p>
       ) : (
         <p className="pin-status" role="alert" data-testid={testId}>
@@ -305,14 +334,14 @@ export function PinStatus({ testId, status, countdown }: { testId: string; statu
         </p>
       )}
       <span className="sr-only" role="status" data-testid={`${testId}-wait-said`}>
-        {waitFrom.current && t("lock.tryAgainIn", { wait: waitFrom.current })}
+        {said.current?.text}
       </span>
     </>
   );
 }
 
-/** "1:05" until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
-export function useCountdown(retryAt: number | null): string | null {
+/** Seconds left until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
+export function useCountdown(retryAt: number | null): number | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (retryAt === null) return;
@@ -322,15 +351,13 @@ export function useCountdown(retryAt: number | null): string | null {
   }, [retryAt]);
   if (retryAt === null) return null;
   const left = Math.ceil((retryAt - now) / 1000);
-  return left > 0 ? countdownText(left) : null;
+  return left > 0 ? left : null;
 }
 
-/** `secs` as a countdown: "0:59", "1:05:00". */
-export function countdownText(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+/** A wait as a person reads it: "0:59", "5:59" below an hour, "21 h 35 min" above. */
+export function waitText(t: Translate, secs: number): string {
+  if (secs >= 3600) return t("lock.pin.waitHours", { hours: String(Math.floor(secs / 3600)), minutes: String(Math.floor((secs % 3600) / 60)) });
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 }
 
 /** Face ID's frame or a fingerprint, as the OS draws its key. */

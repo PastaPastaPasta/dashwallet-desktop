@@ -3,6 +3,7 @@
 // unlock (not yet, D11), auto lock (D12), payment authentication (D13), autohide (D14) and the
 // wipe (D16).
 
+import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DeviceUnlockStatus, LockStatus } from "../../api/generated/types";
@@ -19,10 +20,11 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
-import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
+import { biometricLabel, biometricName, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
+import { usePhraseNotBackedUp } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):
@@ -107,7 +109,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     }
   };
   // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
-  const title = pin ? biometricName(t) : biometricLabel(t);
+  const title = pin ? biometricTitle(t) : biometricLabel(t);
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
   return (
@@ -174,7 +176,7 @@ let wipeAcrossLock: WipeModel | null = null;
 /** What a refused PIN answers: the pad shakes for these only. */
 const PIN_REFUSALS = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
-export function SecurityTab(_props: { walletId?: string | null }) {
+export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
@@ -191,6 +193,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
+  const notBackedUp = usePhraseNotBackedUp(walletId);
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
@@ -227,9 +230,15 @@ export function SecurityTab(_props: { walletId?: string | null }) {
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </DashButton>
           )}
-          <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-            {t("settings.security.showPhrase")}
-          </DashButton>
+          {notBackedUp ? (
+            <DashButton variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
+              {t("settings.security.backUpPhrase")}
+            </DashButton>
+          ) : (
+            <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
+              {t("settings.security.showPhrase")}
+            </DashButton>
+          )}
           {canForget && !deviceLock && !pinWallet && (
             <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
               {t("settings.security.forgot")}
@@ -238,16 +247,20 @@ export function SecurityTab(_props: { walletId?: string | null }) {
         </div>
         {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
         {mobile && encrypted && (pinWallet || pinSupported) && (
-          <details className="settings-advanced" data-testid="settings-protection-advanced">
-            <summary>{t("onboarding.advanced")}</summary>
-            <DashButton
-              variant="tintedGray"
-              data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
-              onClick={() => setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase")}
-            >
-              {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
-            </DashButton>
-          </details>
+          <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")}>
+            {(close) => (
+              <DashButton
+                variant="tintedGray"
+                data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
+                onClick={() => {
+                  close();
+                  setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase");
+                }}
+              >
+                {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
+              </DashButton>
+            )}
+          </AdvancedDisclosure>
         )}
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">

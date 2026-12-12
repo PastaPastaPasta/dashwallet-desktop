@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { fromMore, openPhone, protectWallet } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -45,10 +45,11 @@ test("a device-protected wallet asks the phone once when the lock screen appears
   expect(errors).toEqual([]);
 });
 
-test("a cancelled prompt leaves the wallet locked, says so in one sentence and is not asked again by itself", async ({ page }) => {
+test("a cancelled prompt leaves the wallet locked, says nothing and is not asked again by itself", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await lock(page);
-  await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
+  await expect(page.getByTestId("lock-device")).toBeEnabled();
+  await expect(page.getByTestId("lock-error")).toHaveText("");
   expect(await lockState(page)).toBe("locked");
   const after = await prompts(page);
   await page.waitForTimeout(1500);
@@ -211,7 +212,7 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-restore")).toHaveText("I already have a wallet");
   await expect(page.getByTestId("onboarding-network")).toBeHidden();
   await expect(page.getByTestId("onboarding-restore-file")).toBeHidden();
-  await page.getByTestId("onboarding-advanced").locator("summary").tap();
+  await page.getByTestId("onboarding-advanced").tap();
   await expect(page.getByTestId("onboarding-network")).toBeVisible();
   await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
 });
@@ -229,7 +230,7 @@ test("a build without app PINs: create protects with Face ID in one tap; launch 
   await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
   await expect(page.getByTestId("onboarding-pin-keys")).toHaveCount(0);
   await tap("onboarding-device-lock");
-  await page.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(page);
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
   taps++;
   await page.getByTestId("onboarding-written-down").check();
@@ -270,13 +271,34 @@ test("create on a phone without a screen lock: the app PIN still protects it", a
   await expect(page.getByTestId("onboarding-device-no-lock")).toHaveCount(0);
 });
 
+test("restore on a phone: a word not in the list is underlined, the words are counted, Continue waits for a valid phrase", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill("abandon zzzz ability ");
+  await expect(page.getByTestId("restore-count")).toHaveText("3 of 12");
+  await expect(page.getByTestId("restore-marks").locator("mark")).toHaveText(["zzzz"]);
+  // The marks lie under the field's own letters: the same type and box.
+  const style = (id: string) => page.getByTestId(id).evaluate((el) => { const s = getComputedStyle(el); return [s.font, s.lineHeight, s.padding, s.borderWidth]; });
+  expect(await style("restore-marks")).toEqual(await style("restore-input"));
+  // No sentence on screen for it; a screen reader still hears which word.
+  await expect(page.getByTestId("restore-problem")).toHaveClass(/sr-only/);
+  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("restore-count")).toHaveText("12 of 12");
+  await expect(page.getByTestId("restore-marks")).toHaveCount(0);
+  await expect(page.getByTestId("restore-continue")).toBeEnabled();
+});
+
 test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("onboarding-restorePhrase").waitFor();
-  await page.getByTestId("restore-advanced").locator("summary").tap();
-  await expect(page.getByTestId("restore-advanced")).toContainText("Extra recovery word");
-  await page.getByTestId("restore-advanced").locator("summary").tap();
+  // Advanced opens in a sheet: the field and Continue stay where they are.
+  const field = await page.getByTestId("restore-input").boundingBox();
+  await page.getByTestId("restore-advanced").tap();
+  await expect(page.getByTestId("restore-advanced-sheet")).toContainText("Extra recovery word");
+  expect(await page.getByTestId("restore-input").boundingBox()).toEqual(field);
+  await page.getByTestId("restore-advanced-sheet").locator(".sheet-close").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await page.getByTestId("restore-continue").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "2");
@@ -308,7 +330,7 @@ test("a phone never asks about prices in onboarding: they are on, and the switch
 /** Protect with the app PIN, then write down and verify the phrase. */
 async function protectWalletAndVerify(page: Page) {
   await protectWallet(page);
-  await page.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(page);
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
   await page.getByTestId("onboarding-written-down").check();
   await page.getByTestId("onboarding-phrase-continue").tap();

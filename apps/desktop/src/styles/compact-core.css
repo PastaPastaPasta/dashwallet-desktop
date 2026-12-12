@@ -1129,7 +1129,7 @@
   margin-top: var(--dw-space-xxl);
 }
 
-[data-layout="compact"] .onboarding[data-hero] :is(.onboarding-title, .onboarding-advanced, .onboarding-advanced .check-row, .network-picker) {
+[data-layout="compact"] .onboarding[data-hero] :is(.onboarding-title, .onboarding-advanced, .onboarding-advanced .check-row, .network-picker):not(.sheet *) {
   color: var(--dw-role-text-on-hero);
 }
 
@@ -1145,7 +1145,7 @@
   color: var(--dw-role-hero);
 }
 
-[data-layout="compact"] .onboarding[data-hero] :is([data-testid="onboarding-restore"], [data-testid="onboarding-restore-file"]):not(:disabled) {
+[data-layout="compact"] .onboarding[data-hero] :is([data-testid="onboarding-restore"], [data-testid="onboarding-restore-file"]):not(:disabled, .sheet *) {
   background: var(--dw-c-white-alpha10);
   box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20);
   color: var(--dw-c-button-plain-white-content);
@@ -1350,6 +1350,29 @@
 [data-layout="compact"] .protocol-advisory-banner > .protocol-advisory-actions {
   grid-column: 2;
   justify-content: flex-start;
+}
+
+/* A pending payment's address reads in its row's own type, on the title's one line. */
+[data-layout="compact"] .route-to > .address-line {
+  justify-content: flex-start;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* A one-line notice keeps its action beside its line. */
+[data-layout="compact"] .protocol-advisory-banner.is-line {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+[data-layout="compact"] .protocol-advisory-banner.is-line > .protocol-advisory-actions {
+  grid-column: 3;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .protocol-advisory-banner.is-line .notice-dismiss {
+  width: var(--compact-tap);
+  height: var(--compact-tap);
 }
 
 [data-layout="compact"] .protocol-advisory-banner .dash-button {
