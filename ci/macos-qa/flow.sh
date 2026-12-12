@@ -5,6 +5,10 @@
 #
 #   ci/macos-qa/flow.sh APP OUT
 #
+# DW_QA_THEME (light or dark), DW_QA_ONLY (a regex of step names to run), DW_QA_UPDATE_TO with
+# DW_QA_UPDATE_INSTALL=1 (install that newer version in the app after the update check), and
+# DW_QA_SYNC_S (how long to wait for sync).
+#
 # Writes OUT/NN-<step>.png, OUT/ax-<step>.txt (the window tree, phrase-like text redacted),
 # OUT/step-<step>.log, OUT/app.log (DW_LOG=info), OUT/steps.tsv and OUT/summary.md. Recovery
 # phrase screens are never captured: the app also hides its window from capture while one is open.
