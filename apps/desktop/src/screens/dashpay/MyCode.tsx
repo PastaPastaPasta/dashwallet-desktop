@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { IdentitySummary } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
-import { CopyDashButton } from "../../components/copy";
+import { CopyDashButton, CopyIconButton } from "../../components/copy";
 import { MarkedQrCode, QrPlaceholder } from "../../components/qr";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
@@ -95,10 +95,15 @@ export function MyCode({
       {children}
       {shareable &&
         (device.info.capabilities.share ? (
-          <DashButton variant="filledBlue" className="my-code-share" data-testid="my-code-share" onClick={() => void device.share({ title: PROFILE_COPY.share, text: state.link })}>
-            {SHARE_GLYPH}
-            {PROFILE_COPY.share}
-          </DashButton>
+          <div className="my-code-actions">
+            <DashButton variant="filledBlue" className="my-code-share" data-testid="my-code-share" onClick={() => void device.share({ title: PROFILE_COPY.share, text: state.link })}>
+              {SHARE_GLYPH}
+              {PROFILE_COPY.share}
+            </DashButton>
+            <span className="my-code-copy">
+              <CopyIconButton text={state.link} label={t("contacts.addContact.copyLink")} size={22} testId="my-code-copy-icon" />
+            </span>
+          </div>
         ) : (
           <CopyDashButton variant="filledBlue" className="my-code-share" data-testid="my-code-copy" text={state.link}>
             {t("contacts.addContact.copyLink")}

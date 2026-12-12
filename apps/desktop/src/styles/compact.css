@@ -1657,3 +1657,154 @@
     transition: none;
   }
 }
+
+/* ------------------------------------------------------------------ a date (components/DateField.tsx) */
+
+[data-layout="compact"] .date-field {
+  width: 100%;
+}
+
+[data-layout="compact"] .date-field .is-placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .date-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .date-sheet-head {
+  display: grid;
+  grid-template-columns: var(--compact-tap) minmax(0, 1fr) var(--compact-tap);
+  align-items: center;
+}
+
+[data-layout="compact"] .date-sheet-step {
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .date-sheet-step:disabled {
+  color: var(--dw-role-text-tertiary);
+  opacity: 0.45;
+}
+
+[data-layout="compact"] .date-sheet-step.is-next .vicon,
+[data-layout="compact"][dir="rtl"] .date-sheet-step:not(.is-next) .vicon {
+  transform: scaleX(-1);
+}
+
+[data-layout="compact"][dir="rtl"] .date-sheet-step.is-next .vicon {
+  transform: none;
+}
+
+[data-layout="compact"] .date-sheet-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+  min-height: var(--compact-tap);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+/* Seven columns, a row of weekdays and always six rows of days: nothing moves from month to month. */
+[data-layout="compact"] .date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: var(--compact-tap);
+  row-gap: var(--dw-space-xxs);
+  justify-items: center;
+  align-items: center;
+}
+
+[data-layout="compact"] .date-weekday {
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+[data-layout="compact"] .date-day {
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-body-size);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .date-day[aria-current="date"] {
+  color: var(--dw-role-text-link);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .date-day[aria-pressed="true"] {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .date-day:active:not(:disabled, [aria-pressed="true"]) {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .date-day:disabled {
+  color: var(--dw-role-text-tertiary);
+  opacity: 0.45;
+}
+
+/* Years and months: twelve choices in three columns, in the grid's own height. */
+[data-layout="compact"] .date-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: calc((var(--compact-tap) * 7 + var(--dw-space-xxs) * 6) / 4);
+  gap: 0 var(--dw-space-s);
+  align-items: center;
+}
+
+[data-layout="compact"] .date-choice {
+  min-height: var(--compact-tap);
+  border: 0;
+  border-radius: var(--dw-radius-capsule);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-body-size);
+}
+
+[data-layout="compact"] .date-choice[aria-pressed="true"] {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .date-choice:disabled {
+  color: var(--dw-role-text-tertiary);
+  opacity: 0.45;
+}
+
+/* In a form a date is a field like the others beside it: one height, so either can take the other's place. */
+[data-layout="compact"] .form-field .date-field {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--ph-radius-field);
+  font-size: max(16px, var(--dw-type-callout-size), 1em);
+  line-height: var(--dw-type-body-line);
+}

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
+import { useShownSync } from "../../api/syncDisplay";
 import { device } from "../../app/device";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useFiat } from "../../fiat/rates";
@@ -375,6 +376,7 @@ export function useAvailableRead(walletId: string, advanced: Advanced, hold: boo
  * nothing (locked, or the form says why not). */
 export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec | null, advanced: Advanced, hold: boolean, shown: Shown, recipientRevision: string) {
   const b = useBackend();
+  const sync = useShownSync(b);
   const { chain, amountUnit } = shown;
   // Under the wallet's coin keys: a payment or new coins refresh the estimate (events.ts).
   const estimate = useQuery({
@@ -417,7 +419,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   let notice: PayNotice | null = null;
   if (mixed) general = mixed;
   // A refusal of a field shows under it and here too: Review's reason is the footer's.
-  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null));
+  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null, sync?.caughtUp !== true));
   else if (advanced.coins === "selected" && advanced.selected.length === 0) general = t("pay.form.chooseCoins");
   else if (!feeMode(advanced)) general = t("pay.form.enterRate");
   else if (advanced.changeAddress !== null && advanced.changeAddress.trim() === "") general = t("pay.form.enterChangeAddress");

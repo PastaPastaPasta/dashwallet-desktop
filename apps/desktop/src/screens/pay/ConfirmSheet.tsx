@@ -23,6 +23,7 @@ import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -461,9 +462,10 @@ export function ConfirmSheet({
       if (grant) void b.revokeGrant(grant.id).catch(() => null);
       endLease();
       // Refused until the contacts are re-checked (H-09): a notice on the form, not a result.
-      const notice = contactsUpdatingNotice(e, toContact, accepted);
+      const syncing = shownSync(b)?.caughtUp !== true;
+      const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
       if (notice) attempt.notice(notice);
-      else notSent(failureText(e, chain, amountUnit, toContact));
+      else notSent(failureText(e, chain, amountUnit, toContact, syncing));
       return;
     } finally {
       setCheckingContact(false);

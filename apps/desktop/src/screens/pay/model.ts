@@ -354,9 +354,11 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
 
 /** A contact payment's refusals over the contact's data (H-09): `prepare` waits for it to verify,
  * then refuses with `platform.context_unavailable`, or `platform.trust_mismatch` when it does not
- * match. `null` for any other refusal; other Platform calls keep their own words for these. */
-export function contactDataText(e: unknown): string | null {
-  if (hasCode(e, "platform.context_unavailable")) return t("pay.error.contactUnchecked");
+ * match. `null` for any other refusal; other Platform calls keep their own words for these.
+ * `syncing`: the wallet has not caught up, the likely cause; once it has, the engine's other causes
+ * (the contact's request no longer pays, the wait timed out) are said without naming one. */
+export function contactDataText(e: unknown, syncing = true): string | null {
+  if (hasCode(e, "platform.context_unavailable")) return t(syncing ? "pay.error.contactUnchecked" : "pay.error.contactUnpayable");
   if (hasCode(e, "platform.trust_mismatch")) return t("pay.error.contactMismatch");
   return null;
 }
@@ -368,18 +370,18 @@ export type PayNotice = { kind: "updating"; text: string };
  * DashPay pass re-checks the contact (H-09). Not an error: a notice whose Try again runs the check
  * again. `accepted`: what an accept that went through says first. `null` for any other refusal,
  * and for a payment to an address, which keep their own words. */
-export function contactsUpdatingNotice(e: unknown, contact: boolean, accepted: string | null = null): PayNotice | null {
+export function contactsUpdatingNotice(e: unknown, contact: boolean, accepted: string | null = null, syncing = true): PayNotice | null {
   if (!contact || !hasCode(e, "platform.context_unavailable")) return null;
-  const text = t("pay.notice.contactsUpdating");
+  const text = t(syncing ? "pay.notice.contactsUpdating" : "pay.notice.contactUnpayable");
   return { kind: "updating", text: accepted ? `${accepted} ${text}` : text };
 }
 
 /** A refused estimate: the reason under the form, or the notice that replaces it. `refusal`: the
  * send refusal's own text, if it has one. */
-export function estimateRefusal(e: unknown, contact: boolean, refusal: string | null): { general: string | null; notice: PayNotice | null } {
-  const notice = contactsUpdatingNotice(e, contact);
+export function estimateRefusal(e: unknown, contact: boolean, refusal: string | null, syncing = true): { general: string | null; notice: PayNotice | null } {
+  const notice = contactsUpdatingNotice(e, contact, null, syncing);
   if (notice) return { general: null, notice };
-  return { general: refusal ?? (contact ? contactDataText(e) : null) ?? errorMessage(e), notice: null };
+  return { general: refusal ?? (contact ? contactDataText(e, syncing) : null) ?? errorMessage(e), notice: null };
 }
 
 // ---------------------------------------------------------------- the payment policy (E0-13 D11)
@@ -678,8 +680,8 @@ export function broadcastFailure(
 }
 
 /** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */
-export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", contact = false): string {
-  const data = contact ? contactDataText(e) : requestErrorText(e);
+export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", contact = false, syncing = true): string {
+  const data = contact ? contactDataText(e, syncing) : requestErrorText(e);
   if (data) return data;
   const send = sendErrorText(e, chain, unit);
   if (send) return send.text;
