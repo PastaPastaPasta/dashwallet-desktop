@@ -248,17 +248,18 @@ send() {
   fi
   local r
   r=$("$ax" wait "$pid" '^(Payment sent|Payment not sent|Payment status unknown)$' 180) || return 1
-  [[ "$r" == "Payment sent" ]] || { echo "result: $r"; return 1; }
-  local tx; tx=$("$ax" texts "$pid" '^[0-9a-f]{64}$' | head -n 1)
-  echo "$tx" >"$out/.send-txid"
-  "$ax" press "$pid" '^Close$' 30 AXButton >/dev/null 2>&1 || true
-  echo "0.01 tDASH sent to own address $to; txid ${tx:-not shown}"
+  [[ "$r" == "Payment sent"* ]] || { echo "result: $r"; return 1; }
+  "$ax" press "$pid" '^Done$' 30 AXButton@last >/dev/null || return 1
+  "$ax" gone "$pid" '^Payment sent$' 30 >/dev/null || return 1
+  echo "0.01 tDASH sent to own address $to: Payment sent"
 }
 activity() {
-  local tx; tx=$(cat "$out/.send-txid" 2>/dev/null)
   "$ax" press "$pid" '^Activity$' 30 || return 1
-  "$ax" wait "$pid" '0[.,]01|Sent|Internal|To yourself|Payment to yourself' 60 || return 1
-  echo "Activity lists the payment${tx:+ ($tx)}"
+  sleep 3
+  "$ax" texts "$pid" '.' | grep -i -E 'tDASH|sent|received|internal|yourself|today' | head -n 12
+  "$ax" buttons "$pid" 'tDASH' | head -n 6
+  "$ax" wait "$pid" '^Today$' 30 >/dev/null || { echo "no payment today in Activity"; return 1; }
+  echo "Activity lists today's payment"
 }
 shielded_receive() {
   "$ax" press "$pid" '^Receive$' 30 || return 1
@@ -290,7 +291,25 @@ shield() {
   r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|On its way|failed|could not|couldn.t)' 900) || return 1
   echo "shield 0.01: $r"
   local ok='added|Added|On its way'
-  [[ "$r" =~ $ok ]]
+  [[ "$r" =~ $ok ]] || return 1
+  "$ax" texts "$pid" 'was added to Shielded'
+  "$ax" press "$pid" '^Done$' 30 AXButton@last >/dev/null || return 1
+  echo "shield 0.01: $r"
+}
+# Home after the shield: the balance rows and any unfinished transfer, over 3 minutes.
+after_shield() {
+  home || return 1
+  local i
+  for i in 1 2 3 4 5 6; do
+    sleep 30
+    echo "--- after $((i * 30)) s"
+    "$ax" texts "$pid" '(tDASH|Unfinished|not applied|locked to add|Shielded|Core|Syncing|Up to date)' | head -n 20
+    "$ax" buttons "$pid" '(tDASH|Finish)' | head -n 5
+    "$ax" texts "$pid" 'not applied yet' | grep -q . || break
+  done
+  shot after-shield-home >/dev/null
+  if "$ax" texts "$pid" 'not applied yet' | grep -q .; then echo "still unfinished after $((i * 30)) s: $("$ax" texts "$pid" 'not applied yet' | head -n 1)"; return 1; fi
+  echo "no unfinished transfer after $((i * 30)) s"
 }
 
 step first-launch "" first_launch || { kill "$pid" 2>/dev/null; exit 1; }
@@ -308,6 +327,7 @@ step send synced-balance,receive send
 step activity send activity
 step shielded-receive restore-wallet shielded_receive
 step shield synced-balance shield
+step after-shield shield after_shield
 step still-running first-launch alive
 
 kill "$pid" 2>/dev/null || true
