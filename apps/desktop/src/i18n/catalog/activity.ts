@@ -136,12 +136,11 @@ export const activity = {
   /** The notice of payments dropped because what they spent came from an incoming transaction that
    * was never valid, shown once their coins are back, until dismissed. */
   invalidSource: {
-    notice:
-      "A payment of {amount} to {recipient} didn't go through. Any of your own Dash it used is back.",
-    /** A phone says it short (W4); Details says why. */
+    /** Home's one line; Details says why, and that nothing left the wallet. */
+    line: "Payment of {amount} didn't go through",
     /** Two or more. */
-    noticeSeveral: {
-      other: "{count} payments didn't go through. Any of your own Dash they used is back.",
+    lineSeveral: {
+      other: "{count} payments didn't go through",
     },
     details: "Details",
     dismiss: "Dismiss",
