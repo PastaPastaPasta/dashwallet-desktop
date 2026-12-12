@@ -119,6 +119,51 @@ struct ShareReply {
     outcome: String,
 }
 
+/// Whether the user is in the app (the plugin's `presence` event).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Presence {
+    /// Active, in front.
+    Front,
+    /// Still in the app, under a system surface of its own: a Face ID
+    /// prompt, a permission alert, Control Center (iOS `willResignActive`
+    /// with no background after it).
+    Covered,
+    /// The user left: home, another app, the lock screen (iOS
+    /// `didEnterBackground`).
+    Away,
+}
+
+/// Where [`DwDevice::paste_button`] puts the system Paste button, in the
+/// web view's points (CSS pixels).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteButton {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// `#rrggbb` or `#rrggbbaa`.
+    pub background: Option<String>,
+    pub foreground: Option<String>,
+    /// `label`, `icon` or `iconAndLabel` (the default).
+    pub mode: Option<&'static str>,
+}
+
+/// What [`DwDevice::locate`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Located {
+    Found {
+        lat: f64,
+        lon: f64,
+    },
+    /// The user or a restriction refused the permission.
+    Denied,
+    /// No fix (location services off, no signal, timed out).
+    Unavailable,
+}
+
 /// The native side of the plugin.
 pub struct DwDevice<R: Runtime> {
     #[cfg(mobile)]
@@ -206,6 +251,109 @@ impl<R: Runtime> DwDevice<R> {
             },
         )?;
         Ok(())
+    }
+
+    /// Calls `changed` each time the user enters or leaves the app, or a
+    /// system surface of its own covers it ([`Presence`]). On the platform's
+    /// main thread, as [`Self::on_notification_tap`].
+    #[cfg(mobile)]
+    pub fn on_presence(&self, changed: impl Fn(Presence) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            state: Presence,
+        }
+        self.listen("presence", move |e: Event| changed(e.state))
+    }
+
+    /// Calls `pasted` with the text each time the system Paste button
+    /// ([`Self::paste_button`]) pastes.
+    #[cfg(mobile)]
+    pub fn on_pasted(&self, pasted: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            text: String,
+        }
+        self.listen("pasted", move |e: Event| pasted(e.text))
+    }
+
+    #[cfg(mobile)]
+    fn listen<T: DeserializeOwned>(
+        &self,
+        event: &'static str,
+        heard: impl Fn(T) + Send + Sync + 'static,
+    ) -> Result<()> {
+        use tauri::ipc::{Channel, InvokeResponseBody};
+        #[derive(Serialize)]
+        struct Listener {
+            event: &'static str,
+            handler: Channel<serde_json::Value>,
+        }
+        let handler = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(json) = body
+                && let Ok(value) = serde_json::from_str::<T>(&json)
+            {
+                heard(value);
+            }
+            Ok(())
+        });
+        self.handle
+            .run_mobile_plugin::<()>("registerListener", Listener { event, handler })?;
+        Ok(())
+    }
+
+    /// The pasteboard's text, `None` when it holds none or the user refused
+    /// (iOS 16+ asks unless the app's "Paste from Other Apps" allows it).
+    pub fn paste_text(&self) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            text: Option<String>,
+        }
+        self.call::<Reply>("pasteText", ()).map(|r| r.text)
+    }
+
+    /// Whether the pasteboard holds text, without reading it (no prompt).
+    pub fn paste_has_text(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Reply {
+            has_text: bool,
+        }
+        self.call::<Reply>("pasteHint", ()).map(|r| r.has_text)
+    }
+
+    /// Puts the system's one-tap Paste button at `place`, or removes it
+    /// (`None`). `true` when it is shown (iOS 16+).
+    pub fn paste_button(&self, place: Option<&PasteButton>) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            shown: bool,
+        }
+        let args = match place {
+            Some(p) => serde_json::to_value(p).map_err(std::io::Error::other)?,
+            None => serde_json::json!({}),
+        };
+        self.call::<Reply>("pasteButton", args).map(|r| r.shown)
+    }
+
+    /// Opens the app's page in the system settings. `true` when it opened.
+    pub fn open_app_settings(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            opened: bool,
+        }
+        self.call::<Reply>("openAppSettings", ()).map(|r| r.opened)
+    }
+
+    /// Full screen brightness and no screen auto-lock while `on`; the
+    /// user's brightness returns with `off` and whenever the app leaves.
+    pub fn set_screen_bright(&self, on: bool) -> Result<()> {
+        self.call::<serde_json::Value>("setScreenBright", serde_json::json!({ "on": on }))
+            .map(drop)
+    }
+
+    /// One location fix behind the when-in-use permission (asked once).
+    pub fn locate(&self) -> Result<Located> {
+        self.call("locate", ())
     }
 
     /// Replaces the app's launcher shortcuts.

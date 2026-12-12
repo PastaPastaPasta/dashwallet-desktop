@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "device",
-  "description": "The device the app runs on and its native calls (app/device.ts): haptics, the share sheet, the system bars, maps and notifications. Granted to the main window only.",
+  "description": "The device the app runs on and its native calls (app/device.ts): haptics, the share sheet, the system bars, maps, notifications, the pasteboard, the app's settings page, screen brightness and location. Granted to the main window only.",
   "windows": [
     "main"
   ],
@@ -14,6 +14,12 @@
     "allow-device-open-maps",
     "allow-device-notifications",
     "allow-device-notify",
-    "allow-device-set-texts"
+    "allow-device-set-texts",
+    "allow-device-paste-text",
+    "allow-device-paste-hint",
+    "allow-device-paste-button",
+    "allow-device-open-app-settings",
+    "allow-device-set-screen-bright",
+    "allow-device-locate"
   ]
 }

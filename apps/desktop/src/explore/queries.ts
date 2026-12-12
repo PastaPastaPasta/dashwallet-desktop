@@ -9,6 +9,7 @@ const exploreKeys = {
   status: (net: string) => ["explore", net, "status"] as const,
   merchants: (net: string, q: Omit<MerchantQuery, "offset">) => ["explore", net, "merchants", q] as const,
   merchant: (net: string, id: string, at: Coord | null) => ["explore", net, "merchant", id, at] as const,
+  giftNames: (net: string, q: Omit<MerchantQuery, "offset" | "limit">) => ["explore", net, "giftNames", q] as const,
   atms: (net: string, q: Omit<AtmQuery, "offset">) => ["explore", net, "atms", q] as const,
   places: (net: string, text: string) => ["explore", net, "places", text] as const,
   territories: (net: string) => ["explore", net, "territories"] as const,
@@ -77,6 +78,35 @@ export function useAtms(net: string, q: AtmQuery, enabled: boolean) {
     queryKey: exploreKeys.atms(net, key),
     queryFn: ({ pageParam }) => cmd.exploreAtms({ ...q, offset: pageParam }),
     enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** How many gift card merchants a query may list before the names stop being read up front. */
+const GIFT_NAMES_MAX = 1000;
+const GIFT_NAMES_PAGE = 50;
+
+/** The names of every merchant sold by gift card that a merchant query finds, all pages, so Stores
+ * knows from its first page which provider merchants the directory lists; `null` past
+ * `GIFT_NAMES_MAX` (or while reading). */
+export function useGiftCardNames(net: string, q: MerchantQuery, enabled: boolean) {
+  // Sorted by name the place changes nothing (Nearby, which needs it, lists no provider rows).
+  const key: Omit<MerchantQuery, "offset" | "limit"> = { text: q.text, scope: q.scope, payment: "giftCard", at: null, radiusKm: null, territory: q.territory, sort: "name" };
+  return useQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.giftNames(net, key),
+    queryFn: async (): Promise<string[] | null> => {
+      const names: string[] = [];
+      for (let offset = 0; ; offset += GIFT_NAMES_PAGE) {
+        const page = await cmd.exploreMerchants({ ...key, offset, limit: GIFT_NAMES_PAGE });
+        if (page.total > GIFT_NAMES_MAX) return null;
+        names.push(...page.items.map((m) => m.name));
+        if (page.items.length === 0 || offset + page.items.length >= page.total) return names;
+      }
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+    // While a new search reads its names, the last ones stand in: the rows do not blink per key.
     placeholderData: (prev) => prev,
   });
 }

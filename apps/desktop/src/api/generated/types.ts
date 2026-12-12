@@ -1344,7 +1344,25 @@ selfUpdate: boolean,
  * WKWebView shows the system Paste bubble. Absent where the shell does not
  * know, so the renderer asks the web view itself.
  */
-pasteText?: boolean, };
+pasteText?: boolean,
+/**
+ * `device_paste_button` puts the system's one-tap Paste button (iOS
+ * 16+'s `UIPasteControl`) over the renderer's; `device_paste_text` and
+ * `device_paste_hint` read the pasteboard natively.
+ */
+pasteButton?: boolean,
+/**
+ * `device_open_app_settings` opens the app's page in the system settings.
+ */
+appSettings?: boolean,
+/**
+ * `device_set_screen_bright` turns the screen to full and keeps it on.
+ */
+screenBright?: boolean,
+/**
+ * `device_locate` asks the OS where the device is.
+ */
+locate?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -1833,6 +1851,11 @@ unverified: boolean, };
  */
 export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" } | { "kind": "quotedAll", coinSet: string, };
 
+/**
+ * A point on the map.
+ */
+export type GeoPoint = { lat: number, lon: number, };
+
 export type GiftAccount = { "kind": "signedOut" } | { "kind": "codeSent", email: string, } | { "kind": "canSignIn", email: string, autoResume: boolean, } | { "kind": "signedIn", email: string, };
 
 /**
@@ -2300,6 +2323,11 @@ export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | nul
 export type ListFacts = { kind: MasternodeTypeName, valid: boolean, service: string | null, operatorPublicKey: string, votingAddress: string, platformNodeId: string | null, platformHttpPort: number | null, };
 
 export type ListedMasternode = { proTxHash: string, facts: ListFacts, tracked: boolean, };
+
+/**
+ * What `device_locate` answers (`Located` in app/device.ts).
+ */
+export type Located = { "kind": "found", at: GeoPoint, } | { "kind": "denied" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.
@@ -3015,6 +3043,31 @@ txid: string, vout: number, };
 export type OwnerKeySource = { "kind": "keychain", index: number, } | { "kind": "attached" };
 
 /**
+ * What `device_paste_hint` knows without reading the pasteboard.
+ */
+export type PasteHint = {
+/**
+ * The pasteboard holds text (worth offering Paste).
+ */
+hasText: boolean, };
+
+/**
+ * How `device_paste_button` draws the system Paste button.
+ */
+export type PasteMode = "label" | "icon" | "iconAndLabel";
+
+/**
+ * Where `device_paste_button` puts the system Paste button: the
+ * renderer's own button's box (`getBoundingClientRect()`, CSS pixels) and
+ * its colours, so the system one covers it exactly.
+ */
+export type PastePlace = { x: number, y: number, width: number, height: number,
+/**
+ * `#rrggbb` or `#rrggbbaa`; the system's tint when absent.
+ */
+background?: string, foreground?: string, mode?: PasteMode, };
+
+/**
  * How a merchant takes Dash.
  */
 export type PaymentFilter = "any" | "dash" | "giftCard";
@@ -3573,6 +3626,11 @@ totalDebit: number,
  * change address), fee excluded.
  */
 externalSent: number, };
+
+/**
+ * Whether the user is in the app, on a phone.
+ */
+export type Presence = "front" | "covered" | "away";
 
 /**
  * "Only visible to you": a contact's alias, note and hidden flag.
@@ -4605,7 +4663,11 @@ export type ShellCommand = { "kind": "navigate", route: Route, } | { "kind": "to
 /**
  * What the shell tells the renderer.
  */
-export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" } | { "kind": "open", target: OpenTarget, };
+export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" } | { "kind": "open", target: OpenTarget, } | { "kind": "presence", state: Presence,
+/**
+ * With `Front` after `Away`: how long the user was away.
+ */
+awayMs?: number, } | { "kind": "pasted", text: string, };
 
 /**
  * What the native menus mirror from the renderer.

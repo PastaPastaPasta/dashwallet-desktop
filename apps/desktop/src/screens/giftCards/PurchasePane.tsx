@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend, usePlainSpendable } from "../../api/queries";
@@ -99,6 +99,7 @@ export function PurchasePane({
   bitrefillAccount,
   onClose,
   onOrderCreated,
+  details,
 }: {
   merchant: UnifiedMerchant;
   wallet: WalletSummary;
@@ -110,6 +111,8 @@ export function PurchasePane({
   bitrefillAccount: BitrefillAccount | null;
   onClose: () => void;
   onOrderCreated: (created: CreatedOrder) => void;
+  /** Where the merchant is (its places, directions), under the purchase. */
+  details?: ReactNode;
 }) {
   const t = useT();
   const b = useBackend();
@@ -824,6 +827,7 @@ export function PurchasePane({
           onSignedIn={() => setAuthNeeded(null)}
         />
       )}
+      {details}
     </aside>
   );
 }
