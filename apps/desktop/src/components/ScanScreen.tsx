@@ -220,7 +220,12 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
       </header>
       <div className="scan-middle">
         {!live && <CameraMessage state={state} testId={testId} />}
-        {(state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
+        {/* A refused camera is turned back on in the OS settings: one button there, where the shell can open them. */}
+        {state.kind === "denied" && device.info.capabilities.appSettings ? (
+          <button type="button" className="scan-action scan-retry" data-testid={`${testId}-settings`} onClick={() => void device.openAppSettings()}>
+            {t("components.camera.openSettings")}
+          </button>
+        ) : (state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
           <button type="button" className="scan-action scan-retry" data-testid={`${testId}-retry`} onClick={() => void model.start()}>
             {t("components.camera.tryAgain")}
           </button>

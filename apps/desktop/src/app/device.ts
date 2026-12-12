@@ -49,6 +49,9 @@ export interface DeviceCapabilities {
   notifications: boolean;
   /** `openMaps` opens the OS maps app. */
   maps: boolean;
+  /** `openAppSettings` opens the app's page in the OS settings (iOS app-settings:, Android
+   * ACTION_APPLICATION_DETAILS_SETTINGS), where a refused permission is turned back on. */
+  appSettings?: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -104,6 +107,8 @@ export interface DeviceBridge {
   statusBar?(style: StatusBarStyle): Promise<void>;
   /** Opens the OS's maps app at an address or `lat,lon`. */
   openMaps?(query: string): Promise<void>;
+  /** Opens the app's page in the OS settings. */
+  openAppSettings?(): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
   /** The shell's words outside the web view (app/shellTexts.ts). */
@@ -155,6 +160,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       screenProtection: false,
       notifications,
       maps: false,
+      // The fixture build's phone can open its settings (`&appSettings=1`): `fixtureAppSettings` records it.
+      appSettings: mobile && params.get("appSettings") === "1",
     },
   };
 }
@@ -196,7 +203,15 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) });
+let bridge: DeviceBridge = fixtureAppSettings(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }));
+
+/** The fixture build's "Open Settings": counted on `window.__dwAppSettingsOpened`. */
+function fixtureAppSettings(web: DeviceBridge): DeviceBridge {
+  if (!web.info.capabilities.appSettings || typeof window === "undefined") return web;
+  const w = window as { __dwAppSettingsOpened?: number };
+  w.__dwAppSettingsOpened = 0;
+  return { ...web, openAppSettings: async () => void (w.__dwAppSettingsOpened = (w.__dwAppSettingsOpened ?? 0) + 1) };
+}
 
 /** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:
  * already), and each one shown lands in `window.__dwNotified` for the e2e to read. */
@@ -350,6 +365,16 @@ export const device = {
       if (opened) return;
     }
     await fallback();
+  },
+  /** Opens the app's page in the OS settings; `false` where the shell can't. */
+  async openAppSettings(): Promise<boolean> {
+    if (!bridge.info.capabilities.appSettings || !bridge.openAppSettings) return false;
+    try {
+      await bridge.openAppSettings();
+      return true;
+    } catch {
+      return false;
+    }
   },
   /** The clipboard's text, `null` when there is none or it may not be read. */
   async pasteText(): Promise<string | null> {
