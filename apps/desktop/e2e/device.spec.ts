@@ -159,13 +159,60 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dashpay-card")).not.toContainText("Enter passphrase");
   });
 
-  test(`device unlock leaves a ready payment for Finish, ${theme}`, async ({ page }) => {
+  test(`device unlock leaves an older automatic payment ready to resume, ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("two-step-ready-auto", theme));
     await lockEnrolled(page);
     await page.getByTestId("lock-device").click();
     await expect(page.getByTestId("pay-routes")).toContainText("wallet passphrase");
+    await expect(page.getByTestId("pay-route-finish")).toHaveText("Resume");
     await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
     await capture(page, theme, "pay-routes");
+    await page.getByTestId("pay-route-finish").click();
+    await page.getByTestId("grant-device").click();
+    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
+  });
+
+  test(`a single device approval pays the quoted Shielded recipient, ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("shielded-empty", theme));
+    await lockEnrolled(page);
+    await page.getByTestId("lock-device").click();
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await page.getByTestId("grant-device").click();
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter((call) => call === "authorize")).toHaveLength(1);
+    expect(calls.filter((call) => call === "shield_payment")).toHaveLength(1);
+  });
+
+  for (const amount of ["0.1", "0.25"]) test(`device approval checks both payment grants for ${amount} DASH, ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme));
+    await lockEnrolled(page);
+    await page.getByTestId("lock-device").click();
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-amount").fill(amount);
+    await page.getByTestId("pay-address").fill(PAYEE);
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("grant-sheet")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("device_approval_eligible"))).toBe(true);
+    const approve = page.getByTestId("grant-device");
+    if (amount === "0.25") {
+      await expect(approve).toHaveCount(0);
+      return;
+    }
+    await approve.click();
+    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-auto", "armed");
+    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);
+    expect(calls.filter((call) => call === "send_route_start")).toHaveLength(1);
   });
 
   test(`an unencrypted wallet cannot enroll, ${theme}`, async ({ page }) => {

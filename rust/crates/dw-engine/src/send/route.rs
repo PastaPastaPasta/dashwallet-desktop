@@ -225,6 +225,7 @@ pub enum RouteAuto {
     Off,
     /// It does, once the funds are ready and the vault is fully unlocked.
     Armed,
+    AwaitingPassphrase,
     /// Its attempt was refused; Finish may still send it.
     Refused(RouteAutoRefusal),
 }
@@ -625,12 +626,7 @@ impl NetworkSession {
             }
         }
         let auto = match self.route_auto.state(&(wallet, record.id.clone())) {
-            RouteAuto::Off
-                if record.auto
-                    && state.open()
-                    && (self.route_auto.rearm_pending()
-                        || self.vault().lock_state_with_origin().1) =>
-            {
+            RouteAuto::Off if record.auto && state.open() && self.route_auto.rearm_pending() => {
                 RouteAuto::Armed
             }
             auto => auto,
@@ -653,8 +649,16 @@ impl NetworkSession {
         evidence: &HashMap<String, Step1Evidence>,
     ) -> Result<Vec<RouteView>, EngineError> {
         let mut views = self.route_views_as(wallet, evidence, false).await?;
+        let (_, device_unlocked) = self.vault().lock_state_with_origin();
         for v in &mut views {
-            if v.auto == RouteAuto::Armed
+            if device_unlocked
+                && v.record.auto
+                && v.state.open()
+                && matches!(v.auto, RouteAuto::Off | RouteAuto::Armed)
+            {
+                v.auto = RouteAuto::AwaitingPassphrase;
+            }
+            if matches!(v.auto, RouteAuto::Armed | RouteAuto::AwaitingPassphrase)
                 && self.route_auto.payment(wallet, &v.record).is_none()
                 && (!v.record.auto || !self.route_auto_usable(&v.record).await.unwrap_or(false))
             {

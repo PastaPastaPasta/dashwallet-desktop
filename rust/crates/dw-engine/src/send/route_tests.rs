@@ -856,6 +856,10 @@ fn authorized_route(fixture: &Fixture, every_payment: bool) -> RouteRecord {
     fixture.relock_and_unlock();
     fixture.accept_auto();
     fixture.asks_every_payment(every_payment);
+    route_with_approval(fixture, Credential::Passphrase(b"pass phrase"))
+}
+
+fn route_with_approval(fixture: &Fixture, credential: Credential<'_>) -> RouteRecord {
     let own = fixture.own_address();
     let grant = fixture
         .session
@@ -865,7 +869,7 @@ fn authorized_route(fixture: &Fixture, every_payment: bool) -> RouteRecord {
                 max_duffs: EXPECTED,
             },
             Some(&fixture.wallet.0),
-            Credential::Passphrase(b"pass phrase"),
+            credential,
         )
         .unwrap();
     let plan = RoutePlan {
@@ -945,7 +949,27 @@ fn step2_runs_on_its_own_once_the_funds_are_ready() {
 }
 
 #[test]
-fn device_unlock_leaves_step_two_for_finish_or_a_passphrase_unlock() {
+fn device_approval_pays_only_the_confirmed_route_without_opening_a_window() {
+    let fixture = fixture(true);
+    fixture.relock_and_unlock();
+    fixture.accept_auto();
+    fixture.asks_every_payment(true);
+    let vault = fixture.session.vault();
+    device_auth::enroll(vault, b"pass phrase").unwrap();
+    fixture.session.lock_vault_sync().unwrap();
+    fixture
+        .engine
+        .block_on(fixture.session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    let record = route_with_approval(&fixture, Credential::Device);
+    fixture.credit_at(&record.own_address, 42, EXPECTED, true);
+    assert!(sent(&fixture.auto(), &record.id));
+    assert!(fixture.auto().is_empty());
+    assert!(!vault.signing_window_open());
+}
+
+#[test]
+fn device_unlock_leaves_step_two_for_resume_or_a_passphrase_unlock() {
     let fixture = fixture(true);
     fixture.relock_and_unlock();
     fixture.accept_auto();
@@ -967,7 +991,7 @@ fn device_unlock_leaves_step_two_for_finish_or_a_passphrase_unlock() {
     assert_eq!(fixture.bound(&record.id), None);
     assert_eq!(
         fixture.view(&record.id, Step1Evidence::Unknown).auto,
-        RouteAuto::Armed
+        RouteAuto::AwaitingPassphrase
     );
     fixture.unlock(dw_vault::UnlockScope::Full);
     assert!(sent(&fixture.auto(), &record.id));
@@ -996,7 +1020,7 @@ fn device_unlock_after_restart_shows_consent_without_arming_a_payment() {
         .unwrap();
     assert_eq!(
         fixture.view(&record.id, Step1Evidence::Unknown).auto,
-        RouteAuto::Armed
+        RouteAuto::AwaitingPassphrase
     );
     assert!(fixture.auto().is_empty());
     assert_eq!(fixture.bound(&record.id), None);

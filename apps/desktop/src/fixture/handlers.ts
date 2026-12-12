@@ -165,6 +165,9 @@ function lockVault(ctx: Ctx, mixingContinues: boolean): LockOutcome {
   // Revoke every live lease (the engine's lock barrier: its key goes, its `ownKey` flag
   // stays), then report what the cut did.
   for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "lock" }, keyExpiresInSecs: null });
+  for (const route of Object.values(world.sendRoutes ?? {}).flat()) {
+    if (route.auto.kind === "armed") route.auto = { kind: "off" };
+  }
   revokeGrants(world);
   world.signingUntil = null;
   world.windowCharged = 0;

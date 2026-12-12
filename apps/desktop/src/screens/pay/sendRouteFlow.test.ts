@@ -118,6 +118,13 @@ describe("two-step payment words", () => {
     expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount).text).toBe("Resume this payment to send it to the recipient.");
   });
 
+  it("offers Resume instead of claiming a device unlock is sending an older payment", () => {
+    const waiting = { ...view({ kind: "ready" }), auto: { kind: "awaitingPassphrase" } as const, arrivedDuffs: 25_001_000 };
+    expect(routeText(waiting, amount).text).toContain("Choose Resume to send now, or unlock with your wallet passphrase");
+    expect(routeText({ ...waiting, state: { kind: "moving" } }, amount).text).toMatch(/^Payment pending/);
+    expect(routeText({ ...waiting, arrivedDuffs: 0 }, amount).text).toMatch(/^There are fewer funds/);
+  });
+
   it("gives a refused automatic step 2's reason in Resume's plain words, only while Resume is offered", () => {
     const refusedAuto = (state: SendRouteView["state"], code: string): SendRouteView => ({ ...view(state), auto: { kind: "refused", error: appError(code as never) } });
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.amount_with_fee_exceeds_balance"), fmt)).toBe(
