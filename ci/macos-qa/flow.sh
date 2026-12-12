@@ -119,6 +119,7 @@ create_wallet() {
   "$ax" set "$pid" secure:1 "${pass}x" || return 1
   "$ax" press "$pid" '^Continue$' 30 AXButton || return 1
   "$ax" wait "$pid" '^The supplied passphrases do not match\.$' 15 || { echo "no mismatch error"; return 1; }
+  "$ax" set "$pid" secure:0 "$pass" || return 1
   "$ax" set "$pid" secure:1 "$pass" || return 1
   "$ax" press "$pid" '^Continue$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Your recovery phrase$' 90 >/dev/null || return 1

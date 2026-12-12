@@ -22,9 +22,6 @@ on:
         description: Commit the tag must point at
         type: string
         required: true
-  # A workflow that exists only on a branch is run by a push to it.
-  push:
-    branches: [ci/macos-qa-rc39]
 
 permissions:
   contents: read
