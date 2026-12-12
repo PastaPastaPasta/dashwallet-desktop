@@ -64,6 +64,34 @@ pub enum ShellEvent {
     WalletConnectChanged,
     /// The user tapped an OS notification: open what it is about.
     Open { target: OpenTarget },
+    /// A phone: the user came back, left, or a system surface of the app's
+    /// own covers it ([`Presence`]). Auto-Lock counts only time away; the
+    /// shell has already locked the vault when `Front` arrives after a
+    /// longer absence.
+    Presence {
+        state: Presence,
+        /// With `Front` after `Away`: how long the user was away.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        away_ms: Option<u64>,
+    },
+    /// The system Paste button (`device_paste_button`) pasted `text`.
+    Pasted { text: String },
+}
+
+/// Whether the user is in the app, on a phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Presence {
+    /// In front and active.
+    Front,
+    /// Still in the app, under a system surface of its own: a Face ID
+    /// prompt, a permission alert, Control Center. Not leaving: Auto-Lock
+    /// does not count it. A share sheet, photo picker or camera is the app's
+    /// own view and changes nothing.
+    Covered,
+    /// The user left the app (home, another app, the lock screen).
+    Away,
 }
 
 /// What a tapped OS notification is about (`shell::notices`), as the bell
@@ -738,6 +766,31 @@ mod tests {
                 }
             }),
             serde_json::json!({"kind": "command", "command": {"kind": "tools", "tab": "signVerify"}})
+        );
+    }
+
+    #[test]
+    fn presence_and_paste_events_serialise_for_the_renderer() {
+        let json = |e: ShellEvent| serde_json::to_value(e).unwrap();
+        assert_eq!(
+            json(ShellEvent::Presence {
+                state: Presence::Front,
+                away_ms: Some(90_500)
+            }),
+            serde_json::json!({"kind": "presence", "state": "front", "awayMs": 90_500})
+        );
+        assert_eq!(
+            json(ShellEvent::Presence {
+                state: Presence::Covered,
+                away_ms: None
+            }),
+            serde_json::json!({"kind": "presence", "state": "covered"})
+        );
+        assert_eq!(
+            json(ShellEvent::Pasted {
+                text: "yLrh".into()
+            }),
+            serde_json::json!({"kind": "pasted", "text": "yLrh"})
         );
     }
 }
