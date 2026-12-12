@@ -9,6 +9,7 @@ import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/q
 import { changingUsernameInRequests } from "../../api/username";
 import { useUi } from "../../app/ui";
 import { useContactPictures, useSetContactPictures } from "../../dashpay/profileQueries";
+import { PhoneRowIcon } from "../../components/adaptive";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Problem, SettingsCard } from "./parts";
@@ -57,6 +58,7 @@ function ContactPictures() {
           disabled={turning !== null}
           onChange={(e) => void turn(e.target.checked)}
         />
+        <PhoneRowIcon name="person" tone="blue" />
         {t("settings.privacy.contactPictures")}
       </label>
       <Problem text={problem} testId="settings-pictures-problem" />
@@ -110,6 +112,7 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
           disabled={turning !== null}
           onChange={(e) => void turn(e.target.checked)}
         />
+        <PhoneRowIcon name="receive" tone="green" />
         {t("settings.privacy.usernameInRequests")}
       </label>
       <Problem text={problem} testId="settings-username-problem" />

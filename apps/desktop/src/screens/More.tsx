@@ -312,6 +312,10 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
             ] satisfies Row[])
           : []),
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
+        // What lives inside a page, found by its own name (the panels looked for these by name).
+        { id: "find-xpub", title: t("settings.wallets.xpub"), about: "xpub", icon: "code", tone: "gray", run: () => navigate("settings", { settingsTab: "wallets" }) },
+        { id: "find-mn-keys", title: t("masternodes.keys.open"), icon: "key", tone: "gray", kind: "action", run: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
+        { id: "find-import-keys", title: t("settings.backups.importKeys"), about: t("shell.mobile.more.hints.importKeys"), icon: "fileIn", tone: "gray", run: () => navigate("settings", { settingsTab: "backups" }) },
         { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
       ],
     },

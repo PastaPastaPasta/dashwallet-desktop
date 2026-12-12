@@ -7,7 +7,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
-import { FoldOnPhone } from "../../components/adaptive";
+import { FoldOnPhone, PhoneRowIcon, SheetSearch } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { InfoTip } from "../../components/InfoTip";
 import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
@@ -54,6 +55,7 @@ export function LocalCurrencyCard() {
             void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
           }
         />
+        <PhoneRowIcon name="cash" tone="green" />
         <span>
           {t("settings.currency.switchLabel")}{" "}
           <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
@@ -62,7 +64,7 @@ export function LocalCurrencyCard() {
         </span>
       </label>
       {on && (
-        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} testId="settings-currency-fold">
+        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="flag" tone="blue" testId="settings-currency-fold">
           {(close) => (
             <CurrencyPicker
               rows={currencies.data ?? []}
@@ -88,14 +90,78 @@ export function LocalCurrencyCard() {
   );
 }
 
+/** A currency's flag from its country's letters ("USD" → 🇺🇸, the euro's EU flag); none for a code
+ * whose letters name no region. */
+export function currencyFlag(code: string): string | null {
+  const region = code === "EUR" ? "EU" : code.slice(0, 2).toUpperCase();
+  if (code.startsWith("X") || !/^[A-Z]{2}$/.test(region)) return null;
+  if (region !== "EU") {
+    try {
+      const name = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(region);
+      if (!name) return null;
+    } catch {
+      return null;
+    }
+  }
+  return String.fromCodePoint(...[...region].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
 function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; chosen: string | null; busy: boolean; onPick: (code: string) => void }) {
   const t = useT();
   const b = useBackend();
+  const compact = useCompact();
   const [search, setSearch] = useState("");
   const id = useId();
   const local = rows.filter((r) => isLocalCurrency(r.code)).map((r) => ({ ...r, name: currencyName(r.code, b.locale) }));
   const q = search.trim().toLowerCase();
   const shown = q ? local.filter((r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)) : local;
+  // A phone's picker is the platform's: the whole height, a search, the chosen currency first, each
+  // row its flag, name and price, the code at the end (screen-level phone branch).
+  if (compact) {
+    const listed = [...shown.filter((r) => r.code === chosen), ...shown.filter((r) => r.code !== chosen)];
+    return (
+      <div className="currency-picker" data-testid="settings-currency-picker">
+        <SheetSearch value={search} onChange={setSearch} testId="settings-currency-search" />
+        {local.length === 0 ? (
+          <p className="choice-empty">{t("settings.currency.emptyList")}</p>
+        ) : listed.length === 0 ? (
+          <p className="choice-empty">{t("components.choices.noMatch")}</p>
+        ) : (
+          <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
+            {listed.map((r) => {
+              const flag = currencyFlag(r.code);
+              const on = r.code === chosen;
+              return (
+                <button
+                  key={r.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className="choice-option currency-choice"
+                  data-testid={`settings-currency-${r.code}`}
+                  data-autofocus={on || undefined}
+                  disabled={busy}
+                  onClick={() => onPick(r.code)}
+                >
+                  <span className={flag ? "currency-flag" : "currency-flag is-blank"} aria-hidden="true">
+                    {flag ?? r.code.slice(0, 1)}
+                  </span>
+                  <span className="currency-choice-text">
+                    <span className="currency-choice-name">{r.name === r.code ? r.code : r.name}</span>
+                    <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
+                  </span>
+                  <span className="currency-choice-code">{r.code}</span>
+                  <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M4.5 10.5 8 14l7.5-8" />
+                  </svg>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="currency-picker" data-testid="settings-currency-picker">
       {chosen && (

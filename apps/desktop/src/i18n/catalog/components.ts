@@ -32,6 +32,11 @@ export const components = {
     prev: { days: "Previous month", months: "Previous year", years: "Earlier years" },
     next: { days: "Next month", months: "Next year", years: "Later years" },
   },
+  /** The search at the top of a long list of choices (a currency, a language). */
+  choices: {
+    search: "Search",
+    noMatch: "No match",
+  },
   /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
   stepper: {
     less: "Decrease {name}",
@@ -54,6 +59,8 @@ export const components = {
     camera: "Camera",
     /** A camera the system gives no name. */
     unnamed: "Camera {n}",
+    /** The picker before the system says which camera the preview uses. */
+    default: "Default camera",
     starting: "Starting the camera…",
     tryAgain: "Try Again",
     denied: "DashPay Desktop is not allowed to use the camera.",

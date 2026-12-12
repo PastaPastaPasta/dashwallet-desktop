@@ -1658,6 +1658,62 @@
   }
 }
 
+/* ------------------------------------------------------------------ a full-height sheet of choices */
+
+/* A long list (a currency, a language) takes the whole height, as the platform's own pickers do; its
+   search stays at the top while the list scrolls under it. */
+[data-layout="compact"] .sheet:has(.sheet-fill) {
+  height: 100%;
+}
+
+[data-layout="compact"] .sheet-search {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  flex: none;
+  margin: 0 calc(var(--dw-space-xxs) * -1);
+  padding: 0 var(--dw-space-xxs) var(--dw-space-s);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet-search-icon {
+  position: absolute;
+  top: calc((var(--compact-tap)) / 2);
+  inset-inline-start: calc(var(--dw-space-m) + var(--dw-space-xxs));
+  width: 18px;
+  height: 18px;
+  color: var(--dw-role-text-tertiary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+[data-layout="compact"] .sheet-search-field {
+  width: 100%;
+  height: var(--compact-tap);
+  padding: 0 var(--dw-space-m) 0 calc(var(--dw-space-m) + 18px + var(--dw-space-s));
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+}
+
+[data-layout="compact"] .sheet-search-field::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .choice-empty {
+  margin: var(--dw-space-l) 0;
+  color: var(--dw-role-text-secondary);
+  text-align: center;
+}
+
+/* The list scrolls with the sheet, not inside a box of its own. */
+[data-layout="compact"] .choice-list.sheet-fill {
+  flex: none;
+  overflow: visible;
+}
+
 /* ------------------------------------------------------------------ a date (components/DateField.tsx) */
 
 [data-layout="compact"] .date-field {
@@ -1807,4 +1863,31 @@
   border-radius: var(--ph-radius-field);
   font-size: max(16px, var(--dw-type-callout-size), 1em);
   line-height: var(--dw-type-body-line);
+}
+
+/* High contrast replaces the switch's fills: it draws its track and knob in the system's colours. */
+@media (forced-colors: active) {
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])) {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background: Canvas;
+    box-shadow: none;
+  }
+
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"]))::before {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked {
+    background: Highlight;
+  }
+
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked::before {
+    background: HighlightText;
+  }
+}
+
+[data-layout="compact"] .fold-row:has(> .more-row-icon) {
+  gap: var(--dw-space-m);
 }

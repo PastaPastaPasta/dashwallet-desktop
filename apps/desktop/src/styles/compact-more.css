@@ -1056,3 +1056,110 @@
 [data-layout="compact"] .page-settings .settings-card[data-testid="settings-wallets"] {
   margin-top: var(--dw-space-xxl);
 }
+
+/* ------------------------------------------------------------------ Local currency: the platform's picker */
+
+[data-layout="compact"] .currency-picker {
+  gap: 0;
+}
+
+[data-layout="compact"] .currency-choice {
+  min-height: 60px;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .currency-flag {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 30px;
+  line-height: 1;
+}
+
+[data-layout="compact"] .currency-flag.is-blank {
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] .currency-choice-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .currency-choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .currency-choice-price {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .currency-choice-code {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+}
+
+[data-layout="compact"] .currency-choice[aria-checked="true"] .currency-choice-name {
+  color: var(--dw-role-text-link);
+}
+
+/* ------------------------------------------------------------------ Advanced ▸ Identities: rows, not pills */
+
+[data-layout="compact"] .page-settings .settings-card > .identities-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+[data-layout="compact"] .page-settings .identities-actions > .settings-action + .settings-action {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .identities-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .identities-empty > p {
+  margin: 0;
+  padding: var(--dw-space-s) 0;
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .page-settings .identities-empty > .settings-action {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* Advanced ▸ Network: one row that names the network; the row says what its group's title would. */
+[data-layout="compact"] .page-settings .settings-card[data-testid="settings-network"] {
+  margin-top: var(--dw-space-xxl);
+}
+
+[data-layout="compact"] .page-settings .settings-card[data-testid="settings-network"] > .settings-card-title {
+  display: none;
+}
+
+[data-layout="compact"] .sheet[data-testid="network-switching"] .network-switching {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
+}

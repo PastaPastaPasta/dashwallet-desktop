@@ -6,7 +6,8 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
-import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, StepperOnPhone } from "../../components/adaptive";
+import type { VectorName } from "../../components/icons/vector";
 import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
@@ -167,7 +168,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
       setDone(CoinJoinText.saved);
     });
 
-  const box = (testId: string, label: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>) => (
+  const box = (testId: string, label: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>, icon: VectorName) => (
     <div className="coinjoin-setting">
       <label className="checkbox-row">
         <input
@@ -187,6 +188,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
             });
           }}
         />
+        <PhoneRowIcon name={icon} tone="deep" />
         {label}
       </label>
     </div>
@@ -195,8 +197,8 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
   return (
     <>
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin">
-        {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }))}
-        {box("settings-coinjoin-multisession", CoinJoinText.multiSession, shown.multiSession, (multiSession) => ({ multiSession }))}
+        {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }), "coinJoin")}
+        {box("settings-coinjoin-multisession", CoinJoinText.multiSession, shown.multiSession, (multiSession) => ({ multiSession }), "layers")}
       </SettingsCard>
       <SettingsCard title={t("settings.coinjoin.mixing")} testId="settings-coinjoin-mixing">
         <form className="coinjoin-settings-form" noValidate onSubmit={submit}>
