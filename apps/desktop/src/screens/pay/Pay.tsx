@@ -55,7 +55,7 @@ import { TransferSheet } from "../TransferSheet";
 import { useSendRouteQuote } from "../../api/queries";
 import type { SendRouteQuote } from "../../api/generated/types";
 
-type PickedPayee = { payee: Payee; unverified: boolean };
+type PickedPayee = { payee: Payee };
 
 export function Pay({
   prefill, coins, walletId, network,
@@ -256,7 +256,6 @@ export function Pay({
     if (hit.relation === "contact") {
       pickContact({
         payee: payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username }),
-        unverified: hit.unverified,
       });
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
@@ -320,9 +319,9 @@ export function Pay({
   const accepts = acceptsToo(detail.data, accepted);
   const summary = detail.data?.summary;
   const payee = contact === null ? null : summary
-    ? { payee: payeeOf(summary), unverified: summary.unverified }
+    ? { payee: payeeOf(summary) }
     : shownAs?.payee.contact === contact ? shownAs
-    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }), unverified: false };
+    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }) };
   const banner = contact === null ? null : payBanner({
     detail: detail.data,
     readError: detail.data === undefined && detail.isError ? errorMessage(detail.error) : null,
@@ -788,7 +787,7 @@ export function Pay({
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
         {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
-          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
+          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}
         {!held && !found && (
           <>

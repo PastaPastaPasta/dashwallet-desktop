@@ -2400,7 +2400,7 @@ const SCENARIOS = {
     w.dashpay = { ...registered("erin"), unverifiedPrepare: "trustMismatch" };
     return w;
   },
-  /** H-09: Grace's request comes from a profile not yet verified: Accept warns and stays on. */
+  /** H-09: Grace's request comes from a profile not yet verified: Accept stays on, unlabelled. */
   "dashpay-unverified-request": (t) => {
     const w = base(t);
     w.dashpay = registered();

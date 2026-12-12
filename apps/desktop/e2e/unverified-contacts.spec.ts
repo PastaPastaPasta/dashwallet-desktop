@@ -24,7 +24,11 @@ const navigate = (page: Page, route: string) => page.evaluate((r) => window.__dw
 async function reviewErin(page: Page) {
   await navigate(page, "pay");
   await page.getByTestId("pay-contacts").click();
-  await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Erin" }) }).click();
+  const erin = page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Erin" }) });
+  await expect(erin.locator(".chip")).toHaveCount(0);
+  await erin.click();
+  await expect(page.getByTestId("pay-recipient-chip").locator(".chip")).toHaveCount(0);
+  await expect(page.getByTestId("pay-recipient-chip")).not.toContainText(TRUST_WORDS);
   await page.getByTestId("pay-amount").fill("0.01");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
@@ -40,7 +44,7 @@ async function openContacts(page: Page) {
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 
 for (const theme of THEMES) {
-  test(`H-09 a contact payment waits on "Checking contact…", then the form says the contacts are still updating, with Try again (${theme})`, async ({ page }) => {
+  test(`H-09 a contact payment waits on "Checking contact…", then the form says the wallet is still syncing, with Try again (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-contact-unchecked", theme, "&hold=draft_prepare");
     await reviewErin(page);
     await page.getByTestId("pay-confirm-send").click();

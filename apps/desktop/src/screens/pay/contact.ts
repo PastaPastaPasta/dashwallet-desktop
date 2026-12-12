@@ -53,7 +53,6 @@ export function noOwner(owner: Exclude<ContactsOwner, { kind: "identity" | "star
 // ---------------------------------------------------------------- the picker (D4)
 
 export interface PickerRow extends Payee {
-  unverified: boolean;
   /** Why it cannot be paid now (selecting it shows the banner), else `null`. */
   reason: string | null;
 }
@@ -71,7 +70,7 @@ const GROUP_TITLES = messageTable("pay.contact.groups", ["contacts", "requests"]
 export function pickerGroups(list: ContactList | undefined): PickerGroup[] {
   const groups: PickerGroup[] = [];
   for (const id of ["contacts", "requests"] as const) {
-    const rows = (list?.sections.find((s) => s.section === id)?.contacts ?? []).map((c) => ({ ...payeeOf(c), unverified: c.unverified, reason: rowReason(c) }));
+    const rows = (list?.sections.find((s) => s.section === id)?.contacts ?? []).map((c) => ({ ...payeeOf(c), reason: rowReason(c) }));
     if (rows.length > 0) groups.push({ id, title: GROUP_TITLES[id], rows });
   }
   return groups;

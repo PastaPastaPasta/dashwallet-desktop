@@ -1277,10 +1277,6 @@ select.verbatim,
   background: linear-gradient(var(--dw-role-danger-tint), var(--dw-role-danger-tint)), var(--dw-role-card);
 }
 
-.contact-row .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
-}
-
 .contact-row-username,
 .contact-row-note,
 .contacts-network-note,
@@ -3217,12 +3213,6 @@ select.verbatim,
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-accent-tint);
   padding-inline-end: var(--dw-space-xs);
-}
-
-/* The picked recipient's tint under a warning chip drops its text below AA (axe); the chip sits on
-   the card's own colour, as on contact rows. */
-.pay-recipient-control .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 
 .pay-recipient-control.is-picked > input {
@@ -6073,10 +6063,6 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.bell-row-title .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card-raised);
 }
 
 .bell-row-title {

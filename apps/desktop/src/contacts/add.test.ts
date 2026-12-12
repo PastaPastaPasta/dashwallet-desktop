@@ -82,7 +82,7 @@ describe("eligibility (D4, D13)", () => {
   });
 
   it("D14 goes by the contact list once it is read", () => {
-    const c = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", unverified: false, readSeq: 100 });
+    const c = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", readSeq: 100 });
     expect(currentRelation(c, undefined)).toBe("stranger");
     expect(currentRelation(c, { rows: [{ contact: GRACE, relation: "pendingOutgoing" }], seq: 50 })).toBe("pendingOutgoing");
     expect(currentRelation(c, { rows: [{ contact: GRACE, relation: "ignored" }], seq: 50 })).toBe("ignored");
@@ -90,7 +90,7 @@ describe("eligibility (D4, D13)", () => {
   });
 
   it("D34 D38 an ignore sticks until a list read begun after it says otherwise", () => {
-    const ignored = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "ignored", unverified: false, readSeq: 100 });
+    const ignored = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "ignored", readSeq: 100 });
     const stale = (rows: { contact: string; relation: "pendingIncoming" }[], seq: number) => ({ rows, seq });
     const incoming = [{ contact: GRACE, relation: "pendingIncoming" as const }];
     // A list read begun before the hit arrived: still ignored, so the card answers at once, no Send.
@@ -114,7 +114,7 @@ describe("eligibility (D4, D13)", () => {
     expect(listedNow(list([], true))).toBeUndefined();
     expect(listedNow(list([], false))).toEqual({ rows: [], seq: 5 });
     expect(listedNow(list(rows, true))).toEqual({ rows, seq: 5 });
-    const c = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", unverified: false, readSeq: 1 });
+    const c = candidateOfHit({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", readSeq: 1 });
     expect(currentRelation(c, listedNow(list([], true)))).toBe("stranger");
   });
 
@@ -255,7 +255,7 @@ describe("an open claim (D36)", () => {
 describe("AddContactModel", () => {
   it("IOS-073 a search hit is a candidate without verification", () => {
     const { api, model } = setup();
-    model.pick({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", unverified: false, readSeq: 1 });
+    model.pick({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", readSeq: 1 });
     expect(model.candidate).toMatchObject({ identity: GRACE, source: "search", claim: null });
     expect(api.dashpayVerifyScanned).not.toHaveBeenCalled();
   });
@@ -369,7 +369,7 @@ describe("AddContactModel", () => {
         throw appError("app.no_qr_code");
       }),
     });
-    model.pick({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", unverified: false, readSeq: 1 });
+    model.pick({ identity: GRACE, username: "grace", displayName: null, relation: "stranger", readSeq: 1 });
     await model.openImage();
     expect(model.scan).toEqual({ kind: "idle" });
     expect(model.candidate?.identity).toBe(GRACE);

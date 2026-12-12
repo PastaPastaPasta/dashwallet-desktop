@@ -99,7 +99,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
     setText(query);
     const h = intent?.hit;
     if (!h) return model.clear();
-    pickHit(searchHits.data?.find((x) => x.identity === h.identity && x.username === h.username) ?? { ...h, displayName: null, relation: "stranger", unverified: true, readSeq: 0 }, query);
+    pickHit(searchHits.data?.find((x) => x.identity === h.identity && x.username === h.username) ?? { ...h, displayName: null, relation: "stranger", readSeq: 0 }, query);
   }, [model, link, intent, searchHits.data]);
   const typed = networkPrefix(text);
   const stale = model.candidate?.source === "search" && typed !== pickedFor.current;

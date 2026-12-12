@@ -247,7 +247,7 @@ describe("a contact payment's refusals over the contact's data (H-09)", () => {
   const UNCHECKED = "The wallet is still syncing, so nothing was sent. Try again in a few minutes.";
   const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
-  it("says the contact's details can't be checked yet, or don't match", () => {
+  it("says the wallet is still syncing, or that the contact's details don't match", () => {
     expect(contactDataText(err("platform.context_unavailable"))).toBe(UNCHECKED);
     expect(contactDataText(err("platform.trust_mismatch"))).toBe(MISMATCH);
     expect(contactDataText(err("platform.unavailable"))).toBeNull();

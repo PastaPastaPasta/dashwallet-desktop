@@ -91,7 +91,7 @@ export interface RowChip {
   detail: string;
 }
 
-/** A row's chips (D7): the payment channel when it is not ready, and trust. */
+/** A row's chips (D7): the payment channel when it is not ready. */
 export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel">): RowChip[] {
   const chips: RowChip[] = [];
   if (c.relation === "contact" && c.channel === "setupPending")
