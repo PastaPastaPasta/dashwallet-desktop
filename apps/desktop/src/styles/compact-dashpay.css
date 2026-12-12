@@ -2089,8 +2089,8 @@
   margin-top: -12px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0.5px 4px rgb(0 0 0 / 12%), 0 6px 13px rgb(0 0 0 / 12%);
+  background: var(--dw-role-text-on-hero);
+  box-shadow: 0 0 0 0.5px var(--dw-role-separator), var(--dw-shadow-floating);
 }
 
 [data-layout="compact"] .crop-zoom input[type="range"]::-moz-range-thumb {
@@ -2098,8 +2098,8 @@
   height: 28px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0.5px 4px rgb(0 0 0 / 12%), 0 6px 13px rgb(0 0 0 / 12%);
+  background: var(--dw-role-text-on-hero);
+  box-shadow: 0 0 0 0.5px var(--dw-role-separator), var(--dw-shadow-floating);
 }
 
 [data-layout="compact"][data-os="android"] .crop-zoom input[type="range"]::-webkit-slider-thumb {
