@@ -1727,7 +1727,7 @@ maxDuffs: number,
  */
 maxCredits: string, };
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -2412,9 +2412,11 @@ export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null,
 
 export type MnWithdrawalRequest = { proTxHash: string, target: MnWithdrawalTarget, credits: string, feeCredits: string, };
 
+export type MnWithdrawalReview = { purpose: GrantPurposeSpec, expectedDuffs: number, };
+
 export type MnWithdrawalState = "signed" | "sent" | "refused" | "superseded" | "couldnt_confirm" | "marked_received" | "marked_not_received" | "done" | "sibling_paid" | "not_executed";
 
-export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, };
+export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
 
 /**
  * Word-by-word validation for the restore screen.

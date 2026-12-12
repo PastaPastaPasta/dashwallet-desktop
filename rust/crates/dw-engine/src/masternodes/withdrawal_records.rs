@@ -9,9 +9,15 @@ use serde::{Deserialize, Serialize};
 use crate::platform::WithdrawalStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewedPayout {
-    pub address: String,
-    pub confirmed_not_p2sh: bool,
+pub enum WithdrawalReview {
+    Owner {
+        address: String,
+        confirmed_not_p2sh: bool,
+    },
+    Payout {
+        identity_key_id: u32,
+        source: WithdrawalKeySource,
+    },
 }
 
 /// Which kind of key signs (MG-00 D23, MG-13 P2).

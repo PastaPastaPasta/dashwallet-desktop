@@ -652,6 +652,7 @@ impl NetworkSession {
                 if let Ok(key) = this.hardware_key(id).await
                     && hardware::check_fee(&psbt, &base).is_ok()
                     && dw_hw::validate_payment(&key, &psbt, &owned.paths, None).is_ok()
+                    && this.hardware_coins(id, &psbt).await.is_ok()
                 {
                     PsbtSignability::Trezor
                 } else {

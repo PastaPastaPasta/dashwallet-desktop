@@ -1099,21 +1099,21 @@ The row stays in In progress until confirmed (§1.10).
 | `mn_release_collateral` / `mn_lock_collateral` | `release_collateral` / `lock_collateral` | — | event | S2 |
 | `mn_preview_update_registrar` / `mn_update_registrar` | same | `masternodeOp{total_debit}`, lease "Key change" | event | S3 |
 | `mn_withdrawal_quote(wallet_id, pro_tx_hash) -> WithdrawalQuote` | `withdrawal_quote` (MG-13) | — | `mnPlatform` rule | S4 |
-| `mn_review_withdrawal(request)` | check network and amount, hash the payout script | returns `masternodeWithdraw{proTxHash, maxCredits, destinationHash}` | — | S4 |
+| `mn_review_withdrawal(request)` | check network and amount, hash the payout script, call `withdrawal_expected_duffs` | returns the grant purpose and the engine's expected duffs for this amount | — | S4 |
 | `mn_withdraw_credits(wallet_id, request, retry_id, grant)` | `withdraw_credits`, or `retry_withdrawal` for a specific refused record | `masternodeWithdraw` | event | S4 |
 | `mn_withdrawals(pro_tx_hash)` / `mn_recheck_withdrawal(id)` / `mn_mark_withdrawal(id, mark)` | same | — | poll 60 s / — / event | S4 |
 
-**S4's engine change** (R3), with its own `mn-engine.md` bump (the next free version after EP's):
-- `withdraw_credits` and `retry_withdrawal` take `reviewed_payout: Option<ReviewedPayout>`, owner key only (with the
-  payout key, `Some` is `invalid_argument`). It is distinct from `destination`, which an owner withdrawal still
-  can't supply (`withdrawal/sign.rs:104-110`, MG-13).
+**S4's engine change** (R3):
+- `withdraw_credits` and `retry_withdrawal` require a `WithdrawalReview`. Its variant selects the signing role.
+  It is distinct from `destination`, which an owner withdrawal still can't supply (MG-13).
 - In `plan`'s owner arm (`withdrawal/sign.rs:184-190`), after the final look under the identity lock and before
   `sign` uses the grant, the window script is compared with the reviewed address's script. A mismatch is the new
   `WithdrawalError::DestinationChanged` → `masternodes.withdraw_destination_changed`: nothing is signed, no record is
   written, the grant stays unused.
-- Desktop and dwcli pass `ReviewedPayout { address, confirmed_not_p2sh }` for an owner key and no `destination`.
+- Desktop and dwcli require a fixed quote and pass `Owner { address, confirmed_not_p2sh }` for an owner key and no `destination`.
   An unknown payout requires the explicit confirmation, including if it became unknown since review. For a payout
-  key, Desktop passes no owner review and an explicit reviewed `destination` on both withdrawal and retry.
+  key, both pass `Payout { identity_key_id, source }` and an explicit reviewed `destination`. The final look
+  must select that exact key before either a withdrawal or retry can spend the grant.
 - **Argument check:** a malformed or other-network reviewed address is `invalid_argument`, checked with the
   existing network-address parser before the P4 wait, so a bad argument never waits on Platform or takes the
   identity lock.

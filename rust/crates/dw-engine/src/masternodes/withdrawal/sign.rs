@@ -50,6 +50,7 @@ pub(crate) struct Request {
     /// `None` pays the signing key's address. An owner-key one takes none.
     pub(crate) destination: Option<CoreScript>,
     pub(crate) reviewed_payout: Option<(CoreScript, bool)>,
+    pub(crate) reviewed_key: Option<crate::masternodes::HeldWithdrawalKey>,
     /// The wallet, as a label (P5).
     pub(crate) created_by: String,
 }
@@ -230,6 +231,11 @@ async fn plan(
             (view, Purpose::TRANSFER, Some(script), None)
         }
     };
+    if let Some(reviewed) = &req.reviewed_key
+        && reviewed != &crate::masternodes::withdrawals::held_of(&view)
+    {
+        return Err(MasternodesError::WithdrawDestinationChanged.into());
+    }
     let identity_key = (identity.public_keys().get(&view.identity_key))
         .filter(|k| k.purpose() == purpose)
         .cloned()

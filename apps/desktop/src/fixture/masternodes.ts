@@ -341,7 +341,7 @@ function tracked(m: MasternodesWorld, proTxHash: string): MasternodeRow {
 function checkKey(world: World, r: MasternodeRow, role: AttachedKeyRoleName, key: string): KeyCheckName {
   const m = world.masternodes;
   const want = m.expected[r.proTxHash]?.[role];
-  if (role === "payout") return keyId(key) === want ? "matched" : "unchecked";
+  if (role === "payout") return m.registrations.includes(r.proTxHash) && keyId(key) === want ? "matched" : "unchecked";
   if (role === "voting") {
     if (!m.listState.synced) throw fail("masternodes.list_unavailable", "the masternode list is not synced");
     if (!listedOf(m, r.proTxHash)) return "unchecked";
@@ -889,7 +889,7 @@ function setReleased(ctx: Ctx, wallet: (w: World, walletId: string) => FixtureWa
 
 function rewardQuote(world: World, hash: string): MnWithdrawalQuote {
   const nodes = world.masternodes;
-  if (nodes.platformDown) throw fail("masternodes.platform_unavailable", "Platform unavailable");
+  if (world.noPlatform || nodes.platformDown) throw fail("masternodes.platform_unavailable", "Platform unavailable");
   const claimableCredits = nodes.credits[hash];
   if (claimableCredits === undefined) throw fail("masternodes.no_identity", "No Platform identity");
   const held = (role: "owner" | "payout") => !locked(world) && nodes.attached[hash]?.some((key) => key.role === role && key.keyId === nodes.expected[hash]?.[role]);
@@ -933,7 +933,7 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
       wallet(world, walletId);
       return copy(rewardQuote(world, proTxHash));
     },
-    mn_review_withdrawal: ({ request }) => reviewReward(request),
+    mn_review_withdrawal: ({ request }) => ({ purpose: reviewReward(request), expectedDuffs: Number(BigInt(request.credits) / 1000n) - 1000 }),
     mn_withdrawals: ({ proTxHash }, { world }) => copy(world.masternodes.withdrawals.filter((record) => record.proTxHash === proTxHash)),
     mn_withdraw_credits: ({ walletId, request, retryId, grant }, ctx) => {
       const { world } = ctx;
@@ -941,6 +941,8 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
       const quote = rewardQuote(world, proTxHash);
       const held = target.key === "owner" ? quote.ownerKey : quote.payoutKey;
       if (!held) throw fail("masternodes.withdrawal_key_missing", "Key missing");
+      if (target.key === "payout" && (target.reviewedKey.identityKeyId !== held.identityKeyId || target.reviewedKey.source.kind !== held.source.kind))
+        throw fail("masternodes.withdraw_destination_changed", "Payout key changed");
       if (retryId !== (quote.open?.id ?? null) || (quote.open && quote.open.state !== "refused")) throw fail("masternodes.withdrawal_pending", "Withdrawal pending");
       if (target.key === "owner" && (target.reviewedAddress !== world.masternodes.rewardAddress || (quote.ownerPayoutUnknown && !target.confirmedNotP2sh)))
         throw fail("masternodes.withdraw_destination_changed", "Payout changed");
@@ -961,6 +963,7 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
       return copy(record);
     },
     mn_recheck_withdrawal: ({ id }, ctx) => {
+      if (ctx.world.masternodes.platformDown) throw fail("masternodes.withdrawal_unverified", "Could not refresh the payment");
       const record = rewardRecord(ctx.world, id);
       if (record.state === "sent") {
         record.state = "done";

@@ -3,7 +3,6 @@
 
 import { hasCode } from "../api/backend";
 import type { MnDestination, MnHeldKey, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
-import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 
 /** Why a destination still reads `checking` (MG-13 `WithdrawalCheckingReason`). */
@@ -63,13 +62,7 @@ export function withdrawalRequest(quote: MnWithdrawalQuote, key: MnWithdrawalKey
     return { ...amounts, target: { key, reviewedAddress: quote.ownerDestination.address, confirmedNotP2sh: quote.ownerPayoutUnknown && acknowledged } };
   }
   if (!quote.payoutKey || quote.payoutDestination?.kind !== "fixed" || !to.trim()) return null;
-  return { ...amounts, target: { key, destination: to.trim() } };
-}
-
-export function expectedDuffs(quote: MnWithdrawalQuote, credits: string): number | null {
-  if (quote.expectedDuffs === null) return null;
-  const coreFee = creditsToDuffs(quote.claimableCredits) - quote.expectedDuffs;
-  return creditsToDuffs(credits) - coreFee;
+  return { ...amounts, target: { key, destination: to.trim(), reviewedKey: quote.payoutKey } };
 }
 
 /** The refusal of a withdrawal held by an unconfirmed payout change, as its two paragraphs; `null`

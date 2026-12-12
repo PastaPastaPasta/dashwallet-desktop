@@ -586,7 +586,7 @@ describe("the restore screens", () => {
     expect(heldNotStarted("shieldedSpendCarriedOver")).toContain(
       `Check that DashPay Desktop can read and write ${FOLDER} and that no other program is using it, then restart DashPay Desktop. If you see this again, choose Cancel restore. You can then choose Set up from recovery phrase instead. If something was in progress, choose Report a problem first.`,
     );
-    const next = `To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.`;
+    const next = `Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.`;
     expect(HELD.inFlight).toBe(
       `Nothing was restored. DashPay Desktop doesn't know yet whether a Shielded payment from one of your wallets went through, and restoring earlier data would lose track of it. That payment was still in progress, and DashPay Desktop can check it only once it can open your current wallet data. ${next}`,
     );
