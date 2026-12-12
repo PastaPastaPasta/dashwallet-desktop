@@ -183,9 +183,8 @@ async function openTxDetail(page: Page) {
   await page.keyboard.press("Enter");
   await tabTo(page, page.locator("[data-txid]").first());
   await page.keyboard.press("Enter");
-  const details = page.getByTestId("tx-detail-technical");
-  await expect(details).not.toHaveAttribute("open");
-  return { sheet: page.getByTestId("tx-detail"), summary: details.locator("summary") };
+  await expect(page.getByTestId("tx-detail-technical-sheet")).toHaveCount(0);
+  return { sheet: page.getByTestId("tx-detail"), summary: page.getByTestId("tx-detail-technical") };
 }
 
 test("keyboard only: Tab past a closed disclosure at the end of a sheet wraps to its first control", async ({ page }) => {

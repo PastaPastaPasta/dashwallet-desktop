@@ -1592,6 +1592,11 @@
   display: none;
 }
 
+/* With nothing else to say (no label, message or username), no empty card either. */
+[data-layout="compact"] [data-testid="request-facts"]:not(:has(> :not([data-testid="request-uri"], [data-testid="request-amount-value"], [data-testid="request-address"]))) {
+  display: none;
+}
+
 /* The requests: one inset list, a row each that opens the request (its code, Share, Remove). */
 [data-layout="compact"] .requests > .history-title {
   margin: 0 0 var(--dw-space-s);
@@ -2128,6 +2133,29 @@
 }
 
 [data-layout="compact"] [data-testid="fee-sheet"] .fee-fields > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A saved address among Send's suggestions: under its name, at the start, one line. */
+[data-layout="compact"] .pay-saved-text > .address-line {
+  justify-content: flex-start;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* Without the OS share sheet the address's copy icon is the action: no button stands in. */
+[data-layout="compact"] .receive-primary:empty {
+  display: none;
+}
+
+/* Why the currency switch is off ("Prices unavailable…"): the switch says it by being off; the
+   sentence stays its description for a screen reader. */
+[data-layout="compact"] [data-testid$="-amount-other-why"] {
   position: absolute;
   width: 1px;
   height: 1px;

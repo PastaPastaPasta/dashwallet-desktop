@@ -2,6 +2,7 @@
 // facts (research 02 §4.6), the label editor, and Abandon / Resend where they apply (U-03 D15). With prices
 // (MP-01), what the payment was worth when first seen (its stamp, rates-engine §6) and its value now.
 
+import { DetailsSheet } from "../components/DetailsSheet";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
@@ -687,7 +688,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const now = discreet ? null : fiat.text(shown.duffs);
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
-  const confirmations = confirmationDetail(d.status);
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
   // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
   const exact = display.full(shown.duffs, shown.signed);
@@ -776,8 +776,24 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       </div>
       <DetailLinks txid={d.txid} kind={network.kind} />
       {!compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
-      <details className="disclosure card-l1" data-testid="tx-detail-technical">
-        <summary>Details</summary>
+      <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
+        <TxTechnical d={d} network={network} walletId={walletId} />
+      </DetailsSheet>
+    </>
+  );
+}
+
+/** What a transaction's Details sheet holds: the fee, confirmations, block, id, size, the raw
+ * transaction, inputs and outputs, and on a phone Abandon and Resend. */
+export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: NetworkInfo; walletId: string }) {
+  const t = useT();
+  const backend = useBackend();
+  const display = useDisplay(network);
+  const compact = useCompact();
+  const unit = display.name;
+  const confirmations = confirmationDetail(d.status);
+  return (
+    <>
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
@@ -792,7 +808,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
           {d.rawHex && (
             <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono display={d.rawHex.length > 32 ? `${d.rawHex.slice(0, 32)}…` : d.rawHex} />
+              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={d.rawHex.length > 32 ? `${d.rawHex.slice(0, 32)}…` : d.rawHex} />
             </DetailRow>
           )}
         </dl>
@@ -823,7 +839,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         </ul>
         {/* A phone keeps Abandon and Resend with the technical details, not as a headline row. */}
         {compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} problem={isProblem(d.status)} />}
-      </details>
     </>
   );
 }

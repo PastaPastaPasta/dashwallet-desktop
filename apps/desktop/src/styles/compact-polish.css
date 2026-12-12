@@ -86,7 +86,7 @@
 
 /* A phone's confirmation: the amount and its value large, then one grouped card of facts in the
    key-value pattern of a transaction's details, the recipient first and in full, the total last
-   and strongest. Every note, the passphrase and Send's countdown stay as the window has them. */
+   and strongest. Every note and the passphrase stay as the window has them. */
 [data-layout="compact"] .sheet[data-testid="pay-confirm"] {
   background: var(--dw-role-canvas);
 }
@@ -173,36 +173,6 @@
   font-weight: var(--dw-type-body-weight);
 }
 
-/* Send waits out its countdown: the button fills from its start as it does, and its text still
-   counts. */
-[data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
-  background-image: linear-gradient(var(--dw-role-accent-tint-strong), var(--dw-role-accent-tint-strong));
-  background-position: left center;
-  background-repeat: no-repeat;
-  background-size: 0% 100%;
-  animation: polish-countdown 3s linear both;
-}
-
-[data-layout="compact"][dir="rtl"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
-  background-position: right center;
-}
-
-@keyframes polish-countdown {
-  from {
-    background-size: 0% 100%;
-  }
-
-  to {
-    background-size: 100% 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
-    animation: none;
-    background-image: none;
-  }
-}
 
 /* ------------------------------------------------------------------ Transfer */
 

@@ -93,7 +93,7 @@ test("Receive: a Platform balance keeps its tab", async ({ page }) => {
 test("Send: the field says what it takes; a recipient docks the keypad with the other currency and one available line", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openSend(page);
-  await expect(page.getByTestId("pay-address")).toHaveAttribute("placeholder", "Username or address");
+  await expect(page.getByTestId("pay-address")).toHaveAttribute("placeholder", "Username, any address");
   await expect(page.getByTestId("pay-scan").locator(".is-resting")).toHaveText("Pay a username or a Dash address.");
   await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
   await page.getByTestId("pay-address").fill(ADDRESS);

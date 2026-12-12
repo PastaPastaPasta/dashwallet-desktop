@@ -9,7 +9,7 @@ import { ConfirmSheet } from "../screens/pay/ConfirmSheet";
 import type { Advanced, Confirmed, Sending } from "../screens/pay/model";
 import type { DraftApi, DraftSpec } from "../screens/pay/useDraft";
 import { ReceivePage } from "../screens/Receive";
-import { TxDetailSheet } from "../screens/TxDetailSheet";
+import { TxTechnical } from "../screens/TxDetailSheet";
 import * as copyModule from "./copy";
 import { AddressLine } from "./AddressLine";
 import { CopyValue, Identifier, middleTruncate } from "./detail";
@@ -205,7 +205,8 @@ describe("Identifier and CopyValue middle truncation", () => {
       rawHex: "00".repeat(32),
     };
 
-    const html = renderWithProviders(createElement(TxDetailSheet, { walletId: "w1", txid: TXID, network: NETWORK }), (client) => {
+    // The sheet's Details open as their own sheet: what that sheet holds.
+    const html = renderWithProviders(createElement(TxTechnical, { d: details, walletId: "w1", network: NETWORK }), (client) => {
       client.setQueryData(keys.txDetail("w1", TXID), details);
     });
 

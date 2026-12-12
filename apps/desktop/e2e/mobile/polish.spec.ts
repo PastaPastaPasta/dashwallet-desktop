@@ -113,17 +113,19 @@ for (const theme of THEMES) {
       await shot(page, info, theme, "05-send-keypad");
     });
 
-    test("send: the review is one card, the recipient whole, Send counting down", async ({ page }, info) => {
+    test("send: the review is one card, the recipient whole, Send ready-looking from the start (no countdown)", async ({ page }, info) => {
       await openReview(page, theme);
       const send = page.getByTestId("pay-confirm-send");
-      await expect(send).toHaveAttribute("data-countdown", /[123]/);
-      await expect(send).toBeDisabled();
+      // Its first moment takes no press (a carried click cannot send), but it shows no number and
+      // never changes its words.
+      await expect(send).not.toContainText(/\(\d\)/);
       await expect(page.getByTestId("pay-confirm-address")).toContainText(MAINNET_ADDRESS);
       await expect(page.getByTestId("pay-confirm-fee")).toBeVisible();
       await expect(page.getByTestId("pay-confirm-total")).toBeVisible();
       await expect(page.getByTestId("pay-confirm-fallback-fee").or(page.getByTestId("pay-confirm-facts"))).not.toHaveCount(0);
       await shot(page, info, theme, "06-review");
-      await expect(send).not.toHaveAttribute("data-countdown", /./, { timeout: 5000 });
+      await expect(send).toBeEnabled();
+      await expect(send).not.toHaveAttribute("data-arming");
       // The fixture phone's wallet is device-protected: Send names the phone's prompt.
       await expect(send).toHaveText("Send with Face ID");
     });
@@ -148,7 +150,7 @@ for (const theme of THEMES) {
       await openPhone(page, "funded", theme);
       await openActivity(page);
       await page.locator("[data-txid]").first().tap();
-      await page.getByTestId("tx-detail-technical").locator("summary").tap();
+      await page.getByTestId("tx-detail-technical").tap();
       await expect(page.getByTestId("tx-detail-status")).toHaveText(/Waiting/);
       await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
       // An unconfirmed payment out: Abandon, inside Details.
@@ -157,11 +159,11 @@ for (const theme of THEMES) {
       await page.locator(`button.tx-row[data-txid="${"5c".repeat(32)}"]`).tap();
       const abandon = page.getByTestId("tx-abandon");
       await expect(abandon).toBeHidden();
-      await page.getByTestId("tx-detail-technical").locator("summary").tap();
+      await page.getByTestId("tx-detail-technical").tap();
       await expect(abandon).toBeVisible();
-      await expect(page.getByTestId("tx-detail-technical").getByTestId("tx-abandon")).toBeVisible();
+      await expect(page.getByTestId("tx-detail-technical-sheet").getByTestId("tx-abandon")).toBeVisible();
       await settle(page);
-      await page.getByTestId("tx-detail").locator(".sheet-body").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await page.getByTestId("tx-detail-technical-sheet").locator(".sheet-body").evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await shot(page, info, theme, "08-tx-detail-actions");
       await abandon.tap();
       await expect(page.getByTestId("tx-abandon-confirm")).toBeVisible();
@@ -400,10 +402,10 @@ test("focus: a sheet takes the focus and gives it back to what opened it", async
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-txid]") !== null)).toBe(true);
 });
 
-test("reduced motion: sheets and the countdown do not animate", async ({ page }) => {
+test("reduced motion: sheets do not animate", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openReview(page, "light");
-  await expect(page.getByTestId("pay-confirm-send")).toHaveAttribute("data-countdown", /[123]/);
+  await expect(page.getByTestId("pay-confirm-send")).toBeVisible();
   const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a as CSSAnimation).animationName ?? ""));
   expect(moving.filter((n) => n.startsWith("compact-sheet") || n.startsWith("polish-"))).toEqual([]);
 });

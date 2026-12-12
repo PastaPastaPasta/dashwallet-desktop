@@ -186,11 +186,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
               title={t("receive.dash.title")}
               text={uri.data ?? shown.address}
               primary
-              fallback={
-                <CopyDashButton variant="filledBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
-                  {t("receive.dash.copyLink")}
-                </CopyDashButton>
-              }
             />
           </div>
         </>
@@ -339,11 +334,6 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
               title={t("receive.platform.title")}
               text={address.data.address}
               primary
-              fallback={
-                <CopyDashButton variant="filledBlue" data-testid="platform-receive-copy-primary" text={address.data.address}>
-                  {t("receive.copyAddress")}
-                </CopyDashButton>
-              }
             />
           </div>
         </>
@@ -406,6 +396,12 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
     enabled: checked !== "",
     staleTime: Infinity,
   });
+  // While a typed amount is still being read, its other currency keeps the last one read (never a
+  // flash of zero between keys).
+  const lastDuffs = useRef<number | null | undefined>(undefined);
+  if (amt === "") lastDuffs.current = undefined;
+  else if (checked === amt && !parsed.isPending) lastDuffs.current = parsed.data;
+  const readDuffs = amt === "" ? undefined : checked === amt && !parsed.isPending ? parsed.data : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
   const amountError =
@@ -474,7 +470,7 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
           />
           <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
         </span>
-        <FiatSecondary entry={fiat} duffs={checked !== "" ? parsed.data : undefined} testId="request-amount-other" />
+        <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
         {amountError && (
           <span id={`${id}-amount-error`} className="field-error">
             {amountError}
@@ -783,11 +779,6 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
             title={t("receive.shielded.title")}
             text={shieldedAddress}
             primary
-            fallback={
-              <CopyDashButton variant="filledBlue" data-testid="shielded-receive-copy-primary" text={shieldedAddress}>
-                {t("receive.copyAddress")}
-              </CopyDashButton>
-            }
           />
         </div>
         <div className="receive-shielded-rest">{shieldedContent.after}</div>

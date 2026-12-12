@@ -161,7 +161,8 @@ export const pay = {
       platform: "Platform address",
       external: "{chain} address",
     },
-    placeholder: "Username or address",
+    /** Any address: a Dash one pays here, another coin's continues in Swap. */
+    placeholder: "Username, any address",
     contacts: "Contacts",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
@@ -307,9 +308,7 @@ export const pay = {
     /** While Create Unsigned works: nothing is signed or sent. */
     creatingUnsigned: "Creating the unsigned transaction…",
     acceptAndPay: "Accept and pay",
-    acceptAndPayCountdown: "Accept and pay ({secs})",
     send: "Send",
-    sendCountdown: "Send ({secs})",
   },
   /** A payment request (BIP70): a `dash:` link whose request the merchant serves and signs. */
   request: {

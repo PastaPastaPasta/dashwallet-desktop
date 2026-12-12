@@ -143,6 +143,8 @@ const SHOTS: Shot[] = [
       await p.getByTestId("request-amount").tap();
       await expect(p.getByTestId("amount-keypad")).toBeVisible();
       await key(p, "1.5");
+      // The other currency once the amount is read.
+      if (!BEFORE) await expect(p.getByTestId("request-amount-other")).toBeVisible();
     },
   },
   {

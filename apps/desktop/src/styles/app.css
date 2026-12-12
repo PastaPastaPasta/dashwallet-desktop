@@ -1651,6 +1651,12 @@ select.verbatim,
   color: var(--dw-c-button-filled-blue-content-disabled);
 }
 
+/* Send in its first moment (ConfirmSheet's ARM_MS): it takes no press yet but looks ready. */
+[data-testid="pay-confirm-send"].dash-button.dash-button-filledBlue[data-arming]:disabled:not(.dash-button-plainBlue) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
 .dash-button-tintedBlue {
   background: var(--dw-c-button-tinted-blue-background);
   /* As plainBlue: blue text takes the AA link colour (UX-SPEC §2.1a). */
@@ -2846,6 +2852,42 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+/* Details that open as their own sheet (components/DetailsSheet.tsx): a row with a chevron. */
+.details-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  padding: var(--dw-space-m) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.details-sheet-row-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.details-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
 .io-list {
   margin: 0;
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
@@ -3062,6 +3104,20 @@ select.verbatim,
 .copy-value.copy-value-line {
   display: flex;
   min-width: 0;
+}
+
+/* A saved address among Send's suggestions: its name over the address, one line each. */
+.pay-saved-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pay-saved-text > .address-line {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 .copy-value.copy-value-line > .address-line {

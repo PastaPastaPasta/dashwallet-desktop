@@ -27,7 +27,7 @@ import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
-import { PhoneDisclosure } from "../../components/PhoneDisclosure";
+import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
@@ -83,6 +83,9 @@ export interface ConfirmContact {
 function coinsText(coins: Advanced): string {
   return coins.coins === "selected" ? tr("pay.confirm.selectedCoins", { count: coins.selected.length }) : USING[coins.coins];
 }
+
+/** How long Send takes no press after the sheet opens. */
+const ARM_MS = 600;
 
 export function ConfirmSheet({
   confirmed,
@@ -156,14 +159,15 @@ export function ConfirmSheet({
   const pinRefused = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [countdown, setCountdown] = useState(3);
-  // A phone fills Send as it counts down (compact-polish.css).
+  // Send takes no press for a moment after the sheet opens (QT-059: a double click or a held Enter
+  // that opened the review must not also send). It looks ready all along: no number, no other label.
+  const [armed, setArmed] = useState(false);
+  const countdown = armed ? 0 : 1;
   const compact = useCompact();
   useEffect(() => {
-    if (countdown <= 0) return;
-    const id = window.setTimeout(() => setCountdown((n) => n - 1), 1000);
+    const id = window.setTimeout(() => setArmed(true), ARM_MS);
     return () => window.clearTimeout(id);
-  }, [countdown]);
+  }, []);
   const [checkingContact, setCheckingContact] = useState(false);
   const [creatingUnsigned, setCreatingUnsigned] = useState(false);
   /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
@@ -625,8 +629,8 @@ export function ConfirmSheet({
         )}
         {compact && (
           // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
-          // coins pay open under Details.
-          <PhoneDisclosure label={t("pay.confirm.details")} testId="pay-confirm-details">
+          // coins pay open as their own sheet, Details, moving nothing on the confirm.
+          <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details">
             <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
               <DetailRow label={t("pay.confirm.exactFee")} testId="pay-confirm-fee-exact">
                 <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
@@ -636,7 +640,7 @@ export function ConfirmSheet({
               </DetailRow>
               {feeRows}
             </dl>
-          </PhoneDisclosure>
+          </DetailsSheet>
         )}
         {many
           ? subtracting && (
@@ -760,16 +764,14 @@ export function ConfirmSheet({
             </DashButton>
           )}
           {actions.send && !pinPad && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-countdown={compact && countdown > 0 && !busy ? countdown : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
                 : contact?.acceptsToo
-                  ? countdown > 0 ? t("pay.confirm.acceptAndPayCountdown", { secs: String(countdown) }) : t("pay.confirm.acceptAndPay")
-                  : countdown > 0
-                    ? t("pay.confirm.sendCountdown", { secs: String(countdown) })
-                    : deviceLock && prompt === "passphrase"
-                      ? t("lock.device.sendWith", { method })
-                      : t("pay.confirm.send")}
+                  ? t("pay.confirm.acceptAndPay")
+                  : deviceLock && prompt === "passphrase"
+                    ? t("lock.device.sendWith", { method })
+                    : t("pay.confirm.send")}
             </DashButton>
           )}
         </div>
