@@ -45,9 +45,9 @@ describe("tax categories", () => {
   });
 
   it("makes shielding and identity funding a transfer out, and Platform transfers follow their sign", () => {
-    expect(defaultTaxClass(row("assetLock", -100))).toBe("transferOut");
-    expect(defaultTaxClass(row("platformTransfer", 100))).toBe("transferIn");
-    expect(defaultTaxClass(row("platformTransfer", -100))).toBe("transferOut");
+    expect(defaultTaxClass(row("assetLock", -100))).toBe("internal");
+    expect(defaultTaxClass(row("platformTransfer", 100))).toBe("internal");
+    expect(defaultTaxClass(row("platformTransfer", -100))).toBe("internal");
     expect(defaultTaxClass(row("other", 1))).toBe("income");
     expect(defaultTaxClass(row("other", -1))).toBe("expense");
   });
@@ -142,7 +142,8 @@ describe("the TaxBit file", () => {
       `"${t}","Income","","","","1.00000000","DASH","Dash Wallet","","","","${TX(2)}"`,
       `"${t}","Expense","0.00002000","DASH","Dash Wallet","","","","","","","${TX(3)}"`,
       `"${t}","Expense","0.00000500","DASH","Dash Wallet","","","","","","","${TX(4)}"`,
-      `"${t}","Transfer Out","0.29999700","DASH","Dash Wallet","","","","0.00000300","DASH","","${TX(5)}"`,
+      // A lock moves Dash to the wallet's own Platform side: internal, only its fee spent.
+      `"${t}","Expense","0.00000300","DASH","Dash Wallet","","","","","","","${TX(5)}"`,
     ]);
   });
 

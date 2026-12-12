@@ -39,10 +39,11 @@ export function defaultTaxClass(row: Pick<TxRow, "txType" | "amount">): TaxClass
     case "masternodeRegistration":
     case "masternodeUpdate":
       return "internal";
+    // A move between the wallet's own balances (Dash, Shielded, Platform, the identity): money
+    // that stays the user's.
     case "assetLock":
-      return "transferOut";
     case "platformTransfer":
-      return row.amount >= 0 ? "transferIn" : "transferOut";
+      return "internal";
     case "other":
       return row.amount >= 0 ? "income" : "expense";
   }

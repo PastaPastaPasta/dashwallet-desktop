@@ -1,3 +1,4 @@
+import { defaultTaxClass } from "./taxCategory";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -397,7 +398,10 @@ describe("shielded activity rows", () => {
     expect([unnamed.category, sourceRowTitle(unnamed)]).toEqual(["platform", "Moved to Dash wallet"]);
     // Whatever its kind, a move between the account's own notes is internal: no sign.
     expect(shieldedRow(shield("s", { kind: "spend", direction: "selfTransfer" })).txType).toBe("platformTransfer");
-    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Paid from Shielded");
+    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Identity balance top-up");
+    // What a scan found coming in reads as received, never "paid".
+    expect(sourceRowTitle(shieldedRow(shield("in", { kind: "spend", direction: "in" })))).toBe("Received in Shielded");
+    expect(sourceRowTitle(shieldedRow(shield("out", { kind: "spend", direction: "out" })))).toBe("Paid from Shielded");
     expect(rowSource(received)).toBe("shielded");
   });
 
@@ -718,6 +722,14 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     const labeled = { ...unlock, label: "Rent" };
     const named: TxRow = { ...lock, purpose: { kind: "usernameRegistration", username: "alice" } };
     expect(withShieldedLegs([labeled, named], history)).toEqual([labeled, named]);
+  });
+
+  it("reads a lock Shielded status lists as not applied yet as the shield, before the engine marks it (iOS I2)", () => {
+    const [shown] = withShieldedLegs([lock], undefined, [{ txid: "lock1" }]);
+    expect(txTitle(shown)).toBe(TxTitle.shield);
+    expect(defaultTaxClass(shown)).toBe("internal");
+    // A lock no record names yet says where the money went, in plain words.
+    expect(txTitle(withShieldedLegs([lock], undefined, [])[0])).toBe("Moved to Platform");
   });
 
   it("leaves Core rows as they are without a rescanned leg", () => {

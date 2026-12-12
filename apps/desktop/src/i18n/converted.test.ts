@@ -67,7 +67,7 @@ const ALLOWED: Record<string, string[]> = {
     "CoinJoin Make Collateral Inputs", "CoinJoin Create Denominations", "CoinJoin Send", "Platform Transfer",
     "Dust Receive", "Data", "Masternode Registration", "Masternode Update", "Asset Lock", "Other", "(n/a)",
     "Received", "Sent", "Internal transfer", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
-    "Dash Platform funding", "Added to Shielded", "Pending", "InstantSend", "Conflicted", "Abandoned",
+    "Moved to Platform", "Added to Shielded", "Pending", "InstantSend", "Conflicted", "Abandoned",
     "Not accepted", "Locked", "Today", "Yesterday", "Username @", "to", "from",
   ],
   "history/sourceRows.ts": [

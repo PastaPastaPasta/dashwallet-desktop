@@ -16,7 +16,8 @@ export const TxTitle = {
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  assetLock: "Dash Platform funding",
+  /** A lock whose purpose the engine has not said yet: Dash moved to the wallet's Platform side. */
+  assetLock: "Moved to Platform",
   shield: "Added to Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",

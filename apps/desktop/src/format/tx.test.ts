@@ -79,7 +79,7 @@ describe("titles", () => {
     expect(typeTitle("recvWithAddress", "reward", 5)).toBe("Masternode reward");
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");
-    expect(typeTitle("assetLock", "platform", -1)).toBe("Dash Platform funding");
+    expect(typeTitle("assetLock", "platform", -1)).toBe("Moved to Platform");
     const lock = { txType: "assetLock", category: "platform", amount: -1, label: null } as const;
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
@@ -87,7 +87,7 @@ describe("titles", () => {
     expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
     expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
     expect(txIcon("assetLock", status(), -1, { kind: "shield" })).toBe("internalTransfer");
-    expect(txTitle(lock)).toBe("Dash Platform funding");
+    expect(txTitle(lock)).toBe("Moved to Platform");
   });
 });
 
