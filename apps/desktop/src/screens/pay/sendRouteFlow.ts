@@ -99,6 +99,7 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string, e
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
       // Below the amount itself, step 2 needs other coins for more than its fee.
       if (v.arrivedDuffs < v.amountDuffs) return { title, text: t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      if (v.auto.kind === "awaitingPassphrase") return { title, text: t("pay.route.card.awaitingPassphrase", { resume: t("pay.route.card.finish") }) };
       if (v.auto.kind !== "armed") return { title, text: t("pay.route.card.ready") };
       return { title, text: encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen") };
     case "sent":

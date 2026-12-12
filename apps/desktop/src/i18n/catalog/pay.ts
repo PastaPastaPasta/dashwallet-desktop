@@ -600,6 +600,7 @@ export const pay = {
       moving: "Payment pending. This can take a few minutes.",
       movingAuto: "Sending… This can take a few minutes.",
       ready: "Resume this payment to send it to the recipient.",
+      awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",
       readyAutoOpen: "Sending… Waiting for a network connection.",
       autoRefused: "Couldn't send automatically. {reason}",

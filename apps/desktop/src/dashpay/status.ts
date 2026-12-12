@@ -95,6 +95,7 @@ export interface StatusInputs {
   /** The registration the `registering` status names, `undefined` while unread or missing. */
   registration: RegistrationStatus | undefined;
   lock: LockStateName | undefined;
+  deviceUnlocked?: boolean;
   /** Sync progress (0–100) while syncing, else `null`. */
   syncPercent: number | null;
   /** A contest's end (UNIX s) as the screen shows a date. */
@@ -330,11 +331,12 @@ const action = (kind: CardActionKind, label: string, disabled = false): CardActi
 const unlockAction = (lock: LockStateName | undefined): CardAction | null => (lock === "unlockedMixingOnly" ? action("unlock", COPY.unlock) : null);
 
 /** S3–S6: DashPay has not said whether the wallet has an identity (BL-153 D2, D16). */
-function startupCard(startup: StartupStatus, lock: LockStateName | undefined): CardModel {
+function startupCard(startup: StartupStatus, lock: LockStateName | undefined, deviceUnlocked = false): CardModel {
   switch (startup) {
     case "notRun":
       return card("notStarted", "quiet", COPY.notStarted.title, [COPY.notStarted.message]);
     case "identityUnsettled":
+      if (deviceUnlocked) return card("unlockToLook", "quiet", COPY.unlockToLook.title, [t("dashpay.card.scanPassphrase")], { action: action("unlock", t("dashpay.card.enterPassphrase")) });
       // Fully unlocked, the bring-up runs again at once.
       return card("unlockToLook", "quiet", COPY.unlockToLook.title, [COPY.unlockToLook.message], { action: unlockAction(lock) });
     // The identity's keys do not check against the seed: a restart does not change that.
@@ -415,7 +417,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case undefined:
       return null;
     case "startupIncomplete":
-      return startupCard(s.startup, i.lock);
+      return startupCard(s.startup, i.lock, i.deviceUnlocked);
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {

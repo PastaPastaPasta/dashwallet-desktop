@@ -100,17 +100,15 @@ impl From<RouteState> for SendRouteState {
     }
 }
 
-/// Whether step 2 runs on its own once the funds are ready. `off`: Finish
-/// sends it (the route was not armed since the app started and the vault was
-/// fully unlocked, or the wallet asks for the passphrase for every payment).
-/// `armed`: it sends on its own once the funds arrive while the vault is
-/// fully unlocked. `refused`: the automatic attempt met `error`; Finish may
-/// still send it.
+/// `armed` sends automatically. `awaitingPassphrase` retains prior consent
+/// but device unlock alone cannot send it. Resume is available in that
+/// state, when automatic sending is `off`, or after a `refused` attempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SendRouteAuto {
     Off,
     Armed,
+    AwaitingPassphrase,
     Refused { error: AppError },
 }
 
@@ -119,6 +117,7 @@ impl From<RouteAuto> for SendRouteAuto {
         match a {
             RouteAuto::Off => SendRouteAuto::Off,
             RouteAuto::Armed => SendRouteAuto::Armed,
+            RouteAuto::AwaitingPassphrase => SendRouteAuto::AwaitingPassphrase,
             RouteAuto::Refused(r) => SendRouteAuto::Refused {
                 error: r.error().into(),
             },

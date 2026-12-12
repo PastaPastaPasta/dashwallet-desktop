@@ -431,6 +431,8 @@ fn gate_panicked() -> VaultStatus {
         state: dw_vault::LockState::Locked,
         encrypted: true,
         quick_unlock_enrolled: false,
+        legacy_quick_unlock: false,
+        device_unlocked: false,
         failed_attempts: 0,
         retry_after_secs: None,
         wallets_with_secrets: Vec::new(),

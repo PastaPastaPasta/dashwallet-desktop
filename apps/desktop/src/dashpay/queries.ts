@@ -309,7 +309,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, status.data);
   const instant = useInstantInputs(walletId, status.data);
-  const lock = useLockStatus().data?.state;
+  const lock = useLockStatus().data;
   const sync = useSyncStatus().data;
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
@@ -326,7 +326,8 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       statusError: status.isError,
       main: shown,
       registration,
-      lock,
+      lock: lock?.state,
+      deviceUnlocked: lock?.deviceUnlocked,
       syncPercent: sync && isSyncing(sync) ? syncPercent(sync) : null,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,

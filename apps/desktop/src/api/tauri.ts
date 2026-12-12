@@ -256,6 +256,7 @@ export class IpcBackend implements Backend {
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   quickUnlockProvider = cmd.quickUnlockProvider;
+  deviceApprovalEligible = cmd.deviceApprovalEligible;
   enrollQuickUnlock = cmd.enrollQuickUnlock;
   removeQuickUnlock = cmd.removeQuickUnlock;
   unlockWithDevice = cmd.unlockWithDevice;

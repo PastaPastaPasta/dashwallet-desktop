@@ -49,6 +49,8 @@ pub struct VaultStatus {
     pub encrypted: bool,
     /// Slot B (quick unlock) is enrolled.
     pub quick_unlock_enrolled: bool,
+    pub legacy_quick_unlock: bool,
+    pub device_unlocked: bool,
     pub failed_attempts: u32,
     /// Seconds until the next passphrase attempt is accepted, when throttled.
     pub retry_after_secs: Option<u64>,
@@ -597,14 +599,26 @@ impl Clock for SystemClock {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceOperation {
+    Enroll,
+    Open,
+}
+
+#[derive(Debug)]
+pub struct DeviceFailure {
+    pub error: VaultError,
+    pub created: bool,
+}
+
 pub trait DeviceAuth: Send + Sync {
     fn available(&self) -> bool;
     fn derive(
         &self,
         dir: &std::path::Path,
         label: &str,
-        enroll: bool,
-    ) -> Result<Zeroizing<[u8; 32]>, VaultError>;
+        operation: DeviceOperation,
+    ) -> Result<Zeroizing<[u8; 32]>, DeviceFailure>;
     fn remove(&self, dir: &std::path::Path, label: &str) -> Result<(), VaultError>;
 }
 

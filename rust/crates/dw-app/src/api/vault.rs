@@ -210,6 +210,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `Vault::status` carries the state",
     ),
     (
+        "Vault::lock_state_with_origin",
+        "internal: the engine separates passphrase and device unlocks for identity discovery",
+    ),
+    (
+        "Vault::retry_device_removals",
+        "internal: network session startup retries removal of retired device credentials",
+    ),
+    (
         "Vault::change_passphrase",
         "internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134)",
     ),
@@ -1197,6 +1205,12 @@ commands! {
         let session = state.session().await?;
         let available = session.vault_op(|vault| Ok(vault.device_available())).await?;
         Ok(available.then(|| if cfg!(windows) { "Windows Hello".into() } else { "Touch ID".into() }))
+    }
+
+    #[facade("NetworkSession::vault", "Vault::device_approval_eligible")]
+    fn device_approval_eligible(state, purposes: Vec<GrantPurposeSpec>) -> bool {
+        let purposes: Vec<_> = purposes.into_iter().map(GrantPurpose::from).collect();
+        Ok(state.session().await?.vault().device_approval_eligible(&purposes))
     }
 
     #[facade("NetworkSession::vault_op", "Vault::enroll_device")]

@@ -657,9 +657,14 @@ impl NetworkSession {
 
         let (dir, core_network, tag) =
             (data_dir.clone(), network.core_network(), network.dir_name());
+        let has_device_provider = vault_config.device_auth.is_some();
         let vault =
             tokio::task::spawn_blocking(move || open_vault(&dir, core_network, &tag, vault_config))
                 .await??;
+        if has_device_provider {
+            let vault = vault.clone();
+            tokio::task::spawn_blocking(move || vault.retry_device_removals());
+        }
 
         let dir = data_dir.clone();
         let (appdb, names) = tokio::task::spawn_blocking(move || open_app_db(&dir)).await??;

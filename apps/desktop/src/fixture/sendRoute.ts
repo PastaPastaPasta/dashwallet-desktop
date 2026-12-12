@@ -111,7 +111,9 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     routes.unshift(view);
     return view;
   },
-  send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId),
+  send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId).map((route) =>
+    route.auto.kind === "awaitingPassphrase" && !ctx.world.lock.deviceUnlocked
+      ? { ...route, auto: { kind: "armed" as const } } : route),
   send_route_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): SendRouteView => {
     const v = routesOf(ctx, walletId).find((r) => r.id === id);
     if (!v) throw refused("notFound");

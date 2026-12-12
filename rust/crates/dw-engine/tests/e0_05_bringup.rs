@@ -17,6 +17,8 @@ use dw_engine::{
 use dw_vault::{
     KdfParams, KdfPolicy, MemoryOsStore, OsSecretStore, UnlockScope, VaultConfig, VaultError,
 };
+#[path = "common/device_auth.rs"]
+mod device_auth;
 use key_wallet::bip32::{DerivationPath, ExtendedPrivKey, ExtendedPubKey};
 use zeroize::Zeroizing;
 
@@ -145,6 +147,7 @@ impl Fixture {
                 vault: VaultConfig {
                     kdf: KdfPolicy::Fixed(KdfParams::TEST),
                     os_store,
+                    device_auth: Some(Arc::new(device_auth::TestDevice)),
                     ..VaultConfig::default()
                 },
             },
@@ -409,6 +412,12 @@ fn a_locked_vault_defers_the_bring_up_to_the_unlock() {
     let _serial = serial();
     let f = Fixture::new(true);
     let id = f.create_wallet();
+    f.engine
+        .block_on(
+            f.session
+                .vault_op(|vault| device_auth::enroll(vault, PASSPHRASE)),
+        )
+        .unwrap();
     f.session.lock_vault_sync().unwrap();
     let (_, called) = f.start_spv();
     let started = f
@@ -420,6 +429,12 @@ fn a_locked_vault_defers_the_bring_up_to_the_unlock() {
         "{:?}",
         started - called
     );
+    assert_eq!(f.startup(&id), StartupStatus::IdentityUnsettled);
+    let status = f
+        .engine
+        .block_on(f.session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    assert!(status.device_unlocked);
     assert_eq!(f.startup(&id), StartupStatus::IdentityUnsettled);
     // Unsettled until the unlock: not reported as incomplete.
     assert!(

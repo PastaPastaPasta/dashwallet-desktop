@@ -172,7 +172,7 @@ export interface World {
   /** Quick-unlock and signing-window spend limit, in duffs. Default 0.5 DASH. */
   spendLimitDuffs: number;
   deviceProvider?: "Touch ID" | "Windows Hello";
-  deviceUnlocked?: boolean;
+  deviceAttestationError?: "vault.attestation_failed" | "vault.attestation_unsupported";
   lastPassphraseAt?: number;
   /** The sealed limit no longer authenticates (issue 173, item 10): while unlocked the engine reports
    * it, the limit in force is 0, and setting the limit again clears it. */
@@ -1226,8 +1226,7 @@ const SCENARIOS = {
   "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
   /** Started in this run: step 2 sends on its own once the funds arrive. */
   "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
-  /** Ready and armed: step 2 runs on its own while the wallet is unlocked; Finish sends it now. */
-  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
+  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "awaitingPassphrase" } }),
   /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
   "two-step-auto-refused": (t) =>
     withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "refused", error: { code: "send.broadcast_rejected", message: "fixture: broadcast rejected", data: null } as AppError } }),

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { GrantModel } from "./grant";
+import { GrantModel, grantPurposes } from "./grant";
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
@@ -18,8 +18,9 @@ describe("GrantModel", () => {
   it("counts the whole payment against the device limit before offering approval", () => {
     expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
     const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;
-    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(quickValue(move)! + quickValue(SPEND)!);
-    expect(quickValue({ ...move, spendDuffs: SPEND.maxDuffs })).toBe(2235n);
+    const purposes = grantPurposes({ ...move, spendDuffs: SPEND.maxDuffs });
+    expect(purposes).toEqual([move, SPEND]);
+    expect(purposes.reduce((total, purpose) => total + quickValue(purpose)!, 0n)).toBe(2235n);
   });
 
   it("revokes a device grant if the wallet changed during confirmation", async () => {

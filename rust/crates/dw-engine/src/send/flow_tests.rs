@@ -17,7 +17,7 @@ use super::test_support::{FOREIGN, pay, send_failure};
 use super::*;
 use crate::{
     BookPurpose, CoinFilter, DashNetwork, Engine, EngineConfig, EventSink, ImportOptions,
-    LabelsFailure,
+    LabelsFailure, device_auth,
 };
 
 const PHRASE: &str =
@@ -49,6 +49,7 @@ fn fixture_on(network: DashNetwork, encrypted: bool) -> Fixture {
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: Arc::new(MemoryOsStore::new()),
+                device_auth: Some(Arc::new(device_auth::TestDevice)),
                 ..VaultConfig::default()
             },
         },

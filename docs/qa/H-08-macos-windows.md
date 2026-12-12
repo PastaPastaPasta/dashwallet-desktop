@@ -210,7 +210,7 @@ That is six runs per machine (0.1.0, 0.2.0 and 0.3.0, each E and S). If a machin
 pair it skips as **outstanding** in the results, not as covered by another machine. Do the Apple silicon Mac and
 Windows 11 in full first. End each machine with a run S, so section 4 has a secret-store entry to check.
 
-The old releases have no device enrollment. Check quick unlock separately on a disposable encrypted testnet vault, with the device owner's explicit consent. Do not run prompts in unattended tests.
+Until B4 is complete, build the notarized macOS verification artifact with the `dw-app` feature `verify-touch-id` (`tauri build --features verify-touch-id`). Ordinary macOS builds must not offer Touch ID. Check quick unlock separately on a disposable encrypted testnet vault, with the device owner's explicit consent. Do not run prompts in unattended tests.
 
 - [ ] Use a notarized Developer ID build on a Touch ID Mac and the installed Windows build with TPM-backed Hello. Check that simply opening Settings and the lock screen never prompts. On a machine without support, verify passphrase access and no enrollment offer.
 - [ ] Enroll with the wallet passphrase, cancel a prompt, retry, quit and reopen. Check Touch ID without a Mac password fallback, or Hello including PIN and repeated setup confirmations. Verify failure without successful, nonempty attestation on Windows.

@@ -4,14 +4,13 @@
 
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
-import { quickValue } from "../../api/quickUnlock";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
@@ -30,10 +29,9 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
   const t = useT();
   const { lock } = grants;
   const { purpose } = request;
-  const value = purpose.kind === "platformSend"
-    ? purpose.credits ? quickValue({ kind: "platformOp", maxDuffs: 0, maxCredits: purpose.credits }) : null
-    : quickValue(purpose);
-  const provider = useDeviceApproval(value);
+  const provider = useDeviceApproval(purpose.kind === "platformSend"
+    ? purpose.credits ? [{ kind: "platformOp", maxDuffs: 0, maxCredits: purpose.credits }] : null
+    : grantPurposes(purpose));
   const prompt = grants.prompt === PAYMENT_PROMPT ? t("tools.grant.spend") : grants.prompt;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.

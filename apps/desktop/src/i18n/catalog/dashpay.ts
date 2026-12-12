@@ -7,6 +7,8 @@ export const dashpay = {
     looking: { title: "Looking for your DashPay identity…" },
     notStarted: { title: "DashPay has not started", message: "It starts when the wallet connects to the Dash network." },
     unlockToLook: { title: "Unlock to look for your DashPay identity", message: "DashPay looks for your identity once the wallet is fully unlocked." },
+    scanPassphrase: "Quick unlock opened your wallet. Enter your wallet passphrase to look for your DashPay identity.",
+    enterPassphrase: "Enter passphrase",
     lookFailed: { title: "Could not finish looking for your DashPay identity", message: "DashPay Desktop looks again the next time it starts." },
     unverified: { title: "Could not confirm your DashPay identity", message: "Its keys could not be checked against this wallet's recovery phrase." },
     join: { title: "Get a DashPay username", message: "Pay friends by name instead of an address.", action: "Join DashPay" },

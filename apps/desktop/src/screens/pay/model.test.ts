@@ -321,6 +321,8 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
 
   it("reads authorize's refusals", () => {
     expect(authRefusal(err("vault.credential_required"))).toEqual({ kind: "needsPassphrase" });
+    expect(authRefusal(err("vault.quick_unlock_limit_exceeded"))).toEqual({ kind: "needsPassphrase" });
+    expect(authRefusal(err("platform.unavailable")).kind).toBe("other");
     expect(authRefusal(err("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts: 3, retryAfterSecs: 30 }))).toEqual({
       kind: "wrongPassphrase",
       text: "The passphrase you entered was incorrect. 3 failed attempts.",

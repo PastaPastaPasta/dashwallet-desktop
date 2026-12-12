@@ -37,7 +37,7 @@ use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
-use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard, prompt_free};
+use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
 use super::{VaultContactCrypto, VaultIdentitySigner, VaultScanKey};
@@ -791,7 +791,7 @@ impl NetworkSession {
             StartupStatus::Ready | StartupStatus::NoIdentity
         );
         if !settled && (refused || locked_since) {
-            startup.startup = if refused && prompt_free(lock.state) && !locked_since {
+            startup.startup = if refused && lock.scan_ready && !locked_since {
                 // The vault served no key although it needs no prompt:
                 // nothing an unlock would change.
                 StartupStatus::DiscoveryFailed
@@ -948,14 +948,15 @@ impl NetworkSession {
         let admitted = self
             .platform
             .admit(&id, || self.vault.has_wallet_secret(&id.0));
-        if admitted != Some(true) || !prompt_free(self.platform.lock.borrow().state) {
+        let lock = *self.platform.lock.borrow();
+        if admitted != Some(true) || !lock.prompt_free {
             return;
         }
         let unsettled = self
             .platform
             .startup_of(&id)
             .is_some_and(|s| s.startup == StartupStatus::IdentityUnsettled);
-        if unsettled {
+        if unsettled && lock.scan_ready {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
@@ -982,7 +983,7 @@ impl NetworkSession {
         let admitted = self
             .platform
             .admit(&id, || self.vault.has_wallet_secret(&id.0));
-        if admitted != Some(true) || !prompt_free(self.platform.lock.borrow().state) {
+        if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
         let drained = self.drain_contact_crypto(manager, id, false).await;
@@ -1079,7 +1080,7 @@ impl NetworkSession {
 
     /// [`Self::contact_crypto`]; `None` while it would need a prompt.
     pub(super) async fn prompt_free_crypto(&self, id: WalletId) -> Option<VaultContactCrypto> {
-        if !prompt_free(self.platform.lock.borrow().state) {
+        if !self.platform.lock.borrow().prompt_free {
             return None;
         }
         self.contact_crypto(id).await

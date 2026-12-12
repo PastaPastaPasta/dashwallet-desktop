@@ -16,6 +16,12 @@ type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAu
 type IssuedGrant = AuthGrant & { spendGrant?: AuthGrant };
 export type GrantAsk = (GrantPurposeSpec & { spendDuffs?: number }) | { kind: "platformSend"; operation: string; credits?: string };
 
+export function grantPurposes(ask: GrantPurposeSpec & { spendDuffs?: number }): [GrantPurposeSpec] | [GrantPurposeSpec, GrantPurposeSpec] {
+  if (ask.kind !== "platformOp" || ask.spendDuffs === undefined) return [ask];
+  const { spendDuffs, ...move } = ask;
+  return [move, { kind: "spend", maxDuffs: spendDuffs }];
+}
+
 /** Payments and Platform spends follow "Require authentication for every payment" (E0-13 D11);
  * an App Connect sign-in takes the passphrase every time, never the unlock in memory; the rest
  * need the passphrase only while the vault is not fully unlocked. */
@@ -137,15 +143,15 @@ export class GrantModel extends Model {
   }
 
   async #issue(ask: GrantAsk, walletId: string | null, credential: CredentialSpec): Promise<IssuedGrant> {
-    if (ask.kind === "platformOp" && ask.spendDuffs !== undefined) {
-      if (!this.api.authorizeSet || walletId === null) throw new Error("payment authorization unavailable");
-      const { spendDuffs, ...move } = ask;
-      const [grant, spendGrant] = await this.api.authorizeSet([move, { kind: "spend", maxDuffs: spendDuffs }], walletId, credential);
-      return { ...grant, spendGrant };
+    if (ask.kind === "platformSend") {
+      if (walletId === null || !this.api.authorizePlatformSend) throw new Error("no send grant here");
+      return this.api.authorizePlatformSend(walletId, ask.operation, credential);
     }
-    if (ask.kind !== "platformSend") return this.api.authorize(ask, walletId, credential);
-    if (walletId === null || !this.api.authorizePlatformSend) throw new Error("no send grant here");
-    return this.api.authorizePlatformSend(walletId, ask.operation, credential);
+    const purposes = grantPurposes(ask);
+    if (purposes.length === 1) return this.api.authorize(purposes[0], walletId, credential);
+    if (!this.api.authorizeSet || walletId === null) throw new Error("payment authorization unavailable");
+    const [grant, spendGrant] = await this.api.authorizeSet(purposes, walletId, credential);
+    return { ...grant, spendGrant };
   }
 
   /** Drops a grant the call did not use (unknown or spent ids are ignored). */

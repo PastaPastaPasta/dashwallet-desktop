@@ -452,7 +452,7 @@ export type AuthRefusal =
   | { kind: "other" };
 
 export function authRefusal(e: AppError): AuthRefusal {
-  if (e.code === "vault.credential_required") return { kind: "needsPassphrase" };
+  if (e.code === "vault.credential_required" || e.code === "vault.quick_unlock_limit_exceeded") return { kind: "needsPassphrase" };
   if (e.code === "vault.wrong_passphrase" || e.code === "vault.throttled") {
     const wait = retryAfterSecs(e);
     const attempts = e.data?.kind === "wrongPassphrase" ? e.data.failedAttempts : null;
