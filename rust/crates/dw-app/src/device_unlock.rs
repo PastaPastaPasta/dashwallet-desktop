@@ -455,7 +455,18 @@ fn write_index(dir: &Path, kind: SlotKind, index: &Index) -> std::io::Result<()>
 }
 
 fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = dir.join(format!("{}.tmp", kind.index_file()));
+    replace_file(dir, kind.index_file(), bytes, |_| Ok(()))
+}
+
+/// Replaces `dir/name` atomically (owner-only, written through); `prepare`
+/// runs on the new file before it takes the name.
+fn replace_file(
+    dir: &Path,
+    name: &str,
+    bytes: &[u8],
+    prepare: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let tmp = dir.join(format!("{name}.tmp"));
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -465,15 +476,69 @@ fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Resul
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
+    let target = dir.join(name);
     #[cfg(windows)]
-    let renamed = dw_fs::rename_write_through(&tmp, &index_path(dir, kind), true);
+    let renamed = prepare(&tmp).and_then(|()| dw_fs::rename_write_through(&tmp, &target, true));
     #[cfg(not(windows))]
-    let renamed = std::fs::rename(&tmp, index_path(dir, kind))
+    let renamed = prepare(&tmp)
+        .and_then(|()| std::fs::rename(&tmp, &target))
         .and_then(|()| std::fs::File::open(dir)?.sync_all());
     if renamed.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     renamed
+}
+
+/// A data directory's install mark (docs/design/MOBILE-UNLOCK.md, "App PIN
+/// items (iOS)" 7a). Backups leave the file out, so restoring one brings the
+/// PIN items back without the mark their records were bound to.
+const MARK_FILE: &str = "pin-install-mark";
+
+/// One read-or-create at a time: two first reads must not make two marks.
+static MARK: Mutex<()> = Mutex::new(());
+
+/// `dir`'s install mark, made on first use. A missing or damaged one is
+/// replaced, so a record bound to the old one reads as tampering. Keeping it
+/// out of backups is asked again at every read; a refusal only logs, since
+/// the PIN is the wallet's only unlock and must not wait on it.
+fn install_mark(dir: &Path) -> Result<[u8; pin_unlock::MARK_LEN], DeviceStoreError> {
+    let _one = MARK.lock().unwrap_or_else(|p| p.into_inner());
+    let failed = |e: std::io::Error| DeviceStoreError::Failed(format!("{MARK_FILE}: {e}"));
+    let path = dir.join(MARK_FILE);
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            if let Ok(mark) = <[u8; pin_unlock::MARK_LEN]>::try_from(bytes.as_slice()) {
+                keep_out_of_backups(&path);
+                return Ok(mark);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(failed(e)),
+    }
+    let mut mark = [0u8; pin_unlock::MARK_LEN];
+    getrandom::getrandom(&mut mark)
+        .map_err(|e| DeviceStoreError::Failed(format!("no randomness: {e}")))?;
+    replace_file(dir, MARK_FILE, &mark, |tmp| {
+        keep_out_of_backups(tmp);
+        Ok(())
+    })
+    .map_err(failed)?;
+    Ok(mark)
+}
+
+fn keep_out_of_backups(path: &Path) {
+    if let Err(e) = exclude_from_backup(path) {
+        tracing::warn!(error = %e, "the PIN install mark may be backed up");
+    }
+}
+
+#[cfg(target_os = "ios")]
+use crate::shell::ios::exclude_from_backup;
+
+/// Android backs up no app data (`allowBackup=false`); desktops keep no PIN.
+#[cfg(not(target_os = "ios"))]
+fn exclude_from_backup(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Removes the index, written through: the caller deletes the slots it
@@ -542,11 +607,13 @@ pub struct DeviceUnlockStatus {
     pub pin_wait_secs: Option<u64>,
 }
 
-/// The store entry of a vault and the vault it was read for.
+/// The store entry of a vault, the vault it was read for, and the data
+/// directory whose index names it.
 #[derive(Clone)]
 pub(crate) struct Slot {
     pub label: String,
     pub vault_id: Vec<u8>,
+    pub dir: PathBuf,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -612,7 +679,11 @@ impl DeviceUnlock {
         };
         let dir = dir.to_owned();
         let id = hex::encode(&vault_id);
-        let index = blocking(move || read_index(&dir, kind)).await?;
+        let index = blocking({
+            let dir = dir.clone();
+            move || read_index(&dir, kind)
+        })
+        .await?;
         let Some((label, marked)) = index.as_ref().and_then(|i| {
             i.slot_of(&id)
                 .map(|l| (l.to_owned(), i.superseding && i.slot == l))
@@ -628,7 +699,11 @@ impl DeviceUnlock {
                 return Ok(None);
             }
         }
-        Ok(Some(Slot { label, vault_id }))
+        Ok(Some(Slot {
+            label,
+            vault_id,
+            dir,
+        }))
     }
 
     /// The PIN slot of `vault_id`, as [`Self::slot`], except one still
@@ -646,10 +721,10 @@ impl DeviceUnlock {
             return Ok(None);
         };
         let store = self.store();
-        let dir = dir.to_owned();
+        let index_dir = dir.to_owned();
         let id = hex::encode(&vault_id);
         let label = blocking(move || {
-            let Some(index) = read_index(&dir, SlotKind::Pin)? else {
+            let Some(index) = read_index(&index_dir, SlotKind::Pin)? else {
                 return Ok(None);
             };
             let Some(label) = index.slot_of(&id).map(str::to_owned) else {
@@ -665,7 +740,11 @@ impl DeviceUnlock {
             Ok(Some(label))
         })
         .await?;
-        Ok(label.map(|label| Slot { label, vault_id }))
+        Ok(label.map(|label| Slot {
+            label,
+            vault_id,
+            dir: dir.to_owned(),
+        }))
     }
 
     pub(crate) async fn availability(&self) -> Result<DeviceAvailability, AppError> {
@@ -1149,33 +1228,42 @@ impl DeviceUnlock {
     }
 }
 
-/// A PIN slot's device-bound items in the store.
+/// A PIN slot's device-bound items in the store, its attempt record bound
+/// to the install mark of the slot's data directory.
 struct StoreItems<'a> {
     store: &'a dyn DeviceSecretStore,
     label: &'a str,
     record: String,
+    mark: [u8; pin_unlock::MARK_LEN],
 }
 
 impl<'a> StoreItems<'a> {
-    fn new(store: &'a dyn DeviceSecretStore, label: &'a str) -> Self {
-        Self {
+    fn new(
+        store: &'a dyn DeviceSecretStore,
+        label: &'a str,
+        dir: &Path,
+    ) -> Result<Self, DeviceStoreError> {
+        Ok(Self {
             store,
             label,
             record: pin_record_label(label),
-        }
+            mark: install_mark(dir)?,
+        })
     }
 }
 
 impl PinItems for StoreItems<'_> {
     fn read_record(&self) -> Result<Option<Zeroizing<Vec<u8>>>, DeviceStoreError> {
-        match self.store.get_bound(&self.record) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(DeviceStoreError::KeyLost(_)) => Ok(None),
-            Err(e) => Err(e),
-        }
+        let stored = match self.store.get_bound(&self.record) {
+            Ok(bytes) => bytes,
+            Err(DeviceStoreError::KeyLost(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        Ok(pin_unlock::unbind_record(&stored, &self.mark).map(|r| Zeroizing::new(r.to_vec())))
     }
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
-        self.store.put_bound(&self.record, record)
+        self.store
+            .put_bound(&self.record, &pin_unlock::bind_record(record, &self.mark))
     }
     fn read_seal(&self) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
         self.store.get_bound(self.label)
@@ -1290,13 +1378,11 @@ impl DeviceUnlock {
         let stored = blocking({
             let label = label.clone();
             move || {
+                let items = StoreItems::new(&*store, &label, &dir)?;
                 write_index(&dir, kind, &index)
                     .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
-                let written = store
-                    .put_bound(
-                        &pin_record_label(&label),
-                        &AttemptRecord::default().encode(),
-                    )
+                let written = items
+                    .write_record(&AttemptRecord::default().encode())
                     .and_then(|()| store.put_bound(&label, &sealed));
                 if let Err(e) = written {
                     let restored = match index.previous {
@@ -1340,8 +1426,9 @@ impl DeviceUnlock {
         let store = self.store();
         let clock = self.clock();
         let label = slot.label.clone();
+        let dir = slot.dir.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            let items = StoreItems::new(&*store, &label);
+            let items = StoreItems::new(&*store, &label, &dir).map_err(PinRefusal::Store)?;
             pin_unlock::attempt(&items, &*clock, &pin, &label)
         })
         .await
@@ -1365,13 +1452,12 @@ impl DeviceUnlock {
         let pin = Zeroizing::new(pin.to_owned());
         let secret = DeviceSecret::from_key(Zeroizing::new(secret.bytes().to_vec()))?;
         let label = slot.label.clone();
+        let dir = slot.dir.clone();
         blocking(move || {
+            let items = StoreItems::new(&*store, &label, &dir)?;
             let sealed = pin_unlock::seal(&pin, &secret, &label)?;
             store.put_bound(&label, &sealed)?;
-            if let Err(e) = store.put_bound(
-                &pin_record_label(&label),
-                &AttemptRecord::default().encode(),
-            ) {
+            if let Err(e) = items.write_record(&AttemptRecord::default().encode()) {
                 tracing::warn!(error = %e, "the PIN attempt record was not reset");
             }
             Ok(())
@@ -1385,6 +1471,7 @@ impl DeviceUnlock {
         let store = self.store();
         let clock = self.clock();
         let label = slot.label.clone();
+        let dir = slot.dir.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let seal = store.key_state(&label).map_err(pin_store_error)?;
             if seal != DeviceKeyState::Present {
@@ -1393,7 +1480,7 @@ impl DeviceUnlock {
                     wait_secs: None,
                 });
             }
-            let items = StoreItems::new(&*store, &label);
+            let items = StoreItems::new(&*store, &label, &dir).map_err(pin_store_error)?;
             let record = pin_unlock::current_record(&items, &*clock).map_err(pin_error)?;
             let now = clock.now().map_err(pin_store_error)?;
             let wait = record.wait_secs(now);
