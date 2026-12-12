@@ -14,8 +14,10 @@ export const components = {
   /** The app PIN's pad (components/PinPad.tsx). */
   pin: {
     entered: "{count} of {total} entered",
-    /** Said (not shown) after a refused PIN: the dots shake for the eye. */
+    /** Under the dots after a refused PIN, as they shake. */
     wrong: "Wrong PIN",
+    /** The same, once few attempts remain: `left` is "2 attempts left". */
+    wrongLeft: "Wrong PIN · {left}",
     pad: "PIN pad",
     delete: "Delete",
   },
@@ -25,6 +27,12 @@ export const components = {
   /** A page's secondary actions on a phone, behind one button in its header. */
   overflow: {
     more: "More actions",
+  },
+  /** A phone's date picker (components/DateField.tsx): its header's buttons. */
+  datePicker: {
+    choose: "Choose the month and year",
+    prev: { days: "Previous month", months: "Previous year", years: "Earlier years" },
+    next: { days: "Next month", months: "Next year", years: "Later years" },
   },
   /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
   stepper: {

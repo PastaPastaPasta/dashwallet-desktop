@@ -34,7 +34,7 @@ use self::keys::{FoundIdentity, IdentityDetail, IdentityRefresh, IdentitySummary
 use self::marketplace::{MarketplaceHistoryEvent, MarketplaceName};
 use self::names::{ContestStatus, NameAvailability, NameOutcome, UserHit, UsernameCheck};
 use self::platform_addresses::{
-    MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
+    IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
     PlatformShieldOutcome, PlatformShieldQuote,
@@ -687,6 +687,14 @@ commands! {
     fn platform_activity(state, wallet_id: String) -> Vec<PlatformActivity> {
         let rows = state.dashpay(&wallet_id).await?.platform_activity().await?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Money on its way between the wallet's own balances, the oldest first:
+    /// what Home's total adds to the balances it reads.
+    #[facade("DashPay::incoming_transfers")]
+    fn incoming_transfers(state, wallet_id: String) -> Vec<IncomingTransfer> {
+        let list = state.dashpay(&wallet_id).await?.incoming_transfers().await?;
+        Ok(list.into_iter().map(Into::into).collect())
     }
 
     /// Runs a Platform-address sync pass now and returns the balance after.

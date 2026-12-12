@@ -2011,7 +2011,7 @@ const ASSET_UNLOCK_EXPIRY: u32 = 48;
 /// at [`AssetUnlockPayload::STABLE_TXID_VERSION`] or later: when its request
 /// expires, Platform signs the withdrawal again under the same txid, so the
 /// request height of the instance the wallet holds no longer bounds it.
-fn unlock_minable(tx: &Transaction, mined: bool, tip: u32) -> bool {
+pub(crate) fn unlock_minable(tx: &Transaction, mined: bool, tip: u32) -> bool {
     use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
     use dashcore::blockdata::transaction::special_transaction::{
         TransactionPayload, TransactionType,
@@ -8294,6 +8294,7 @@ mod tests {
         let payees = Default::default();
         let view = ChainView {
             owned: &owned,
+            funding: &crate::history::NO_FUNDING,
             history: &history,
             tip: 100,
             chainlock_height: None,

@@ -62,6 +62,7 @@
     "allow-credits-withdrawals",
     "allow-platform-addresses",
     "allow-platform-activity",
+    "allow-incoming-transfers",
     "allow-platform-addresses-sync",
     "allow-platform-move-to-core-quote",
     "allow-platform-move-to-core",

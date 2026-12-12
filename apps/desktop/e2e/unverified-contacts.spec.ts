@@ -9,6 +9,7 @@ import { PAYEE } from "./wallet";
 // Request stay on, and nothing labels a profile as unverified: the wallet uses the proper keys.
 
 const UPDATING = "The wallet is still syncing, so nothing was sent. Try again in a moment.";
+const UNPAYABLE = "This contact can't be paid right now, so nothing was sent. Try again later.";
 const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 const TRUST_WORDS = /verified|can't be checked/i;
 
@@ -17,6 +18,23 @@ async function open(page: Page, scenario: string, theme: Theme = "light", extra 
   await page.goto(fixtureUrl(scenario, theme, extra));
   await page.getByTestId("toolbar").waitFor();
   return errors;
+}
+
+/** The wallet is still syncing, as after a launch: far from the tip, so the bar's one-block smoothing
+ * does not hold it as synced. */
+async function stillSyncing(page: Page) {
+  await page.evaluate(() => {
+    const fx = window.__dwFixture!;
+    const tip = fx.world.sync.tipHeight!;
+    fx.world.sync = {
+      ...fx.world.sync,
+      caughtUp: false,
+      activePhase: "masternodes",
+      phases: fx.world.sync.phases.map((p) => ({ ...p, currentHeight: p.phase === "headers" ? tip : tip - 500, done: p.phase === "headers" })),
+    };
+    fx.emit({ kind: "sync", network: fx.world.launch.network.dirName, status: fx.world.sync });
+  });
+  await expect(page.getByTestId("status-sync")).not.toHaveText(/^Synced$/);
 }
 
 const navigate = (page: Page, route: string) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r as "pay" }), route);
@@ -46,6 +64,7 @@ const row = (page: Page, name: string) => page.getByTestId("contact-row").filter
 for (const theme of THEMES) {
   test(`H-09 a contact payment waits on "Checking contact…", then the form says the wallet is still syncing, with Try again (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-contact-unchecked", theme, "&hold=draft_prepare");
+    await stillSyncing(page);
     await reviewErin(page);
     await page.getByTestId("pay-confirm-send").click();
     await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Checking contact…" })).toBeVisible();
@@ -71,6 +90,7 @@ for (const theme of THEMES) {
 
 test("H-09 Try again estimates again and reopens the review; Send checks again and still sends nothing to an unchecked contact", async ({ page }) => {
   const errors = await open(page, "dashpay-contact-unchecked");
+  await stillSyncing(page);
   await reviewErin(page);
   await page.getByTestId("pay-confirm-send").click();
   const notice = page.getByTestId("pay-banner").and(page.locator('[data-kind="updating"]'));
@@ -167,7 +187,7 @@ test("H-09 Tools ▸ Information says what the trusted-only setting means for co
   await expect(page.getByTestId("information-dashpay")).toContainText("Own checks are off: contact payments rely on the Platform service's data.");
 });
 
-test("H-09 the notice outlives the page: a form shown again after the refusal still says it", async ({ page }) => {
+test("H-09 the notice outlives the page: a form shown again after the refusal still says it; a wallet that has caught up is not said to sync", async ({ page }) => {
   const errors = await open(page, "dashpay-contact-unchecked", "light", "&hold=draft_prepare");
   await reviewErin(page);
   await page.getByTestId("pay-confirm-send").click();
@@ -178,7 +198,7 @@ test("H-09 the notice outlives the page: a form shown again after the refusal st
   await page.getByTestId("pay-contacts").click();
   await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Erin" }) }).click();
   const notice = page.getByTestId("pay-banner").and(page.locator('[data-kind="updating"]'));
-  await expect(notice.getByTestId("pay-banner-text")).toHaveText(UPDATING);
+  await expect(notice.getByTestId("pay-banner-text")).toHaveText(UNPAYABLE);
   await expect(page.getByTestId("pay-result")).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("draft_broadcast");
   expect(errors).toEqual([]);

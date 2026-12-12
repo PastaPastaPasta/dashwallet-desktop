@@ -44,7 +44,7 @@ export const settings = {
     resetMessage: "Display settings go back to their defaults.",
     resetDone: "The options were reset.",
     wallet: "Wallet",
-    spendUnconfirmedChange: "Spend unconfirmed change",
+    spendUnconfirmedChange: "Spend unconfirmed funds",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
@@ -382,9 +382,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       screenLock: "Protected by your phone's screen lock",
       "screenLock@ios": "Protected by your iPhone passcode",
       passphrase: "Protected by your passphrase",
-      passphraseAnd: "Protected by your passphrase and {method}",
       pin: "Protected by your PIN",
-      pinAnd: "Protected by your PIN and {method}",
       nothing: "Not protected: anyone who can use this phone can spend",
     },
     /** A phone's app PIN (briefs/pin-unlock.md). */

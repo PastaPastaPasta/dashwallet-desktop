@@ -93,6 +93,12 @@ describe("the feed of an opening", () => {
     expect(newestId(page({}))).toBeNull();
   });
 
+  it("lists events newest first by when they happened, not by when the wallet found them", () => {
+    // A restore journals an old request (id 7, 2 Dec) after a newer one (id 6, 10 Dec).
+    const restored = page({ earlier: [ev(7, { at: 1_764_633_600, readAt: 1 }), ev(6, { at: 1_765_324_800, readAt: 1 }), ev(5, { at: 1_765_324_800, readAt: 1 })] });
+    expect(feedOf([restored], new Set()).earlier.map((e) => e.id)).toEqual([6, 5, 7]);
+  });
+
   it("cuts the popover at five rows and counts the rest", () => {
     const pending = list.sections[0].contacts;
     const feed = { pending: Array(7).fill(pending[0]), fresh: [1, 2, 3, 4, 5, 6].map((i) => ev(i)), earlier: [] };

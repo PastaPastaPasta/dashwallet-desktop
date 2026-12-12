@@ -327,6 +327,10 @@ for (const theme of THEMES as Theme[]) {
   test.describe(theme, () => {
     for (const shot of SHOTS) {
       test(shot.name, async ({ page }, info) => {
+        // A phone has the OS share sheet; the test browser's stands in for it.
+        await page.addInitScript(() => {
+          navigator.share = async () => undefined;
+        });
         await openPhone(page, shot.scenario ?? "funded", theme, EXTRA, OS);
         await shot.go(page);
         await settle(page);

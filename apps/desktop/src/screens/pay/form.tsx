@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
-import { keys, useBackend, useBalance } from "../../api/queries";
+import { keys, useBackend, usePaymentPending } from "../../api/queries";
+import { useShownSync } from "../../api/syncDisplay";
 import { device } from "../../app/device";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useFiat } from "../../fiat/rates";
@@ -15,7 +16,7 @@ import { AmountText, DashButton, Glyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
-import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
+import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
@@ -375,6 +376,7 @@ export function useAvailableRead(walletId: string, advanced: Advanced, hold: boo
  * nothing (locked, or the form says why not). */
 export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec | null, advanced: Advanced, hold: boolean, shown: Shown, recipientRevision: string) {
   const b = useBackend();
+  const sync = useShownSync(b);
   const { chain, amountUnit } = shown;
   // Under the wallet's coin keys: a payment or new coins refresh the estimate (events.ts).
   const estimate = useQuery({
@@ -391,7 +393,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
   const stalled = denominated > fullyMixed + mixableUnfinished;
   const hints = normal ? { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled } : undefined;
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const pending = usePaymentPending(walletId).confirming;
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
   if (normal && spec) {
@@ -415,7 +417,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   let notice: PayNotice | null = null;
   if (mixed) general = mixed;
   // A refusal of a field shows under it and here too: Review's reason is the footer's.
-  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null));
+  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null, sync?.caughtUp !== true));
   else if (advanced.coins === "selected" && advanced.selected.length === 0) general = t("pay.form.chooseCoins");
   else if (!feeMode(advanced)) general = t("pay.form.enterRate");
   else if (advanced.changeAddress !== null && advanced.changeAddress.trim() === "") general = t("pay.form.enterChangeAddress");
@@ -443,7 +445,7 @@ export function useMax(
   const [error, setError] = useState<string | null>(null);
   const fee = feeMode(advanced);
   const source = coinSource(advanced);
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const pending = usePaymentPending(walletId).confirming;
   const scope = JSON.stringify([walletId, source, fee, shown.unit, recipientRevision]);
   const currentScope = useRef(scope);
   currentScope.current = scope;

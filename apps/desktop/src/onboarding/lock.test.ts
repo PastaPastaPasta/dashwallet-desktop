@@ -34,6 +34,16 @@ describe("lock view model", () => {
     expect(model.code).toBeNull();
   });
 
+  it("an attempt refused before it is made leaves no earlier refusal's code behind", async () => {
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors = [appError("app.device_unlock_cancelled")];
+    expect(await model.unlock("right", false)).toBe(false);
+    expect(model.code).toBe("app.device_unlock_cancelled");
+    expect(await model.unlock("", false)).toBe(false);
+    expect(model.code).toBeNull();
+  });
+
   it("IOS012_policyIsThreeFreeThenSixfoldWaitsThenDisabledAtEight", () => {
     for (const n of [0, 1, 2]) expect(LockoutPolicy.verdict(n)).toEqual({ kind: "allowed" });
     expect(LockoutPolicy.verdict(3)).toEqual({ kind: "wait", secs: 60 });

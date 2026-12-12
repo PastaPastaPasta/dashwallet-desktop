@@ -4944,7 +4944,12 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
-.scan-input {
+.scan-date {
+  display: contents;
+}
+
+.scan-input,
+.scan-date > input {
   margin-inline-start: calc(16px + var(--dw-space-s)); /* under the radio's label */
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
@@ -6172,6 +6177,11 @@ button.bell-row-open:focus-visible {
   margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
+}
+
+/* A phone's picture above the pitch (compact-dashpay.css); a window's card has none. */
+.join-hero {
+  display: none;
 }
 
 .join-intro-headline,

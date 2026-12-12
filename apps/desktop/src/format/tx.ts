@@ -74,6 +74,8 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
       return `Username @${purpose.username.replace(/^@/, "")}`;
     case "shield":
       return TxTitle.shield;
+    default:
+      return null;
   }
 }
 

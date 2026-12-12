@@ -2,7 +2,7 @@
 // its picture's sources, the crop step and the discard question; the model is
 // dashpay/editProfile.ts, one per wallet (D1).
 
-import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
@@ -16,6 +16,7 @@ import { Avatar } from "../contacts/Avatar";
 import type { NetworkInfo } from "../../api/generated/types";
 import { GrantSheet } from "../tools/common";
 import { IdentityTopUp } from "./TopUpSheet";
+import { ownSurfaceUntilReturn } from "../../app/appPresence";
 
 const C = EDIT_COPY;
 /** The crop frame's side in CSS pixels (D4). */
@@ -142,6 +143,7 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
                 <label className="overflow-row" data-testid="edit-profile-file">
                   <input
                     type="file"
+                    onClick={ownSurfaceUntilReturn}
                     accept="image/*"
                     className="sr-only"
                     onChange={(e) => {
@@ -425,6 +427,8 @@ function CropStep({ m }: { m: EditProfileModel }) {
           step={0.01}
           value={view?.zoom ?? MIN_ZOOM}
           disabled={!view || m.preparing}
+          // How far the slider is filled, for a phone's track (compact-dashpay.css).
+          style={{ "--zoom-fill": `${(((view?.zoom ?? MIN_ZOOM) - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100}%` } as CSSProperties}
           data-testid="edit-profile-crop-zoom"
           onChange={(e) => view && m.setCrop(zoomTo(view, Number(e.target.value)))}
         />

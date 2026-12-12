@@ -7,7 +7,7 @@ import { useEffect, useId, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
@@ -89,7 +89,8 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const sync = useSyncStatus().data;
   const coinRows = coins.isError ? undefined : coins.data;
   const balance = useBalance(walletId).data;
-  const split = balance ? corePools(balance, coinjoin, spendable.data) : null;
+  const confirmedSpendable = useConfirmedPlainSpendable(walletId);
+  const split = balance ? corePools(balance, coinjoin, confirmedSpendable) : null;
   const rescanHold = heldForRescan(coins.error, spendable.error);
   return {
     core: rescanHold ? 0 : (assetLockBalance(coinRows) ?? null),
@@ -97,7 +98,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     coreCoinRows: coinRows,
     coreBalance: split?.core,
     corePending: pendingCoreDuffs(balance),
-    mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, spendable.data),
+    mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, confirmedSpendable),
     mixed: typeof split?.mixed === "number" ? {
       // Home's Mixed figure; the move takes the whole CoinJoin account (`movable`), said beside it.
       duffs: split.mixed,

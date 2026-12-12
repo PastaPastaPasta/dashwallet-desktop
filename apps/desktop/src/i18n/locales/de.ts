@@ -7,7 +7,7 @@ export const de: Record<string, Message> = {
   "shell.status.connecting": "Verbindung wird hergestellt…", "shell.status.upToDate": "Aktuell", "shell.status.offline": "Offline", "shell.status.synced": "Synchronisiert", "shell.toolbar.wallet": "Wallet", "shell.toolbar.lockWallet": "Wallet sperren",
   "app.file.dialog": "Der Dateidialog konnte nicht angezeigt werden.", "app.file.read": "Die Datei konnte nicht gelesen werden.", "app.file.write": "Die Datei konnte nicht gespeichert werden.",
   "app.errorBoundary.checkActivity": "Aktivität prüfen", "app.errorBoundary.transferMessage": "Beim Anzeigen dieser Übertragung ist ein Fehler aufgetreten. Prüfe unter Aktivität, ob sie gesendet wurde.", "app.errorBoundary.lockFailed": "Die Wallet konnte nicht gesperrt werden. Versuche erneut zu sperren, bevor du fortfährst.",
-  "onboarding.phrase.wordCount": "Wiederherstellungsphrasen haben 12, 15, 18, 21 oder 24 Wörter.", "onboarding.phrase.unknownWords": { one: "Wort {words} ist nicht in der Wortliste.", other: "Wörter {words} sind nicht in der Wortliste." }, "onboarding.forgot.title": "Passwort zurücksetzen", "onboarding.unfinished.title": "Unfertige Übertragungen",
+  "onboarding.phrase.wordCount": "Wiederherstellungsphrasen haben 12, 15, 18, 21 oder 24 Wörter.", "onboarding.forgot.title": "Passwort zurücksetzen", "onboarding.unfinished.title": "Unfertige Übertragungen",
   "pay.coins.fee": "Transaktionsgebühr", "pay.coins.recommended": "Empfohlen", "pay.coins.custom": "Benutzerdefiniert", "pay.coins.targetLabel": "Bestätigungszeit-Ziel",
   "transfer.outcome.sentToWallet": "An Dash-Wallet gesendet",
   "transfer.outcome.toWallet": "Dein Dash-Wallet erhält {amount}.",
