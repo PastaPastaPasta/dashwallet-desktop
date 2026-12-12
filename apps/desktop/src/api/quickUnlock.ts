@@ -8,6 +8,8 @@ export function quickValue(purpose: GrantPurposeSpec): bigint | null {
       return BigInt(purpose.maxDuffs);
     case "platformOp":
       return BigInt(purpose.maxDuffs) + (BigInt(purpose.maxCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF;
+    case "masternodeWithdraw":
+      return (BigInt(purpose.maxCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF;
     case "signMessage":
     case "governance":
       return 0n;

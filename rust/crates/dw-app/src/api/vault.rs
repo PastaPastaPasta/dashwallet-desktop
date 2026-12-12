@@ -271,7 +271,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::masternode_withdrawal_signer",
-        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12); the withdrawal calls are deferred (MG-10)",
+        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12)",
     ),
     (
         "Vault::masternode_withdrawal_signer_held",
@@ -379,6 +379,17 @@ pub enum GrantPurposeSpec {
     /// Masternode transactions (ProRegTx, ProUpRegTx): each may take at most
     /// `max_duffs` out of the wallet, fee included.
     MasternodeOp { max_duffs: u64 },
+    MasternodeWithdraw {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        pro_tx_hash: [u8; 32],
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        max_credits: u64,
+        #[ts(type = "string | null")]
+        #[serde(with = "crate::dto::hex_array::option")]
+        destination_hash: Option<[u8; 32]>,
+    },
     /// One App Connect login (`app_connect_approve`): the request and plan
     /// its quote named, credits up to `max_credits`. Needs the passphrase
     /// every time: never quick unlock or a cached unlock.
@@ -437,6 +448,13 @@ impl From<GrantPurposeSpec> for GrantPurpose {
             S::IdentityScan => GrantPurpose::IdentityScan,
             S::Governance => GrantPurpose::Governance,
             S::MasternodeOp { max_duffs } => GrantPurpose::MasternodeOp { max_duffs },
+            S::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination_hash } => {
+                pro_tx_hash.reverse();
+                GrantPurpose::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination: destination_hash.map(dw_vault::WithdrawalDestination::from_bytes),
+                }
+            }
             S::AppConnect {
                 max_credits,
                 request,
@@ -508,13 +526,13 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                 confirmed_legacy_keys,
                 prior_conflict,
             },
-            // The host cannot request a masternode withdrawal yet (MG-13 is
-            // engine-only; MG-10 binds it): an engine-issued one shows as the
-            // Platform credits it caps, as dw-ffi shows purposes it lacks.
-            P::MasternodeWithdraw { max_credits, .. } => Self::PlatformOp {
-                max_duffs: 0,
-                max_credits,
-            },
+            P::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination } => {
+                pro_tx_hash.reverse();
+                Self::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination_hash: destination.map(|bound| bound.to_bytes()),
+                }
+            }
         }
     }
 }

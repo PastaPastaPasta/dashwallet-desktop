@@ -19,7 +19,7 @@ use dw_vault::WithdrawalKey;
 
 use super::withdrawal::{Destination, KeyView, Quote, WithdrawCall};
 use super::withdrawal_records::{
-    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
+    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
     WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
@@ -62,6 +62,7 @@ impl Masternodes {
     /// key pays `destination`, by default its own address. The record is
     /// stored before anything is sent, then the stored bytes are sent and
     /// read back (P5, P7). Returns the record, whatever the send's outcome.
+    #[allow(clippy::too_many_arguments)]
     pub async fn withdraw_credits(
         &self,
         wallet: WalletId,
@@ -69,6 +70,7 @@ impl Masternodes {
         key: WithdrawalKeyChoice,
         amount: WithdrawAmount,
         destination: Option<String>,
+        reviewed_payout: Option<ReviewedPayout>,
         grant: String,
     ) -> Result<CreditWithdrawal, MasternodesError> {
         parse_pro_tx_hash(&pro_tx_hash)?;
@@ -79,6 +81,7 @@ impl Masternodes {
                 key,
                 amount,
                 destination,
+                reviewed_payout,
             };
             let row = s.mn_withdraw(wallet, &call, &grant, None).await?;
             s.masternodes.local_change();
@@ -103,6 +106,7 @@ impl Masternodes {
         key: WithdrawalKeyChoice,
         amount: WithdrawAmount,
         destination: Option<String>,
+        reviewed_payout: Option<ReviewedPayout>,
         grant: String,
     ) -> Result<CreditWithdrawal, MasternodesError> {
         let hash = parse_pro_tx_hash(&pro_tx_hash)?;
@@ -118,6 +122,7 @@ impl Masternodes {
                 key,
                 amount,
                 destination,
+                reviewed_payout,
             };
             let row = (s.mn_withdraw(wallet, &call, &grant, Some(&id))).await?;
             s.masternodes.local_change();

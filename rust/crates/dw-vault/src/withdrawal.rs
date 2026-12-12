@@ -50,6 +50,10 @@ use crate::vault::masternode::{ROLE_OWNER, ROLE_PAYOUT};
 pub struct WithdrawalDestination([u8; 32]);
 
 impl WithdrawalDestination {
+    pub fn from_bytes(digest: [u8; 32]) -> Self {
+        Self(digest)
+    }
+
     /// The binding of the output script `script` (its raw bytes).
     pub fn of_script(script: &[u8]) -> Self {
         Self(sha256::Hash::hash(script).to_byte_array())

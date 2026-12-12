@@ -1516,6 +1516,7 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
                 WithdrawalKeyChoice::Owner,
                 WithdrawAmount::Credits { credits: 100_000 },
                 None,
+                None,
                 g3.clone(),
             ))
             .err()
@@ -1938,6 +1939,7 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         "22".repeat(32),
         WithdrawalKeyChoice::Owner,
         amount(),
+        None,
         None,
         g.clone(),
     ));
