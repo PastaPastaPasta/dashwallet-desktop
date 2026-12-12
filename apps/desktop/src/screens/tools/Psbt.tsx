@@ -18,6 +18,7 @@ import { useAcrossLock } from "../../app/acrossLock";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { Outcome, ToolCard } from "./common";
+import { PasteButton } from "../../components/PasteButton";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
@@ -56,9 +57,8 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   const { step } = model;
   const busy = step === "loading" || step === "signing" || step === "broadcasting";
   // A phone has no file manager: the PSBT comes from the clipboard and leaves through the share sheet.
-  const { fileManager, pasteText, share } = device.info.capabilities;
-  const paste = async () => {
-    const text = await device.pasteText();
+  const { fileManager, pasteText, pasteButton, share } = device.info.capabilities;
+  const paste = (text: string | null) => {
     if (text === null) return;
     setPasted(text);
     void model.loadText(text);
@@ -94,10 +94,10 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             onChange={(e) => setPasted(e.target.value)}
           />
           <div className="tool-actions">
-            {!fileManager && pasteText && (
-              <DashButton variant="tintedBlue" size="small" data-testid="psbt-paste-button" disabled={busy} onClick={() => void paste()}>
+            {!fileManager && (pasteText || pasteButton) && (
+              <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="psbt-paste-button" disabled={busy} onText={paste}>
                 {t("tools.psbt.paste")}
-              </DashButton>
+              </PasteButton>
             )}
             <DashButton type="submit" variant="tintedBlue" size="small" data-testid="psbt-load-text" disabled={busy || pasted.trim() === ""}>
               {t("tools.psbt.loadButton")}

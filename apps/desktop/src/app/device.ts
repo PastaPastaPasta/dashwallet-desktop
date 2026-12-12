@@ -14,7 +14,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import * as cmd from "../api/generated/commands";
-import type { DeviceInfo as NativeInfo, ShellTexts } from "../api/generated/types";
+import type { DeviceInfo as NativeInfo, PastePlace, ShellTexts } from "../api/generated/types";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
@@ -52,6 +52,9 @@ export interface DeviceCapabilities {
   /** `openAppSettings` opens the app's page in the OS settings (iOS app-settings:, Android
    * ACTION_APPLICATION_DETAILS_SETTINGS), where a refused permission is turned back on. */
   appSettings?: boolean;
+  /** `pasteButton` puts the system's one-tap Paste button (iOS 16+'s UIPasteControl) over the
+   * renderer's own; its text arrives as the shell event `pasted`. */
+  pasteButton?: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -109,6 +112,10 @@ export interface DeviceBridge {
   openMaps?(query: string): Promise<void>;
   /** Opens the app's page in the OS settings. */
   openAppSettings?(): Promise<void>;
+  /** The system Paste button over the box at `place`, or removed (`null`); `true` when it shows. */
+  pasteButton?(place: PastePlace | null): Promise<boolean>;
+  /** Whether the clipboard holds text, read without asking the user. */
+  pasteHint?(): Promise<boolean>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
   /** The shell's words outside the web view (app/shellTexts.ts). */
@@ -166,6 +173,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       maps: false,
       // The fixture build's phone can open its settings (`&appSettings=1`): `fixtureAppSettings` records it.
       appSettings: mobile && params.get("appSettings") === "1",
+      // And the system Paste button (`&pasteButton=1`): `fixturePasteButton` records it.
+      pasteButton: mobile && params.get("pasteButton") === "1",
     },
   };
 }
@@ -201,13 +210,35 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     notifications: (ask) => cmd.deviceNotifications(ask),
     notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
     setShellTexts: (texts) => cmd.deviceSetTexts(texts).then(() => undefined),
+    ...(info.capabilities.appSettings ? { openAppSettings: () => cmd.deviceOpenAppSettings().then(() => undefined) } : {}),
+    ...(info.capabilities.pasteButton
+      ? {
+          pasteButton: (place: PastePlace | null) => cmd.devicePasteButton(place),
+          pasteHint: () => cmd.devicePasteHint().then((h) => h.hasText),
+          // The read that asks first: where the system button could not be shown (before iOS 16).
+          pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
+        }
+      : {}),
   };
 }
 
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) })));
+let bridge: DeviceBridge = fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))));
+
+/** The fixture build's system Paste button (`&pasteButton=1`): each placement lands in
+ * `window.__dwPastePlaces`; `window.__dwPasteHint = false` says the clipboard is empty. */
+function fixturePasteButton(web: DeviceBridge): DeviceBridge {
+  if (!web.info.capabilities.pasteButton || typeof window === "undefined") return web;
+  const w = window as { __dwPastePlaces?: (PastePlace | null)[]; __dwPasteHint?: boolean };
+  w.__dwPastePlaces = [];
+  return {
+    ...web,
+    pasteButton: async (place) => (w.__dwPastePlaces!.push(place), true),
+    pasteHint: async () => w.__dwPasteHint !== false,
+  };
+}
 
 /** The fixture build's "Open Settings": counted on `window.__dwAppSettingsOpened`. */
 function fixtureAppSettings(web: DeviceBridge): DeviceBridge {
@@ -397,6 +428,17 @@ export const device = {
     } catch {
       return false;
     }
+  },
+  /** Puts the system's one-tap Paste button over the box at `place`, or removes it (`null`);
+   * `false` where it can't show (the renderer's own button then reads the clipboard). */
+  async placePaste(place: PastePlace | null): Promise<boolean> {
+    if (!bridge.info.capabilities.pasteButton || !bridge.pasteButton) return false;
+    return bridge.pasteButton(place).catch(() => false);
+  },
+  /** Whether the clipboard holds text, without reading it; `null` where the shell can't tell. */
+  async pasteHint(): Promise<boolean | null> {
+    if (!bridge.pasteHint) return null;
+    return bridge.pasteHint().catch(() => null);
   },
   /** The clipboard's text, `null` when there is none or it may not be read. */
   async pasteText(): Promise<string | null> {

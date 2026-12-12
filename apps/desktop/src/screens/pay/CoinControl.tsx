@@ -25,6 +25,7 @@ import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
 import { SelectMenu } from "../../components/SelectMenu";
+import { PasteButton } from "../../components/PasteButton";
 
 /** Dash's target block interval: 2.5 minutes. */
 const BLOCK_MINUTES = 2.5;
@@ -230,20 +231,15 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
           spellCheck={false}
           onChange={(e) => onChange({ ...advanced, changeAddress: e.target.value })}
         />
-        {paste && device.info.capabilities.pasteText && (
-          <DashButton
-            variant="tintedBlue"
-            size="small"
+        {paste && (device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+          <PasteButton
+            className="dash-button dash-button-tintedBlue dash-button-small"
             data-testid="change-paste"
             disabled={!custom}
-            onClick={() =>
-              void device.pasteText().then((text) => {
-                if (text !== null) onChange({ ...advanced, changeAddress: text.trim() });
-              })
-            }
+            onText={(text) => text !== null && onChange({ ...advanced, changeAddress: text })}
           >
             {t("pay.coins.paste")}
-          </DashButton>
+          </PasteButton>
         )}
       </span>
     </div>

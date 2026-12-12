@@ -25,6 +25,7 @@ import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSugge
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
+import { PasteButton } from "../../components/PasteButton";
 
 type PickedPayee = { payee: Payee };
 
@@ -237,8 +238,7 @@ export function RecipientField({
       if (hasOptions && (activeRow || optionRows.length === 1)) select(activeRow ?? optionRows[0]);
     }
   };
-  const pasteIn = async () => {
-    const pasted = await device.pasteText();
+  const pasteIn = (pasted: string | null) => {
     if (pasted === null) return;
     close();
     scanner.dismiss();
@@ -366,10 +366,10 @@ export function RecipientField({
           {!selectedUser && !address && !external && (
             <CompactOnly>
               <span className="pay-recipient-tools">
-                {device.info.capabilities.pasteText && (
-                  <button type="button" className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteIn()}>
+                {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+                  <PasteButton className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} onMouseDown={(e) => e.preventDefault()} onText={pasteIn}>
                     {t("components.scanner.paste")}
-                  </button>
+                  </PasteButton>
                 )}
                 <button type="button" className="pay-recipient-tool is-scan" data-testid="pay-scan-open" aria-label={t("components.scanner.title")} disabled={disabled || scanner.busy} onClick={() => { close(); scanner.dismiss(); setScanning(true); }}>
                   <CameraIcon />

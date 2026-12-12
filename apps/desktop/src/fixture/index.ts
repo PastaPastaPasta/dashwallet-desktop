@@ -142,6 +142,8 @@ export interface FixtureHandle {
   deliverLinks(routes: LinkRoute[]): void;
   /** A native menu or tray command. */
   shellCommand(command: ShellCommand): void;
+  /** Any other shell event (`pasted` from the system Paste button, `presence`). */
+  shellEvent(event: ShellEvent): void;
   /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
   replaceWalletConnectProposals(): void;
   /** The app's language as Settings ▸ General sets it, with no navigation: what is open stays open. */
@@ -443,6 +445,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);
     },
     shellCommand: (command) => void emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent),
+    shellEvent: (event) => void emit(SHELL_EVENT, event),
     replaceWalletConnectProposals: () => {
       replaceWalletConnectProposals(world);
       void emit(SHELL_EVENT, { kind: "walletConnectChanged" } satisfies ShellEvent);
