@@ -1305,6 +1305,7 @@ fn parse_invoice_status(
     let mut cards = Vec::new();
     if let Some(orders) = root.get("orders").and_then(Value::as_array) {
         for o in orders {
+            let o = &unfold_keys(o);
             let fallback_access_link = o
                 .get("access_link")
                 .and_then(Value::as_str)
@@ -1460,6 +1461,48 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         tracing::warn!(fields = ?unknown, "Bitrefill sent undocumented redemption fields; shown as labelled rows");
     }
     out
+}
+
+/// Expands TOON's folded keys (`redemption_info.pin: …`, which an encoder
+/// may write for a single-key object) back into nested objects, so a folded
+/// field is read where it belongs. A dotted key that would collide with a
+/// non-object value is kept as it came.
+fn unfold_keys(v: &Value) -> Value {
+    let Value::Object(map) = v else {
+        return v.clone();
+    };
+    let mut out = Map::new();
+    let mut folded = Vec::new();
+    for (key, value) in map {
+        let value = unfold_keys(value);
+        match key.split_once('.') {
+            Some((head, rest)) if !head.is_empty() && !rest.is_empty() => {
+                folded.push((key.clone(), head.to_owned(), rest.to_owned(), value));
+            }
+            _ => {
+                out.insert(key.clone(), value);
+            }
+        }
+    }
+    for (key, head, rest, value) in folded {
+        let inner = unfold_keys(&Value::Object(Map::from_iter([(rest, value.clone())])));
+        match out.get_mut(&head) {
+            None => {
+                out.insert(head, inner);
+            }
+            Some(Value::Object(existing)) => {
+                if let Value::Object(inner) = inner {
+                    for (k, v) in inner {
+                        existing.entry(k).or_insert(v);
+                    }
+                }
+            }
+            Some(_) => {
+                out.insert(key, value);
+            }
+        }
+    }
+    Value::Object(out)
 }
 
 /// A scalar as display text: strings trimmed, numbers and booleans as written.
@@ -2559,6 +2602,7 @@ payment_methods:
         pub const UNQUOTED_NUMERIC: &str = "invoice_id: inv-g\ninvoice_status: complete\norders[1]:\n  - id: ord-g\n    status: delivered\n    redemption_info:\n      code: 6000123412341234\n      pin: 0482\n";
         pub const CODE_IN_EXTRA_FIELDS: &str = "invoice_id: inv-h\ninvoice_status: complete\norders[1]:\n  - id: ord-h\n    status: delivered\n    redemption_info:\n      link: \"https://merchant.example/redeem\"\n      extra_fields:\n        code: TESTCODE-77\n        pin: \"0099\"\n";
         pub const UNKNOWN_BARCODE_FORMAT: &str = "invoice_id: inv-i\ninvoice_status: complete\norders[1]:\n  - id: ord-i\n    status: delivered\n    redemption_info:\n      code: \"4000111122223333\"\n      barcode_format: EAN_13\n      barcode_value: \"4006381333931\"\n";
+        pub const FOLDED_KEYS: &str = "invoice_id: inv-k\ninvoice_status: complete\norders[2]:\n  - id: ord-k\n    status: delivered\n    redemption_info:\n      code: \"6000123412341234\"\n      extra_fields.pin: \"0482\"\n  - id: ord-l\n    status: delivered\n    redemption_info.pin: \"7710\"\n";
         pub const STRING_REDEMPTION: &str = "invoice_id: inv-j\ninvoice_status: complete\norders[1]:\n  - id: ord-j\n    status: delivered\n    redemption_info: \"Your code is QQ-1234-ZZ. PIN 5521.\"\n";
     }
 
@@ -2584,6 +2628,7 @@ payment_methods:
             ("code in extra_fields", delivered::CODE_IN_EXTRA_FIELDS, &["TESTCODE-77", "0099", "https://merchant.example/redeem"]),
             ("unknown barcode format", delivered::UNKNOWN_BARCODE_FORMAT, &["4000111122223333", "4006381333931"]),
             ("string redemption_info", delivered::STRING_REDEMPTION, &["QQ-1234-ZZ", "5521"]),
+            ("folded keys", delivered::FOLDED_KEYS, &["6000123412341234", "0482", "7710"]),
         ];
         let mut lost = Vec::new();
         for (name, body, values) in cases {
@@ -2655,6 +2700,10 @@ payment_methods:
         let barcode = card.barcode.clone().expect("an unknown symbology keeps its content");
         assert_eq!(barcode, GiftBarcode::new("ean_13", "4006381333931").unwrap());
         assert!(matches!(barcode.format, super::super::BarcodeFormat::Other));
+
+        let cards = delivered_cards(delivered::FOLDED_KEYS);
+        assert_eq!((cards[0].code.as_deref(), cards[0].pin.as_deref()), (Some("6000123412341234"), Some("0482")));
+        assert_eq!(cards[1].code.as_deref(), Some("7710"), "a lone folded PIN is the code, as unfolded");
 
         let card = &delivered_cards(delivered::STRING_REDEMPTION)[0];
         assert_eq!(card.instructions.as_deref(), Some("Your code is QQ-1234-ZZ. PIN 5521."));
