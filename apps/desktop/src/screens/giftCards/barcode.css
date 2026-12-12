@@ -174,3 +174,10 @@
 .gift-order-details {
   margin-top: var(--dw-space-s);
 }
+
+.gift-redeem-note {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
+}

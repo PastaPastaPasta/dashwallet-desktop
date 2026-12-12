@@ -108,6 +108,10 @@ export interface DeviceBridge {
   notify?(title: string, body: string): Promise<void>;
   /** The shell's words outside the web view (app/shellTexts.ts). */
   setShellTexts?(texts: ShellTexts): Promise<void>;
+  /** `true`: the screen at full brightness and kept on (a code shown to a till's scanner);
+   * `false`: the user's brightness and the OS's sleep back. A native `device_set_screen_bright`
+   * command (spec: SPEND, fix wave 1); the native lane wires it in `nativeBridge`. */
+  screenBright?(on: boolean): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -196,7 +200,16 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) });
+let bridge: DeviceBridge = fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }));
+
+/** The fixture build's phone (`?device=`) takes the screen brightness calls and lists them in
+ * `window.__dwScreenBright` for the e2e to read. */
+function fixtureScreen(web: DeviceBridge): DeviceBridge {
+  if (!web.info.mobile || !search.includes("device=") || typeof window === "undefined") return web;
+  const calls: boolean[] = [];
+  (window as { __dwScreenBright?: boolean[] }).__dwScreenBright = calls;
+  return { ...web, screenBright: async (on) => void calls.push(on) };
+}
 
 /** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:
  * already), and each one shown lands in `window.__dwNotified` for the e2e to read. */
@@ -298,6 +311,15 @@ export const device = {
     } catch {
       // A web view may refuse vibration: the feel is optional.
     }
+  },
+  /** The screen bright and awake for a till's scanner, or back as the user had it; `false` when the
+   * shell cannot (the caller keeps the screen awake through the web view instead). */
+  async screenBright(on: boolean): Promise<boolean> {
+    if (!bridge.screenBright) return false;
+    return bridge.screenBright(on).then(
+      () => true,
+      () => false,
+    );
   },
   /** Feedback after a copy to the clipboard: a light tap (Android 13+ also shows its own notice). */
   copied() {

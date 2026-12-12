@@ -357,6 +357,37 @@ fn installs_a_verified_archive_and_compares_timestamps() {
 }
 
 #[test]
+fn a_merchant_with_no_payment_method_is_sold_by_gift_card_in_the_filter_as_in_its_summary() {
+    let (_tmp, store) = installed_store();
+    let c = Connection::open(store.dir.join("mainnet.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO merchant (merchantId, name, paymentMethod, type, address1, city, territory, latitude, longitude)
+           VALUES ('blank', 'Blank Method Shop', NULL, 'physical', '2 Broadway', 'New York', 'New York', 40.7570, -73.9860);
+         INSERT INTO merchant_fts(docid, name) SELECT id, name FROM merchant WHERE merchantId = 'blank';",
+    )
+    .unwrap();
+    drop(c);
+    let mut q = query(MerchantScope::All, None);
+    q.payment = PaymentFilter::GiftCard;
+    let gift = store.merchants(&q).unwrap();
+    let blank = gift
+        .items
+        .iter()
+        .find(|m| m.name == "Blank Method Shop")
+        .expect("listed under the gift card filter");
+    assert_eq!(blank.payment, PaymentMethod::GiftCard);
+    q.payment = PaymentFilter::Dash;
+    assert!(
+        !store
+            .merchants(&q)
+            .unwrap()
+            .items
+            .iter()
+            .any(|m| m.name == "Blank Method Shop")
+    );
+}
+
+#[test]
 fn refuses_a_checksum_that_does_not_match() {
     let tmp = private_dir();
     let store = Store::new(tmp.path().join("explore"), ExploreNet::Mainnet);
@@ -582,6 +613,18 @@ fn online_all_payment_and_text_filters() {
     let dash = store.merchants(&q).unwrap();
     assert!(dash.items.iter().all(|m| m.payment == PaymentMethod::Dash));
     assert_eq!(dash.total, 2);
+    q.payment = PaymentFilter::GiftCard;
+    let gift = store.merchants(&q).unwrap();
+    assert!(
+        gift.items
+            .iter()
+            .all(|m| m.payment == PaymentMethod::GiftCard)
+    );
+    assert_eq!(
+        gift.total + dash.total,
+        all.total,
+        "every merchant is paid in Dash or sold by gift card, as its summary says"
+    );
 
     q.payment = PaymentFilter::Any;
     q.text = "bre".into();

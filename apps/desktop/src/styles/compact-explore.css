@@ -67,13 +67,21 @@
   justify-content: flex-start;
 }
 
-/* The merchant and ATM sheets: the primary action stays at the sheet's foot, not the page's. */
+/* The merchant sheet: the primary action stays at the sheet's foot, not the page's. A sticky box
+   stops at its scroller's padding, so the sheet body gives up its bottom padding to the action (which
+   carries the home indicator's inset itself): nothing scrolls past under it. It wears the sheet's
+   own surface and gutters (no second layer, nothing wider than the sheet). */
+[data-layout="compact"] .sheet-body:has(> .explore-detail > .explore-detail-cta) {
+  padding-bottom: 0;
+}
+
 [data-layout="compact"] .sheet .explore-detail-cta {
   position: sticky;
   inset-inline: auto;
   bottom: 0;
-  margin: 0 calc(-1 * var(--dw-space-l));
-  padding: var(--dw-space-m) var(--dw-space-l) calc(var(--dw-space-m) + var(--safe-bottom));
+  margin: 0 calc(-1 * var(--compact-gutter-end)) 0 calc(-1 * var(--compact-gutter-start));
+  padding: var(--dw-space-m) var(--compact-gutter-end) max(var(--dw-space-m), var(--safe-bottom)) var(--compact-gutter-start);
+  background: var(--dw-role-card);
 }
 
 [data-layout="compact"] .explore-row-actions {
