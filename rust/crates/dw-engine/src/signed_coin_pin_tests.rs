@@ -488,10 +488,12 @@ fn returning_to_core_spends_only_the_held_coins_and_waits_for_confirmation() {
             ))
             .unwrap()
     };
+    // `another` is an idle denomination: ordinary money while no session
+    // runs. The returned coin waits for its block.
     mempool(&engine, &session, id, tx);
-    assert_eq!(core(), 0);
+    assert_eq!(core(), DENOM);
     mined(&engine, &session, id, TIP + 1, vec![tx.clone()]);
-    assert_eq!(core(), returned.received);
+    assert_eq!(core(), DENOM + returned.received);
 }
 
 /// What a session asks of the real wallet before it submits or signs a

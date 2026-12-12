@@ -75,9 +75,12 @@ pub const MAX_CONF_TARGET: u32 = 1008;
 /// Which coins a draft may spend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoinSource {
-    /// Every spendable coin of the standard accounts (BIP44, BIP32, DashPay
-    /// receiving), except user-locked, reserved, immature and untrusted
-    /// unconfirmed ones. CoinJoin coins are never pooled with them.
+    /// Automatic selection ([`NetworkSession::payment_coins`]): the
+    /// standard accounts' coins (BIP44, BIP32, DashPay receiving), trusted
+    /// first, then unconfirmed ones ("Spend unconfirmed funds"), then CoinJoin
+    /// denominations, fully mixed ones last; a CoinJoin-account one only
+    /// while no session of the wallet runs. Never a held, immature or
+    /// collateral coin.
     Any,
     /// Only fully mixed CoinJoin coins, confirmed or InstantSend-locked
     /// (QT-051, the CoinJoin send page). The transaction has no change
@@ -802,6 +805,11 @@ struct Resolved {
     /// Funded by fully mixed CoinJoin coins (no change; signed by the
     /// engine, not key-wallet's builder, which would add change).
     coinjoin: bool,
+    /// An ordinary payment spending a denomination of the CoinJoin account
+    /// ([`Denominations`]): key-wallet's builder funds from the funding
+    /// accounts only, so the engine assembles and signs it, its change to
+    /// a fresh BIP44 internal address (or the custom change address).
+    pooled: bool,
     fully_mixed_only: bool,
     /// A contact payment's pair (DP3-01): `recipients[0]` pays it.
     contact: Option<Pair>,
@@ -866,7 +874,7 @@ impl Resolved {
     /// change address, or for `Auto` the first input's P2PKH address, which
     /// has the length of the fresh change address `prepare` derives.
     fn dry_run(&self) -> Result<(), EngineError> {
-        if self.coinjoin || self.data.is_some() || self.swap_memo.is_some() {
+        if self.coinjoin || self.pooled || self.data.is_some() || self.swap_memo.is_some() {
             return Ok(());
         }
         let change = match (&self.change, self.plan.inputs.first()) {
@@ -1105,6 +1113,7 @@ impl NetworkSession {
                 rounds: vec![crate::coinjoin::fully_mixed_candidates(&view)],
                 too_long: Vec::new(),
                 height: view.height,
+                coinjoin_coins: HashSet::new(),
             });
         }
         let wallet_id = fence.wallet_id();
@@ -1123,7 +1132,42 @@ impl NetworkSession {
         let wallet = self.wallet(&wallet_id).await?;
         let snapshot = self.coin_snapshot(fence, &wallet).await?;
         let reach = unconfirmed && snapshot.spend_unconfirmed;
-        let mut rounds = candidates(&snapshot, source, exempt, coinjoin_exempt, reach)?;
+        // An ordinary payment spends denominations after every other coin
+        // (Dash Core's `KnapsackSolver`); a ProTx never does.
+        let denominations = if unconfirmed && matches!(source, CoinSource::Any) {
+            let mixing_idle = !self.mixing(wallet_id);
+            let candidate = |c: &crate::coins::WalletCoin| {
+                c.denomination_round(snapshot.height, reach, mixing_idle, false)
+                    .is_some()
+            };
+            let fully_mixed = if snapshot.coins.iter().any(candidate) {
+                let view = self.mix_view(fence).await?;
+                (view.coins.iter())
+                    .filter(|m| m.denominated() && m.fully_mixed)
+                    .map(|m| m.coin.utxo.outpoint)
+                    .collect()
+            } else {
+                HashSet::new()
+            };
+            Some(Denominations {
+                mixing_idle,
+                fully_mixed,
+            })
+        } else {
+            None
+        };
+        let mut rounds = candidates(
+            &snapshot,
+            source,
+            exempt,
+            coinjoin_exempt,
+            reach,
+            denominations.as_ref(),
+        )?;
+        let coinjoin_coins: HashSet<OutPoint> = (snapshot.coins.iter())
+            .filter(|c| c.coinjoin_account)
+            .map(|c| c.utxo.outpoint)
+            .collect();
         // A coin whose unconfirmed ancestors already fill the mempool's
         // chain limits would only make a payment the network refuses; one
         // that descends from an asset unlock no block can mine any more,
@@ -1156,6 +1200,7 @@ impl NetworkSession {
             rounds,
             too_long,
             height,
+            coinjoin_coins,
         })
     }
 
@@ -1222,6 +1267,19 @@ pub(crate) struct Offered {
     /// transactions that will be rejected by the mempool").
     pub too_long: Vec<Utxo>,
     pub height: u32,
+    /// The offered coins of the CoinJoin account: a payment spending one is
+    /// assembled and signed by the engine ([`Resolved::pooled`]).
+    pub coinjoin_coins: HashSet<OutPoint>,
+}
+
+/// What an ordinary payment may spend of the wallet's CoinJoin
+/// denominations ([`crate::coins::WalletCoin::denomination_round`]).
+pub(crate) struct Denominations {
+    /// No mixing session of the wallet runs or is starting: the CoinJoin
+    /// account's denominations are ordinary money.
+    pub mixing_idle: bool,
+    /// The fully mixed ones (the rounds walk of [`crate::coinjoin`]).
+    pub fully_mixed: HashSet<OutPoint>,
 }
 
 /// The coins `source` offers to a build, by round
@@ -1236,13 +1294,29 @@ fn candidates(
     exempt: &HashSet<OutPoint>,
     coinjoin_exempt: bool,
     unconfirmed: bool,
+    denominations: Option<&Denominations>,
 ) -> Result<Vec<Vec<Utxo>>, EngineError> {
     use crate::coins::AutoRound;
     match source {
         CoinSource::Any => {
             let mut rounds: BTreeMap<AutoRound, Vec<Utxo>> = BTreeMap::new();
-            for c in snapshot.coins.iter().filter(|c| c.send_account) {
-                if let Some(round) = c.auto_round(snapshot.height, unconfirmed) {
+            for c in &snapshot.coins {
+                let round = if c.counted_denomination {
+                    denominations.and_then(|d| {
+                        let fully_mixed = d.fully_mixed.contains(&c.utxo.outpoint);
+                        c.denomination_round(
+                            snapshot.height,
+                            unconfirmed,
+                            d.mixing_idle,
+                            fully_mixed,
+                        )
+                    })
+                } else if c.send_account {
+                    c.auto_round(snapshot.height, unconfirmed)
+                } else {
+                    None
+                };
+                if let Some(round) = round {
                     rounds.entry(round).or_default().push(c.utxo.clone());
                 }
             }
@@ -1440,13 +1514,22 @@ impl TxDraft {
             ));
         }
         let Offered {
-            rounds,
-            too_long,
+            mut rounds,
+            mut too_long,
             height,
+            coinjoin_coins,
         } = self
             .session
             .payment_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
             .await?;
+        // A swap deposit's change and the provider's refund go to its first
+        // input's address: never one of the CoinJoin account.
+        if state.swap_memo.is_some() {
+            for round in &mut rounds {
+                round.retain(|u| !coinjoin_coins.contains(&u.outpoint));
+            }
+            too_long.retain(|u| !coinjoin_coins.contains(&u.outpoint));
+        }
         let swap_op_return = state
             .swap_memo
             .as_ref()
@@ -1534,7 +1617,10 @@ impl TxDraft {
         })?;
         let plan = finish(plan, coinjoin, change_len)?;
         (self.session).check_mempool_chain(&self.wallet_id, &plan.inputs, plan.estimated_size)?;
+        let pooled =
+            !coinjoin && (plan.inputs.iter()).any(|u| coinjoin_coins.contains(&u.outpoint));
         let resolved = Resolved {
+            pooled,
             plan,
             recipients: state.recipients,
             change: state.change,
@@ -1902,6 +1988,42 @@ impl TxDraft {
                 .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
                 .collect();
             Some((tx, r.plan.inputs[0].address.script_pubkey(), records))
+        } else if r.pooled {
+            let mut outputs: Vec<TxOut> = (r.recipients.iter().zip(&r.plan.amounts))
+                .map(|(rc, amount)| TxOut {
+                    value: *amount,
+                    script_pubkey: rc.address.script_pubkey(),
+                })
+                .collect();
+            let change_script = match (r.plan.change, &r.change) {
+                (None, _) => ScriptBuf::new(),
+                (Some(_), ChangeTarget::Address(a)) => a.script_pubkey(),
+                (Some(_), ChangeTarget::Auto) => (wallet.core())
+                    .next_change_address_for_account(0)
+                    .await?
+                    .script_pubkey(),
+            };
+            if let Some(value) = r.plan.change {
+                // Core's `RANDOM_CHANGE_POSITION` (wallet/spend.cpp:1307).
+                let at = rand::Rng::gen_range(&mut rand::thread_rng(), 0..=outputs.len());
+                outputs.insert(
+                    at,
+                    TxOut {
+                        value,
+                        script_pubkey: change_script.clone(),
+                    },
+                );
+            }
+            if let Some(e) = expired() {
+                return Err(e);
+            }
+            let tx = session
+                .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
+                .await?;
+            let records = (r.recipients.iter())
+                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
+                .collect();
+            Some((tx, change_script, records))
         } else {
             None
         };
@@ -2911,8 +3033,10 @@ pub struct PreparedTx {
     owner: SpendOwner,
     generation: u64,
     signed: Mutex<Option<Arc<SignedCoreTransaction>>>,
-    /// A CoinJoin-page payment (QT-051), signed by the engine: no
-    /// key-wallet reservation, only the engine's pending spends.
+    /// A payment signed by the engine (a CoinJoin-page payment, QT-051; a
+    /// proposal fee; a swap deposit; an ordinary payment spending a
+    /// CoinJoin-account denomination): no key-wallet reservation, only the
+    /// engine's pending spends.
     mixed: Option<Transaction>,
     coinjoin_send: bool,
     /// False for a draft kept out of the address book.

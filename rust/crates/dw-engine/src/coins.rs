@@ -272,6 +272,31 @@ impl WalletCoin {
         }
     }
 
+    /// The round in which an ordinary payment's automatic selection may
+    /// spend the coin as a CoinJoin denomination, or `None`: every hold of
+    /// [`Self::chosen_selectable`] applies (a live session's claim, a
+    /// handoff, a sweep's, a payment's), the trust rule of
+    /// [`Self::auto_round`] too, and a coin of the CoinJoin account only
+    /// while `mixing_idle` (no session of the wallet runs or is starting).
+    /// A collateral amount is no denomination and stays out.
+    pub(crate) fn denomination_round(
+        &self,
+        height: u32,
+        spend_unconfirmed: bool,
+        mixing_idle: bool,
+        fully_mixed: bool,
+    ) -> Option<AutoRound> {
+        let account = self.send_account || (self.coinjoin_account && mixing_idle);
+        let trust = self.trusted() || spend_unconfirmed;
+        (self.counted_denomination && account && trust && self.chosen_selectable(height)).then_some(
+            if fully_mixed {
+                AutoRound::FullyMixed
+            } else {
+                AutoRound::Denominated
+            },
+        )
+    }
+
     pub(crate) fn asset_lock_selectable(&self, height: u32) -> bool {
         self.send_account
             && !self.counted_denomination
@@ -308,6 +333,15 @@ pub(crate) enum AutoRound {
     /// Unconfirmed and received from someone else: its sender could still
     /// replace it.
     ReceivedUnconfirmed,
+    /// A CoinJoin denomination not fully mixed: created or partly mixed on
+    /// the CoinJoin account while no session of the wallet runs, or on a
+    /// BIP44 address, which this wallet never mixes (Dash Core's knapsack
+    /// tries denominations after every other coin, wallet/coinselection.cpp
+    /// `KnapsackSolver` `tryDenom`).
+    Denominated,
+    /// A fully mixed denomination, last: spending it beside other coins
+    /// links it to them.
+    FullyMixed,
 }
 
 /// Every unspent output of a wallet at its processed height.
@@ -2531,6 +2565,82 @@ mod tests {
             immature.utxo.is_coinbase = true;
             assert_eq!(immature.auto_round(150, true), None, "{origin:?} immature");
             assert!(!immature.chosen_selectable(150));
+        }
+    }
+
+    /// CoinJoin denominations in an ordinary payment: account × mixing ×
+    /// mixed × trust × hold (`denomination_round`), and no denomination in
+    /// `auto_round`.
+    #[test]
+    fn denomination_round_truth_table() {
+        use AutoRound::{Denominated, FullyMixed};
+        let denom = |send_account: bool| {
+            let mut c = coin(9, send_account);
+            c.counted_denomination = true;
+            c.utxo.is_confirmed = true;
+            c
+        };
+        for send_account in [true, false] {
+            let c = denom(send_account);
+            assert_eq!(c.auto_round(100, true), None, "never in the plain rounds");
+            for idle in [true, false] {
+                let open = send_account || idle;
+                let want = |r| open.then_some(r);
+                assert_eq!(
+                    c.denomination_round(100, true, idle, false),
+                    want(Denominated)
+                );
+                assert_eq!(
+                    c.denomination_round(100, true, idle, true),
+                    want(FullyMixed)
+                );
+                assert_eq!(
+                    c.denomination_round(100, false, idle, false),
+                    want(Denominated)
+                );
+                let mut unconfirmed = c.clone();
+                unconfirmed.utxo.is_confirmed = false;
+                assert_eq!(
+                    unconfirmed.denomination_round(100, false, idle, false),
+                    None,
+                    "unconfirmed, the setting off"
+                );
+                assert_eq!(
+                    unconfirmed.denomination_round(100, true, idle, false),
+                    want(Denominated)
+                );
+                for held in [
+                    WalletCoin {
+                        reserved: true,
+                        mixing_held: true,
+                        ..c.clone()
+                    },
+                    WalletCoin {
+                        reserved: true,
+                        ..c.clone()
+                    },
+                    WalletCoin {
+                        user_locked: true,
+                        ..c.clone()
+                    },
+                    WalletCoin {
+                        reserved: true,
+                        excluded: Some(crate::ExclusionReason::ForkKeptLock),
+                        ..c.clone()
+                    },
+                ] {
+                    assert_eq!(held.denomination_round(100, true, idle, true), None);
+                }
+            }
+            let plain = WalletCoin {
+                counted_denomination: false,
+                ..c.clone()
+            };
+            assert_eq!(
+                plain.denomination_round(100, true, true, false),
+                None,
+                "no denomination"
+            );
         }
     }
 

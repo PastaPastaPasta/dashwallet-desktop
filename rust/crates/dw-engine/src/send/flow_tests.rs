@@ -5124,6 +5124,8 @@ mod normal_payment_beside_mixing {
         let unmixed = f.credit(1, UNMIXED);
         coinjoin_coin(&f, 2, MIXING, 2);
         coinjoin_coin(&f, 3, MIXED, 8);
+        // Beside a running mixer: its denominations are not ordinary money.
+        f.session.coinjoin.set_mixing_for_test(f.wallet, true);
         // The mixing view tells the two apart: one fully mixed, one not yet.
         assert_eq!(max(&f, CoinSource::FullyMixedOnly), MIXED);
         // A normal payment counts the unmixed coin alone.
@@ -5431,9 +5433,20 @@ mod normal_payment_beside_mixing {
                 .block_on(f.session.max_spendable(id, source, RECOMMENDED))
                 .unwrap()
         };
+        // Denominations on BIP44 addresses are ordinary money: this wallet
+        // never mixes them (Dash Core's ordinary send spends them last).
+        let bip44_denominations: u64 = f
+            .engine
+            .block_on(f.session.utxos(id, CoinFilter::default()))
+            .unwrap()
+            .into_iter()
+            .filter(|u| u.coinjoin_denominated && !u.reserved && !u.user_locked)
+            .map(|u| u.amount)
+            .sum();
+        assert!(bip44_denominations > 0);
         assert_eq!(
             spendable(CoinSource::Any),
-            unmixed_val + change_val + collateral_val
+            unmixed_val + change_val + collateral_val + bip44_denominations
         );
         assert_eq!(spendable(CoinSource::FullyMixedOnly), 2 * d);
 
