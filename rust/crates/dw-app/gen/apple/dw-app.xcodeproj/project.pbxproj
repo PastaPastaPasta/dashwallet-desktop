@@ -10,6 +10,7 @@
 		2AC93FC0E5CB07A3CCC1D55F /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8DA23C4D6144BBDE91812525 /* libapp.a */; };
 		432C186A86BF30752B957E5F /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 4C25404D86718E273973E037 /* assets */; };
 		5F50BECE565B1C3A7DC83A2A /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA9D61109DDC9B928452CAE1 /* UIKit.framework */; };
+		7EB9FDA961F410E9EC592437 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 017DC3F4620D87BFF90EDFF5 /* PrivacyInfo.xcprivacy */; };
 		840D5EED2BE8EC5BEA29670F /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 691A496A0255F10EFD58DD5F /* QuartzCore.framework */; };
 		B12F92D0F6B54D9E50C187B4 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 991F2C058ABBD495DD9D0819 /* WebKit.framework */; };
 		C7C58F10CC0D0B97D89BFC57 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ACBD214F03E45921A0FE8385 /* MetalKit.framework */; };
@@ -23,6 +24,7 @@
 
 /* Begin PBXFileReference section */
 		014E1BBE3D62C686D0A7AC0B /* native.rs */ = {isa = PBXFileReference; path = native.rs; sourceTree = "<group>"; };
+		017DC3F4620D87BFF90EDFF5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0674AD57336A9DB0D76B7BAE /* coins.rs */ = {isa = PBXFileReference; path = coins.rs; sourceTree = "<group>"; };
 		072888774601D8A28A9F7B2A /* profile.rs */ = {isa = PBXFileReference; path = profile.rs; sourceTree = "<group>"; };
 		07A52B569280E05D976522CF /* instance.rs */ = {isa = PBXFileReference; path = instance.rs; sourceTree = "<group>"; };
@@ -409,6 +411,7 @@
 			children = (
 				335572D468CEBAA7B26BFDE2 /* dw-app_iOS.entitlements */,
 				07AE37ED0CF70C3759C798CA /* Info.plist */,
+				017DC3F4620D87BFF90EDFF5 /* PrivacyInfo.xcprivacy */,
 			);
 			path = "dw-app_iOS";
 			sourceTree = "<group>";
@@ -566,6 +569,7 @@
 			files = (
 				D2E7C859D696DE339E859D41 /* Assets.xcassets in Resources */,
 				CF256C4665F7C2CC3C359CB8 /* LaunchScreen.storyboard in Resources */,
+				7EB9FDA961F410E9EC592437 /* PrivacyInfo.xcprivacy in Resources */,
 				432C186A86BF30752B957E5F /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
