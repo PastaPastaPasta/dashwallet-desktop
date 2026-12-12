@@ -312,7 +312,13 @@ const CORE: Screen[] = [
       await p.getByTestId("contact-row").first().waitFor();
     },
   },
-  { name: "more", go: async (p) => void (await tab(p, "more")) },
+  {
+    name: "more",
+    go: async (p) => {
+      await tab(p, "more");
+      await p.getByTestId("page-more").waitFor();
+    },
+  },
   {
     name: "settings-security",
     go: async (p) => {
@@ -335,6 +341,8 @@ for (const screen of CORE) {
     for (const theme of THEMES) {
       await openPhone(page, screen.scenario ?? "funded", theme);
       await screen.go(page);
+      // A page that has just arrived is still fading in: its colours are read once it has settled.
+      await settle(page);
       expect(await seriousAxeViolations(page), theme).toEqual([]);
     }
   });
