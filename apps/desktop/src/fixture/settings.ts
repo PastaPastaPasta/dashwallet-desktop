@@ -22,6 +22,8 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
+  // dw-app's default is On; the fixture keeps Auto so every scenario's sidebar stays as it was,
+  // and a scenario about masternodes turns it on.
   masternodesItem: "auto",
   masternodesTab: "myMasternodes",
   // dw-app's default is false (the first-run notice); the fixture starts past it so a scenario

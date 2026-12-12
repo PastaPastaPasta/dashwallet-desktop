@@ -5159,10 +5159,9 @@ autoLockSecs: number | null,
 subtractFeeByDefault: boolean,
 /**
  * Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
- * MG-10 Q5): the Masternodes sidebar item and route. Auto shows it when
- * the wallet holds masternode keys, a collateral-shaped coin, a tracked
- * masternode or a proposal in progress. A file from before this setting
- * reads `showMasternodes: true` as On and anything else as Auto.
+ * MG-10 Q5): the Masternodes sidebar item and route, On unless the user
+ * picks otherwise. Auto shows it when the wallet holds masternode keys, a
+ * collateral-shaped coin, a tracked masternode or a proposal in progress.
  */
 masternodesItem: MasternodesItem,
 /**
