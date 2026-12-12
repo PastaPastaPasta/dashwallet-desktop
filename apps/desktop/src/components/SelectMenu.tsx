@@ -27,6 +27,7 @@ export function SelectMenu<T extends string | number>({
   className,
   align,
   placeholder,
+  id,
 }: {
   value: T;
   options: readonly SelectOption<T>[];
@@ -44,9 +45,19 @@ export function SelectMenu<T extends string | number>({
   align?: "start" | "end";
   /** The trigger's words while no value is chosen. */
   placeholder?: string;
+  /** The trigger's id, for a <label htmlFor> beside it. */
+  id?: string;
 }) {
   const [open, setOpen] = useState(false);
   const valueId = useId();
+  // With no visible label, a hidden one names the trigger, so its value is read out with it.
+  const ownLabelId = useId();
+  const labelIds = `${labelledBy ?? ownLabelId} ${valueId}`;
+  const ownLabel = !labelledBy && (
+    <span id={ownLabelId} className="sr-only">
+      {label}
+    </span>
+  );
   const compact = useCompact();
   const chosen = options.find((o) => Object.is(o.value, value));
   const optionTestId = (o: SelectOption<T>) => o.testId ?? `${testId}-${o.value}`;
@@ -60,15 +71,16 @@ export function SelectMenu<T extends string | number>({
   if (compact && options.length > 5)
     return (
       <span className={className ? `select-menu ${className}` : "select-menu"}>
+        {ownLabel}
         <button
           type="button"
+          id={id}
           className="select-trigger"
           data-testid={testId}
           data-value={String(value)}
           aria-haspopup="dialog"
           disabled={disabled}
-          aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
-          aria-label={labelledBy ? undefined : label}
+          aria-labelledby={labelIds}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
           onClick={() => {
@@ -91,6 +103,8 @@ export function SelectMenu<T extends string | number>({
       </span>
     );
   return (
+    <>
+    {ownLabel}
     <Dropdown
       open={open}
       onOpenChange={setOpen}
@@ -106,12 +120,13 @@ export function SelectMenu<T extends string | number>({
         "data-testid": testId,
         "data-value": String(value),
         disabled,
-        "aria-labelledby": labelledBy ? `${labelledBy} ${valueId}` : undefined,
-        "aria-label": labelledBy ? undefined : label,
+        id,
+        "aria-labelledby": labelIds,
         "aria-invalid": invalid || undefined,
         "aria-describedby": describedBy,
       }}
       trigger={shown}
     />
+    </>
   );
 }

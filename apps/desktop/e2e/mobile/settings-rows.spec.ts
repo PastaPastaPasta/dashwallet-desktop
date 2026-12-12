@@ -126,14 +126,14 @@ test("Wallets: each wallet's rows, and Remove wallet red in a group of its own t
   await expect(wallets).toHaveCount(2);
   const first = wallets.first();
   await expect(first.locator(".settings-wallet-actions .settings-action").first()).toBeVisible();
-  const remove = first.locator(".settings-wallet-danger [data-testid$='-remove']");
-  await expect(remove).toHaveClass(/is-destructive/);
-  await expect(first.locator(".settings-wallet-actions [data-testid$='-remove']")).toHaveCount(0);
-  if (await remove.isEnabled()) {
-    await remove.tap();
-    await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
-  }
+  await expect(first.locator(".settings-wallet-danger [data-testid$='-remove']")).toHaveClass(/is-destructive/);
+  await expect(page.locator(".settings-wallet-actions [data-testid$='-remove']")).toHaveCount(0);
   await noSideways(page);
+  // The wallet that is not open can go: its Remove still asks first.
+  const remove = page.locator(".settings-wallet-danger [data-testid$='-remove']:enabled");
+  await expect(remove).toHaveCount(1);
+  await remove.tap();
+  await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
 });
 
 test("About names the release; the whole build is one tap away to copy; no desktop user agent anywhere", async ({ page }) => {
@@ -169,4 +169,26 @@ test("a few values open in a dropdown over the sheet: Report a problem's kind", 
   await page.getByRole("option").nth(1).tap();
   await expect(page.getByTestId("contact-support-kind-menu")).toHaveCount(0);
   await expect(page.getByTestId("contact-support-diagnostics")).toContainText(/feature/i);
+});
+
+test("the gift-card sign-up names a missing state at its menu, and goes on once one is picked", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore");
+  await page.getByLabel("First name").fill("Fixture");
+  await page.getByLabel("Last name").fill("Buyer");
+  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await page.getByRole("button", { name: "Send email code" }).tap();
+  const state = page.getByTestId("gift-state");
+  await expect(state).toBeFocused();
+  await expect(state).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Select a state").first()).toBeVisible();
+  await state.tap();
+  await page.getByTestId("gift-state-CA").tap();
+  await expect(state).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Send email code" }).tap();
+  await expect(page.getByLabel("Email code", { exact: true })).toBeVisible();
 });

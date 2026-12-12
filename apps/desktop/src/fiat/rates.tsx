@@ -111,8 +111,7 @@ export function ratesStatusText(view: RatesView, locale: string | undefined): st
     case "stale": {
       const r = view.rate!;
       const from = t("rates.updated", { time: timeText(r.rateAt, locale) });
-      const stale = view.state.kind === "stale" ? t("rates.overHalfHour") : null;
-      return [from, stale, failed].filter(Boolean).join(" ");
+      return [from, t("rates.overHalfHour"), failed].filter(Boolean).join(" ");
     }
   }
 }

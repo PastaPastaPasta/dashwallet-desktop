@@ -131,17 +131,19 @@ async function run(passphrase: string, wd: WebDriver, step: (s: string) => void)
   step(`selected ${EXPECT[0]}: identity ${shown}`);
 
   // Another order: the shell's store keeps it, so Contacts opened again still shows it.
-  await wd.press(`${tid("contacts-sort")} option[value="dateAdded"]`);
+  await wd.press(tid("contacts-sort"));
+  await wd.press(tid("contacts-sort-dateAdded"));
   await wd.press(tid("sidebar-home"));
   await wd.press(tid("sidebar-contacts"));
   await poll(TIMEOUT_MS, "Sort by Date added after reopening Contacts", async () =>
-    (await wd.script<string | null>(`return document.querySelector('${tid("contacts-sort")}')?.value ?? null`)) === "dateAdded" ? true : undefined,
+    (await wd.script<string | null>(`return document.querySelector('${tid("contacts-sort")}')?.getAttribute("data-value") ?? null`)) === "dateAdded" ? true : undefined,
   );
   await wd.waitFor(tid("contact-row"), "the rows sorted by date added");
   result.byDateAdded = (await wd.script<Row[]>(ROWS_SCRIPT)).map((r) => `${r.group}: ${r.name}`);
   await wd.screenshot("4-sorted-by-date-added");
   step("sorted by Date added (kept across a reopen)");
-  await wd.press(`${tid("contacts-sort")} option[value="displayName"]`);
+  await wd.press(tid("contacts-sort"));
+  await wd.press(tid("contacts-sort-displayName"));
 
   // The local search keeps the contact; the network search reads DPNS (a read, no write).
   const prefix = EXPECT[0].slice(0, 5);

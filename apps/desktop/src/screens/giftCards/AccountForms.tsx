@@ -133,7 +133,7 @@ export function PiggyAccountPanel({
             e.preventDefault();
             // The state is a menu, not a field the form's own check reaches.
             setMissingState(!usState);
-            if (!usState) return;
+            if (!usState) return void e.currentTarget.querySelector<HTMLElement>('[data-testid="gift-state"]')?.focus();
             const fields = new FormData(e.currentTarget);
             const read = (name: string) => fields.get(name)?.toString() ?? "";
             void run(() =>
@@ -175,10 +175,11 @@ export function PiggyAccountPanel({
             <FormField label={t("giftCards.email")}>
               {(p) => <input {...p} name="email" type="email" required maxLength={254} autoComplete="email" />}
             </FormField>
-            <FormField label={t("giftCards.state")}>
+            <FormField label={t("giftCards.state")} error={missingState ? t("giftCards.chooseState") : null}>
               {(p) => (
                 <>
                   <SelectMenu
+                    id={p.id}
                     label={t("giftCards.state")}
                     value={usState}
                     options={US_STATE_CHOICES}

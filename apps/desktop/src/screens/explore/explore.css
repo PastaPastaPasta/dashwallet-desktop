@@ -867,7 +867,7 @@ button.explore-row:hover {
   font-weight: 600;
 }
 
-.explore-select {
+.explore-select .select-trigger {
   height: 40px;
   padding: 0 var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);

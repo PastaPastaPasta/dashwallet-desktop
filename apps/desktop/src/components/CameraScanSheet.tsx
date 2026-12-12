@@ -81,7 +81,7 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
             label={t("components.camera.camera")}
             labelledBy={`${id}-camera`}
             testId={`${testId}-picker`}
-            value={state.deviceId ?? ""}
+            value={state.deviceId ?? state.cameras[0]?.deviceId ?? ""}
             options={state.cameras.map((c, i) => ({ value: c.deviceId, label: c.label || t("components.camera.unnamed", { n: i + 1 }) }))}
             onChange={(deviceId) => void model.pick(deviceId)}
           />
