@@ -23,7 +23,7 @@ export type PoolReading = number | "absent" | "loading" | "failed";
 export interface HomeBalance {
   /** The hero: Core plus the pools whose balance is known, in duffs. */
   total: number;
-  pools: { core: number; mixing: number | "absent"; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
+  pools: { core: number; mixing: PoolReading; mixed: PoolReading; shielded: PoolReading; platform: PoolReading };
 }
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
@@ -163,8 +163,17 @@ export function homeCoreExcludedPending(core: Balances): number {
   return Math.max(0, core.withheld) + restoreHeld;
 }
 
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
+function homeCorePools(core: Balances, status?: CoinJoinStatus, hero?: HeroSync): Pick<HomeBalance["pools"], "core" | "mixing" | "mixed"> {
+  const scanning = core.catchingUp || (hero?.running && !hero.atTip && (!hero.quiet || hero.arrival === "starting"));
+  if (!scanning) return corePools(core, status);
+  if (!status || (status.state === "idle" && !status.stopReason)) return { core: core.confirmed, mixing: "absent", mixed: "absent" };
   const split = corePools(core, status);
+  const partial = (amount: number | "absent") => amount === "absent" || amount === 0 ? "loading" : amount;
+  return { core: split.core, mixing: partial(split.mixing), mixed: partial(split.mixed) };
+}
+
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, hero?: HeroSync): HomeBalance {
+  const split = homeCorePools(core, status, hero);
   const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }

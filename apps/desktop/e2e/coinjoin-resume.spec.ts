@@ -73,12 +73,67 @@ test("a resume the engine refuses opens the sheet, which says why; the tile keep
 test("while syncing, Resume mixing says the mixer waits for the sync", async ({ page }) => {
   await open(page, "coinjoin-resume-syncing");
   await expect(tileResume(page)).toHaveText("Resume mixing");
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const wallet = fixture.world.wallets[0];
+    wallet.coins = wallet.coins.filter((coin) => !coin.coinjoinDenominated);
+    fixture.emit({ kind: "coinJoin", network: fixture.world.launch.network.dirName, walletId: wallet.summary.walletId });
+  });
+  await expect(tile(page)).toContainText("loading");
+  await expect(tileResume(page)).toBeVisible();
+  await page.getByTestId("toolbar-discreet").click();
+  for (const pool of ["mixing", "mixed"]) await expect(page.getByTestId(`breakdown-${pool}`)).toContainText("#.##");
   await tile(page).click();
   await expect(sheet(page).getByTestId("balance-info-resume-why")).toHaveText(
     "The wallet is still syncing. Mixing resumes now and takes its next step once syncing finishes.",
   );
   await sheet(page).getByTestId("balance-info-resume").click();
   await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Starting…");
+});
+
+test("scanning past CoinJoin rounds does not offer Resume mixing until the wallet catches up", async ({ page }) => {
+  const errors = await open(page, "coinjoin-restarted");
+  const mixed = page.getByTestId("breakdown-mixed");
+  const total = page.getByTestId("hero-amount");
+  await expect(tileResume(page)).toBeVisible();
+  const initial = (await total.textContent())!;
+  await tile(page).click();
+  await expect(sheet(page).getByTestId("balance-info-resume")).toBeVisible();
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    fixture.world.wallets[0].scanHeight = 1;
+    fixture.emit({ kind: "sync", network: fixture.world.launch.network.dirName, status: fixture.world.sync });
+  });
+  await expect(page.getByTestId("hero-sync-line")).toContainText("Still syncing");
+  await expect(sheet(page).getByTestId("balance-info-resume")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  for (const confirmed of [false, true]) {
+    await page.evaluate((confirmed) => {
+      const fixture = window.__dwFixture!;
+      const wallet = fixture.world.wallets[0];
+      const coins = wallet.coins.filter((coin) => coin.coinjoinDenominated);
+      for (const coin of coins) Object.assign(coin, { confirmations: confirmed ? 1 : 0, instantLocked: false });
+      const change = coins.reduce((sum, coin) => sum + coin.amount, 0) * (confirmed ? 1 : -1);
+      const balance = wallet.summary.balances!;
+      wallet.summary.balances = { ...balance, confirmed: balance.confirmed + change, total: balance.total + change, coinjoin: balance.coinjoin + change };
+      fixture.emit({ kind: "balances", network: fixture.world.launch.network.dirName, walletId: wallet.summary.walletId, balances: wallet.summary.balances });
+    }, confirmed);
+    if (confirmed) await expect(total).toHaveText(initial);
+    else await expect(total).not.toHaveText(initial);
+    await expect(mixed).toHaveCount(0);
+    await expect(tile(page)).toHaveCount(0);
+    await expect(tileResume(page)).toHaveCount(0);
+    await expect(page.getByTestId("hero-breakdown")).not.toHaveAttribute("data-action-row");
+  }
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    delete fixture.world.wallets[0].scanHeight;
+    fixture.emit({ kind: "sync", network: fixture.world.launch.network.dirName, status: fixture.world.sync });
+  });
+  await expect(mixed).toContainText("0.200002");
+  await expect(tileResume(page)).toBeVisible();
+  await expect(total).toHaveText(initial);
+  expect(errors).toEqual([]);
 });
 
 test("not enough to mix: the reason in place of the button, and the minimum in the sheet", async ({ page }) => {
