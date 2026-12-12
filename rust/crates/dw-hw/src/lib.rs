@@ -6,9 +6,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use dashcore::{Address, Network, PublicKey};
 use key_wallet::bip32::{ChildNumber, DerivationPath, ExtendedPubKey};
 
-mod proto {
-    include!(concat!(env!("OUT_DIR"), "/trezor.rs"));
-}
+mod proto;
 #[cfg(test)]
 mod tests;
 mod transaction;
