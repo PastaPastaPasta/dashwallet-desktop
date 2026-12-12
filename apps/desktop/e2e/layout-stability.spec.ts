@@ -93,12 +93,12 @@ test.describe("Layout stability across results and loading states", () => {
     await openToolsTab(page, "psbt");
     await fontsReady(page);
 
-    const externalCard = [page.getByTestId("psbt-external-signer-not-yet")];
-    const beforeError = await boxesOf(externalCard);
+    const loadArea = [page.getByTestId("psbt-load"), page.getByTestId("psbt-error")];
+    const beforeError = await boxesOf(loadArea);
     await page.getByTestId("psbt-paste").fill("not base64!");
     await page.getByTestId("psbt-load-text").click();
     await expect(page.getByTestId("psbt-error")).toHaveText("Unable to decode PSBT (invalid base64)");
-    expect(await boxesOf(externalCard)).toEqual(beforeError);
+    expect(await boxesOf(loadArea)).toEqual(beforeError);
 
     await page.getByTestId("psbt-paste").fill(COMPLETE);
     await page.getByTestId("psbt-load-text").click();

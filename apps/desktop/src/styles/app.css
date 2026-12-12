@@ -255,7 +255,7 @@ select.verbatim,
   display: flex;
   align-items: center;
   gap: var(--dw-space-xs);
-  height: 28px; /* the toolbar buttons' 28 px (.toolbar-button), one row */
+  height: 28px;
   padding: 0 var(--dw-space-sm);
   border: 0;
   border-radius: var(--dw-radius-capsule);
