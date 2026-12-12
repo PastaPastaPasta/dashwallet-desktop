@@ -1589,6 +1589,38 @@ fn device_cleanup_runs_when_a_session_opens_without_an_enrollment() {
 }
 
 #[test]
+fn device_unlock_drains_known_contacts_after_locked_startup_without_discovery() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    let id = engine
+        .block_on(session.create_wallet(12))
+        .unwrap()
+        .wallet_id;
+    give_identity(&engine, &session, id);
+    engine
+        .block_on(session.vault_op(|vault| device_auth::enroll(vault, PASSPHRASE)))
+        .unwrap();
+    session.lock_vault_sync().unwrap();
+    queue_contact_account(&engine, &session, id);
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("locked startup", Duration::from_secs(30), || {
+        startup(&session, &id) == StartupStatus::IdentityUnsettled
+    });
+    assert_eq!(queued_contact_work(&engine, &session, id), 1);
+    engine
+        .block_on(session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    wait_until("receiving account", Duration::from_secs(20), || {
+        let status = session.dashpay_startup(&id).unwrap();
+        status.contact_accounts_pending == 0 && queued_contact_work(&engine, &session, id) == 0
+    });
+    assert_eq!(startup(&session, &id), StartupStatus::IdentityUnsettled);
+    assert!(!session.platform.lock.borrow().scan_ready);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+#[test]
 fn device_unlock_drains_existing_and_new_contact_work_without_scan_authority() {
     let _serial = serial();
     let dir = dw_testutil::private_tempdir();

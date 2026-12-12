@@ -948,17 +948,15 @@ impl NetworkSession {
         let admitted = self
             .platform
             .admit(&id, || self.vault.has_wallet_secret(&id.0));
-        if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
+        let lock = *self.platform.lock.borrow();
+        if admitted != Some(true) || !lock.prompt_free {
             return;
         }
         let unsettled = self
             .platform
             .startup_of(&id)
             .is_some_and(|s| s.startup == StartupStatus::IdentityUnsettled);
-        if unsettled {
-            if !self.platform.lock.borrow().scan_ready {
-                return;
-            }
+        if unsettled && lock.scan_ready {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
