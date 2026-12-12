@@ -569,6 +569,26 @@ fn change_pin_needs_the_current_pin() {
 }
 
 #[test]
+fn a_credential_marker_is_never_the_passphrase_a_pin_wallet_changes_to() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    for marker in [
+        "\u{0}dw:device-lock",
+        "\u{0}dw:biometric",
+        "\u{0}dw:pin:123456",
+    ] {
+        demo.err(
+            "pin_to_passphrase",
+            json!({ "pin": PIN, "newPassphrase": marker }),
+            "invalid_argument",
+        );
+    }
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["pin"], json!(true), "{status}");
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+#[test]
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);

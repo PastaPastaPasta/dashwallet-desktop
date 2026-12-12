@@ -2211,7 +2211,7 @@ commands! {
     )]
     fn pin_to_passphrase(state, pin: String, new_passphrase: String) -> LockStatus {
         let pin = Zeroizing::new(pin);
-        let new = Zeroizing::new(new_passphrase.into_bytes());
+        let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;

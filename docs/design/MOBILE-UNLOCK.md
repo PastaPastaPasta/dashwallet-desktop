@@ -111,9 +111,9 @@ wherever a passphrase is accepted.
    the device credential, with nothing added to the flow.
    The markers (`\0dw:device-lock`, `\0dw:biometric`, `\0dw:pin:…`) are
    public text, so no command seals a vault under one: `create_vault`,
-   `encrypt_vault`, `change_passphrase`, `recover_with_mnemonic` and
-   `add_passphrase` refuse a new passphrase that starts with `\0dw:`
-   (`invalid_argument`) before they touch anything.
+   `encrypt_vault`, `change_passphrase`, `recover_with_mnemonic`,
+   `add_passphrase` and `pin_to_passphrase` refuse a new passphrase that
+   starts with `\0dw:` (`invalid_argument`) before they touch anything.
 6. A device credential is bound to the vault id it was read for. If the vault
    changed in between, the result is `CredentialRequired`, and no failed
    attempt is counted.
