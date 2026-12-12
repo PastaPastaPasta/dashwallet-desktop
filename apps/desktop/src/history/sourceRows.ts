@@ -242,7 +242,8 @@ export function sourceRowTitle(row: TxRow): string {
     case "identityTopUp":
       return SourceRowText.toIdentity;
     case "spend":
-      if (row.category === "platform" && ("notBefore" in row || "notAfter" in row)) return SourceRowText.shieldedChange;
+      // A spend to the wallet's own Shielded balance comes only from a scan's rebuilt residual: a move's change.
+      if (row.category === "platform") return SourceRowText.shieldedChange;
       return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
     default:
       // A spend a scan found reads by its direction: what came in is received, never "paid".

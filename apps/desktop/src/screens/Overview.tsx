@@ -218,7 +218,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;

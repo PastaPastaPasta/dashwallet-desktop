@@ -44,14 +44,25 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
     await page.evaluate(() => window.__dwFixture!.deferArrivals());
     await run(page, route);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
-    await expect(page.getByTestId(`breakdown-${to}`)).toContainText("pending");
+    const arriving = await page.evaluate(() => window.__dwFixture!.world.incoming!.arrivals.reduce((sum, a) => sum + a.transfer.duffs, 0));
+    expect(arriving).toBeGreaterThan(0);
+    // The destination's caption counts what is on its way (Dash's adds it to the 0.20 still confirming).
+    const caption = page.getByTestId(`breakdown-${to}`);
+    await expect(caption).toContainText("pending");
+    const pendingShown = async () => duffsOf(/([\d.,]+) pending/.exec(await caption.innerText())?.[1] ?? "0");
+    await expect.poll(pendingShown).toBeGreaterThanOrEqual(Math.floor(((to === "core" ? 20_000_000 : 0) + arriving) / 1_000_000) * 1_000_000);
     const held = duffsOf(await hero.innerText());
     // Only the move's fees left the wallet.
     expect(duffsOf(FUNDED) - held).toBeGreaterThanOrEqual(0);
     expect(duffsOf(FUNDED) - held).toBeLessThan(1_000_000);
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "incoming_transfers").length);
+    const before = await reads();
     await page.evaluate(() => window.__dwFixture!.landIncoming());
-    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+    // Landed: the list is read again after the destination's new reading, and the total has not moved.
+    await expect.poll(reads).toBeGreaterThan(before);
+    if (to !== "core") await expect(caption).not.toContainText("pending");
     await expect.poll(async () => duffsOf(await hero.innerText())).toBe(held);
+    await page.waitForTimeout(300);
+    expect(duffsOf(await hero.innerText())).toBe(held);
   });
 }

@@ -5,7 +5,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { usePendingAmounts } from "../UnfinishedTransfersCard";
 import { ui, useUi } from "../../app/ui";
 import { ActionOnPhone, CompactOnly, RegularOnly } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
@@ -339,7 +340,10 @@ function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayNa
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const partial = [shielded, platform].some((r) => r === "loading" || r === "failed");
-  const total = balance && !partial ? homeBalance(balance, shielded, platform).total : 0;
+  // As Home counts it: what is on its way between the wallet's balances included.
+  const { inFlight } = usePendingAmounts(row.walletId);
+  const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
+  const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, inFlight + incoming).total : 0;
   if (total <= 0) return null;
   const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
   return (

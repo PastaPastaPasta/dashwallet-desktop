@@ -183,8 +183,8 @@ export function corePending(core: Balances, fmt: (duffs: number) => string, arri
 }
 
 /** Details for Core's non-spendable buckets. */
-export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fallback: string): string {
-  const parts = [corePending(core, fmt)].filter(Boolean);
+export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fallback: string, arriving = 0): string {
+  const parts = [corePending(core, fmt, arriving)].filter(Boolean);
   if (core.immature > 0) parts.push(t("home.core.immature", { amount: fmt(core.immature) }));
   if (core.locked > 0) parts.push(t("home.core.locked", { amount: fmt(core.locked) }));
   return parts.length > 0 ? parts.join(t("home.core.separator")) : fallback;

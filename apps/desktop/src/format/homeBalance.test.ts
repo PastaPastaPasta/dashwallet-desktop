@@ -14,6 +14,7 @@ import {
   HERO_SYNC,
   heroSync,
   heroSyncLine,
+  corePending,
   homeBalance,
   newHeroWatch,
   POOL_ROWS,
@@ -401,5 +402,14 @@ describe("the line above Home's balance", () => {
         expect(shown(behind(TIP + 1, TIP), catchingUp)).toBe(HERO_SYNC.syncing);
       });
     });
+  });
+});
+
+describe("corePending with money arriving from another balance", () => {
+  it("adds it to what is pending", () => {
+    const b = { confirmed: 0, unconfirmed: 20_000_000, restoreHeld: 0, immature: 0, locked: 0, total: 20_000_000, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+    const fmt = (d: number) => (d / 1e8).toFixed(2);
+    expect(corePending(b, fmt, 50_000_000)).toBe(corePending({ ...b, unconfirmed: 70_000_000, total: 70_000_000 }, fmt));
+    expect(corePending({ ...b, unconfirmed: 0, total: 0 }, fmt, 0)).toBe("");
   });
 });

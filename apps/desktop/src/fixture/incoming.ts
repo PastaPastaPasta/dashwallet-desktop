@@ -38,7 +38,10 @@ export const incomingOf = (world: World, walletId: string): IncomingTransfer[] =
 export function landIncoming(ctx: Ctx) {
   const { world } = ctx;
   if (!world.incoming) throw new Error("landIncoming: no arrival was held back (call deferArrivals before the move)");
-  for (const a of world.incoming.arrivals) {
+  // Off the list first: a destination's new reading may read the list again at once.
+  const landed = world.incoming.arrivals;
+  world.incoming.arrivals = [];
+  for (const a of landed) {
     const credits = BigInt(a.transfer.credits);
     if (a.transfer.to === "core") moveCoreBalance(ctx, a.walletId, a.transfer.duffs, "unconfirmed");
     else if (a.transfer.to === "shielded") {
@@ -51,5 +54,7 @@ export function landIncoming(ctx: Ctx) {
       else if (p && a.address) p.addresses = [...p.addresses, { address: a.address, credits: String(credits) }];
     }
   }
-  world.incoming.arrivals = [];
+  // The Shielded and Platform balances changed: read them again, as the engine's Platform change does.
+  for (const walletId of new Set(landed.filter((a) => a.transfer.to !== "core").map((a) => a.walletId)))
+    ctx.emit({ kind: "platform", network: world.launch.network.dirName, walletId, change: { domain: "events", identity: "" } });
 }
