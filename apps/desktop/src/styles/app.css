@@ -3044,6 +3044,8 @@ select.verbatim,
   max-width: 100%;
   vertical-align: top;
   white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .address-line-head {
@@ -3332,7 +3334,7 @@ select.verbatim,
 .coin-choice-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--dw-space-xs) var(--dw-space-m);
   min-height: 32px;
 }
@@ -3340,6 +3342,7 @@ select.verbatim,
 .coin-choice-chosen {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: var(--dw-space-s);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -3608,6 +3611,7 @@ select.verbatim,
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.6)));
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);

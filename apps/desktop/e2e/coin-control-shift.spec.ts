@@ -74,3 +74,23 @@ test("Advanced's choices open nothing in place: every control keeps its place", 
   expect(await boxes(page)).toEqual(before);
   expect(errors).toEqual([]);
 });
+
+test("arrow keys move through Send with's choices without opening the coins; Choose coins opens them", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.5");
+  await openPaySection(page, "pay-more-options");
+  await expect(page.getByTestId("coin-choose")).toBeDisabled();
+  await page.getByTestId("coin-choice-any").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("coin-choice-selected")).toBeChecked();
+  await expect(page.getByTestId("coins-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("coin-choose")).toBeEnabled();
+  await page.getByTestId("coin-choose").click();
+  await expect(page.getByTestId("coins-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("coins-sheet")).toHaveCount(0);
+});

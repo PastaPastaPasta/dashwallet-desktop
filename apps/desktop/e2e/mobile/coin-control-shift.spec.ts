@@ -6,7 +6,7 @@ import { openPhone, settle } from "./phone";
 // recipient, Review and the Options sheet's header keep their places before, during and after.
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
-const IDS = ["pay-address", "pay-amount", "pay-continue", "pay-options-fold-sheet-header", "coin-choice-row", "fee-row", "change-row"];
+const IDS = ["pay-address", "pay-amount", "pay-continue", "pay-options-fold-sheet-header", "coin-choice-row", "coin-choose", "fee-row", "change-row"];
 const boxes = (page: Page) => Promise.all(IDS.map((id) => page.getByTestId(id).boundingBox()));
 
 test("Advanced is rows that open their own sheets; nothing moves", async ({ page }, info) => {
@@ -19,7 +19,7 @@ test("Advanced is rows that open their own sheets; nothing moves", async ({ page
   await page.getByTestId("pay-more-options-toggle").tap();
   await expect(page.getByTestId("fee-row")).toBeVisible();
   await settle(page);
-  const rows = async () => (await boxes(page)).slice(0, 4);
+  const rows = () => boxes(page);
   const before = await rows();
   expect(before.every((b) => b !== null)).toBe(true);
   // Nothing of Advanced is laid out in place: no coin table, no rate field.
