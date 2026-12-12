@@ -368,10 +368,12 @@ test("text size: Home's type grows with the OS setting", async ({ page }) => {
   expect(large / base).toBeCloseTo(1.3, 1);
 });
 
-test("pinch zoom stays available: the viewport sets no maximum scale", async ({ page }) => {
+test("a phone app has one scale: no double-tap or pinch zoom", async ({ page }) => {
   await openPhone(page, "funded");
   const meta = await page.locator('meta[name="viewport"]').getAttribute("content");
-  expect(meta).not.toMatch(/maximum-scale|user-scalable\s*=\s*no/);
+  expect(meta).toMatch(/maximum-scale=1\b/);
+  expect(meta).toMatch(/user-scalable=no/);
+  expect(await page.locator("html").evaluate((el) => getComputedStyle(el).touchAction)).toBe("manipulation");
 });
 
 for (const size of [

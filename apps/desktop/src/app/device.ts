@@ -241,11 +241,24 @@ export function layoutTextScale(info: Pick<DeviceInfo, "textScale">): number {
   return scale > 0 ? Math.min(scale, MAX_TEXT_SCALE) : 1;
 }
 
+/** The viewport a phone app lays out in: one fixed scale, as a native app has. A double tap or a
+ * pinch zooms nothing; text size follows the OS setting instead ({@link layoutTextScale}). A window
+ * keeps index.html's viewport. */
+export function phoneViewport(content: string): string {
+  const kept = content
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(maximum-scale|minimum-scale|user-scalable)\s*=/.test(part));
+  return [...kept, "minimum-scale=1", "maximum-scale=1", "user-scalable=no"].join(", ");
+}
+
 /** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
 function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
+  const viewport = info.mobile ? document.querySelector<HTMLMetaElement>('meta[name="viewport"]') : null;
+  if (viewport) viewport.content = phoneViewport(viewport.content);
   const title = documentTitle(info);
   if (title) document.title = title;
   const scale = layoutTextScale(info);
