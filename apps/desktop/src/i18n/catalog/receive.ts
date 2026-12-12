@@ -83,7 +83,7 @@ export const receive = {
     username: "DashPay username",
   },
   list: {
-    title: "Requested payments",
+    title: "Requests",
     loadFailed: "Could not load the requests: {error}",
     loading: "Loading requests…",
     empty: "Ask for an amount with a code or a link, and see here when it's paid.",
@@ -97,7 +97,6 @@ export const receive = {
     noMessage: "(no message)",
     noAmount: "(no amount requested)",
     /** A phone's row for a request with no label. */
-    untitled: "Payment request",
     anyAmount: "Any amount",
     show: "Show",
     removeLabel: "Remove the request {request}",

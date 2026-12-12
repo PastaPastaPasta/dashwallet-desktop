@@ -251,6 +251,25 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
+/** Whether `pool` is offered as a source: it holds something, or something the sheet explains
+ * (Platform dust or a held move, Dash coins not movable yet, a rescan hold). An empty pool is not. */
+export function offeredAsSource(pool: Pool, pools: Pools): boolean {
+  switch (pool) {
+    case "core":
+      return (pools.coreBalance ?? pools.core) !== 0 || !!pools.rescanHold;
+    case "mixed":
+      return !!pools.mixed && (pools.mixed.duffs > 0 || pools.mixed.movable > 0);
+    case "shielded":
+      return pools.shielded?.duffs !== 0;
+    case "platform": {
+      const p = pools.platform;
+      return !p || p.duffs !== 0 || p.dust || p.block !== null || !!p.mainnet?.held;
+    }
+    case "mixing":
+      return false;
+  }
+}
+
 /** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
 export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
   const available: Pool[] = ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
@@ -834,7 +853,12 @@ export class TransferModel extends Model {
   }
 
   togglePicker(end: "from" | "to") {
-    this.picking = this.picking === end ? null : end;
+    this.setPicking(this.picking === end ? null : end);
+  }
+
+  setPicking(end: "from" | "to" | null) {
+    if (this.picking === end) return;
+    this.picking = end;
     this.changed();
   }
 
