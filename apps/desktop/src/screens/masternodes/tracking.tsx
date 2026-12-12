@@ -116,7 +116,6 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
               autoComplete="off"
               spellCheck={false}
               data-autofocus
-              aria-describedby={`${id}-help`}
               onChange={(e) => {
                 searches.drop();
                 setQuery(e.target.value);
@@ -127,9 +126,6 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
             <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-track-find" disabled={busy || query.trim() === ""} onClick={() => void find()}>
               {t("masternodes.myMasternodes.track.find")}
             </DashButton>
-          </span>
-          <span className="mg-field-help" id={`${id}-help`}>
-            {t("masternodes.myMasternodes.track.queryHelp")}
           </span>
         </label>
         {found && found.length > 0 && (

@@ -42,9 +42,8 @@ function Intro() {
       <h2 className="join-intro-headline">{JOIN_COPY.headline}</h2>
       <ul className="join-features" role="list">
         {JOIN_COPY.features.map((f) => (
-          <li key={f.title} className="join-feature">
-            <span className="join-feature-title">{f.title}</span>
-            <span className="join-feature-text">{f.text}</span>
+          <li key={f} className="join-feature">
+            <span className="join-feature-title">{f}</span>
           </li>
         ))}
       </ul>

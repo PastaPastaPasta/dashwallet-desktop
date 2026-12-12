@@ -15,7 +15,7 @@ import { EmptyState, LoadingState } from "../../components/history";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, initials, shownName, subtitle } from "../../contacts/model";
 import { useContactActions, useContactList, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
+import { dayTitle, detailDate, groupByDay, rowWhen } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
@@ -154,7 +154,6 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
         testId="notifications-no-identity"
         art={EMPTY.notificationsNoIdentity.art}
         title={EMPTY.notificationsNoIdentity.title}
-        message={EMPTY.notificationsNoIdentity.message}
         action={
           owner.kind === "join" && owner.reason === null && (
             <DashButton variant="filledBlue" data-testid={EMPTY.notificationsNoIdentity.action.testId} onClick={() => navigate("joinDashPay")}>
@@ -206,7 +205,6 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
           testId="notifications-empty"
           art={EMPTY.notifications.art}
           title={EMPTY.notifications.title}
-          message={EMPTY.notifications.message}
           action={
             <DashButton
               variant="filledBlue"
@@ -346,7 +344,9 @@ function Events({
 }) {
   const t = useT();
   const titleId = useId();
-  const { locale } = useBackend();
+  const backend = useBackend();
+  const { locale } = backend;
+  const now = backend.now();
   return (
     <section className="bell-section" aria-labelledby={titleId} data-testid={testId}>
       <h3 className="bell-section-title" id={titleId}>
@@ -360,7 +360,7 @@ function Events({
               {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub">{timeOnly ? timeOfDay(new Date(e.at * 1000), locale) : detailDate(new Date(e.at * 1000), locale)}</span>
+                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>{rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}</span>
               </span>
             </>
           );

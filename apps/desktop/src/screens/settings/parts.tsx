@@ -1,5 +1,4 @@
-// The pieces every Settings tab is built of: a titled card, a row that is not available yet
-// (with the task that brings it, D7), and a row's hint.
+// The pieces every Settings tab is built of: a titled card and a row's hint.
 
 import { useId, type ReactNode } from "react";
 import { failureText } from "../../onboarding/model";
@@ -13,19 +12,6 @@ export function SettingsCard({ title, testId, children }: { title: string; testI
       </h2>
       {children}
     </section>
-  );
-}
-
-/** A setting the app does not have yet: its name, and why or who brings it. */
-export function NotYetRow({ title, why, testId, label }: { title: string; why: string; testId: string; label?: string }) {
-  return (
-    <div className="settings-row settings-not-yet" data-testid={testId}>
-      <span className="settings-row-title">{title}</span>
-      <span className="field-hint">
-        {label ? `${label}: ` : ""}
-        {why}
-      </span>
-    </div>
   );
 }
 

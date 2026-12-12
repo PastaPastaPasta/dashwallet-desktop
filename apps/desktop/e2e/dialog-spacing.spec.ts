@@ -30,7 +30,7 @@ type State = { scenario: string; extra?: string; clock?: boolean; within?: strin
 const MAINNET = "&network=mainnet";
 const enableGiftCards = async (page: Page, ...providers: ("PiggyCards" | "CTX" | "Bitrefill")[]) => {
   await page.getByTestId("sidebar-settings").click();
-  for (const p of providers) await page.getByRole("checkbox", { name: `Enable experimental ${p} gift cards` }).check();
+  for (const p of providers) await page.getByRole("checkbox", { name: `${p} (experimental)` }).check();
   await page.getByTestId("sidebar-explore").click();
 };
 const piggySignup = async (page: Page, within = page.getByTestId("piggy-account-panel")) => {

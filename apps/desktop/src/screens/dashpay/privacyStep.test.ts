@@ -95,16 +95,15 @@ describe("PrivacyStep heading and body", () => {
     }
   });
 
-  it("keeps the privacy title and body when Shielded is offered and can pay", () => {
+  it("keeps the privacy title, and no body under it, when Shielded is offered and can pay", () => {
     const html = renderStep(readiness(null));
     expect(html).toContain("Make your username private");
-    expect(html).toContain('data-testid="privacy-body"');
-    expect(html).toContain("Paying from your Shielded balance keeps your payment activity private.");
+    expect(html).not.toContain('data-testid="privacy-body"');
     expect(html).toContain('data-testid="pay-with-shielded"');
     expect(html).toContain('data-testid="pay-with-core"');
   });
 
-  it("keeps the privacy title and body when Shielded is offered with a tip card", () => {
+  it("keeps the privacy title, and no body under it, when Shielded is offered with a tip card", () => {
     for (const [r, bal] of [
       [readiness("balance"), 0],
       [readiness("balance"), 1_000_000],
@@ -114,7 +113,7 @@ describe("PrivacyStep heading and body", () => {
     ] as const) {
       const html = renderStep(r, bal);
       expect(html).toContain("Make your username private");
-      expect(html).toContain('data-testid="privacy-body"');
+      expect(html).not.toContain('data-testid="privacy-body"');
       expect(html).toContain('data-testid="privacy-tip"');
     }
   });

@@ -39,7 +39,6 @@ export const masternodes = {
     feeAfter: "After it confirms, the wallet submits the proposal. Mine shows the progress.",
     firstPaymentHelp: "Payments happen at superblocks, about every 29 days.",
     nameHelp: "Lower case letters, digits, - and _",
-    linkHelp: "A page describing the proposal, such as a Dash Central or forum post",
     submitting: "Sending…",
     /** "Oct 31 at 2:02 PM". */
     dateTime: "{date} at {time}",
@@ -428,14 +427,12 @@ export const masternodes = {
     payoutsFailedWith: "Couldn't read this masternode's payouts. {reason}",
     tryAgain: "Try again",
     emptyTitle: "No masternodes yet",
-    emptyText:
-      "Masternodes registered with this wallet's keys show up here. You can also track any masternode by its IP address or ProTx hash.",
     /** `amount`: the collateral, 1,000 in English. */
     emptyCoin: "You have {amount} Dash that can be a masternode collateral.",
     emptyPoints: {
       own: { title: "Own one", text: "Lock {amount} Dash ({evonode} for an evonode) as collateral. It stays in your wallet." },
-      runs: { title: "Someone runs it", text: "A hosting provider, or you, runs the server." },
-      earn: { title: "Earn and vote", text: "Earn payouts and vote on how the network spends its budget." },
+      runs: { title: "Someone runs it", },
+      earn: { title: "Earn and vote", },
     },
     watchOnly: "Watch-only wallet.",
     watchOnlyText:
@@ -644,7 +641,6 @@ export const masternodes = {
       menu: "Track a masternode",
       title: "Track a masternode",
       query: "IP address or ProTx hash",
-      queryHelp: "Find any masternode on the network to follow it here.",
       find: "Find",
       results: "Masternodes found",
       votingAddress: "voting address {address}",
@@ -757,10 +753,10 @@ export const masternodes = {
       regular: "Masternode",
       regularText: "{amount} Dash collateral. Runs Dash Core.",
       evonode: "Evonode",
-      evonodeText: "{amount} Dash collateral. Also runs Dash Platform and earns Platform rewards.",
+      evonodeText: "{amount} Dash collateral.",
       who: "Who runs the server?",
       hosted: "A hosting provider, or someone else",
-      hostedText: "They give you an operator key, the server address and their fee. You keep the collateral and owner key.",
+      hostedText: "You keep the collateral and owner key.",
       self: "I run it myself",
       selfText: "The wallet fills in the operator key. You copy its secret to your server later.",
     },
@@ -776,7 +772,7 @@ export const masternodes = {
       confirmations: { one: "{count} confirmation", other: "{count} confirmations" },
       locked: "Locked",
       external: "It is in another wallet",
-      externalText: "For example dash-qt or a hardware wallet. You'll sign a message with it to prove it's yours.",
+      externalText: "You'll sign a message with it to prove it's yours.",
       outpoint: "Collateral output (transaction ID and index)",
       outpointHelp: "As Dash Core shows it in Coin Control, for example 5d0e…7b42:1.",
       address: "Collateral address",
@@ -784,7 +780,7 @@ export const masternodes = {
     },
     operator: {
       hostedTitle: "Your operator's details",
-      hostedIntro: "Copy these from your hosting provider. None of them is secret.",
+      hostedIntro: "None of these is secret.",
       selfTitle: "Your server's details",
       selfIntro: "The operator key comes from this wallet's masternode keys (keypair {index}). After registering, copy its secret to your server.",
       selfIntroEvo: "The operator and Platform node keys come from this wallet (operator keypair {index}, Platform node keypair {node}). After registering, copy their secrets to your server.",
@@ -985,8 +981,6 @@ export const masternodes = {
   /** Masternodes ▸ Username voting (MG-07). */
   names: {
     tab: "Usernames",
-    intro:
-      "Masternodes vote when several people ask for the same username. The most votes wins, unless Lock wins: then nobody gets it.",
     search: "Search usernames",
     yourUsername: "Your username",
     browsingOnly: "Browsing only.",
@@ -1013,7 +1007,6 @@ export const masternodes = {
     privacy: "Voting with several masternodes at once shows they have one owner.",
     partial: "Only the first 100 contenders can get votes.",
     normalized: "Usernames are shown as Platform compares them: o reads as 0, and i and l as 1.",
-    counts: "The tally updates as Platform takes the votes.",
     lock: "Lock",
     abstain: "Abstain",
     vote: "Vote",

@@ -42,7 +42,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   // #1776: the page is Add username, not Join DashPay.
   await expect(page.getByTestId("page-header").getByRole("heading", { level: 1 })).toHaveText("Add username");
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Add a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await expect(page.getByTestId("registration-name").getByRole("heading", { level: 2 })).toHaveText("Add a Dash username");
   const field = page.getByTestId("registration-name-field");
   const next = page.getByTestId("registration-next");
@@ -66,7 +66,7 @@ test("extra username registration and primary-name chooser: availability, credit
 
   // Step 2: Confirm with credit fee preview (no asset lock, no new identity).
   await next.click();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
   await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your DashPay balance: up to 0.02 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
@@ -158,7 +158,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await page.getByTestId("registration-next").click();
 
   await page.getByTestId("instant-offer-decline").click();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();

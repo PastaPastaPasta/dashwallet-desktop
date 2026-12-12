@@ -305,18 +305,30 @@ export function shortAddress(address: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-export function dayTitle(day: Date, now: Date, locale?: string): string {
-  const today = startOfDay(now).getTime();
+/** Today or Yesterday: a day whose title names it without a date (and needs no weekday beside it). */
+export function relativeDay(day: Date, now: Date): "today" | "yesterday" | null {
   const that = startOfDay(day).getTime();
-  if (that === today) return TxTitle.today;
-  const yesterday = startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)).getTime();
-  if (that === yesterday) return TxTitle.yesterday;
+  if (that === startOfDay(now).getTime()) return "today";
+  if (that === startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)).getTime()) return "yesterday";
+  return null;
+}
+
+export function dayTitle(day: Date, now: Date, locale?: string): string {
+  const relative = relativeDay(day, now);
+  if (relative) return TxTitle[relative];
   return day.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 }
 
 export const weekday = (day: Date, locale?: string) => day.toLocaleDateString(locale, { weekday: "long" });
 
 export const timeOfDay = (d: Date, locale?: string) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+
+/** A notification row's one value, never a date its heading already says: the time today or under a
+ * day's heading (`timeOnly`), else the day alone ("Oct 5", with the year only when it isn't this one). */
+export function rowWhen(at: Date, now: Date, locale: string | undefined, timeOnly = false): string {
+  if (timeOnly || at.toDateString() === now.toDateString()) return timeOfDay(at, locale);
+  return at.toLocaleDateString(locale, { month: "short", day: "numeric", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
 
 /** "Oct 6, 2026 at 1:39 AM" (UX-SPEC §5.7 detail style). */
 export function detailDate(d: Date, locale?: string): string {

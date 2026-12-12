@@ -570,16 +570,6 @@ button.explore-row:hover {
   white-space: nowrap;
 }
 
-.explore-detail-hint {
-  margin: 0;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 .explore-detail-section {
   display: flex;
   flex-direction: column;
@@ -694,6 +684,14 @@ button.explore-row:hover {
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* A setup card's title with its ⓘ beside it, outside the heading's name. */
+.explore-setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
 }
 
 .explore-setup-title {

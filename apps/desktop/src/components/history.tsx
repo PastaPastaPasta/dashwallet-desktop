@@ -21,6 +21,7 @@ import {
   groupHistoryRows,
   historyBucketKey,
   historyBucketTitle,
+  relativeDay,
   isProblem,
   rowDate,
   rowParty,
@@ -244,7 +245,7 @@ function TxGroup({
         <h3 className="tx-group-day" id={titleId}>
           {title}
         </h3>
-        {bucket.kind === "day" && <span className="tx-group-weekday">{weekday(bucket.day, ctx.locale)}</span>}
+        {bucket.kind === "day" && !relativeDay(bucket.day, ctx.now) && <span className="tx-group-weekday">{weekday(bucket.day, ctx.locale)}</span>}
       </header>
       <ul className="tx-group-rows" role="list">
         {grouped.map((item) =>

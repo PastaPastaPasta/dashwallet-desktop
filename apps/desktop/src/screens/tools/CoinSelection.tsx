@@ -130,7 +130,6 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
             testId="coins-none"
             art={coinCopy.art}
             title={coinCopy.title}
-            message={coinCopy.message}
             action={
               coinCopy.action && (
                 <DashButton variant="filledBlue" data-testid={coinCopy.action.testId} onClick={() => (coins.kind === "empty" ? navigate("receive") : recheck())}>
@@ -144,7 +143,6 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
             testId="coins-none"
             art={EMPTY.coinsHidden.art}
             title={EMPTY.coinsHidden.title}
-            message={EMPTY.coinsHidden.message}
             action={
               <DashButton
                 variant="filledBlue"

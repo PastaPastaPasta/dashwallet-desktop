@@ -196,13 +196,12 @@ function MyMasternodesBody({
         {!ops.isSuccess && progress}
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
-          <p>{MnText.emptyText}</p>
           {o.collateralCoins.length > 0 && <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p>}
           <ul className="mg-empty-points">
             {MnText.emptyPoints.map(([title, text]) => (
               <li key={title}>
                 <strong>{title}</strong>
-                <span>{text}</span>
+                {text && <span>{text}</span>}
               </li>
             ))}
           </ul>

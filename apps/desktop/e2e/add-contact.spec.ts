@@ -70,12 +70,12 @@ test("IOS-073 finds a user by username and sends a contact request under a passp
   const errors = await openAdd(page);
   await expect(add(page).getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
   await expect(tab(page, "search")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("add-contact-search-hint")).toBeVisible();
+  await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   // Every hit, with how it relates to the identity (D3).
   await field(page).fill("ma");
   await expect(page.getByTestId("add-contact-hit").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo", "Maxine", "Mayumi"]);
   await field(page).fill("a");
-  await expect(page.getByTestId("add-contact-search-hint")).toBeVisible();
+  await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   const tabs = page.getByTestId("add-contact-tabs");
   const controls = [tabs, field(page)];
   const boxes = () => Promise.all(controls.map((control) => control.boundingBox()));
@@ -206,7 +206,7 @@ test("D3 a network failure says so with Try again; Close returns focus to Add co
 
 test("IOS-073 a Contacts search's network row opens its hit; Show more carries the search", async ({ page }) => {
   await openContacts(page);
-  await page.getByRole("searchbox", { name: "Name or username" }).fill("ma");
+  await page.getByRole("searchbox", { name: "Search", exact: true }).fill("ma");
   await page.getByTestId("contacts-network-more").click();
   await expect(field(page)).toHaveValue("ma");
   await expect(hit(page, "Mayumi")).toBeVisible();

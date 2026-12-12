@@ -24,7 +24,6 @@ export const marketplace = {
     paused: { one: "{count} name checked, up to “{reached}”.", other: "{count} names checked, up to “{reached}”." },
     done: { one: "{count} name checked.", other: "All {count} names checked." },
     more: "Check more names",
-    why: "Checks usernames one by one and lists those for sale, cheapest first.",
   },
   empty: {
     noneForSale: "No usernames for sale found",

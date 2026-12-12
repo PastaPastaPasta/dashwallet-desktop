@@ -73,7 +73,7 @@ test.describe("General", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
     // A launch theme wins and says so.
     await settings(page, "general", "funded", "light");
-    await expect(page.getByTestId("settings-display")).toContainText("Light is in use for now. Your choice applies from the next start.");
+    await expect(page.getByTestId("settings-display")).toContainText("Light until the next start.");
   });
 
   test("QT141_resetOptionsAsksFirst", async ({ page }) => {
@@ -283,9 +283,10 @@ test.describe("Security", () => {
     expect(await world(page, (w) => w.lock.state)).toBe("noVault");
   });
 
-  test("quick unlock is not yet, and says who brings it (D7)", async ({ page }) => {
+  test("no row says quick unlock is coming", async ({ page }) => {
     await settings(page, "security");
-    await expect(page.getByTestId("settings-quick-unlock")).toContainText("Not available on this computer");
+    await expect(page.getByTestId("settings-quick-unlock")).toHaveCount(0);
+    await expect(page.getByTestId("page-settings")).not.toContainText(/coming soon/i);
   });
 });
 

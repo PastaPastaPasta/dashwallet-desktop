@@ -5,13 +5,13 @@ export const activity = {
   list: {
     /** The sheet behind the header's More button. */
     actions: "Activity",
-    search: "Search address, ID or label",
+    search: "Search",
     /** A phone's narrower field. */
     exportCsv: "Export CSV",
     filter: "Filters",
     /** The Filter button's name while filters are on. */
     filterOn: { one: "Filters, {count} on", other: "Filters, {count} on" },
-    filterTitle: "Filter activity",
+    filterTitle: "Filters",
     type: "Type",
     date: "Date",
     minAmount: "Minimum amount",
@@ -56,18 +56,18 @@ export const activity = {
   /** Activity ▸ Export: the file's format. */
   export: {
     title: "Export history",
-    intro: "Exports the transactions your filters show.",
+    /** A filtered export leaves out what the filters hide: a tax file must say so before it is made. */
+    intro: "Exports what your filters show.",
     format: "Format",
     core: "Dash Core CSV",
-    coreHint: "The columns Dash Core exports: date, type, label, address, amount and ID.",
     taxReport: "Tax report",
-    taxReportHint: "Each transaction with its tax category, fee, value when it happened and your private note.",
+    /** The file goes to an accountant or a tax service: the private notes in it are named. */
+    taxReportHint: "Includes your private notes.",
     taxBit: "Tax software (TaxBit CSV)",
-    taxBitHint: "Income, expenses and transfers in the universal CSV that crypto tax services import.",
     export: "Export",
     exported: "Exported to {path}.",
     /** Dash Core's CSV is written by the engine, which doesn't know tax categories. */
-    coreFiltered: "Not with the tax category filter on. Clear it to export this format.",
+    coreFiltered: "Off while a tax category filter is on.",
     failed: "The history could not be exported. {reason}",
   },
   abandon: {

@@ -66,13 +66,6 @@ export const MOVE_COPY = {
     get title() {
       return t("coinjoin.move.card.title");
     },
-    get text() {
-      return t("coinjoin.move.card.text");
-    },
-    /** Where the network has Shielded. */
-    get textShielded() {
-      return t("coinjoin.move.card.textShielded");
-    },
     get open() {
       return t("coinjoin.move.card.open");
     },

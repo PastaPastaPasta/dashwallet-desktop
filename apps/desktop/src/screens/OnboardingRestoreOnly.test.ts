@@ -63,7 +63,7 @@ describe("the restore-only Welcome (Q107 C1)", () => {
   for (const add of [false, true])
     it(`${add ? "Add a wallet" : "the first run"}: every other way to add a wallet is back once the mark is gone`, () => {
       const html = renderWelcome(false, add);
-      expect(text(html)).toBe(escaped(W.text));
+      expect(html).not.toContain('data-testid="onboarding-welcome-text"');
       for (const id of ["onboarding-restore", ...OTHER_WAYS]) expect(html, id).toContain(`data-testid="${id}"`);
       expect(html).not.toContain(escaped(RESTORE_ONLY));
       expect(html).not.toContain(escaped(RESTORE_ONLY_ADD));

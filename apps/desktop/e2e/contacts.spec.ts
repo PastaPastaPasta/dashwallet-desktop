@@ -23,7 +23,7 @@ async function openContacts(page: Page, scenario = "dashpay-registered", theme: 
 const group = (page: Page, section: string) => page.getByTestId(`contacts-group-${section}`);
 const names = (page: Page, section: string) => group(page, section).locator(".contact-row-name");
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
-const search = (page: Page) => page.getByRole("searchbox", { name: "Name or username" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search", exact: true });
 const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window.__dwFixture!.deliverLinks(r), routes);
 
 test("#1703: a request row beside the pane keeps the sender's name and username whole", async ({ page }) => {
@@ -376,7 +376,7 @@ test("the keyboard moves between the network rows, and Enter opens the one in fo
 test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for mixing only", async ({ page }) => {
   await openContacts(page);
   const hint = page.getByTestId("contacts-setup-hint");
-  await expect(hint).toHaveText("Finishing the setup of 1 contact…");
+  await expect(hint).toHaveText("Setting up 1 contact…");
   await expect(page.getByTestId("contacts-setup-unlock")).toHaveCount(0);
 
   await openContacts(page, "dashpay-contacts-mixing-only");

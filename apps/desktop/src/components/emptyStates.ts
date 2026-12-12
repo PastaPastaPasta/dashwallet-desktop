@@ -1,5 +1,5 @@
 // Copy and artwork for screens that have nothing to list yet. Each row is one
-// illustration, one sentence, and at most one next step. The screen wires the step.
+// illustration, a few words, and at most one next step. The screen wires the step.
 
 import { hasCode } from "../api/backend";
 import { t } from "../i18n";
@@ -15,11 +15,13 @@ export interface EmptyAction {
 export interface EmptyCopy {
   art: EmptyArtId;
   title: string;
-  message: string;
+  /** A line under the title, where the catalog still has one (Home's history). */
+  message?: string;
   action: EmptyAction | null;
 }
 
 type EmptyText = Exclude<keyof typeof en.components.empty, "action">;
+type WithMessage = { [K in EmptyText]: (typeof en.components.empty)[K] extends { message: string } ? K : never }[EmptyText];
 
 interface Step {
   testId: string;
@@ -27,8 +29,8 @@ interface Step {
 }
 
 /** A row whose words are read from the catalog when the screen reads them. */
-function empty<A extends EmptyArtId>(art: A, text: EmptyText, step: Step): { art: A; title: string; message: string; action: EmptyAction };
-function empty<A extends EmptyArtId>(art: A, text: EmptyText, step: null): { art: A; title: string; message: string; action: null };
+function empty<A extends EmptyArtId>(art: A, text: EmptyText, step: Step): { art: A; title: string; message?: string; action: EmptyAction };
+function empty<A extends EmptyArtId>(art: A, text: EmptyText, step: null): { art: A; title: string; message?: string; action: null };
 function empty(art: EmptyArtId, text: EmptyText, step: Step | null): EmptyCopy {
   return {
     art,
@@ -36,7 +38,7 @@ function empty(art: EmptyArtId, text: EmptyText, step: Step | null): EmptyCopy {
       return t(`components.empty.${text}.title`);
     },
     get message() {
-      return t(`components.empty.${text}.message`);
+      return "message" in en.components.empty[text] ? t(`components.empty.${text as WithMessage}.message`) : undefined;
     },
     action: step && {
       testId: step.testId,

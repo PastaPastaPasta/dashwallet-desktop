@@ -37,7 +37,7 @@ export const contacts = {
   clearSearch: "Clear search",
   /** The phone's own-profile row over the contacts: it opens My Profile. */
   ownProfile: "View profile",
-  search: "Name or username",
+  search: "Search",
   sortBy: "Sort by",
   sort: {
     displayName: "Name",
@@ -55,7 +55,7 @@ export const contacts = {
   },
   hint: {
     unlock: { one: "Unlock to finish setting up {count} contact", other: "Unlock to finish setting up {count} contacts" },
-    finishing: { one: "Finishing the setup of {count} contact…", other: "Finishing the setup of {count} contacts…" },
+    finishing: { one: "Setting up {count} contact…", other: "Setting up {count} contacts…" },
   },
   groups: {
     requests: "Contact Requests ({count})",
@@ -205,7 +205,6 @@ export const contacts = {
     copyIdentity: "Copy DashPay ID",
     verified: "Verified on the Dash network",
     checking: "Checking…",
-    searchHint: "Find people by their username.",
     usernames: "Usernames",
     searchField: "Search username",
     drop: "Drop a QR code image here",
@@ -216,7 +215,6 @@ export const contacts = {
     usernameUpdating: "Your username is being updated…",
     qrLabel: "Your DashPay QR code",
     copyLink: "Copy Link",
-    myQrHint: "Others scan this code or open the link to add you.",
   },
   eligibility: {
     isSelf: "This is you.",
