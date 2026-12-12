@@ -1,7 +1,3 @@
-// Q107 C1's restore-only Welcome: while the network's data is a restore not yet synced (RESTORED), a
-// wallet comes only from its recovery phrase. MG's copy, first run and Add a wallet; once the mark is gone
-// the other ways to add a wallet show again.
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -25,8 +21,8 @@ vi.mock("react", async (importOriginal) => {
 afterEach(() => ui.set({ theme: null, prefs: DEFAULT_PREFS }));
 
 const W = en.onboarding.welcome;
-const RESTORE_ONLY = "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.";
-const RESTORE_ONLY_ADD = "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.";
+const RESTORE_ONLY = "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.";
+const RESTORE_ONLY_ADD = "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.";
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -34,7 +30,7 @@ function renderWelcome(restored: boolean, add: boolean): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.restored, restored);
   const backend = { kind: "fixture" } as unknown as Backend;
-  const model = new OnboardingModel(backend, "testnet", { files: { api: backend, network: "testnet" } });
+  const model = new OnboardingModel(backend, "testnet", { device: backend, files: { api: backend, network: "testnet" } });
   const welcome = createElement(Welcome, { model, onCancel: add ? () => {} : null });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, welcome)));
 }
@@ -51,11 +47,12 @@ describe("the restore-only Welcome (Q107 C1)", () => {
 
   for (const theme of ["light", "dark"] as const)
     for (const add of [false, true])
-      it(`in ${theme}, ${add ? "Add a wallet" : "the first run"}: only the recovery phrase while RESTORED is set`, () => {
+      it(`in ${theme}, ${add ? "Add a wallet" : "the first run"}: device or phrase while RESTORED is set`, () => {
         ui.set({ theme });
         const html = renderWelcome(true, add);
         expect(text(html)).toBe(escaped(add ? RESTORE_ONLY_ADD : RESTORE_ONLY));
         expect(html).toContain('data-testid="onboarding-restore"');
+        expect(html).toContain('data-testid="onboarding-trezor"');
         for (const id of OTHER_WAYS) expect(html, id).not.toContain(`data-testid="${id}"`);
       });
 
@@ -70,7 +67,7 @@ describe("the restore-only Welcome (Q107 C1)", () => {
 
   it("a refused way in says nothing was added and why, in MG's words", () => {
     expect(failureText({ code: "restore_only", message: "x", data: null })).toBe(
-      "Nothing was added. Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase.",
+      "Nothing was added. Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase.",
     );
   });
 
