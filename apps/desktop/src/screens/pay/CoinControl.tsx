@@ -271,15 +271,15 @@ function CoinChoices(props: Props & { chosen: string | null; onChoose: () => voi
       <legend>{t("pay.coins.payWith")}</legend>
       {COIN_CHOICES.map((c) => (
         <span key={c.id} className="coin-choice-row">
-          <label className="radio-row">
+          {/* A press on the choice (its dot or its words) opens the coins; arrow keys and the click a
+              label passes to its radio (detail 0) only choose (Choose coins opens them). */}
+          <label className="radio-row" onClick={(e) => c.id === "selected" && e.detail > 0 && onChoose()}>
             <input
               type="radio"
               name={`${id}-coins`}
               data-testid={`coin-choice-${c.id}`}
               checked={advanced.coins === c.id}
               onChange={() => onChange({ ...advanced, coins: c.id })}
-              // A press opens the coins; arrow keys only move through the choices (Choose coins opens them).
-              onClick={(e) => c.id === "selected" && e.detail > 0 && onChoose()}
             />
             {c.title}
           </label>

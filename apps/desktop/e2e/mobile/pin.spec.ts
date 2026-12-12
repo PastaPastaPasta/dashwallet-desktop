@@ -274,7 +274,7 @@ test.describe("onboarding", () => {
   });
 });
 
-/** Send 0.25 DASH to a sample address up to the review sheet, past Send's countdown. */
+/** Send 0.25 DASH to a sample address up to the review sheet, once Send takes a press. */
 async function toReview(page: Page) {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();

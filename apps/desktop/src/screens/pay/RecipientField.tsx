@@ -436,7 +436,7 @@ export function RecipientField({
                         {row.address ? (
                           // A saved address: its name, then the address on one line (AddressLine).
                           <span className="pay-saved-text">
-                            <span className="contact-row-name">{row.payee.name}</span>
+                            <span className="contact-row-name">{row.payee.name}</span>{" "}
                             <AddressLine address={row.address} />
                           </span>
                         ) : (

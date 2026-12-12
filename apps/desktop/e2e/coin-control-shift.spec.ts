@@ -93,4 +93,8 @@ test("arrow keys move through Send with's choices without opening the coins; Cho
   await expect(page.getByTestId("coins-sheet")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("coins-sheet")).toHaveCount(0);
+  // A click on the choice's words opens them too, once.
+  await page.getByTestId("coin-choice-any").check();
+  await page.getByTestId("coin-choice").getByText("Selected coins", { exact: true }).click();
+  await expect(page.getByTestId("coins-sheet")).toHaveCount(1);
 });

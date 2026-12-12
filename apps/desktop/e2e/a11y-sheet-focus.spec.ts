@@ -184,7 +184,12 @@ async function openTxDetail(page: Page) {
   await tabTo(page, page.locator("[data-txid]").first());
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("tx-detail-technical-sheet")).toHaveCount(0);
-  return { sheet: page.getByTestId("tx-detail"), summary: page.getByTestId("tx-detail-technical") };
+  // Details open as their own sheet now: a closed <details> with a control inside is put at the end
+  // of the sheet, so its hidden control still has to be skipped by the sheet's Tab trap.
+  await page.getByTestId("tx-detail").locator(".sheet-body").evaluate((body) => {
+    body.insertAdjacentHTML("beforeend", '<details data-testid="closed-disclosure"><summary>More</summary><button type="button">Hidden</button></details>');
+  });
+  return { sheet: page.getByTestId("tx-detail"), summary: page.getByTestId("closed-disclosure").locator("summary") };
 }
 
 test("keyboard only: Tab past a closed disclosure at the end of a sheet wraps to its first control", async ({ page }) => {

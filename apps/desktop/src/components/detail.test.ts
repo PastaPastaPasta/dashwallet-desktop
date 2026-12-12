@@ -141,6 +141,10 @@ describe("Identifier and CopyValue middle truncation", () => {
       },
     );
 
+    // Send takes no press in its first moment (QT-059), with no number on it.
+    const send = html.match(/<button[^>]*data-testid="pay-confirm-send"[^>]*>[^]*?<\/button>/)?.[0] ?? "";
+    expect(send).toContain('disabled=""');
+    expect(send).not.toMatch(/\(\d\)/);
     expect(html).toContain(`<span class="address-full">${line(RECIPIENT_ADDRESS)}</span>`);
     expect(html).toContain(`<span class="address-full">${line(CHANGE_ADDRESS)}</span>`);
     expect(line(RECIPIENT_ADDRESS)).toContain(`title="${RECIPIENT_ADDRESS}"`);

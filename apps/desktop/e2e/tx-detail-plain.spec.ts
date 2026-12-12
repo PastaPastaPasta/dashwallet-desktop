@@ -94,7 +94,8 @@ for (const theme of THEMES) {
       const size = Number((await folded.getByText(/^\d+ bytes$/).textContent())!.split(" ")[0]);
       expect(copied).toMatch(/^[0-9a-f]+$/);
       expect(copied.length).toBe(size * 2);
-      await expect(raw).toContainText(`${copied.slice(0, 32)}…`);
+      // One line, its middle elided by the style: the text is the whole transaction.
+      await expect(raw.locator(".address-line")).toHaveAttribute("title", copied);
     }
 
     const received = await openKind(page, "received", theme);
