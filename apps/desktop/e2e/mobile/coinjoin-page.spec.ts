@@ -21,10 +21,10 @@ test("the amount takes whole Dash from the engine's smallest target up, refused 
   const amount = page.getByTestId("mix-amount-amount");
   const line = page.getByTestId("mix-amount-line");
   await amount.fill("0.01");
-  await expect(line).toHaveText(/^Mix whole Dash, such as 1/);
+  await expect(line).toHaveText("Mix whole Dash, such as 1.00 tDASH.");
   await expect(line).toBeVisible();
   await amount.fill("1");
-  await expect(line).toHaveText(/^You need at least 2/);
+  await expect(line).toHaveText("You need at least 2.00 tDASH to mix.");
   await amount.fill("3");
   await expect(line).toContainText("Mixes until 3");
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();

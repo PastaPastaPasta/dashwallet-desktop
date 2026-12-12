@@ -64,7 +64,7 @@ export function MixAmountForm({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const id = useId();
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
