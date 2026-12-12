@@ -843,15 +843,15 @@ export function Pay({
                           {t("pay.form.subtractFee")}
                         </label>
                       )}
-                      <ActionOnPhone variant="plainBlue" label={t("pay.options.note")} value={(contact ? note : message).trim() || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => setPhoneSheet("note")} />
+                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => setPhoneSheet("note")} />
                       {multi && (
-                        <ActionOnPhone variant="plainBlue" chevron={false} label={t("pay.more.add")} data-testid="pay-add-recipient" onClick={() => {
+                        <ActionOnPhone variant="tintedGray" chevron={false} label={t("pay.more.add")} data-testid="pay-add-recipient" onClick={() => {
                           setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
                           closeOptions();
                         }} />
                       )}
                       {!balance.active && (
-                        <ActionOnPhone variant="plainBlue" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
+                        <ActionOnPhone variant="tintedGray" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
                       )}
                       {multi && more.length > 0 && (
                         <ActionOnPhone variant="plainRed" label={t("pay.more.clearAll")} data-testid="pay-clear-all" onClick={() => {
