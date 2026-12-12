@@ -3,8 +3,7 @@
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PREFS, ui } from "../app/ui";
-import { LANGUAGES, t, type Language } from "../i18n";
+import { t } from "../i18n";
 import type { MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow } from "../api/generated/types";
 import { CLUB, HOME, newMasternodesWorld, OFFICE, OLD } from "../fixture/masternodes";
 import { compact } from "../format/amount";
@@ -233,8 +232,6 @@ describe("track and keys (MG-10 §1.3, §1.4; MG-00 D13 amended for 1.0)", () =>
     // A tracked masternode's name is the tracked registry's (tracking.rs `set_label`), which every wallet on
     // this network reads, not this wallet's alone.
     expect(t("masternodes.myMasternodes.track.labelHelp")).toBe("Only you see this name.");
-    // Rename too: an own masternode's name is in app.sqlite's global settings (follow.rs `set_label`), shared alike.
-    expect(t("masternodes.myMasternodes.renameHelp")).toBe("Only you see this name. Leave it empty for the default.");
   });
 
   it("keeps only the latest search current, so an earlier query's answer never shows under a later one", () => {
@@ -353,22 +350,6 @@ describe("governance vote rows (MG-09 F3)", () => {
     expect(nodeName(home)).toBe(`Masternode ${HOME.slice(0, 8)}`);
     const rows = voteRows([{ proTxHash: HOME, kind: "regular", weight: 1, valid: true, key: { kind: "keychain", index: 0 }, collateralResolved: true, currentVote: null, voteTime: null, keyHolders: 1, keyLastVote: null, keyLastVoteTime: null }], 0, "en-US", names);
     expect(rows[0].name).toBe("Home node · 203.0.113.7:19999");
-  });
-});
-
-describe("the masternode list's height", () => {
-  it("reads as before in English, and is grouped for the display language", () => {
-    expect(MnText.listHeight(2_358_432)).toBe("Masternode list at block 2,358,432");
-    expect(MnText.listHeight(999)).toBe("Masternode list at block 999");
-    const de: Language = { tag: "de-x-dwtest", name: "Deutsch", dir: "ltr", messages: new Map() };
-    LANGUAGES.push(de);
-    try {
-      ui.set({ prefs: { ...DEFAULT_PREFS, language: "de-x-dwtest" } });
-      expect(MnText.listHeight(2_358_432)).toBe("Masternode list at block 2.358.432");
-    } finally {
-      LANGUAGES.pop();
-      ui.set({ prefs: { ...DEFAULT_PREFS, language: null } });
-    }
   });
 });
 

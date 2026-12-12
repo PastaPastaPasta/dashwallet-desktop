@@ -50,7 +50,6 @@ for (const theme of THEMES) {
   test(`my masternodes ${theme}: groups, summary and pane; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "mn-list", theme);
     await expect(page.getByTestId("masternodes-tabs-myMasternodes")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("mn-list-height")).toHaveText("Masternode list at block 1,214,880");
     await expect(page.getByTestId("mn-group-attention")).toContainText("Office node");
     await expect(page.getByTestId("mn-group-mine")).toContainText("Home node");
     await expect(page.getByTestId("mn-group-tracked")).toBeVisible();
@@ -59,8 +58,8 @@ for (const theme of THEMES) {
     // The first row is selected: Office, banned, with MG-00's notice; its owner key is here, so
     // Change keys or payout is offered and the notice names it.
     await expect(row(page, OFFICE)).toHaveAttribute("aria-current", "true");
-    await expect(page.getByTestId("mn-banned")).toContainText("This masternode is banned and earns nothing.");
-    await expect(page.getByTestId("mn-banned")).toContainText("To move to another operator, use Change keys or payout.");
+    await expect(page.getByTestId("mn-banned")).toContainText("Banned: it earns nothing.");
+    await expect(page.getByTestId("mn-banned")).not.toContainText("Change keys or payout");
     await expect(page.getByTestId("mn-change-keys")).toBeVisible();
     await expect(page.getByTestId("mn-vote")).toBeDisabled();
     await expect(pane(page)).toContainText("A banned masternode can't vote");
@@ -233,7 +232,6 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-empty-coin")).toHaveText("You have 1,000 Dash that can be a masternode collateral.");
   await open(page, "mn-syncing");
   await expect(page.getByTestId("mn-syncing")).toContainText("Loading the masternode list…");
-  await expect(page.getByTestId("mn-list-height")).toHaveCount(0);
   await expect(row(page, HOME)).toContainText("list syncing");
   await open(page, "mn-list-failed");
   await expect(page.getByTestId("mn-list-failed")).toContainText("Couldn't read your masternodes.");
@@ -244,8 +242,8 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-set-up")).toBeDisabled();
   await expect(page.getByTestId("mn-set-up")).toHaveAccessibleDescription(/Voting, registering and changing keys need the wallet that holds the keys/);
   await expect(page.getByTestId("mn-actions").locator(".dash-button-why")).toHaveCount(0);
-  // The list height line keeps a gap above the content (issue 1666).
-  const lineBottom = await page.getByTestId("mn-list-slot").evaluate((e) => e.getBoundingClientRect().bottom);
+  // The tabs keep a gap above the content (issue 1666).
+  const lineBottom = await page.getByTestId("masternodes-tabs").evaluate((e) => e.getBoundingClientRect().bottom);
   const noticeTop = await page.getByTestId("mn-notice-watch-only").evaluate((e) => e.getBoundingClientRect().top);
   expect(noticeTop - lineBottom).toBeGreaterThanOrEqual(8);
   await row(page, HOME).click();

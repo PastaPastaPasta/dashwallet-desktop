@@ -20,9 +20,6 @@ export const CoinText = {
   get change() {
     return t("tools.coins.change");
   },
-  get noLabel() {
-    return t("tools.coins.noLabel");
-  },
   locked: (n: number) => t("tools.coins.locked", { count: n }),
   get showAll() {
     return t("tools.coins.showAll");
@@ -39,7 +36,7 @@ export const CoinText = {
   },
 };
 
-export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : u.label || CoinText.noLabel);
+export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
 /** A coin's amount as dash-qt copies it: in the display unit (U-04 D4), no separators. */
 export const plainAmount = (duffs: number, unit: Unit = "DASH") => format(unit, duffs, false, "never", false);
@@ -192,6 +189,12 @@ export class CoinSelectionModel extends Model {
     this.unselectedNotice = false;
     void this.#summarize();
     this.changed();
+  }
+
+  /** Whether every selectable shown coin is selected: the select button then clears them. */
+  get allSelected(): boolean {
+    const selectable = this.visible.filter((u) => notSelectable(u) === null).map((u) => outpointKey(u.outpoint));
+    return selectable.length > 0 && selectable.every((k) => this.selected.includes(k));
   }
 
   /** dash-qt "(un)select all": every selectable shown coin, or none when all are selected. */

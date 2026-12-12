@@ -9,15 +9,15 @@ import { pendingCoreDuffs } from "../../format/spendable";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
-import { navigate, ui, useUi } from "../../app/ui";
+import { navigate, ui } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { DataList } from "../../components/DataList";
+import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
-import { CoinJoinText, coinjoinCaveats, LEVELS, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { CoinJoinText, LEVELS, lockLine, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
+import { useCoinJoinAmount, useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { AUTO_LOCK_CHOICES, SecurityText } from "../../settings/security";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { Page } from "../Routes";
 import { useViewAction, ViewFacts } from "./CoinJoinCard";
@@ -26,18 +26,14 @@ import { MoveMixedSheet } from "./MoveMixedSheet";
 import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
-const autoLockText = (secs: number) => AUTO_LOCK_CHOICES.find((c) => c.secs === secs)?.label ?? SecurityText.autoLockSeconds(secs);
-
 export function CoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const { view, status, retry } = useCoinJoinView(walletId, network);
   const act = useViewAction(walletId, network, retry);
   const lock = useLockStatus();
-  const autoLockSecs = useUi((s) => s.prefs.autoLockSecs);
   const id = useId();
   const { action } = view;
-  const caveats = coinjoinCaveats(lock.data?.state, lock.data?.encrypted, autoLockSecs);
-  const autoLockShown = caveats.autoLock && autoLockSecs !== null && action?.kind !== "settings" && view.state !== "watchOnly";
+  const lockNote = lockLine(lock.data?.state);
   const [explainer, setExplainer] = useState<"help" | "start" | null>(null);
   const seenExplainer = useExplainerSeen(walletId);
   const closeExplainer = () => {
@@ -52,22 +48,14 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
     closeExplainer();
     act.press("start");
   };
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
-  // What may stop mixing, each line only while it applies (coinjoinCaveats).
-  const caveat = (caveats.lock || autoLockShown) && (
+  const caveat = lockNote && (
     <div className="coinjoin-caveats">
-      {caveats.lock && (
-        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
-          {caveats.lock}
-        </p>
-      )}
-      {autoLockShown && (
-        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-auto-lock">
-          {CoinJoinText.autoLock(autoLockText(autoLockSecs))}
-        </p>
-      )}
+      <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+        {lockNote}
+      </p>
     </div>
   );
   const primary = action && ((amountBusy: boolean) => (
@@ -122,7 +110,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
       {view.state !== "disabled" && <MixAmountCard
         walletId={walletId}
         network={network}
-        level={<LevelCard mixing={status?.state === "mixing"} />}
+        level={<LevelCard />}
         primary={primary}
         keepPrimary={action?.kind === "stop"}
         // Start with no amount typed mixes toward the settings' target: said beside it.
@@ -139,10 +127,12 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
           {CoinJoinText.more}
         </h2>
         <p className="field-hint" data-testid="coinjoin-keep-open">{CoinJoinText.keepOpen}</p>
-        {status && <SessionDetails status={status} network={network} />}
-        <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
-          {t("coinjoin.settingsButton")}
-        </DashButton>
+        <div className="coinjoin-more-actions">
+          {status && <SessionDetails status={status} network={network} />}
+          <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+            {t("coinjoin.settingsButton")}
+          </DashButton>
+        </div>
       </section>}
     </Page>
   );
@@ -175,7 +165,7 @@ function MoveMixedCard({ walletId, network, status }: { walletId: string; networ
   const returnFlow = returnToCoreFor(b, walletId);
   useModel(flow);
   useModel(returnFlow);
-  const plain = useCoinJoinAmount(network);
+  const plain = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const shownAmount = (duffs: number) => masked ?? plain(duffs);
   const id = useId();
@@ -232,7 +222,7 @@ function MoveMixedCard({ walletId, network, status }: { walletId: string; networ
 
 /** Intermediate or Advanced (D2): writes the network's `rounds`; any other value shows as Custom,
  * set on Settings ▸ CoinJoin. */
-function LevelCard({ mixing }: { mixing: boolean }) {
+function LevelCard() {
   useT();
   const settings = useCoinJoinSettings();
   const save = useSaveCoinJoinSettings();
@@ -259,7 +249,6 @@ function LevelCard({ mixing }: { mixing: boolean }) {
       <h3 className="coinjoin-levels-title" id={`${id}-title`}>
         {CoinJoinText.levelTitle}
       </h3>
-      <p className="field-hint">{CoinJoinText.levelSubtitle}</p>
       {settings.isError && (
         <p className="form-problem" role="alert" data-testid="coinjoin-levels-error">
           {failureText(settings.error)}
@@ -285,7 +274,6 @@ function LevelCard({ mixing }: { mixing: boolean }) {
                 <span className="coinjoin-level-time">
                   {CoinJoinText.roundsOf(l.rounds)} · {l.time}
                 </span>
-                <span className="field-hint">{l.description}</span>
               </span>
             </label>
           ))}
@@ -300,7 +288,6 @@ function LevelCard({ mixing }: { mixing: boolean }) {
           )}
         </fieldset>
       )}
-      {mixing && <p className="field-hint">{CoinJoinText.levelLive}</p>}
       {problem && (
         <p className="form-problem" role="alert" data-testid="coinjoin-level-problem">
           {problem}
@@ -310,8 +297,25 @@ function LevelCard({ mixing }: { mixing: boolean }) {
   );
 }
 
-/** dash-qt's panel, its progress tooltip and the advanced view's session table (QT-042, QT-047). */
+/** dash-qt's panel, its progress tooltip and the advanced view's session table (QT-042, QT-047), in a
+ * sheet so the page never moves under it. Exact amounts: a denomination is its digits. */
 function SessionDetails({ status, network }: { status: CoinJoinStatus; network: NetworkInfo }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DashButton variant="tintedGray" size="small" data-testid="coinjoin-details-open" onClick={() => setOpen(true)}>
+        {CoinJoinText.details}
+      </DashButton>
+      {open && (
+        <Sheet title={CoinJoinText.details} width="large" testId="coinjoin-details" onClose={() => setOpen(false)}>
+          <SessionDetailsBody status={status} network={network} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function SessionDetailsBody({ status, network }: { status: CoinJoinStatus; network: NetworkInfo }) {
   const t = useT();
   const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
@@ -319,8 +323,7 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
   const { progress, amountAndRounds: ar } = status;
   const pct = (n: number) => `${Math.floor(n)}%`;
   return (
-    <details className="disclosure coinjoin-details" data-testid="coinjoin-details">
-      <summary>{CoinJoinText.details}</summary>
+    <div className="coinjoin-details">
       <dl className="coinjoin-details-list">
         <DetailRow label={CoinJoinText.overallProgress} testId="coinjoin-detail-progress">
           {pct(progress.overallPercent)}
@@ -360,6 +363,6 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
           />
         )}
       </div>
-    </details>
+    </div>
   );
 }

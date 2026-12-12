@@ -100,32 +100,17 @@
   min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select > select {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger {
   min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-s) var(--dw-space-l);
+  padding-inline: var(--dw-space-s) var(--dw-space-xxs);
   border-color: transparent;
   background: transparent;
   color: var(--dw-role-accent);
   font-size: var(--dw-type-body-size);
-  text-align: end;
-  appearance: none;
 }
 
-/* The choice's chevron, drawn in the accent colour on every engine. */
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: var(--dw-space-xxs);
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-inline-end: 2px solid var(--dw-role-accent);
-  border-bottom: 2px solid var(--dw-role-accent);
-  pointer-events: none;
-  transform: translateY(-70%) rotate(45deg);
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .dropdown-chevron {
+  color: var(--dw-role-accent);
 }
 
 /* In a details sheet, each of your masternodes is a two-line row: its name, then how it voted. */
@@ -163,14 +148,19 @@
   margin: 0;
 }
 
-/* The everyday repair is a full-width button; Reset chain data waits behind Advanced. */
+/* A date field and a number field one height, so either can take the other's place. */
+[data-layout="compact"] .page-tools .repair-choices .form-field input {
+  box-sizing: border-box;
+  height: 48px;
+}
+
+/* The everyday repair is a full-width button; Reset chain data waits behind Advanced, in a sheet. */
 [data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions {
   flex-direction: column;
   align-items: stretch;
 }
 
-[data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions > .dash-button,
-[data-layout="compact"] .page-tools [data-testid="repair-actions"] .phone-disclosure-body > .dash-button {
+[data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions > .dash-button {
   width: 100%;
   min-height: var(--compact-tap);
 }
@@ -310,13 +300,6 @@
 
 /* ------------------------------------------------------------------ WalletConnect */
 
-/* A connection request on a phone says what the app may do in words: the protocol's chain and
-   method IDs, and the icon's URL, are for a computer's closer look. */
-[data-layout="compact"] .wc-proposal-list .mono,
-[data-layout="compact"] .wc-proposal-section:has([data-testid="wc-proposal-icon"]) {
-  display: none;
-}
-
 /* ------------------------------------------------------------------ Explore: a merchant's page */
 
 /* Why a pinned button is unavailable reads above it, where the eye goes before the tap. */
@@ -403,4 +386,15 @@
 [data-layout="compact"] .select-trigger {
   min-height: var(--compact-tap);
   font-size: max(16px, var(--dw-type-callout-size));
+}
+
+/* Masternodes ▸ More: a menu floats over the page, as a dropdown's list does. */
+[data-layout="compact"] .page-masternodes .mg-menu {
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 1px var(--dw-role-separator);
+}
+
+/* Repair ▸ Wallet start: the switch between a date and a block height is a small button, not a row. */
+[data-layout="compact"] .page-tools .repair-choices > [data-testid="repair-birth-by-height"] {
+  align-self: flex-start;
+  width: auto;
 }

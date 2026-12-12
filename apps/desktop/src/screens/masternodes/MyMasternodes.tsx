@@ -197,14 +197,6 @@ function MyMasternodesBody({
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
           {o.collateralCoins.length > 0 && <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p>}
-          <ul className="mg-empty-points">
-            {MnText.emptyPoints.map(([title, text]) => (
-              <li key={title}>
-                <strong>{title}</strong>
-                {text && <span>{text}</span>}
-              </li>
-            ))}
-          </ul>
         </section>
       </>
     );
@@ -228,7 +220,6 @@ function MyMasternodesBody({
         <div data-testid="mn-summary-payouts">
           <span className="mg-summary-label">{t("masternodes.myMasternodes.summary.payoutsLabel")}</span>
           <span className="mg-summary-value">{amount(s.payouts)}</span>
-          <span className="mg-summary-note">{t("masternodes.myMasternodes.summary.payoutsNote")}</span>
           {s.unattributed !== null && (
             <>
               <span className="mg-summary-value" data-testid="mn-summary-unattributed">
@@ -406,7 +397,6 @@ export function MasternodePane({
         {row.status === "pose_banned" && (
           <p className="mg-notice mg-notice-danger mn-banned-notice" data-testid="mn-banned">
             <strong>{MnText.banned}</strong> {MnText.bannedText(row.bannedSeenAt === null ? null : shortDate(row.bannedSeenAt))}
-            {canChange && <> {t("masternodes.myMasternodes.bannedMove")}</>}
           </p>
         )}
         {detail.isError && <p className="mg-field-error" data-testid="mn-detail-failed">{mnErrorText(detail.error)}</p>}
@@ -477,7 +467,7 @@ function Facts({ row, detail, shown }: { row: MasternodeRow; detail: MasternodeD
       {row.service && fact("service", t("masternodes.myMasternodes.fact.service"), row.service)}
       {reg?.registeredHeight != null && fact("registered", t("masternodes.myMasternodes.fact.registered"), t("masternodes.myMasternodes.fact.registeredValue", { height: reg.registeredHeight }))}
       {row.mine && reg?.payoutAddress && fact("payout", t("masternodes.myMasternodes.fact.payout"), <>
-        <span className="mono">{shortAddress(reg.payoutAddress)}</span> <span className="mg-muted">{MnText.payoutProvenance}</span>
+        <span className="mono">{shortAddress(reg.payoutAddress)}</span>
       </>)}
       {reg?.operatorReward ? fact("operator-share", t("masternodes.myMasternodes.fact.operatorShare"), isSharedRow(row) ? t("masternodes.shared.session.operatorShareValue", { share: percentText(reg.operatorReward / 100) }) : operatorShare(reg.operatorReward)) : null}
       {list && fact("voting", t("masternodes.myMasternodes.fact.voting"), <span className="mono">{shortAddress(list.votingAddress)}</span>)}
@@ -583,7 +573,6 @@ function RenameSheet({ row, onClose }: { row: MasternodeRow; onClose: () => void
         <label className={`mg-field ${error ? "has-error" : ""}`}>
           {t("masternodes.myMasternodes.renameName")}
           <input data-testid="mn-rename-input" value={label} maxLength={MAX_LABEL} placeholder={rowName({ ...row, label: null })} autoComplete="off" data-autofocus onChange={(e) => setLabel(e.target.value)} />
-          <span className="mg-field-help">{t("masternodes.myMasternodes.renameHelp")}</span>
           {error && (
             <span className="mg-field-error" role="alert" data-testid="mn-rename-error">
               {error}

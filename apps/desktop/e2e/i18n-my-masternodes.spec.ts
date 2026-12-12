@@ -99,13 +99,12 @@ test("My masternodes follows a language change with no reload", async ({ page })
   const errors = trackPageErrors(page);
   await open(page, "mn-list", "light", "en");
   await expect(page.getByTestId("masternodes-tabs-myMasternodes")).toHaveText("My nodes");
-  await expect(page.getByTestId("mn-list-height")).toHaveText("Masternode list at block 1,214,880");
   await expect(page.getByTestId("mn-group-retired")).toContainText("Retired (1)");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" } as never));
   await page.getByTestId("settings-tabs-general").click();
   await page.getByTestId("settings-language").selectOption("en-XA");
   await page.getByTestId("sidebar-masternodes").click();
-  for (const id of ["masternodes-tabs-myMasternodes", "masternodes-tabs-names", "mn-list-height", "mn-pane-chip", "mn-retired-toggle"]) await expect(page.getByTestId(id)).toHaveText(/^⟦.+⟧$/);
+  for (const id of ["masternodes-tabs-myMasternodes", "masternodes-tabs-names", "mn-pane-chip", "mn-retired-toggle"]) await expect(page.getByTestId(id)).toHaveText(/^⟦.+⟧$/);
   expect(errors).toEqual([]);
 });
 
@@ -141,7 +140,6 @@ test.describe("amounts and counts keep their order under ar-XB", () => {
     await readFirst(page.getByTestId("mn-roles").locator("li", { hasText: /\p{Nd}/u }), "a masternode's collateral", COLLATERAL);
     await go(page, "mn-empty-coin");
     await readFirst(page.getByTestId("mn-empty-coin"), "the collateral coin", COLLATERAL);
-    await readFirst(page.getByTestId("mn-empty").locator("li").first(), "Own one", COLLATERAL);
   });
 
   test("the operator's share is read number first, then %", async ({ page }) => {
