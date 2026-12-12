@@ -711,6 +711,23 @@ fn pin_only(purpose: &GrantPurpose) -> bool {
 
 /// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
 /// only while every wallet with secrets has its recovery phrase backed up.
+/// The fact in force for each wallet that has one or holds secrets.
+fn phrase_backup_entries(
+    session: &NetworkSession,
+    facts: &crate::phrase_backup::Facts,
+) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+    let status: LockStatus = session.vault().status().into();
+    let mut ids: std::collections::BTreeSet<String> = facts.wallets.keys().cloned().collect();
+    ids.extend(status.wallets_with_secrets);
+    ids.into_iter()
+        .filter_map(|wallet_id| {
+            facts
+                .of(&wallet_id)
+                .map(|state| crate::phrase_backup::PhraseBackupEntry { wallet_id, state })
+        })
+        .collect()
+}
+
 fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     let status: LockStatus = session.vault().status().into();
     crate::phrase_backup::cap(
@@ -1363,7 +1380,6 @@ fn mnemonic_error(e: MnemonicError) -> AppError {
     .into()
 }
 
-/// A fresh phrase as text; the vault-side buffer is zeroed on drop.
 /// The user just typed `id`'s recovery phrase to restore it: it counts as
 /// backed up.
 fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
@@ -1376,6 +1392,7 @@ fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
     }
 }
 
+/// A fresh phrase as text; the vault-side buffer is zeroed on drop.
 fn generated_phrase(word_count: u8, language: Language) -> Result<String, AppError> {
     let phrase = dw_vault::mnemonic::generate(word_count.into(), language).map_err(mnemonic_error)?;
     std::str::from_utf8(&phrase).map(str::to_owned).map_err(|_| {
@@ -1667,10 +1684,7 @@ commands! {
         let session = state.session().await?;
         let facts = crate::phrase_backup::read(session.data_dir())
             .map_err(|e| AppError::new(EngineCode::Internal, e))?;
-        Ok(facts
-            .into_iter()
-            .map(|(wallet_id, state)| crate::phrase_backup::PhraseBackupEntry { wallet_id, state })
-            .collect())
+        Ok(phrase_backup_entries(&session, &facts))
     }
 
     /// The written-down check for a phrase `generateMnemonic` handed out in
@@ -1690,19 +1704,23 @@ commands! {
         crate::phrase_backup::confirm(&ticket, &words)
     }
 
-    /// The renderer's earlier record, taken once per wallet: recorded only
-    /// for a wallet with none. The record in force comes back.
+    /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
+    /// for the vault's wallets made before dw-app kept the fact: pending when
+    /// named, backed up otherwise. Taken once only: afterwards it changes
+    /// nothing, and a wallet with no fact reads as pending. The facts in
+    /// force come back, as `phraseBackups`.
     #[facade()]
-    fn adopt_phrase_backup(state, wallet_id: String, backed_up: bool) -> crate::phrase_backup::PhraseBackup {
-        let id = parse_wallet_id(&wallet_id)?;
+    fn adopt_phrase_backups(state, later: Vec<String>) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+        let later = later
+            .iter()
+            .map(|id| parse_wallet_id(id).map(|id| id.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
         let session = state.session().await?;
-        let state_now = if backed_up {
-            crate::phrase_backup::PhraseBackup::Verified
-        } else {
-            crate::phrase_backup::PhraseBackup::Pending
-        };
-        crate::phrase_backup::adopt(session.data_dir(), &id.to_string(), state_now)
-            .map_err(|e| AppError::new(EngineCode::Internal, e))
+        let status: LockStatus = session.vault().status().into();
+        let facts =
+            crate::phrase_backup::migrate(session.data_dir(), &status.wallets_with_secrets, &later)
+                .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        Ok(phrase_backup_entries(&session, &facts))
     }
 
     /// Enrols the biometric slot (IOS-011) and returns the 32-byte wrap key,

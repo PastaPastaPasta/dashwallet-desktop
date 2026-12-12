@@ -213,15 +213,15 @@ fn wall_ms() -> u64 {
 
 /// Both clocks now; a boot clock that can't be read is `None`, which locks.
 fn clocks() -> away::Now {
-    let boot = match SystemBootClock.read() {
-        Ok(at) => Some(at),
+    let boot_ms = match SystemBootClock.read() {
+        Ok(at) => Some(at.since_boot_ms),
         Err(e) => {
             eprintln!("dw-lifecycle: the boot clock is not readable: {e}");
             None
         }
     };
     away::Now {
-        boot,
+        boot_ms,
         wall_ms: wall_ms(),
     }
 }
@@ -256,7 +256,7 @@ fn went_away(app: &AppHandle<Wry>) {
     *LEFT.lock().unwrap_or_else(|p| p.into_inner()) = Some((
         leave,
         away::Left {
-            boot: now.boot,
+            boot_ms: now.boot_ms,
             wall_ms: now.wall_ms,
         },
     ));

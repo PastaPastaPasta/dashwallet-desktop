@@ -13,8 +13,9 @@
 //!   its check, pending when it was generated and not checked ("Later"), verified when the phrase
 //!   was not generated here (a restore: the user typed it).
 //!
-//! A wallet with no fact (created before this file, or from a backup file) counts as not backed
-//! up until the renderer's old flag is adopted once ([`adopt`]).
+//! A wallet with no fact counts as not backed up. Wallets made before this file get theirs once,
+//! from the renderer's earlier "Later" list ([`migrate`]); from then on a wallet with no fact (a
+//! failed record, a wallet from a backup file) reads as pending ([`Facts::of`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ pub const FILE: &str = "phrase-backup.json";
 const VERSION: u8 = 1;
 /// Words asked by a check.
 const ASKED: usize = 4;
-const TICKET_LIFE: Duration = Duration::from_secs(30 * 60);
+const TICKET_LIFE: Duration = Duration::from_secs(2 * 60 * 60);
 const GENERATED_LIFE: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// A wallet's recovery phrase, as far as backing it up goes.
@@ -74,6 +75,27 @@ impl std::fmt::Debug for PhraseCheck {
 struct Stored {
     version: u8,
     wallets: BTreeMap<String, PhraseBackup>,
+    /// The renderer's earlier list was taken ([`migrate`]).
+    #[serde(default)]
+    migrated: bool,
+}
+
+/// The facts of a network's wallets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub wallets: BTreeMap<String, PhraseBackup>,
+    pub migrated: bool,
+}
+
+impl Facts {
+    /// `wallet`'s fact in force: its record; with none, pending once the earlier list was taken,
+    /// unknown before (the renderer then runs [`migrate`]).
+    pub fn of(&self, wallet: &str) -> Option<PhraseBackup> {
+        self.wallets
+            .get(wallet)
+            .copied()
+            .or(self.migrated.then_some(PhraseBackup::Pending))
+    }
 }
 
 /// One writer at a time for the file.
@@ -83,8 +105,8 @@ fn path(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
 
-/// The facts of `dir`'s wallets; no file is no facts.
-pub fn read(dir: &Path) -> Result<BTreeMap<String, PhraseBackup>, String> {
+/// The facts of `dir`'s wallets; no file is no facts, not migrated.
+pub fn read(dir: &Path) -> Result<Facts, String> {
     match std::fs::read(path(dir)) {
         Ok(bytes) => {
             let stored: Stored =
@@ -92,28 +114,30 @@ pub fn read(dir: &Path) -> Result<BTreeMap<String, PhraseBackup>, String> {
             if stored.version != VERSION {
                 return Err(format!("{FILE}: version {}", stored.version));
             }
-            Ok(stored.wallets)
+            Ok(Facts {
+                wallets: stored.wallets,
+                migrated: stored.migrated,
+            })
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Facts::default()),
         Err(e) => Err(format!("{FILE}: {e}")),
     }
 }
 
-fn update(
-    dir: &Path,
-    change: impl FnOnce(&mut BTreeMap<String, PhraseBackup>),
-) -> Result<(), String> {
+fn update(dir: &Path, change: impl FnOnce(&mut Facts)) -> Result<Facts, String> {
     let _one = WRITES.lock().unwrap_or_else(|p| p.into_inner());
-    let mut wallets = read(dir)?;
-    change(&mut wallets);
+    let mut facts = read(dir)?;
+    change(&mut facts);
     let bytes = serde_json::to_vec_pretty(&Stored {
         version: VERSION,
-        wallets,
+        wallets: facts.wallets.clone(),
+        migrated: facts.migrated,
     })
     .map_err(|e| format!("{FILE}: {e}"))?;
     let tmp = dir.join(format!("{FILE}.tmp"));
     write_private(&tmp, &bytes).map_err(|e| format!("{FILE}: {e}"))?;
-    std::fs::rename(&tmp, path(dir)).map_err(|e| format!("{FILE}: {e}"))
+    std::fs::rename(&tmp, path(dir)).map_err(|e| format!("{FILE}: {e}"))?;
+    Ok(facts)
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -129,41 +153,50 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Records `state` for `wallet`.
 pub fn record(dir: &Path, wallet: &str, state: PhraseBackup) -> Result<(), String> {
-    update(dir, |w| {
-        w.insert(wallet.to_owned(), state);
+    update(dir, |f| {
+        f.wallets.insert(wallet.to_owned(), state);
     })
+    .map(drop)
 }
 
-/// The renderer's earlier flag, taken once: `state` is recorded only for a wallet with no fact.
-/// The fact in force comes back.
-pub fn adopt(dir: &Path, wallet: &str, state: PhraseBackup) -> Result<PhraseBackup, String> {
-    let mut now = state;
-    update(dir, |w| {
-        now = *w.entry(wallet.to_owned()).or_insert(state);
-    })?;
-    Ok(now)
+/// The renderer's earlier "Later" list, taken once for the wallets made before this file: each of
+/// `wallets` with no fact is pending when `later` names it, verified otherwise. Once taken, never
+/// again: a wallet made since has its own fact or reads as pending.
+pub fn migrate(dir: &Path, wallets: &[String], later: &[String]) -> Result<Facts, String> {
+    update(dir, |f| {
+        if f.migrated {
+            return;
+        }
+        for w in wallets {
+            let state = if later.contains(w) {
+                PhraseBackup::Pending
+            } else {
+                PhraseBackup::Verified
+            };
+            f.wallets.entry(w.clone()).or_insert(state);
+        }
+        f.migrated = true;
+    })
 }
 
 /// Drops `wallet`'s fact (the wallet was removed).
 pub fn forget(dir: &Path, wallet: &str) -> Result<(), String> {
-    update(dir, |w| {
-        w.remove(wallet);
+    update(dir, |f| {
+        f.wallets.remove(wallet);
     })
+    .map(drop)
 }
 
 /// What the PIN's last attempt may do for a vault holding these wallets' secrets: destroy only
 /// when there is at least one and every one is verified. A file that can't be read destroys
 /// nothing.
-pub fn cap(
-    facts: &Result<BTreeMap<String, PhraseBackup>, String>,
-    wallets_with_secrets: &[String],
-) -> Cap {
+pub fn cap(facts: &Result<Facts, String>, wallets_with_secrets: &[String]) -> Cap {
     match facts {
         Ok(facts)
             if !wallets_with_secrets.is_empty()
                 && wallets_with_secrets
                     .iter()
-                    .all(|w| facts.get(w) == Some(&PhraseBackup::Verified)) =>
+                    .all(|w| facts.of(w) == Some(PhraseBackup::Verified)) =>
         {
             Cap::Destroys
         }
@@ -406,11 +439,11 @@ mod tests {
         assert!(confirm(&check.ticket, &wrong).is_err());
         // Used up by the wrong answer.
         assert!(confirm(&check.ticket, &words_at(PHRASE, &check.positions)).is_err());
-        assert!(read(d.path()).unwrap().is_empty());
+        assert!(read(d.path()).unwrap().wallets.is_empty());
         let check = for_reveal(d.path(), "w1", PHRASE).unwrap();
         confirm(&check.ticket, &words_at(PHRASE, &check.positions)).unwrap();
         assert_eq!(
-            read(d.path()).unwrap().get("w1"),
+            read(d.path()).unwrap().wallets.get("w1"),
             Some(&PhraseBackup::Verified)
         );
     }
@@ -456,18 +489,24 @@ mod tests {
     }
 
     #[test]
-    fn adopt_never_overrides_a_fact() {
+    fn the_earlier_list_is_taken_once_and_later_wallets_read_as_pending() {
         let d = dir();
         record(d.path(), "a", PhraseBackup::Pending).unwrap();
-        assert_eq!(
-            adopt(d.path(), "a", PhraseBackup::Verified).unwrap(),
-            PhraseBackup::Pending
-        );
-        assert_eq!(
-            adopt(d.path(), "b", PhraseBackup::Verified).unwrap(),
-            PhraseBackup::Verified
-        );
+        assert_eq!(read(d.path()).unwrap().of("new"), None);
+        let wallets = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let facts = migrate(d.path(), &wallets, &["c".to_owned()]).unwrap();
+        // A fact already there stays; the list says "Later" for c; b was backed up.
+        assert_eq!(facts.of("a"), Some(PhraseBackup::Pending));
+        assert_eq!(facts.of("b"), Some(PhraseBackup::Verified));
+        assert_eq!(facts.of("c"), Some(PhraseBackup::Pending));
+        // Never again: a wallet made since, with no fact of its own, is pending, not adopted.
+        let again = migrate(d.path(), &["d".to_owned()], &[]).unwrap();
+        assert_eq!(again.wallets.get("d"), None);
+        assert_eq!(again.of("d"), Some(PhraseBackup::Pending));
+        assert_eq!(cap(&Ok(again.clone()), &["b".into()]), Cap::Destroys);
+        assert_eq!(cap(&Ok(again), &["b".into(), "d".into()]), Cap::Waits);
         forget(d.path(), "a").unwrap();
-        assert_eq!(read(d.path()).unwrap().get("a"), None);
+        assert_eq!(read(d.path()).unwrap().wallets.get("a"), None);
+        assert!(read(d.path()).unwrap().migrated);
     }
 }

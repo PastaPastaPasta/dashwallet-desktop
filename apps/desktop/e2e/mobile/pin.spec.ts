@@ -184,9 +184,11 @@ test.describe("lock screen", () => {
   });
 
   test("a wait of hours reads in hours and minutes, not as a clock", async ({ page }) => {
+    // Seven wrong: three left, so the line also says what the last one does.
+    const line = /^Try again in 21 h \d+ min · 3 attempts left, then only your recovery phrase opens this wallet$/;
     await lockToPad(page, "&pinFailed=7");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in 21 h \d+ min$/);
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in 21 h \d+ min$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(line);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(line);
   });
 
   test("the third wrong PIN starts a wait", async ({ page }) => {
@@ -215,7 +217,7 @@ test.describe("lock screen", () => {
   test("a PIN the phone invalidated says so, never Wrong PIN; with no biometric only the recovery phrase is offered", async ({ page }) => {
     await lockToPad(page, "&pinInvalidated=1");
     await enterPin(page, "lock-pin", PIN);
-    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet. Restore it with its recovery phrase.");
+    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
     await expect(dots(page, "lock-pin")).not.toHaveClass(/is-shaking/);
     expect(await world<number>(page, "phone.pinFailed")).toBe(0);
     expect(await lockState(page)).toBe("locked");
@@ -422,7 +424,9 @@ test.describe("onboarding", () => {
       const f = window.__dwFixture!;
       f.now = new Date(f.now.getTime() + 30 * 86_400_000);
     });
-    await openActivity(page);
+    // Its Activity is empty: there is no list to wait for.
+    await tab(page, "activity");
+    await expect(page.getByTestId("hero")).toHaveCount(0);
     await tab(page, "home");
     await page.getByTestId("hero").waitFor();
     await expect(row).toHaveCount(0);

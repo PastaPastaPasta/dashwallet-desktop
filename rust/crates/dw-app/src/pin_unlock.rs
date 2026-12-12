@@ -43,8 +43,8 @@ const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 /// version ‖ salt ‖ nonce ‖ AES-GCM(S) with its tag.
 pub const SEALED_LEN: usize = 1 + SALT_LEN + NONCE_LEN + SECRET_LEN + TAG_LEN;
-const RECORD_VERSION: u8 = 1;
-/// version ‖ failures (u32 BE) ‖ has-last ‖ boot id (16) ‖ ms since boot (u64 BE).
+const RECORD_VERSION: u8 = 2;
+/// version ‖ failures (u32 BE) ‖ has-last ‖ clock tag (16; a boot id in version 1) ‖ ms on that clock (u64 BE).
 pub const RECORD_LEN: usize = 1 + 4 + 1 + 16 + 8;
 
 /// A PIN as typed: exactly [`PIN_LENGTH`] ASCII digits.
@@ -130,136 +130,85 @@ pub fn open(pin: &str, sealed: &[u8], label: &str) -> Result<DeviceSecret, OpenE
     DeviceSecret::from_key(Zeroizing::new(secret)).map_err(|e| OpenError::Failed(e.message))
 }
 
-/// A point on the clock waits run on: time since boot, which a wall-clock
-/// change does not move and which restarts (with a new id) at a reboot.
+/// A point on the clock waits run on: the device's boot clock, which counts
+/// sleep, which a wall-clock change does not move and which restarts near
+/// zero at a reboot. No boot id: iOS 18 refuses `kern.bootsessionuuid` to
+/// apps (docs/design/MOBILE-UNLOCK.md, "Attempts").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BootInstant {
-    pub boot_id: [u8; 16],
+    /// Which clock `since_boot_ms` was read on: [`BOOT_CLOCK`], or this
+    /// process's own monotonic clock (a random tag per process) when the
+    /// boot clock could not be read.
+    pub clock: [u8; 16],
     pub since_boot_ms: u64,
+}
+
+/// The tag of a reading on the device's boot clock.
+pub const BOOT_CLOCK: [u8; 16] = [0; 16];
+
+impl BootInstant {
+    pub fn boot(since_boot_ms: u64) -> Self {
+        Self {
+            clock: BOOT_CLOCK,
+            since_boot_ms,
+        }
+    }
 }
 
 pub trait BootClock: Send + Sync {
     fn now(&self) -> Result<BootInstant, DeviceStoreError>;
 }
 
-/// The device's boot clock: Linux/Android `CLOCK_BOOTTIME` and
-/// `/proc/sys/kernel/random/boot_id`; Darwin `CLOCK_MONOTONIC` (it counts
-/// sleep) and `kern.bootsessionuuid`.
+/// The device's boot clock: Linux/Android `CLOCK_BOOTTIME`, Darwin
+/// `CLOCK_MONOTONIC`; both count sleep, neither can be set.
 pub struct SystemBootClock;
-
-/// The boot id a reading carries when the device's boot id could not be read
-/// (docs/design/MOBILE-UNLOCK.md, "App PIN": a "new boot"). Its time is the
-/// boot clock's.
-pub const NO_BOOT_ID: [u8; 16] = [0xFB; 16];
-/// The boot id when the boot clock itself could not be read: its time is
-/// this process's monotonic clock, from the first reading.
-pub const NO_BOOT_CLOCK: [u8; 16] = [0xFC; 16];
-
-/// A stand-in reading's boot id.
-pub fn is_fallback(boot_id: &[u8; 16]) -> bool {
-    *boot_id == NO_BOOT_ID || *boot_id == NO_BOOT_CLOCK
-}
 
 impl SystemBootClock {
     /// The device's boot clock as it reads, or why it can't be read. Auto-Lock
     /// takes this one: an unreadable clock locks.
     pub fn read(&self) -> Result<BootInstant, DeviceStoreError> {
-        Ok(BootInstant {
-            boot_id: boot_id()?,
-            since_boot_ms: since_boot_ms()?,
-        })
+        since_boot_ms().map(BootInstant::boot)
     }
 }
 
-/// A reading that always exists, for PIN waits: a part that can't be read is
-/// replaced by a stand-in whose id says so ([`NO_BOOT_ID`],
-/// [`NO_BOOT_CLOCK`]). [`AttemptRecord::wait_secs`] counts such a reading
-/// against a different one as no time passed, so a failing clock only
+/// A reading that always exists, for PIN waits: when the boot clock can't be
+/// read, this process's monotonic clock under this process's tag. A wait
+/// recorded on one clock counts no time on another until the record is
+/// anchored again ([`AttemptRecord::anchored`]), so a failing clock only
 /// lengthens a wait and never makes the wallet unusable.
 pub fn reading(
-    boot_id: Result<[u8; 16], DeviceStoreError>,
     since_boot_ms: Result<u64, DeviceStoreError>,
-    process_ms: impl FnOnce() -> u64,
+    process: impl FnOnce() -> BootInstant,
 ) -> BootInstant {
-    match (boot_id, since_boot_ms) {
-        (Ok(boot_id), Ok(since_boot_ms)) => BootInstant {
-            boot_id,
-            since_boot_ms,
-        },
-        (Err(_), Ok(since_boot_ms)) => BootInstant {
-            boot_id: NO_BOOT_ID,
-            since_boot_ms,
-        },
-        (_, Err(_)) => BootInstant {
-            boot_id: NO_BOOT_CLOCK,
-            since_boot_ms: process_ms(),
-        },
-    }
+    since_boot_ms
+        .map(BootInstant::boot)
+        .unwrap_or_else(|_| process())
 }
 
-fn process_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let start = *START.get_or_init(std::time::Instant::now);
-    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+fn process_reading() -> BootInstant {
+    static START: std::sync::OnceLock<(std::time::Instant, [u8; 16])> = std::sync::OnceLock::new();
+    let (start, tag) = START.get_or_init(|| {
+        let mut tag = [0u8; 16];
+        if getrandom::getrandom(&mut tag).is_err() {
+            tag = [0xA5; 16];
+        }
+        tag[0] |= 0x80;
+        (std::time::Instant::now(), tag)
+    });
+    BootInstant {
+        clock: *tag,
+        since_boot_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    }
 }
 
 impl BootClock for SystemBootClock {
     fn now(&self) -> Result<BootInstant, DeviceStoreError> {
-        let boot = boot_id();
         let since = since_boot_ms();
-        if let Err(e) = boot.as_ref().map(|_| ()).and(since.as_ref().map(|_| ())) {
-            tracing::warn!(error = %e, "the boot clock is not readable: PIN waits count as from a new boot");
+        if let Err(e) = &since {
+            tracing::warn!(error = %e, "the boot clock is not readable: PIN waits count from now on this process's clock");
         }
-        Ok(reading(boot, since, process_ms))
+        Ok(reading(since, process_reading))
     }
-}
-
-fn uuid_bytes(text: &str) -> Result<[u8; 16], DeviceStoreError> {
-    let hex: String = text.trim().chars().filter(|c| *c != '-').collect();
-    let bytes = hex::decode(hex).map_err(|e| DeviceStoreError::Failed(format!("boot id: {e}")))?;
-    bytes
-        .try_into()
-        .map_err(|_| DeviceStoreError::Failed("boot id: not 16 bytes".into()))
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    let text = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map_err(|e| DeviceStoreError::Failed(format!("boot id: {e}")))?;
-    uuid_bytes(&text)
-}
-
-#[cfg(target_vendor = "apple")]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    let mut buf = [0u8; 64];
-    let mut len = buf.len();
-    let name = c"kern.bootsessionuuid";
-    // SAFETY: `buf` and `len` describe a writable buffer; the name is NUL-terminated.
-    let rc = unsafe {
-        libc::sysctlbyname(
-            name.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if rc != 0 {
-        return Err(DeviceStoreError::Failed(format!(
-            "boot id: {}",
-            std::io::Error::last_os_error()
-        )));
-    }
-    let text = std::str::from_utf8(&buf[..len])
-        .map_err(|_| DeviceStoreError::Failed("boot id: not text".into()))?;
-    uuid_bytes(text.trim_end_matches('\0'))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-fn boot_id() -> Result<[u8; 16], DeviceStoreError> {
-    Err(DeviceStoreError::Failed(
-        "no boot clock on this platform".into(),
-    ))
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
@@ -305,7 +254,7 @@ impl AttemptRecord {
         match self.last {
             Some(at) => {
                 out.push(1);
-                out.extend_from_slice(&at.boot_id);
+                out.extend_from_slice(&at.clock);
                 out.extend_from_slice(&at.since_boot_ms.to_be_bytes());
             }
             None => out.extend_from_slice(&[0u8; 1 + 16 + 8]),
@@ -313,42 +262,45 @@ impl AttemptRecord {
         out
     }
 
+    /// Version 1 (before 2026-12) held a boot id where version 2 holds the
+    /// clock tag: its reading was always on the boot clock.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != RECORD_LEN || bytes[0] != RECORD_VERSION {
+        if bytes.len() != RECORD_LEN || !(1..=RECORD_VERSION).contains(&bytes[0]) {
             return None;
         }
         let failures = u32::from_be_bytes(bytes[1..5].try_into().ok()?);
+        let since_boot_ms = u64::from_be_bytes(bytes[22..30].try_into().ok()?);
         let last = match bytes[5] {
             0 => None,
+            1 if bytes[0] == 1 => Some(BootInstant::boot(since_boot_ms)),
             1 => Some(BootInstant {
-                boot_id: bytes[6..22].try_into().ok()?,
-                since_boot_ms: u64::from_be_bytes(bytes[22..30].try_into().ok()?),
+                clock: bytes[6..22].try_into().ok()?,
+                since_boot_ms,
             }),
             _ => return None,
         };
         Some(Self { failures, last })
     }
 
-    /// Seconds before the next PIN may be tried. The wait counts on the
-    /// boot clock from the last failure; after a reboot it counts from
-    /// boot, so a restart never shortens it. A boot clock that went
-    /// backwards on the same id counts as a reboot. A stand-in reading
-    /// ([`is_fallback`]) against a different one counts no time at all.
+    /// Seconds before the next PIN may be tried: the wait less the time
+    /// [`elapsed_ms`] counts since the last failure.
     pub fn wait_secs(&self, now: BootInstant) -> u64 {
         let wait_ms = dw_vault::throttle_wait_secs(self.failures).saturating_mul(1000);
         let Some(last) = self.last else {
             return 0;
         };
-        let elapsed = if last.boot_id == now.boot_id {
-            now.since_boot_ms
-                .checked_sub(last.since_boot_ms)
-                .unwrap_or(now.since_boot_ms)
-        } else if is_fallback(&last.boot_id) || is_fallback(&now.boot_id) {
-            0
-        } else {
-            now.since_boot_ms
-        };
-        wait_ms.saturating_sub(elapsed).div_ceil(1000)
+        wait_ms.saturating_sub(elapsed_ms(last, now)).div_ceil(1000)
+    }
+
+    /// The record with its last failure moved to `now` when that failure was
+    /// read on another clock: the wait then restarts once, in full, and
+    /// counts down on the clock that reads now. `None` when nothing changes.
+    pub fn anchored(&self, now: BootInstant) -> Option<Self> {
+        let last = self.last?;
+        (last.clock != now.clock).then_some(Self {
+            last: Some(now),
+            ..*self
+        })
     }
 
     pub fn attempts_left(&self) -> u32 {
@@ -363,6 +315,20 @@ impl AttemptRecord {
         }
         self
     }
+}
+
+/// Time since `last` that counts toward a wait, never more than has passed:
+/// - on the same clock, `now − last`. A boot clock behind `last` was reset
+///   by a reboot: the time since boot, which is less than the time since
+///   `last`. Ahead of `last` after a reboot, `now − last` is less again;
+/// - across clocks (a process's stand-in and the boot clock): nothing.
+pub fn elapsed_ms(last: BootInstant, now: BootInstant) -> u64 {
+    if last.clock != now.clock {
+        return 0;
+    }
+    now.since_boot_ms
+        .checked_sub(last.since_boot_ms)
+        .unwrap_or(now.since_boot_ms)
 }
 
 /// Bytes of the install mark: random, kept in a file that backups leave out
@@ -477,7 +443,13 @@ pub fn current_record(
     match items.read_record() {
         Ok(Some(bytes)) => {
             if let Some(record) = AttemptRecord::decode(&bytes) {
-                return Ok(record);
+                let Some(anchored) = record.anchored(now) else {
+                    return Ok(record);
+                };
+                items
+                    .write_record(&anchored.encode())
+                    .map_err(PinRefusal::Store)?;
+                return Ok(anchored);
             }
         }
         Ok(None) => {}
@@ -533,6 +505,10 @@ pub fn attempt(
     let wait = record.wait_secs(now);
     if wait > 0 {
         return Err(PinRefusal::Wait { secs: wait });
+    }
+    // A seal key the phone invalidated for good opens nothing: no attempt counts.
+    if items.seal_state().map_err(PinRefusal::Store)? == DeviceKeyState::Invalidated {
+        return Err(PinRefusal::Invalidated);
     }
     let counted = AttemptRecord {
         failures: match cap {

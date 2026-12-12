@@ -199,7 +199,6 @@ import type {
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
-  PhraseBackup,
   PhraseBackupEntry,
   PhraseCheck,
   Place,
@@ -788,11 +787,14 @@ export function confirmPhraseBackup(ticket: string, words: Array<string>): Promi
 }
 
 /**
- * The renderer's earlier record, taken once per wallet: recorded only
- * for a wallet with none. The record in force comes back.
+ * The renderer's earlier "Later" list (`later`, wallet ids), taken once
+ * for the vault's wallets made before dw-app kept the fact: pending when
+ * named, backed up otherwise. Taken once only: afterwards it changes
+ * nothing, and a wallet with no fact reads as pending. The facts in
+ * force come back, as `phraseBackups`.
  */
-export function adoptPhraseBackup(walletId: string, backedUp: boolean): Promise<PhraseBackup> {
-  return invoke<PhraseBackup>("adopt_phrase_backup", { walletId, backedUp });
+export function adoptPhraseBackups(later: Array<string>): Promise<Array<PhraseBackupEntry>> {
+  return invoke<Array<PhraseBackupEntry>>("adopt_phrase_backups", { later });
 }
 
 /**
@@ -5054,7 +5056,7 @@ export type CommandArgs = {
   phrase_backups: {  };
   check_new_phrase: { phrase: string };
   confirm_phrase_backup: { ticket: string; words: Array<string> };
-  adopt_phrase_backup: { walletId: string; backedUp: boolean };
+  adopt_phrase_backups: { later: Array<string> };
   enroll_quick_unlock: { grantId: string };
   remove_quick_unlock: {  };
   quick_unlock_policy: {  };
@@ -5615,7 +5617,7 @@ export type CommandResults = {
   phrase_backups: Array<PhraseBackupEntry>;
   check_new_phrase: PhraseCheck;
   confirm_phrase_backup: null;
-  adopt_phrase_backup: PhraseBackup;
+  adopt_phrase_backups: Array<PhraseBackupEntry>;
   enroll_quick_unlock: string;
   remove_quick_unlock: LockStatus;
   quick_unlock_policy: QuickUnlockPolicy;
@@ -6178,7 +6180,7 @@ export const COMMANDS: Record<CommandName, string> = {
   phrase_backups: "vault",
   check_new_phrase: "vault",
   confirm_phrase_backup: "vault",
-  adopt_phrase_backup: "vault",
+  adopt_phrase_backups: "vault",
   enroll_quick_unlock: "vault",
   remove_quick_unlock: "vault",
   quick_unlock_policy: "vault",

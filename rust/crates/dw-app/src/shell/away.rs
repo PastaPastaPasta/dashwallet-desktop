@@ -1,44 +1,43 @@
 //! Auto-Lock's clock for time away from a phone app (docs/design/MOBILE-UNLOCK.md, "Auto-lock").
 //!
 //! Time away is measured on the boot clock ([`crate::pin_unlock::SystemBootClock`]): it counts
-//! sleep and the user cannot set it. The wall clock is kept only as a second witness: one that
-//! went backwards locks. A clock that cannot be read locks too (fail closed).
-
-use crate::pin_unlock::BootInstant;
+//! sleep and the user cannot set it. No boot id: a reboot ends the process that holds the
+//! reading, and iOS refuses apps the id. The wall clock is kept only as a second witness: one set
+//! back by more than [`WALL_BACK_TOLERANCE_MS`] locks. A clock that cannot be read locks too (fail
+//! closed).
 
 /// A system surface over the app (a Face ID prompt, a permission alert, Control Center; on
 /// Android a window over the app with no `Resumed`) is not time away up to this long, or the
 /// Auto-Lock setting if longer.
 pub const COVERED_LIMIT_SECS: u64 = 180;
 
-/// When the user left: the boot clock (`None` when it could not be read) and the wall clock.
+/// A wall clock this little behind is a network time correction, not a clock set back.
+pub const WALL_BACK_TOLERANCE_MS: u64 = 5_000;
+
+/// When the user left: the boot clock's milliseconds (`None` when it could not be read) and the
+/// wall clock's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Left {
-    pub boot: Option<BootInstant>,
+    pub boot_ms: Option<u64>,
     pub wall_ms: u64,
 }
 
 /// The same two clocks now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Now {
-    pub boot: Option<BootInstant>,
+    pub boot_ms: Option<u64>,
     pub wall_ms: u64,
 }
 
-/// Milliseconds away by the boot clock, when both readings are on the same boot.
+/// Milliseconds away by the boot clock; `None` when it was unreadable either time or ran back.
 pub fn away_ms(left: &Left, now: &Now) -> Option<u64> {
-    match (left.boot, now.boot) {
-        (Some(l), Some(n)) if l.boot_id == n.boot_id => {
-            n.since_boot_ms.checked_sub(l.since_boot_ms)
-        }
-        _ => None,
-    }
+    now.boot_ms?.checked_sub(left.boot_ms?)
 }
 
 /// Whether the vault locks: `limit_secs` is the Auto-Lock setting (`None`: Never); `covered`
 /// counts the time as a system surface over the app rather than time away, with its allowance.
-/// Locks when the boot clock was unreadable either time, the phone rebooted, the boot clock
-/// went backwards, the wall clock went backwards, or the time reached the limit.
+/// Locks when the boot clock was unreadable either time or ran back, the wall clock was set back,
+/// or the time reached the limit.
 pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, covered: bool) -> bool {
     let Some(limit) = limit_secs else {
         return false;
@@ -48,7 +47,7 @@ pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, covered: bool) -> 
     } else {
         limit
     };
-    if now.wall_ms < left.wall_ms {
+    if now.wall_ms.saturating_add(WALL_BACK_TOLERANCE_MS) < left.wall_ms {
         return true;
     }
     match away_ms(left, now) {
@@ -61,26 +60,18 @@ pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, covered: bool) -> 
 mod tests {
     use super::*;
 
-    const BOOT: [u8; 16] = [7; 16];
-
-    fn at(boot_ms: u64, wall_ms: u64) -> (Option<BootInstant>, u64) {
-        (
-            Some(BootInstant {
-                boot_id: BOOT,
-                since_boot_ms: boot_ms,
-            }),
-            wall_ms,
-        )
-    }
-
     fn left(boot_ms: u64, wall_ms: u64) -> Left {
-        let (boot, wall_ms) = at(boot_ms, wall_ms);
-        Left { boot, wall_ms }
+        Left {
+            boot_ms: Some(boot_ms),
+            wall_ms,
+        }
     }
 
     fn now(boot_ms: u64, wall_ms: u64) -> Now {
-        let (boot, wall_ms) = at(boot_ms, wall_ms);
-        Now { boot, wall_ms }
+        Now {
+            boot_ms: Some(boot_ms),
+            wall_ms,
+        }
     }
 
     const DAY: u64 = 86_400_000;
@@ -121,20 +112,15 @@ mod tests {
     }
 
     #[test]
-    fn a_reboot_locks() {
-        let l = left(10_000_000, 50 * DAY);
-        let n = Now {
-            boot: Some(BootInstant {
-                boot_id: [8; 16],
-                since_boot_ms: 20_000_000,
-            }),
-            wall_ms: 50 * DAY + 1_000,
-        };
-        assert!(locks(&l, &n, MINUTE, false));
+    fn a_network_time_correction_of_a_few_seconds_back_is_no_clock_set_back() {
+        let l = left(10_000, 50 * DAY);
+        assert!(!locks(&l, &now(20_000, 50 * DAY - 3_000), MINUTE, false));
+        assert!(locks(&l, &now(20_000, 50 * DAY - 6_000), MINUTE, false));
     }
 
     #[test]
     fn a_boot_clock_that_went_backwards_locks() {
+        // Only a reset (a reboot, which ends this process) runs it back: fail closed.
         let l = left(10_000_000, 50 * DAY);
         assert!(locks(&l, &now(5_000, 50 * DAY + 1_000), MINUTE, false));
     }
@@ -143,12 +129,12 @@ mod tests {
     fn an_unreadable_boot_clock_locks_either_time() {
         let readable = left(10_000, 50 * DAY);
         let unreadable_now = Now {
-            boot: None,
+            boot_ms: None,
             wall_ms: 50 * DAY + 1_000,
         };
         assert!(locks(&readable, &unreadable_now, MINUTE, false));
         let unreadable_left = Left {
-            boot: None,
+            boot_ms: None,
             wall_ms: 50 * DAY,
         };
         assert!(locks(

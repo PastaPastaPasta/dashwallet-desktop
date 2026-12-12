@@ -26,7 +26,7 @@
     "allow-phrase-backups",
     "allow-check-new-phrase",
     "allow-confirm-phrase-backup",
-    "allow-adopt-phrase-backup",
+    "allow-adopt-phrase-backups",
     "allow-enroll-quick-unlock",
     "allow-remove-quick-unlock",
     "allow-quick-unlock-policy",

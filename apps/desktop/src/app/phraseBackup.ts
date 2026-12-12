@@ -82,28 +82,30 @@ export function usePhraseBackups(): ReadonlyMap<string, PhraseBackup> | undefine
   return query.data;
 }
 
-/** Takes the earlier renderer's flag once for each wallet with no record: "Later" stays pending,
- * every other wallet was backed up or restored. Call once, where the wallets are listed. */
+/** Hands dw-app the earlier renderer's "Later" list once, while a wallet holding its phrase has no
+ * record yet: dw-app takes it a single time for the wallets made before it kept the fact, and
+ * reads any wallet without a record as pending afterwards. Tried once per run; call once, where
+ * the wallets are listed. */
 export function usePhraseBackupMigration(wallets: WalletSummary[] | undefined) {
   const b = useBackend();
   const client = useQueryClient();
   const facts = usePhraseBackups();
   useEffect(() => {
-    if (!facts || !wallets) return;
-    const missing = wallets.filter((w) => holdsPhrase(w) && !facts.has(w.walletId));
-    if (missing.length === 0) return;
-    void adoptAll(b, missing, legacyNotBackedUp()).finally(() => client.invalidateQueries({ queryKey: keys.phraseBackups }));
+    if (migrationTried || !facts || !wallets) return;
+    if (!wallets.some((w) => holdsPhrase(w) && !facts.has(w.walletId))) return;
+    migrationTried = true;
+    void adoptLegacy(b).finally(() => client.invalidateQueries({ queryKey: keys.phraseBackups }));
   }, [b, client, facts, wallets]);
 }
 
-async function adoptAll(b: Pick<Backend, "adoptPhraseBackup">, wallets: WalletSummary[], later: ReadonlySet<string>) {
-  for (const w of wallets) {
-    try {
-      await b.adoptPhraseBackup(w.walletId, !later.has(w.walletId));
-      dropLegacy(w.walletId);
-    } catch {
-      // Tried again the next time the list is read.
-    }
+let migrationTried = false;
+
+async function adoptLegacy(b: Pick<Backend, "adoptPhraseBackups">) {
+  try {
+    await b.adoptPhraseBackups([...legacyNotBackedUp()]);
+    localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    // dw-app keeps every such wallet pending meanwhile; the next run tries again.
   }
 }
 
@@ -159,4 +161,5 @@ export function forgetPhraseBackup(walletId: string) {
 /** Tests: drop this page's copy. */
 export function resetPhraseBackupCache() {
   rows = null;
+  migrationTried = false;
 }

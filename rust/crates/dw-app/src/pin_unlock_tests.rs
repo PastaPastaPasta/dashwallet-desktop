@@ -29,21 +29,21 @@ pub(crate) struct FakeClock(Mutex<BootInstant>);
 
 impl FakeClock {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self(Mutex::new(BootInstant {
-            boot_id: [1; 16],
-            since_boot_ms: 1_000_000,
-        })))
+        Arc::new(Self(Mutex::new(BootInstant::boot(1_000_000))))
     }
 
     pub fn advance_secs(&self, secs: u64) {
         self.0.lock().unwrap().since_boot_ms += secs * 1000;
     }
 
-    /// A reboot `after_secs` ago: a new boot id, the boot clock near zero.
+    /// A reboot `after_secs` ago: the boot clock restarts from zero.
     pub fn reboot(&self, after_secs: u64) {
-        let mut now = self.0.lock().unwrap();
-        now.boot_id[0] = now.boot_id[0].wrapping_add(1);
-        now.since_boot_ms = after_secs * 1000;
+        *self.0.lock().unwrap() = BootInstant::boot(after_secs * 1000);
+    }
+
+    /// Readings from now on are `at`'s clock (a process's stand-in, or the boot clock again).
+    pub fn switch(&self, at: BootInstant) {
+        *self.0.lock().unwrap() = at;
     }
 }
 
@@ -212,19 +212,48 @@ fn the_record_round_trips_and_refuses_what_it_did_not_write() {
     let record = AttemptRecord {
         failures: 4,
         last: Some(BootInstant {
-            boot_id: [3; 16],
+            clock: [0x83; 16],
             since_boot_ms: 123_456,
         }),
     };
     assert_eq!(AttemptRecord::decode(&record.encode()), Some(record));
+    let on_boot = AttemptRecord {
+        failures: 4,
+        last: Some(BootInstant::boot(123_456)),
+    };
+    assert_eq!(AttemptRecord::decode(&on_boot.encode()), Some(on_boot));
     assert_eq!(
         AttemptRecord::decode(&AttemptRecord::default().encode()),
         Some(AttemptRecord::default())
     );
     assert_eq!(AttemptRecord::decode(&record.encode()[..20]), None);
     let mut version = record.encode().to_vec();
-    version[0] = 2;
+    version[0] = 3;
     assert_eq!(AttemptRecord::decode(&version), None);
+}
+
+#[test]
+fn a_record_written_with_a_boot_id_reads_as_a_boot_clock_reading() {
+    // Version 1: version ‖ failures ‖ has-last ‖ boot id ‖ ms since boot.
+    let mut v1 = vec![1u8];
+    v1.extend_from_slice(&5u32.to_be_bytes());
+    v1.push(1);
+    v1.extend_from_slice(&[0x3c; 16]);
+    v1.extend_from_slice(&7_000_000u64.to_be_bytes());
+    assert_eq!(v1.len(), RECORD_LEN);
+    let record = AttemptRecord::decode(&v1).unwrap();
+    assert_eq!(
+        record,
+        AttemptRecord {
+            failures: 5,
+            last: Some(BootInstant::boot(7_000_000)),
+        }
+    );
+    let wait = dw_vault::throttle_wait_secs(5);
+    // The same boot, 100 s on; and a reboot since: from boot, never less.
+    assert_eq!(record.wait_secs(BootInstant::boot(7_100_000)), wait - 100);
+    assert_eq!(record.wait_secs(BootInstant::boot(40_000)), wait - 40);
+    assert_eq!(record.anchored(BootInstant::boot(40_000)), None);
 }
 
 #[test]
@@ -252,10 +281,7 @@ fn the_record_is_bound_to_the_install_mark() {
 
 #[test]
 fn a_wait_runs_on_the_boot_clock_and_a_reboot_restarts_it() {
-    let at = BootInstant {
-        boot_id: [1; 16],
-        since_boot_ms: 1_000_000,
-    };
+    let at = BootInstant::boot(1_000_000);
     let record = AttemptRecord {
         failures: 3,
         last: Some(at),
@@ -275,12 +301,12 @@ fn a_wait_runs_on_the_boot_clock_and_a_reboot_restarts_it() {
         }),
         60
     );
-    // After a reboot the wait counts from boot: 10 s up, 50 s to go, never less.
-    let rebooted = BootInstant {
-        boot_id: [2; 16],
-        since_boot_ms: 10_000,
-    };
-    assert_eq!(record.wait_secs(rebooted), 50);
+    // A reboot with a short uptime (the clock behind the failure): the wait counts from boot,
+    // 10 s up, 50 s to go, never less.
+    assert_eq!(record.wait_secs(BootInstant::boot(10_000)), 50);
+    // A reboot with a long uptime (the clock past the failure again): only the time past the
+    // failure's reading counts, less than has passed since it.
+    assert_eq!(record.wait_secs(BootInstant::boot(1_000_000 + 20_000)), 40);
     // The vault throttle's schedule: free until the third failure.
     assert_eq!(
         AttemptRecord {
@@ -481,10 +507,19 @@ fn an_invalidated_seal_key_says_so_and_deletes_nothing() {
     let items = MemItems::sealed(PIN);
     let clock = FakeClock::new();
     *items.seal_key.borrow_mut() = Some(DeviceKeyState::Invalidated);
-    assert_eq!(
-        attempt(&items, &clock, PIN).err(),
-        Some(PinRefusal::Invalidated)
-    );
+    for _ in 0..PIN_MAX_ATTEMPTS + 2 {
+        assert_eq!(
+            attempt(&items, &clock, OTHER).err(),
+            Some(PinRefusal::Invalidated)
+        );
+    }
+    // No attempt counted: the cap never comes.
+    let failures = items
+        .record
+        .borrow()
+        .as_ref()
+        .map_or(0, |b| AttemptRecord::decode(b).unwrap().failures);
+    assert_eq!(failures, 0);
     assert!(!*items.destroyed.borrow());
     assert!(items.seal.borrow().is_some());
 }
@@ -536,58 +571,62 @@ fn a_wallet_not_backed_up_never_loses_its_pin_and_waits_the_longest_wait_past_th
 }
 
 #[test]
-fn an_unreadable_boot_clock_reads_as_a_new_boot_and_never_shortens_a_wait() {
-    let lost = || DeviceStoreError::Failed("sysctl".into());
-    // The boot id unreadable: the boot clock's time under a stand-in id.
-    let at = pin_unlock::reading(Err(lost()), Ok(5_000), || 9);
-    assert_eq!(at.boot_id, pin_unlock::NO_BOOT_ID);
-    assert_eq!(at.since_boot_ms, 5_000);
-    // The boot clock unreadable: this process's clock under another stand-in id.
-    let at = pin_unlock::reading(Ok([1; 16]), Err(lost()), || 9);
-    assert_eq!(at.boot_id, pin_unlock::NO_BOOT_CLOCK);
-    assert_eq!(at.since_boot_ms, 9);
-
-    let wait = dw_vault::throttle_wait_secs(4);
-    let failed_at = |boot_id, since_boot_ms| AttemptRecord {
-        failures: 4,
-        last: Some(BootInstant {
-            boot_id,
-            since_boot_ms,
-        }),
+fn an_unreadable_boot_clock_waits_on_the_process_clock_and_never_skips_or_freezes_a_wait() {
+    let lost = || DeviceStoreError::Failed("clock_gettime".into());
+    let process = BootInstant {
+        clock: [0x91; 16],
+        since_boot_ms: 9,
     };
-    // A failing clock waits as usual on its own readings.
-    let r = failed_at(pin_unlock::NO_BOOT_ID, 1_000);
     assert_eq!(
-        r.wait_secs(BootInstant {
-            boot_id: pin_unlock::NO_BOOT_ID,
-            since_boot_ms: 1_000 + 100_000
-        }),
-        wait - 100
+        pin_unlock::reading(Ok(5_000), || process),
+        BootInstant::boot(5_000)
     );
-    // A real reading after a stand-in, or the other way, counts no time: never shorter.
+    assert_eq!(pin_unlock::reading(Err(lost()), || process), process);
+    // Readings on two clocks count no time toward each other.
+    assert_eq!(pin_unlock::elapsed_ms(BootInstant::boot(1_000), process), 0);
     assert_eq!(
-        r.wait_secs(BootInstant {
-            boot_id: [1; 16],
-            since_boot_ms: 10_000_000_000
-        }),
-        wait
+        pin_unlock::elapsed_ms(process, BootInstant::boot(10_000_000_000)),
+        0
     );
-    let r = failed_at([1; 16], 1_000);
+
+    let items = MemItems::sealed(PIN);
+    let clock = FakeClock::new();
+    for _ in 0..4 {
+        clock.advance_secs(86_400);
+        assert!(matches!(
+            attempt(&items, &clock, OTHER),
+            Err(PinRefusal::Wrong { .. })
+        ));
+    }
+    let wait = dw_vault::throttle_wait_secs(4);
+    // The boot clock stops answering mid-wait: the wait restarts once, in full, on the process
+    // clock, and the record is anchored there, so it counts down and ends.
+    clock.advance_secs(wait / 2);
+    clock.switch(process);
     assert_eq!(
-        r.wait_secs(BootInstant {
-            boot_id: pin_unlock::NO_BOOT_CLOCK,
-            since_boot_ms: 10_000_000_000
-        }),
-        wait
+        attempt(&items, &clock, PIN).err(),
+        Some(PinRefusal::Wait { secs: wait })
     );
-    // A stand-in process clock that restarted (a new process) counts from its start.
-    let r = failed_at(pin_unlock::NO_BOOT_CLOCK, 900_000);
+    assert_eq!(items.record().last, Some(process));
+    assert_eq!(items.record().failures, 4);
+    clock.switch(BootInstant {
+        since_boot_ms: process.since_boot_ms + wait * 1000 / 2,
+        ..process
+    });
     assert_eq!(
-        r.wait_secs(BootInstant {
-            boot_id: pin_unlock::NO_BOOT_CLOCK,
-            since_boot_ms: 100_000
-        }),
-        wait - 100
+        attempt(&items, &clock, PIN).err(),
+        Some(PinRefusal::Wait { secs: wait / 2 })
+    );
+    // The boot clock answers again: once more in full, then it ends on the boot clock.
+    clock.switch(BootInstant::boot(50_000_000));
+    assert_eq!(
+        attempt(&items, &clock, PIN).err(),
+        Some(PinRefusal::Wait { secs: wait })
+    );
+    clock.advance_secs(wait);
+    assert_eq!(
+        attempt(&items, &clock, PIN).unwrap().bytes(),
+        secret().bytes()
     );
 }
 
@@ -628,11 +667,14 @@ fn pin_wallet_backed_up(
     assert_eq!(status["state"], "unlocked", "{status}");
     let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
     let wallet = created["walletId"].as_str().unwrap();
-    let state = demo.ok(
-        "adopt_phrase_backup",
-        json!({ "walletId": wallet, "backedUp": backed_up }),
-    );
-    assert_eq!(state, json!(if backed_up { "verified" } else { "pending" }));
+    let later = if backed_up {
+        json!([])
+    } else {
+        json!([wallet])
+    };
+    let facts = demo.ok("adopt_phrase_backups", json!({ "later": later }));
+    let state = if backed_up { "verified" } else { "pending" };
+    assert_eq!(facts, json!([{ "walletId": wallet, "state": state }]));
     demo.ok("lock", json!({}));
     (
         demo,
@@ -932,6 +974,31 @@ fn a_wallet_never_backed_up_keeps_its_pin_past_the_tenth_wrong_one() {
     assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
     clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 1));
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+#[test]
+fn a_wallet_made_after_the_earlier_list_was_taken_is_never_adopted_as_backed_up() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let new = created["walletId"].as_str().unwrap();
+    let pending = json!({ "walletId": new, "state": "pending" });
+    let verified = json!({ "walletId": wallet, "state": "verified" });
+    let facts = demo.ok("phrase_backups", json!({}));
+    assert!(facts.as_array().unwrap().contains(&pending), "{facts}");
+    // The earlier list is taken once: a second call adopts nothing.
+    let facts = demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    assert!(facts.as_array().unwrap().contains(&pending), "{facts}");
+    assert!(facts.as_array().unwrap().contains(&verified), "{facts}");
+    demo.ok("lock", json!({}));
+    // So the PIN's last attempt destroys nothing and no count is said.
+    for n in 1..PIN_MAX_ATTEMPTS + 2 {
+        clock.advance_secs(10 * 86_400 * 40);
+        let e = unlock_pin(&demo, OTHER).unwrap_err();
+        assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+        assert_eq!(e["data"]["attemptsLeft"], Value::Null, "attempt {n}");
+    }
 }
 
 #[test]

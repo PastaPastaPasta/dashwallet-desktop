@@ -89,7 +89,7 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     world.unlockErrors = [appError("app.pin_invalidated")];
     expect(await model.unlock(pinCredential(PIN), false)).toBe(false);
     expect(model.code).toBe("app.pin_invalidated");
-    expect(model.message).toBe("This phone's security changed, so the PIN no longer opens this wallet. Restore it with its recovery phrase.");
+    expect(model.message).toBe("This phone's security changed, so the PIN no longer opens this wallet.");
     expect(model.disabled).toBe(false);
     expect(model.retryAt).toBeNull();
   });

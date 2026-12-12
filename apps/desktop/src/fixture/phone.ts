@@ -135,12 +135,21 @@ const PIN_ATTEMPTS = 10;
 /** dw-app `device_unlock::PIN_WARN_LEFT`: from this many attempts left, the count is told. */
 const PIN_WARN_LEFT = 3;
 
+/** dw-app's facts in force (`phrase_backups`): a wallet with no record is pending once the earlier
+ * list was taken (`adopt_phrase_backups`). */
+export function phraseBackupFacts(world: World): Record<string, "verified" | "pending"> {
+  const facts = { ...world.phraseBackups };
+  if (world.phraseBackupsMigrated) for (const id of world.lock.walletsWithSecrets) facts[id] ??= "pending";
+  return facts;
+}
+
 /** dw-app's cap (src/phrase_backup.rs): the last attempt destroys the PIN only while every wallet's
- * phrase is backed up. A wallet with no record reads as backed up here, as the renderer's one-time
- * migration records it; dw-app itself waits until it is recorded. */
+ * phrase is backed up. Before the one-time migration a wallet with no record reads as backed up
+ * here, as the migration records it at start; dw-app itself waits until it is recorded. */
 export function pinLastDestroys(world: World): boolean {
   const ids = world.lock.walletsWithSecrets;
-  return ids.length > 0 && ids.every((id) => (world.phraseBackups?.[id] ?? "verified") === "verified");
+  const facts = phraseBackupFacts(world);
+  return ids.length > 0 && ids.every((id) => (facts[id] ?? "verified") === "verified");
 }
 
 /** Seconds before the next PIN attempt; `null` for none. */
