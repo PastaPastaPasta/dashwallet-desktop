@@ -247,12 +247,15 @@ fn left_platform(m: &MoveRecord, cache: &Snapshot) -> bool {
 }
 
 /// Of the records signed at one set of inputs and nonces (a held record,
-/// its exit, its retry), at most one executes: the one settled `done`, else
-/// the newest, which is what each of them may become.
+/// its exit, its cancel, its retry), at most one executes: the one settled
+/// `done`, else one that is listed if it executes (a move to Core or
+/// Shielded beats a cancel or a top-up beside it: an overlap if the other
+/// executed, never a gap), else the newest.
 fn one_per_key(moves: &[MoveRecord]) -> Vec<&MoveRecord> {
     let mut by_key: HashMap<Vec<(String, u32)>, &MoveRecord> = HashMap::new();
     for m in moves.iter().filter(|m| may_execute(m)) {
-        let rank = |m: &MoveRecord| (m.state == State::Done, m.at, m.id.clone());
+        let listable = |m: &MoveRecord| matches!(m.kind, MoveKind::ToCore | MoveKind::ToShielded);
+        let rank = |m: &MoveRecord| (m.state == State::Done, listable(m), m.at, m.id.clone());
         by_key
             .entry(m.key())
             .and_modify(|kept| {

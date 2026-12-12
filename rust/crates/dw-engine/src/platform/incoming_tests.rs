@@ -830,3 +830,28 @@ fn a_withdrawal_with_no_artifact_never_pays() {
         assert_eq!(may(false, Some(&[artifact(status)])), pays, "{status:?}");
     }
 }
+
+/// Review nit A: a held move to Core beside its cancel (a send to the
+/// wallet's own Platform address, newer, at the same inputs and nonces):
+/// the move is listed while neither is settled, so its payout is not
+/// missing if it is the one that executed.
+#[test]
+fn a_held_move_beside_its_cancel_stays_listed() {
+    let mut w = Wallet::new();
+    let before = 4 * C * 1_000_000;
+    let mut held = mv(MoveKind::ToCore, "held", &[("a0", before - FEE, before)]);
+    (held.state, held.can_land) = (State::Failed, true);
+    let mut cancel = mv(
+        MoveKind::Transfer,
+        "cancel",
+        &[("a0", before - FEE, before)],
+    );
+    cancel.at = AT + 60;
+    w.moves = vec![held, cancel];
+    w.cache = snap(&[]);
+    assert_eq!(w.ids(), ["held"]);
+    // The cancel executed: evidence settles it done and the move failed.
+    w.moves[1].state = State::Done;
+    (w.moves[0].state, w.moves[0].can_land) = (State::Failed, false);
+    assert!(w.ids().is_empty());
+}
