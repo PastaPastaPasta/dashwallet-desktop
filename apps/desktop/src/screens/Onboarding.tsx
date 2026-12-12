@@ -131,7 +131,7 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
-          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} optionsInline={compact} />}
+          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} optionsInline={compact} pinRoute={!model.passphraseRoute} />}
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
@@ -158,12 +158,12 @@ function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolea
   return [];
 }
 
-function StepProgress({ flow, step, newVault, optionsInline }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean }) {
+function StepProgress({ flow, step, newVault, optionsInline, pinRoute }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean; pinRoute: boolean }) {
   const t = useT();
   // As the PIN step offers it (`ChoosePassphrase`).
   const unlock = useDeviceUnlock();
   const pinSupported = useBackend().pinSupported === true;
-  const biometric = step === "biometricOffer" || (pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
+  const biometric = step === "biometricOffer" || (pinRoute && pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
   const steps = flowSteps(flow, newVault, optionsInline, biometric);
   const at = steps.indexOf(step === "biometricOffer" && !steps.includes(step) ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
   if (at === 0 || steps.length < 2) return null;
@@ -676,6 +676,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const pinSupported = useBackend().pinSupported === true;
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
+  useEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
   // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
   const keyringOffered = !device.info.mobile && !phone;
   // A phone shows its choices once it knows them, never one and then the other.

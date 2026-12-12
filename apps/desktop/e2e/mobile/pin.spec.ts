@@ -76,9 +76,13 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "alert");
     // Said once: the dots' own line is quiet while the refusal is.
     await expect(page.getByTestId("lock-pin-said")).toHaveText("");
+    // It stays while the next PIN is typed, as the official apps keep it, and is not said again.
     await page.getByTestId("lock-pin-key-1").tap();
-    await expect(page.getByTestId("lock-error")).toHaveText("");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
+    // Face ID asked instead: the wrong PIN is no longer the news.
+    await page.getByTestId("lock-pin-biometric").tap();
+    await expect(page.getByTestId("lock-error")).toHaveText("");
     expect(await lockState(page)).toBe("locked");
     // The PIN's own counter (the native lane's), not the vault's passphrase count.
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
@@ -587,7 +591,7 @@ test.describe("PIN in sheets", () => {
     await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("pay-confirm-pin-status")).toBeVisible();
     await page.getByTestId("pay-confirm-pin-key-1").tap();
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
 
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await fromMore(page, "settings-security");

@@ -16,7 +16,7 @@ export interface PinEntry {
   count: number;
   /** Bumped by each refusal; the dots shake when it changes. */
   shake: number;
-  /** The last entry was refused and no key was pressed since: said as "Wrong PIN". */
+  /** The last entry was refused, until the next one goes or `reset`: "Wrong PIN" under the dots. */
   refused: boolean;
   busy: boolean;
   press(digit: string): void;
@@ -82,12 +82,12 @@ export function usePinEntry({
   const press = useCallback(
     (digit: string) => {
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
-      setRefused(false);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
       const pin = digits.current;
       digits.current = "";
+      setRefused(false);
       setCount(PIN_LENGTH);
       if (hold) {
         held.current = true;
@@ -109,7 +109,6 @@ export function usePinEntry({
 
   const remove = useCallback(() => {
     if (blocked) return;
-    setRefused(false);
     if (held.current) {
       reset();
       cleared.current?.();
@@ -146,8 +145,8 @@ export function usePinEntry({
   return { count, shake, refused, busy, press, remove, refuse, reset };
 }
 
-/** The dots; a screen reader hears how many are entered, never which digits. After a refusal the
- * status line under them says why, so they say nothing. */
+/** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
+ * the status line under them says it, so they say nothing until a key is pressed. */
 export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string }) {
   const t = useT();
   return (
@@ -158,7 +157,7 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
-        {entry.refused ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+        {entry.refused && entry.count === 0 ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>
   );
@@ -184,7 +183,18 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
     <div className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}
       {biometric ? (
-        <button type="button" className="pin-key pin-key-icon" data-testid={`${testId}-biometric`} aria-label={biometric.label} disabled={entry.busy} onClick={biometric.onPress}>
+        <button
+          type="button"
+          className="pin-key pin-key-icon"
+          data-testid={`${testId}-biometric`}
+          aria-label={biometric.label}
+          disabled={entry.busy}
+          onClick={() => {
+            // The answer is the biometric's now: a wrong PIN before it is no longer the news.
+            entry.reset();
+            biometric.onPress();
+          }}
+        >
           <BiometricGlyph kind={biometric.kind} />
         </button>
       ) : (

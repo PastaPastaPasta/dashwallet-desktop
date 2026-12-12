@@ -31,6 +31,8 @@ import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, u
 import { useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 
+const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
+
 /** Re-renders with `model` and clears its wait when it runs out. */
 export function useLockTimer(model: LockModel) {
   useModel(model);
@@ -244,17 +246,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const pinEntry = usePinEntry({
     onComplete: async (pin) => {
       const ok = await unlockWith(pinCredential(pin));
+      if (ok) return true;
       // The PIN's own wait and whether it is gone are the phone's (`pinWaitSecs`, `keyLost`).
-      if (!ok) void recheck();
-      return ok;
+      void recheck();
+      // Only the PIN's refusals shake the dots and say Wrong PIN; another failure is its own line.
+      return !PIN_REFUSALS.has(model.code ?? "");
     },
     disabled: !pinWallet || covered || model.working || blocked || pinWait !== null || rechecking,
     active: pinWallet && !covered,
   });
-  const biometricKey = useBiometricKey(() => {
-    pinEntry.reset();
-    void promptUnlock();
-  });
+  const biometricKey = useBiometricKey(() => void promptUnlock());
 
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
@@ -502,14 +503,6 @@ export function MethodGlyph({ method }: { method: UnlockMethod }) {
       <path d="M16 21v-5a8 8 0 0 1 16 0v5M24 29v4" />
     </svg>
   );
-}
-
-
-
-
-/** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
-export function biometricName(t: Translate): string {
-  return t(`lock.method.${biometricMethod()}`);
 }
 
 /** The biometric as a label, capitalised ("Face ID", "Fingerprint"). */
