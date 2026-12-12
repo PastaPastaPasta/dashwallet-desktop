@@ -1271,7 +1271,9 @@ async fn masternode_sync_wakes_the_refetch_once_and_stays() {
 
 /// Opus-high N1: SPV progress reaches the provider through the session hub.
 /// The masternode phase alone is not enough (headers can be stale); once
-/// both are done, the hub notes it and the re-fetch task wakes.
+/// both are done, the hub notes it and the re-fetch task wakes. Progress
+/// while the hub reads SPV stopped (a stopped run's late report) marks
+/// nothing.
 #[tokio::test]
 async fn spv_progress_marks_masternode_sync_through_the_hub() {
     use dash_spv::EventHandler;
@@ -1281,6 +1283,24 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     let hub = crate::events::SessionHub::new(DashNetwork::Regtest, Arc::new(Notices::default()));
     assert!(hub.trust.set(Arc::clone(&r.trust)).is_ok());
     let mut synced = r.trust.subscribe_synced();
+    let done = |tip: u32| {
+        let mut p = SyncProgress::default();
+        let mut headers = BlockHeadersProgress::default();
+        headers.update_target_height(tip);
+        headers.update_tip_height(tip);
+        headers.set_state(SyncState::Synced);
+        p.update_headers(headers);
+        let mut masternodes = MasternodesProgress::default();
+        masternodes.update_target_height(tip);
+        masternodes.update_current_height(tip);
+        masternodes.set_state(SyncState::WaitForEvents);
+        p.update_masternodes(masternodes);
+        p
+    };
+    hub.on_progress(&done(1000));
+    assert!(!r.trust.masternodes_synced(), "SPV is not running");
+    assert!(!synced.has_changed().unwrap());
+    hub.set_spv_running(true);
     let mut p = SyncProgress::default();
     let mut headers = BlockHeadersProgress::default();
     headers.update_target_height(1000);
@@ -1304,7 +1324,7 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     assert!(
         matches!(
             r.trust.quorum_public_key(A.0, A.1, 900),
-            Err(ContextProviderError::InvalidQuorum(_))
+            Err(ContextProviderError::QuorumSourceUnavailable(_))
         ),
         "the list height reached the provider"
     );

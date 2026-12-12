@@ -3845,9 +3845,11 @@ impl EventHandler for SessionHub {
             }
             (
                 tracker.on_progress(progress),
-                // A stopping run's late progress is not the next run's sync.
+                // A stopped run's late progress is not this run's sync.
                 tracker.running() && tracker.masternodes_synced(),
-                tracker.masternode_list_height(),
+                tracker
+                    .masternode_list_height()
+                    .filter(|_| tracker.running()),
                 tracker.tip_height(),
             )
         };
