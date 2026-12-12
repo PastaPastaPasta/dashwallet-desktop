@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var fontScale = 0f
+  private var densityDpi = 0
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -19,14 +20,22 @@ class MainActivity : TauriActivity() {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
     fontScale = resources.configuration.fontScale
-    // Back goes back in the renderer's history while it has any; with nothing left, it sends the
-    // app to the background, as Android 12+ does for a launcher's root activity, instead of
-    // finishing it (which ends the process): the wallet keeps syncing and the next open is warm.
-    // Tauri's AppPlugin does the first half too, but only for the activity it was created with.
+    densityDpi = resources.configuration.densityDpi
+    // Back goes back in the renderer while it has somewhere to go (its history guard,
+    // navigation.ts's installSystemBack); with nothing left, it sends the app to the background, as
+    // Android 12+ does for a launcher's root activity, instead of finishing it (which ends the
+    // process): the wallet keeps syncing and the next open is warm. The page's own history.back()
+    // is asked, not the web view's: Chromium skips a history entry the page added without a tap
+    // (the guard put back after a back), so canGoBack() would say no with pages still to go back
+    // to. Tauri's AppPlugin, which goes back while canGoBack(), runs before this when it can.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         val view = webView
-        if (view != null && view.canGoBack()) view.goBack() else moveTaskToBack(true)
+        if (view == null) {
+          moveTaskToBack(true)
+          return
+        }
+        view.evaluateJavascript(BACK) { went -> if (went != "true") moveTaskToBack(true) }
       }
     })
     super.onCreate(savedInstanceState)
@@ -39,13 +48,27 @@ class MainActivity : TauriActivity() {
 
   // The activity keeps running through text and display size changes (AndroidManifest's
   // configChanges): a new activity would get a second web view, and the plugins would stay with
-  // the first. The renderer reads the OS text size at start, so a change is handed to it.
+  // the first. The renderer reads the OS text size at start, so a change is handed to it; the web
+  // view takes a new display size only with a new view size, so it is resized for a frame.
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     if (newConfig.fontScale != fontScale) {
       fontScale = newConfig.fontScale
       webView?.evaluateJavascript("dispatchEvent(new CustomEvent('dw-text-scale', { detail: $fontScale }))", null)
     }
+    if (newConfig.densityDpi != densityDpi) {
+      densityDpi = newConfig.densityDpi
+      webView?.let { view ->
+        view.post {
+          view.layout(view.left, view.top, view.right, view.bottom - 1)
+          view.requestLayout()
+        }
+      }
+    }
+  }
+
+  private companion object {
+    const val BACK = "history.state && history.state['dw-back'] ? (history.back(), true) : false"
   }
 
   // The latest intent is the activity's: a notification tapped after the process died restores the

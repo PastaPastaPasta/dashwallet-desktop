@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Received payments while the app is in the background (asked at the first payment). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Spend & buy's "Use my location" (the web view's geolocation, asked when tapped): nearby
+         stores and ATMs need no more than the approximate location. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The notification plugin's scheduled notifications: the app schedules none. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
