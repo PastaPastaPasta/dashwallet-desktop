@@ -622,10 +622,7 @@ fn trezor_rejects_invalid_signing_requests_before_usb() {
         let analysis = engine
             .block_on(session.analyze_psbt(Some(id), psbt.clone()))
             .unwrap();
-        assert_eq!(
-            analysis.signability == dw_engine::PsbtSignability::Trezor,
-            fee == 1000 && source == address
-        );
+        assert_eq!(analysis.signability, dw_engine::PsbtSignability::WatchOnly);
         engine
             .block_on(session.trezor_sign_psbt(id, psbt, grant.id.clone()))
             .unwrap_err()

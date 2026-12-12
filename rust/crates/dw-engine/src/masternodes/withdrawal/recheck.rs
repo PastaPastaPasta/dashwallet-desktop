@@ -636,7 +636,12 @@ pub(crate) async fn recheck_record(
     let id = parse_id(&row.signed.identity_id)?;
     match row.state {
         s if !s.is_final() => {
-            recheck_group(env, net, &id, row.signed.nonce).await?;
+            if matches!(
+                recheck_group(env, net, &id, row.signed.nonce).await?,
+                Outcome::Unanswered(_) | Outcome::Stale
+            ) {
+                return Err(WithdrawalError::Unverified);
+            }
         }
         WithdrawalState::Done => {
             let nonce = row.signed.nonce;
@@ -657,22 +662,21 @@ pub(crate) async fn recheck_record(
                 _ => None,
             };
             raise_floor(env, &id, nonce, floor, top).await?;
-            if let Some(read) = read
-                && read.passed
-                && let Some(status) = read.read.value.as_ref().and_then(document_status)
-            {
-                let rid = row.signed.id.clone();
-                on_db(env, move |db| {
-                    db.note_withdrawal_durable(
-                        &rid,
-                        &WithdrawalNote {
-                            document_status: Some(status),
-                            ..WithdrawalNote::default()
-                        },
-                    )
-                })
-                .await?;
-            }
+            let status = read
+                .filter(|read| read.passed)
+                .and_then(|read| read.read.value.as_ref().and_then(document_status))
+                .ok_or(WithdrawalError::Unverified)?;
+            let rid = row.signed.id.clone();
+            on_db(env, move |db| {
+                db.note_withdrawal_durable(
+                    &rid,
+                    &WithdrawalNote {
+                        document_status: Some(status),
+                        ..WithdrawalNote::default()
+                    },
+                )
+            })
+            .await?;
         }
         WithdrawalState::NotExecuted => {
             let nonce = row.signed.nonce;

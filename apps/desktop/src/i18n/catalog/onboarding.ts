@@ -47,6 +47,7 @@ export const onboarding = {
       cancelled: "Cancelled on the Trezor.",
       protocol: "DashPay could not verify the Trezor response. Nothing was sent.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
+      pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
       unsupported: "Use the first Dash account on a Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
     },
   },

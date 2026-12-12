@@ -456,7 +456,7 @@ impl WayOut {
             ),
             Self::Damaged => line(
                 "storeUpgrade.refused.wayOut.damaged",
-                "Choose Set up from recovery phrase to set up a wallet again in a new data folder, then add any other wallets, each from its own recovery phrase. DashPay Desktop leaves {folder} as it is and doesn't delete anything. Balances, history, Shielded funds, identities, usernames and DashPay contacts are rebuilt from the network. Imported keys, watch-only wallets and masternode keys aren't, so add them again. Other things saved only in this wallet data, such as labels and your address book, aren't brought across, but they stay in {folder}. If a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.",
+                "Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is and doesn't delete anything. Balances, history, Shielded funds, identities, usernames and DashPay contacts are rebuilt from the network. Imported keys, watch-only wallets and masternode keys aren't, so add them again. Other things saved only in this wallet data, such as labels and your address book, aren't brought across, but they stay in {folder}. If a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.",
             ),
         }
     }
@@ -535,7 +535,7 @@ impl RefusedScreen {
     pub fn offer_recover_after_wallet_removal(&mut self) {
         self.way_out_line = line(
             "storeUpgrade.refused.wayOut.retired",
-            "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. DashPay Desktop retired the backup from before the upgrade as part of removing a wallet. Choose Set up from recovery phrase to start again in a new data folder. Add each wallet from its own recovery phrase. DashPay Desktop leaves {folder} as it is. Payment holds, in-progress operations, imported keys and other local records stay in that folder. If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.",
+            "Earlier versions of DashPay Desktop can't open it either, because it has already been upgraded. DashPay Desktop retired the backup from before the upgrade as part of removing a wallet. Choose Set up from recovery phrase to start again in a new data folder. After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here. Restore software wallets with their own recovery phrases. DashPay Desktop leaves {folder} as it is. Payment holds, in-progress operations, imported keys and other local records stay in that folder. If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.",
         );
         self.offer_recover();
     }

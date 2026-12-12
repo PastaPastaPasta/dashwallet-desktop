@@ -290,6 +290,15 @@ export class PsbtModel extends Model {
     const { walletId, psbt } = this;
     this.#to("signing");
     try {
+      if (device) {
+        const current = await this.api.analyzePsbt(walletId, psbt);
+        if (this.psbt !== psbt || this.walletId !== walletId) return;
+        this.analysis = current;
+        if (current.signability !== "trezor" || current.status !== "needsSignatures" || current.total !== a.total || current.unsignedTxid !== a.unsignedTxid || this.earlier !== null) {
+          this.#fail(PsbtText.cannotSign);
+          return this.#to("ready");
+        }
+      }
       const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) =>
         device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
       );

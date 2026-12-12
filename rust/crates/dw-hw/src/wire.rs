@@ -148,6 +148,18 @@ impl<LinkType: Link> Wire<LinkType> {
         Ok((kind, data))
     }
 
+    fn reply(&mut self) -> Result<(u16, Vec<u8>)> {
+        let (kind, bytes) = self.read()?;
+        if kind == 3 {
+            let failure = proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
+            return Err(match failure.code {
+                Some(4 | 6) => Error::Cancelled,
+                _ => Error::Refused,
+            });
+        }
+        Ok((kind, bytes))
+    }
+
     pub fn call<Response: Message + Default>(
         &mut self,
         kind: u16,
@@ -156,16 +168,8 @@ impl<LinkType: Link> Wire<LinkType> {
     ) -> Result<Response> {
         self.write(kind, message)?;
         for _ in 0..128 {
-            let (reply, bytes) = self.read()?;
+            let (reply, bytes) = self.reply()?;
             match reply {
-                3 => {
-                    let failure =
-                        proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
-                    return Err(match failure.code {
-                        Some(4 | 6) => Error::Cancelled,
-                        _ => Error::Refused,
-                    });
-                }
                 26 => {
                     self.buttons += 1;
                     self.write(27, proto::Empty {})?;
@@ -197,7 +201,7 @@ impl<LinkType: Link> Wire<LinkType> {
     pub fn end_session(&mut self) -> Result<()> {
         self.deadline = Instant::now() + Duration::from_secs(1);
         self.write(83, proto::Empty {})?;
-        match self.read()? {
+        match self.reply()? {
             (2, _) => Ok(()),
             _ => Err(Error::Protocol),
         }
@@ -325,6 +329,19 @@ mod tests {
             assert_eq!(wire.read().unwrap(), (kind, vec![]));
         }
         assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn end_session_preserves_device_failure_codes() {
+        for (code, expected) in [
+            (4, Error::Cancelled),
+            (6, Error::Cancelled),
+            (1, Error::Refused),
+        ] {
+            let mut wire = Wire::new(Loopback::default());
+            wire.write(3, proto::Failure { code: Some(code) }).unwrap();
+            assert_eq!(wire.end_session(), Err(expected));
+        }
     }
 
     #[test]

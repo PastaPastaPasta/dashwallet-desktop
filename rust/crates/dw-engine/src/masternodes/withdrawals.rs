@@ -19,10 +19,10 @@ use dw_vault::WithdrawalKey;
 
 use super::withdrawal::{Destination, KeyView, Quote, WithdrawCall};
 use super::withdrawal_records::{
-    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout,
+    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
-    WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
+    WithdrawalProofFacts, WithdrawalQuote, WithdrawalReview, WithdrawalRules,
 };
 use super::{Masternodes, MasternodesError, display_hex, parse_pro_tx_hash};
 use crate::platform::WithdrawAmount;
@@ -56,21 +56,30 @@ impl Masternodes {
         .await
     }
 
+    pub async fn withdrawal_expected_duffs(&self, credits: u64) -> Result<u64, MasternodesError> {
+        self.op(move |session| async move {
+            let sdk = session.manager()?.sdk_arc();
+            Ok(crate::platform::withdrawal::expected_duffs(
+                credits,
+                sdk.version(),
+            )?)
+        })
+        .await
+    }
+
     /// Withdraws `amount` of the evonode identity's credits, signed by the
     /// wallet's `key` under a `MasternodeWithdraw` grant (P3, P12): an owner
     /// key takes no `destination` (Drive pays the payout address); a payout
     /// key pays `destination`, by default its own address. The record is
     /// stored before anything is sent, then the stored bytes are sent and
     /// read back (P5, P7). Returns the record, whatever the send's outcome.
-    #[allow(clippy::too_many_arguments)]
     pub async fn withdraw_credits(
         &self,
         wallet: WalletId,
         pro_tx_hash: String,
-        key: WithdrawalKeyChoice,
+        review: WithdrawalReview,
         amount: WithdrawAmount,
         destination: Option<String>,
-        reviewed_payout: Option<ReviewedPayout>,
         grant: String,
     ) -> Result<CreditWithdrawal, MasternodesError> {
         parse_pro_tx_hash(&pro_tx_hash)?;
@@ -78,10 +87,9 @@ impl Masternodes {
             s.require_wallet(&wallet)?;
             let call = WithdrawCall {
                 pro_tx_hash,
-                key,
+                review,
                 amount,
                 destination,
-                reviewed_payout,
             };
             let row = s.mn_withdraw(wallet, &call, &grant, None).await?;
             s.masternodes.local_change();
@@ -103,10 +111,9 @@ impl Masternodes {
         wallet: WalletId,
         pro_tx_hash: String,
         id: String,
-        key: WithdrawalKeyChoice,
+        review: WithdrawalReview,
         amount: WithdrawAmount,
         destination: Option<String>,
-        reviewed_payout: Option<ReviewedPayout>,
         grant: String,
     ) -> Result<CreditWithdrawal, MasternodesError> {
         let hash = parse_pro_tx_hash(&pro_tx_hash)?;
@@ -119,10 +126,9 @@ impl Masternodes {
             }
             let call = WithdrawCall {
                 pro_tx_hash,
-                key,
+                review,
                 amount,
                 destination,
-                reviewed_payout,
             };
             let row = (s.mn_withdraw(wallet, &call, &grant, Some(&id))).await?;
             s.masternodes.local_change();
@@ -212,7 +218,7 @@ fn behind(quote: &Quote) -> bool {
         })
 }
 
-fn held_of(k: &KeyView) -> HeldWithdrawalKey {
+pub(super) fn held_of(k: &KeyView) -> HeldWithdrawalKey {
     let (kind, source) = match &k.key {
         WithdrawalKey::KeychainOwner { index } => (
             WithdrawalKeyChoice::Owner,

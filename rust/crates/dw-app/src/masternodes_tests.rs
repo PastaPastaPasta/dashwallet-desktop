@@ -64,12 +64,13 @@ fn grant(demo: &Demo, wallet: &str, purpose: Value) -> String {
 #[test]
 fn withdrawal_grant_binds_the_wallet_node_amount_and_payout_script() {
     use crate::dto::masternodes::MnWithdrawalRequest;
-    use dw_engine::masternodes::{ReviewedPayout, WithdrawalKeyChoice};
+    use dw_engine::masternodes::{WithdrawalKeySource, WithdrawalReview};
     let signing_args = |args: &Value| {
         serde_json::from_value::<MnWithdrawalRequest>(args["request"].clone())
             .unwrap()
             .target
             .into_signing_args()
+            .unwrap()
     };
     let (demo, wallet) = demo_with_wallet();
     let hash = format!("01{}02", "00".repeat(30));
@@ -79,14 +80,22 @@ fn withdrawal_grant_binds_the_wallet_node_amount_and_payout_script() {
         .unwrap()
         .to_string();
     let mut args = json!({"request": {
-        "proTxHash": hash, "target": {"key": "payout", "destination": address},
+        "proTxHash": hash, "target": {"key": "payout", "destination": address, "reviewedKey": {"identityKeyId":3,"source":{"kind":"attached_payout"}}},
         "credits": "9007199254741000", "feeCredits": "1234"
     }});
     assert_eq!(
         signing_args(&args),
-        (WithdrawalKeyChoice::Payout, Some(address.clone()), None)
+        (
+            WithdrawalReview::Payout {
+                identity_key_id: 3,
+                source: WithdrawalKeySource::AttachedPayout
+            },
+            Some(address.clone())
+        )
     );
-    let purpose = demo.ok("mn_review_withdrawal", args.clone());
+    let review = demo.ok("mn_review_withdrawal", args.clone());
+    let purpose = review["purpose"].clone();
+    assert!(review["expectedDuffs"].as_u64().unwrap() > 0);
     assert_eq!(purpose["kind"], "masternodeWithdraw");
     assert_eq!(purpose["proTxHash"], hash);
     assert_eq!(purpose["maxCredits"], "9007199254742234");
@@ -118,21 +127,30 @@ fn withdrawal_grant_binds_the_wallet_node_amount_and_payout_script() {
     );
     args["request"]["target"] =
         json!({"key":"owner", "reviewedAddress": address, "confirmedNotP2sh": true});
-    assert!(demo.ok("mn_review_withdrawal", args.clone())["destinationHash"].is_null());
+    assert!(demo.ok("mn_review_withdrawal", args.clone())["purpose"]["destinationHash"].is_null());
     assert_eq!(
         signing_args(&args),
         (
-            WithdrawalKeyChoice::Owner,
-            None,
-            Some(ReviewedPayout {
+            WithdrawalReview::Owner {
                 address: address.clone(),
                 confirmed_not_p2sh: true
-            })
+            },
+            None
         )
     );
     args["request"]["target"]["destination"] = json!(address);
     assert!(demo.call("mn_review_withdrawal", args.clone()).is_err());
-    args["request"]["target"] = json!({"key":"payout", "destination": dashcore::Address::from_script(&script, dashcore::Network::Mainnet).unwrap().to_string()});
+    args["request"]["target"] = json!({"key":"payout", "destination": address});
+    assert!(demo.call("mn_review_withdrawal", args.clone()).is_err());
+    args["request"]["target"]["reviewedKey"] =
+        json!({"identityKeyId":3,"source":{"kind":"attached_owner"}});
+    assert!(demo.call("mn_review_withdrawal", args.clone()).is_err());
+    args["request"]["target"]["reviewedKey"]["source"] = json!({"kind":"attached_payout"});
+    args["request"]["target"]["destination"] = json!(
+        dashcore::Address::from_script(&script, dashcore::Network::Mainnet)
+            .unwrap()
+            .to_string()
+    );
     assert!(demo.call("mn_review_withdrawal", args).is_err());
     assert_eq!(
         demo.ok("mn_withdrawals", json!({"proTxHash":hash})),

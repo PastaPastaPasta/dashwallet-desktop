@@ -41,7 +41,8 @@ test.describe("a refused store", () => {
     const text = page.getByTestId("store-refused-text");
     await expect(text).toContainText("DashPay Desktop retired the backup from before the upgrade as part of removing a wallet.");
     await expect(text).toContainText("Payment holds, in-progress operations, imported keys and other local records stay in that folder.");
-    await expect(text).toContainText("If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.");
+    await expect(text).toContainText("Never type your device’s recovery words here.");
+    await expect(text).toContainText("If a payment, a governance proposal, a username or identity registration, an identity balance top-up or a masternode transaction was in progress, or a software wallet’s recovery phrase is missing, choose Report a problem first.");
     await expect(screen.locator("button")).toHaveText(["Set up from recovery phrase", "Report a problem", "Quit"]);
     await page.getByTestId("store-refused-button-storeUpgrade.refused.recover").click();
     await expect(page.getByTestId("recover-confirm")).toBeVisible();
@@ -175,6 +176,7 @@ test.describe("a damaged store (Q107 C1)", () => {
       await expect(page.getByTestId(RECOVER)).not.toBeFocused();
       const text = page.getByTestId("store-refused-text");
       await expect(text).toContainText("it can't be read as wallet data, so it may be damaged.");
+      await expect(text).toContainText("After restart, choose Use a hardware wallet to reconnect your device. Never type your device’s recovery words here.");
       await expect(text).toContainText("DashPay Desktop leaves /home/user/.local/share/dashwallet/testnet as it is and doesn't delete anything.");
       await expectNoWallet(page);
       expect(errors).toEqual([]);

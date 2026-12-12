@@ -7,9 +7,10 @@ import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 
 const shots = process.env.DW_ROUTE_SHOTS;
 
-async function open(page: Page, theme: "light" | "dark", scenario = "mn-track") {
+async function open(page: Page, theme: "light" | "dark", scenario = "mn-track", ticking = false) {
   const errors = trackPageErrors(page);
-  await page.clock.setFixedTime(FIXTURE_NOW);
+  if (ticking) await page.clock.install({ time: FIXTURE_NOW });
+  else await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("sidebar-masternodes").click();
   await expect(page.getByTestId("mn-rewards")).toContainText("0.42000000");
@@ -28,7 +29,7 @@ async function add(page: Page, role: "owner" | "payout", theme?: string) {
   if (theme) await shot(page, `add-${role}`, theme);
   await page.getByTestId("mn-add-key-input").fill(secret);
   await page.getByTestId("mn-add-key-submit").click();
-  await expect(page.getByTestId("mn-add-key-result")).toContainText(role === "owner" ? "Platform identity" : "payout address");
+  await expect(page.getByTestId("mn-add-key-result")).toContainText("Platform identity");
   if (theme) await shot(page, `saved-${role}`, theme);
   await page.getByTestId("mn-add-key-done").click();
   await expect(page.getByTestId(`mn-key-added-${role}`)).toBeVisible();
@@ -177,10 +178,10 @@ test("an unchecked owner key that Platform does not accept never enables signing
   expect(await page.evaluate(() => window.__dwCachedText!())).not.toContain(KEY_OTHER);
 });
 
-async function pending(page: Page, state: "refused" | "couldnt_confirm") {
+async function pending(page: Page, state: "refused" | "couldnt_confirm" | "sent") {
   await page.evaluate(({ hash, state }) => {
     const nodes = window.__dwFixture!.world.masternodes;
-    nodes.attached[hash] = [{ role: "payout", keyId: nodes.expected[hash].payout!, check: "matched" }];
+    nodes.attached[hash] = [{ role: "payout", keyId: nodes.expected[hash].payout!, check: "unchecked" }];
     nodes.withdrawals.push({ id: "fa".repeat(16), proTxHash: hash, credits: "15000000000", expectedDuffs: 14999000,
       key: "payout", destination: nodes.rewardAddress, paidTo: null, state, stateReason: null, documentStatus: null, lateProofLink: null });
   }, { hash: CLUB, state });
@@ -188,7 +189,97 @@ async function pending(page: Page, state: "refused" | "couldnt_confirm") {
   await expect(page.getByTestId(`mn-withdraw-${state}`).first()).toBeVisible();
 }
 
+test("a recheck completing after lock cannot restore the withdrawal cache", async ({ page }) => {
+  await open(page, "light");
+  await pending(page, "sent");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("mn_recheck_withdrawal"));
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("mn_recheck_withdrawal"))).toBe(true);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.getByTestId("lock-field")).toBeVisible();
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((name) => name === "mn_withdrawals" || name === "mn_withdrawal_quote").length);
+  const before = await reads();
+  await release.evaluate((resume) => resume());
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await reads()).toBe(before);
+  expect(await page.evaluate(() => window.__dwCachedText!())).not.toContain("fa".repeat(16));
+});
+
+test("going offline during recheck never traps the sheet behind a paused refetch", async ({ page }) => {
+  await open(page, "light");
+  await pending(page, "sent");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("mn_recheck_withdrawal"));
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("mn_recheck_withdrawal"))).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await release.evaluate((resume) => resume());
+  await expect(page.getByRole("button", { name: "Check again" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("mn-withdraw")).toHaveCount(0);
+});
+
+test("offline consent cannot submit a stale quote and still revokes the grant", async ({ page }) => {
+  await open(page, "light");
+  await pending(page, "refused");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByTestId("mn-withdraw-max").click();
+  await page.getByTestId("mn-withdraw-next").click();
+  await page.getByTestId("mn-withdraw-passphrase").fill(FIXTURE_PASSPHRASE);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.getByTestId("mn-withdraw-send").click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("revoke_grant"))).toBe(true);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("mn_withdraw_credits");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("mn-withdraw")).toHaveCount(0);
+});
+
 for (const theme of THEMES) {
+  test(`a held registration can verify an imported payout key ${theme}`, async ({ page }) => {
+    await open(page, theme, "mn-track-voting");
+    await page.evaluate((hash) => window.__dwFixture!.world.masternodes.registrations.push(hash), CLUB);
+    await page.getByTestId("mn-more").click();
+    await page.getByTestId("mn-more-add-keys").click();
+    await page.getByTestId("mn-add-payout").click();
+    await page.getByTestId("mn-add-key-input").fill(KEY_PAYOUT);
+    await page.getByTestId("mn-add-key-submit").click();
+    await expect(page.getByTestId("mn-add-key-result")).toContainText("Matches this masternode's payout address");
+    await shot(page, "matched-payout", theme);
+  });
+
+  test(`a session without Platform needs a restart, not a retry ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      const world = fixture.world;
+      world.noPlatform = true;
+      world.restoreStatus = { waiting: ["platformPass"], historyWallets: [], clearFailed: false, platformOnly: true, platformOff: true };
+      fixture.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId, loaded: true });
+    });
+    await expect.poll(() => page.evaluate(() => window.__dwCachedText!())).toContain('"platformOff":true');
+    await page.getByTestId("mn-withdraw-open").click();
+    await expect(page.getByTestId("mn-withdraw")).toContainText("Platform is off until you next start");
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await shot(page, "platform-off", theme);
+  });
+
+  test(`a reopened pending payment remains visible after background confirmation ${theme}`, async ({ page }) => {
+    await open(page, theme, "mn-track", true);
+    await pending(page, "sent");
+    await page.evaluate(() => {
+      Object.assign(window.__dwFixture!.world.masternodes.withdrawals[0], { state: "done", documentStatus: "queued" });
+    });
+    await page.clock.fastForward(61_000);
+    await expect.poll(() => page.evaluate(() => window.__dwCachedText!())).toContain('"open":null');
+    await expect(page.getByTestId("mn-withdraw-done").first()).toBeVisible();
+    await expect(page.getByTestId("mn-withdraw-max")).toHaveCount(0);
+    await shot(page, "background-confirmed", theme);
+    await page.evaluate(() => { window.__dwFixture!.world.masternodes.platformDown = true; });
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("alert")).toContainText("last known status");
+    await expect(page.getByTestId("mn-withdraw-done").first()).toContainText("Queued");
+    await shot(page, "unverified-payment", theme);
+  });
+
   test(`a failed history refresh keeps the refused attempt pinned ${theme}`, async ({ page }) => {
     await open(page, theme);
     await pending(page, "refused");
