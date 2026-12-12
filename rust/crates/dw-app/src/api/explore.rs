@@ -189,7 +189,7 @@ impl Explore {
                     .retry(reqwest::retry::never())
                     .connect_timeout(Duration::from_secs(15))
                     .build()
-                    .map_err(|_| AppError::invalid_argument("Could not start the Explore network client."))
+                    .map_err(|_| AppError::invalid_argument("Could not start the directory's network client."))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -438,7 +438,7 @@ commands! {
         let net = net_of(&state.window_network());
         let ex = explore(&state.data_root);
         if !ex.consented() {
-            return Err(AppError::invalid_argument("Explore's download was not agreed to."));
+            return Err(AppError::invalid_argument("The directory download was not agreed to."));
         }
         let _guard = ex.sync.lock().await;
         if !ex.consented() {

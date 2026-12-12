@@ -1,27 +1,34 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 // The fixture's phone (`?device=ios|android`; docs/design/MOBILE-UNLOCK.md): its screen lock, the
 // kind of wallet the vault is, and the system prompt the real shell shows before it reads the
-// device secret. A phone's default wallet is device-protected, as the real app makes it.
+// device secret. A phone's default wallet is an app PIN with Face ID (or a fingerprint) on top, as
+// the real app makes it (briefs/pin-unlock.md); the PIN is `FIXTURE_PIN`.
 //
 //   phoneLock=biometric|passcode|none   the phone's own lock (default: Face ID on iOS, a
 //                                       fingerprint on Android, over a passcode)
-//   unlock=device|passphrase|biometric  the wallet: protected by the phone's lock (default), a
-//                                       passphrase, or a passphrase with biometric unlock on
-//                                       (`biometrics=1` is kept as the last one)
+//   unlock=pin|pin-nobio|device|passphrase|biometric
+//                                       the wallet: a PIN with biometric unlock (default), a PIN
+//                                       alone, protected by the phone's lock (wallets made before
+//                                       the PIN), a passphrase, or a passphrase with biometric
+//                                       unlock on (`biometrics=1` is kept as the last one)
+//   pinFailed=<n>                       wrong PINs so far: from 3 each attempt waits, at 8 the PIN and
+//                                       biometric items are gone and only the recovery phrase opens
+//                                       the wallet (the PIN's own counter, as the native lane keeps)
 //   prompt=ok|cancel|fail|lockedOut|timeout|hold   how the system prompts end (repeat the key
 //                                       for a sequence; the last one stays); `hold` waits for
 //                                       `answerPrompt`. `promptMs=<ms>` is how long a prompt shows.
 
 import type { AppError, DevicePrompt, DeviceUnlockStatus } from "../api/generated/types";
+import { pinCredential } from "../app/pin";
 import type { World } from "./scenarios";
 import { DEFAULT_UI_SETTINGS } from "./settings";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 
 export type PhoneLock = "biometric" | "passcode" | "none";
-export type PhoneWallet = "device" | "passphrase" | "biometric";
+export type PhoneWallet = "pin" | "pin-nobio" | "device" | "passphrase" | "biometric";
 export type PromptAnswer = "ok" | "cancel" | "fail" | "lockedOut" | "timeout" | "hold";
 export const PHONE_LOCKS: readonly PhoneLock[] = ["biometric", "passcode", "none"];
-export const PHONE_WALLETS: readonly PhoneWallet[] = ["device", "passphrase", "biometric"];
+export const PHONE_WALLETS: readonly PhoneWallet[] = ["pin", "pin-nobio", "device", "passphrase", "biometric"];
 export const PROMPT_ANSWERS: readonly PromptAnswer[] = ["ok", "cancel", "fail", "lockedOut", "timeout", "hold"];
 
 export interface PhoneOptions {
@@ -30,6 +37,8 @@ export interface PhoneOptions {
   wallet: PhoneWallet;
   answers: PromptAnswer[];
   promptMs?: number;
+  /** Wrong PINs so far (`pinFailed`). */
+  pinFailed?: number;
 }
 
 export interface PhoneWorld {
@@ -37,6 +46,14 @@ export interface PhoneWorld {
   lock: PhoneLock;
   /** The vault's passphrase is the phone's secret: every credential is the system prompt. */
   protected: boolean;
+  /** The vault opens with the app PIN (its passphrase is the PIN's credential marker). */
+  pin: boolean;
+  /** Wrong PINs since the last right one; the PIN's own counter, apart from the vault's. */
+  pinFailed: number;
+  /** No PIN attempt is taken before this (ms since the epoch). */
+  pinWaitUntil: number | null;
+  /** The last attempt failed: the PIN and biometric items are gone (`app.pin_destroyed`). */
+  pinDestroyed: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
   /** How the next prompts end; the last one stays. */
@@ -48,6 +65,8 @@ export interface PhoneWorld {
 
 /** The device secret a protected vault is encrypted with; no typed passphrase matches it. */
 export const DEVICE_SECRET = "fixture: the phone's device secret";
+/** The fixture PIN wallet's PIN. */
+export const FIXTURE_PIN = "123456";
 const PROMPT_MS = 450;
 
 /** Turns a fresh world into the phone's: its lock, and the scenario's vault as `options.wallet`. */
@@ -55,20 +74,27 @@ export function applyPhone(world: World, options: PhoneOptions) {
   const secure = options.lock !== "none";
   const wallet = options.wallet === "device" && !secure ? "passphrase" : options.wallet;
   const encrypted = world.lock.encrypted && world.lock.state !== "noVault";
+  const pin = encrypted && (wallet === "pin" || wallet === "pin-nobio");
   world.phone = {
     os: options.os,
     lock: options.lock,
     protected: encrypted && wallet === "device",
+    pin,
+    pinFailed: 0,
+    pinWaitUntil: null,
+    pinDestroyed: false,
     keyLost: false,
     answers: options.answers.length > 0 ? options.answers : ["ok"],
     prompts: 0,
     promptMs: options.promptMs ?? PROMPT_MS,
   };
   if (world.phone.protected) world.passphrase = DEVICE_SECRET;
+  if (pin) world.passphrase = pinCredential(FIXTURE_PIN);
+  if (pin && options.pinFailed) countPinFailures(world.phone, options.pinFailed);
   // A phone's settings file starts with its own Auto-Lock default (settings/autoLock.ts).
   if (world.settings.ui.autoLockSecs === DEFAULT_UI_SETTINGS.autoLockSecs) world.settings.ui = { ...world.settings.ui, autoLockSecs: defaultAutoLockSecs(true) };
   // Slot B is the phone's biometric unlock: on only for the wallet that asks for it.
-  world.lock = { ...world.lock, quickUnlockEnrolled: encrypted && wallet === "biometric" && options.lock === "biometric" };
+  world.lock = { ...world.lock, quickUnlockEnrolled: encrypted && (wallet === "biometric" || wallet === "pin") && options.lock === "biometric" && !world.phone.pinDestroyed };
 }
 
 /** `device_unlock_status`: on the desktop, no device-protected wallets. */
@@ -77,19 +103,62 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null };
   const secure = phone.lock !== "none";
+  const pin = phone.pin && world.lock.encrypted;
+  // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
+  // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
     available: secure,
     reason: secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
-    protected: phone.protected && world.lock.encrypted,
-    keyLost: phone.protected && phone.keyLost,
+    protected: (phone.protected || pin) && world.lock.encrypted,
+    keyLost: (phone.protected && phone.keyLost) || (pin && phone.pinDestroyed),
     biometricUnlock,
-    pin: false,
-    pinWaitSecs: null,
+    pin,
+    pinWaitSecs: pin ? pinWait(world) : null,
   };
 }
 
+
 const fail = (code: AppError["code"], message: string): AppError => ({ code, message, data: null });
+
+const PIN_ATTEMPTS = 8;
+
+/** Seconds before the next PIN attempt; `null` for none. */
+export function pinWait(world: World): number | null {
+  const until = world.phone?.pinWaitUntil ?? null;
+  const left = until === null ? 0 : Math.ceil((until - Date.now()) / 1000);
+  return left > 0 ? left : null;
+}
+
+/** `failures` wrong PINs: from the third, each next attempt waits as the vault's throttle does;
+ * at the last, the PIN and biometric items are gone. */
+function countPinFailures(phone: PhoneWorld, failures: number) {
+  phone.pinFailed = Math.min(failures, PIN_ATTEMPTS);
+  phone.pinDestroyed = phone.pinFailed >= PIN_ATTEMPTS;
+  phone.pinWaitUntil = !phone.pinDestroyed && phone.pinFailed >= 3 ? Date.now() + 60 * 6 ** (phone.pinFailed - 3) * 1000 : null;
+}
+
+/** One PIN attempt against a PIN wallet, counted before it is judged (the native lane's rule):
+ * the contract's `app.pin_wait`, `app.pin_wrong` and `app.pin_destroyed`. */
+export function checkPin(world: World, pin: string) {
+  const phone = world.phone;
+  if (!phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
+  if (phone.pinDestroyed) throw fail("app.pin_destroyed", "fixture: the PIN is gone");
+  const wait = pinWait(world);
+  if (wait !== null) throw { code: "app.pin_wait", message: "fixture: wait", data: { kind: "retryAfter", secs: wait } } satisfies AppError;
+  if (pinCredential(pin) === world.passphrase) {
+    phone.pinFailed = 0;
+    phone.pinWaitUntil = null;
+    return;
+  }
+  countPinFailures(phone, phone.pinFailed + 1);
+  if (phone.pinDestroyed) {
+    world.lock = { ...world.lock, quickUnlockEnrolled: false };
+    throw fail("app.pin_destroyed", "fixture: the PIN is gone");
+  }
+  const left = PIN_ATTEMPTS - phone.pinFailed;
+  throw { code: "app.pin_wrong", message: "fixture: wrong PIN", data: { kind: "pinWrong", attemptsLeft: left <= 3 ? left : null } } satisfies AppError;
+}
 
 const ANSWER_ERRORS: Record<Exclude<PromptAnswer, "ok" | "hold">, AppError> = {
   cancel: fail("app.device_unlock_cancelled", "fixture: the prompt was cancelled"),
@@ -119,6 +188,8 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
     case "enroll_biometric_unlock":
       return prompt && phone.lock === "biometric" ? { prompt, biometricOnly: true } : null;
   }
+  // A PIN wallet's biometric item (`CredentialSpec::Biometric`).
+  if (credential?.kind === "biometric" && credential.prompt && phone.pin && world.lock.quickUnlockEnrolled && phone.lock === "biometric") return { prompt: credential.prompt, biometricOnly: true };
   return credential?.kind === "device" && credential.prompt && isProtected ? { prompt: credential.prompt, biometricOnly: false } : null;
 }
 

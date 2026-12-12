@@ -6,14 +6,15 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
-import type { ConnectRejected, LinkRoute, ShellCommand, UriRejected } from "../api/generated/types";
+import { walletIdsPastLock } from "../api/lockGate";
+import type { ConnectRejected, LinkRoute, OpenTarget, ShellCommand, UriRejected } from "../api/generated/types";
 import { inTauri, tauriTools } from "../api/tauri";
 import { messageTable, t } from "../i18n";
 import { showShellToast } from "../components/toast";
 import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
-import { navigate, openPayForm, openPaymentRequest, ui } from "./ui";
+import { navigate, openPayForm, openPaymentRequest, switchWallet, ui } from "./ui";
 
 const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
@@ -79,6 +80,9 @@ export function traceName(route: LinkRoute): string {
 /** Drops the pending `focusPage` wait, if any. */
 let cancelLanding = () => {};
 
+/** How many frames focus waits for a page that has not drawn yet (about 3 s). */
+export const PAGE_WAIT_FRAMES = 180;
+
 /** Moves focus to the page a link or a menu opened (its title, else the page), so keyboard and
  * screen reader users land on it. Sidebar clicks keep their focus. The move waits a frame for
  * the page, and a frame can come late: focus that moved after the user pressed a key or a pointer
@@ -99,17 +103,22 @@ export function focusPage() {
   };
   document.addEventListener("keydown", act, true);
   document.addEventListener("pointerdown", act, true);
-  const frame = requestAnimationFrame(() => {
+  // A page opened before its chunk is in draws a few frames later (app/lazyScreens.ts); a key or a
+  // pointer meanwhile ends the wait, so focus never jumps from what the user has gone on with.
+  let frames = PAGE_WAIT_FRAMES;
+  const land = () => {
     if (!waiting) return; // replaced by a newer call, its frame not cancelled in time
+    const page = document.querySelector<HTMLElement>(".app-body > main");
+    if (!page && atInput === undefined && --frames > 0) return void (frame = requestAnimationFrame(land));
     stop();
     const active = document.activeElement;
     if (atInput !== undefined && active && active !== atInput && active !== document.body) return;
-    const page = document.querySelector<HTMLElement>(".app-body > main");
     const target = page?.querySelector<HTMLElement>("h1") ?? page;
     if (!target) return;
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus({ preventScroll: true });
-  });
+  };
+  let frame = requestAnimationFrame(land);
   cancelLanding = () => {
     cancelAnimationFrame(frame);
     stop();
@@ -220,6 +229,17 @@ export async function openLinkText(
   } catch (e) {
     return errorMessage(e);
   }
+}
+
+/** A tapped phone notification (shell/notices.rs): its payment's details or its contact, in the
+ * wallet it came from. Nothing during setup, a wipe or a switch, nor for a wallet this network does
+ * not hold (removed, or a notification from before a wipe or a network switch). */
+export function openTarget(target: OpenTarget, walletIds: readonly string[]) {
+  const { switching, wiping, onboarding, walletId } = ui.get();
+  if (switching || wiping || onboarding || !walletIds.includes(target.walletId)) return;
+  if (walletId !== target.walletId) switchWallet(target.walletId);
+  if (target.kind === "transaction") ui.set({ detail: target.txid });
+  else navigate("contacts", { contact: target.contact, addContact: null, contactPrefill: null });
 }
 
 /** Carries out a menu or tray command. A route command closes an open dialog first, as a link
@@ -368,6 +388,13 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
     const unlisten = backend.onShellEvent((event) => {
       if (event.kind === "linksPending") void take();
       else if (event.kind === "command" && (handlesLock || event.command.kind !== "lock")) runCommand(event.command, lockNow);
+      else if (event.kind === "open") {
+        const { target } = event;
+        walletIdsPastLock(backend).then(
+          (ids) => openTarget(target, ids),
+          () => {},
+        );
+      }
     });
     // The first take once the listener is in: a link queued in between still gets heard.
     void unlisten

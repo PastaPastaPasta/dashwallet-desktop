@@ -1,8 +1,6 @@
 export const explore = {
-  subtitle: "Where to spend and get Dash.",
   tabs: {
-    label: "Explore",
-    spend: "Where to Spend",
+    spend: "Stores",
     giftCards: "Gift cards",
     atms: "ATMs",
     buy: "Buy Dash",
@@ -13,7 +11,7 @@ export const explore = {
     agree: "Download",
     downloading: "Getting places that take Dash…",
     failedTitle: "The directory could not be downloaded",
-    unreadableTitle: "Explore could not open the directory",
+    unreadableTitle: "The directory could not be opened",
     retry: "Try again",
   },
   errors: {

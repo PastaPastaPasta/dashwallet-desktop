@@ -1,6 +1,7 @@
 // Server state lives in TanStack Query. Keys mirror the dw-app commands, so an engine
 // signal names exactly the queries to refetch (events.ts).
 
+import { mark } from "../app/startup";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
@@ -163,6 +164,7 @@ export function useOpenNetwork(enabled = true) {
     queryFn: async () => {
       const since = lockGeneration();
       const { network, lock, notice } = await b.openNetwork();
+      mark("network");
       seedLockStatus(client, lock, since);
       seedRestored(client, network);
       seedUpgradeNotice(client, notice);

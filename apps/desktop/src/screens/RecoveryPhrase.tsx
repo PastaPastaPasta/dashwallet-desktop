@@ -63,6 +63,7 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
               {model.encrypted ? (
                 <PassphrasePrompt
                   testId="recovery-passphrase"
+                  pinOnly
                   error={model.lock.message ?? model.error}
                   busy={model.lock.working}
                   disabled={model.lock.blocked}

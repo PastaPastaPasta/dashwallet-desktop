@@ -6,6 +6,7 @@ import { ForgotPassphraseModel, ForgotText } from "./forgot";
 import { PassphraseText } from "./passphrase";
 import { appError, FakeWorld, PHRASE, status, summary, WALLET_A, WALLET_B } from "./testWorld";
 import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { pinCredential } from "../app/pin";
 
 function world(walletsWithSecrets = [WALLET_A, WALLET_B]): FakeWorld {
   const w = new FakeWorld();
@@ -83,6 +84,45 @@ describe("forgot passphrase view model", () => {
     expect(model.step).toBe("failed");
     expect(model.error).toBe("Close and reopen the app to finish.");
     expect(model.entry.phrase).toBeFalsy();
+  });
+
+  it("a PIN recovery sends the PIN's marker, then turns the biometric on with it; a refused biometric leaves the PIN", async () => {
+    const enrolled: [string, boolean][] = [];
+    const w = world([WALLET_A]);
+    const model = new ForgotPassphraseModel(
+      Object.assign(Object.create(w) as FakeWorld, {
+        setPinBiometric: async (pin: string, on: boolean) => {
+          enrolled.push([pin, on]);
+          throw appError("app.device_unlock_cancelled");
+        },
+      }),
+    );
+    await model.load();
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    await model.usePin("246810", true);
+    expect(model.step).toBe("done");
+    expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([pinCredential("246810")]);
+    expect(enrolled).toEqual([[pinCredential("246810"), true]]);
+    expect(model.entry.phrase).toBeFalsy();
+  });
+
+  it("a PIN recovery without the biometric asks nothing more; a mismatch goes back to the phrase", async () => {
+    const enrolled: unknown[] = [];
+    const w = world([WALLET_A]);
+    const model = new ForgotPassphraseModel(Object.assign(Object.create(w) as FakeWorld, { setPinBiometric: async (...a: unknown[]) => (enrolled.push(a), null as never) }));
+    await model.load();
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    w.recoverErrors.push(appError("vault.recovery_mismatch"));
+    await model.usePin("246810", false);
+    expect(model.step).toBe("phrase");
+    expect(model.error).not.toBeNull();
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    await model.usePin("246810", false);
+    expect(model.step).toBe("done");
+    expect(enrolled).toEqual([]);
   });
 
   it("IOS014_aPhraseOfAnotherWalletIsAMismatch", async () => {

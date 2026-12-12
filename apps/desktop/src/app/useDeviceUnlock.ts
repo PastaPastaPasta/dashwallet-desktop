@@ -26,8 +26,8 @@ export function useDeviceProtectedUnknown(enabled = true): boolean {
 
 /** What the phone offers and whether the open wallet is device-protected; `null` on the desktop
  * and before the engine answers. Read again whenever the vault's state changes. */
-export function useDeviceUnlock(): DeviceUnlockStatus | null {
-  return useDeviceUnlockQuery().data ?? null;
+export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
+  return useDeviceUnlockQuery(enabled).data ?? null;
 }
 
 /** The engine has not yet answered for the vault's current state. */

@@ -1,0 +1,334 @@
+/* The app PIN's pad (components/PinPad.tsx) and the PIN lock screen (screens/LockScreen.tsx).
+   Only a phone draws these, in either layout (a phone's regular layout is a tablet or landscape). */
+
+.pin-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: var(--dw-space-s);
+}
+
+.pin-title {
+  margin: 0;
+  font-size: var(--dw-type-title3-size);
+  line-height: var(--dw-type-title3-line);
+  font-weight: 600;
+  text-align: center;
+}
+
+.pin-dots-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.pin-dots {
+  display: flex;
+  gap: 18px;
+  padding: var(--dw-space-xs) 0;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  transition: background-color 80ms ease-out;
+}
+
+.pin-dot.is-filled {
+  background: currentColor;
+}
+
+.pin-dots.is-shaking {
+  animation: pin-shake 360ms ease-in-out;
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-10px);
+  }
+  40%,
+  80% {
+    transform: translateX(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-dots.is-shaking {
+    animation: none;
+  }
+}
+
+/* One line under the dots, kept when empty: a wrong PIN or a wait never moves the pad. */
+.pin-status {
+  margin: 0;
+  min-height: var(--dw-type-footnote-line);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* The keys read as the money keypad's (compact-money.css `.amount-keypad`), the phone's own: iOS
+   borderless digits with a soft disc while pressed; Android Material tonal pill keys. */
+.pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dw-space-xxs) var(--dw-space-s);
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.pin-key,
+.pin-key-blank {
+  height: var(--pin-key, 56px);
+}
+
+.pin-key {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-text-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 28px;
+  font-weight: var(--dw-type-body-weight);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 90ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pin-key:active:not(:disabled) {
+  background: var(--dw-role-neutral-tint);
+  transition: none;
+}
+
+.pin-key:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.pin-key-icon:disabled {
+  opacity: 0.25;
+}
+
+.pin-glyph {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pin-keys[data-os="android"] {
+  gap: var(--dw-space-s);
+}
+
+.pin-keys[data-os="android"] .pin-key:not(.pin-key-icon) {
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-neutral-tint);
+  font-size: var(--dw-type-title2-size);
+}
+
+.pin-keys[data-os="android"] .pin-key:not(.pin-key-icon):active:not(:disabled) {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+.pin-keys[data-os="android"] .pin-key-icon[data-testid$="-delete"] {
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-accent-tint);
+}
+
+/* A short phone (an SE, 360 × 640): the keys step down as the money keypad's do. */
+@media (max-height: 700px) {
+  :not(.sheet *) > .pin-key,
+  :not(.sheet *) > .pin-key-blank {
+    height: 46px;
+  }
+}
+
+/* The PIN lock screen: the brand, the dots and the thumb-zone actions on hero blue; the keys on
+   the page's own colour underneath, as both official wallets have it. */
+html .lock-screen[data-unlock="pin"] {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.pin-lock {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.pin-lock-hero {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(var(--safe-top, 0px) + min(var(--dw-space-xl), 3svh)) var(--dw-space-l) var(--dw-space-s);
+  color: var(--dw-role-text-on-hero);
+  gap: min(var(--dw-space-s), 1.4svh);
+}
+
+.pin-lock-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+.pin-lock .pin-lock-hero .lock-logo {
+  width: min(132px, 32vw);
+  height: calc(min(132px, 32vw) * 0.269);
+  margin: 0;
+}
+
+.pin-lock-entry {
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: min(var(--dw-space-s), 1.4svh);
+}
+
+.pin-lock-entry .pin-title {
+  color: inherit;
+}
+
+.pin-lock-link {
+  min-height: 36px;
+  padding: 0 var(--dw-space-s);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Quick Receive and Scan to pay: one compact row of icons with short names above the keys. */
+.pin-lock-quick {
+  display: flex;
+  justify-content: space-around;
+  width: 100%;
+  max-width: 360px;
+}
+
+.pin-lock .pin-lock-quick .lock-tile {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 96px;
+  min-height: 52px;
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-on-hero);
+  font: inherit;
+  font-size: var(--dw-type-caption1-medium-size);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pin-lock .pin-lock-quick .lock-tile:active {
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 14%, transparent);
+}
+
+.pin-lock .pin-lock-quick .vicon {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pin-lock-pad {
+  flex: none;
+  padding: min(var(--dw-space-m), 2svh) var(--dw-space-l) calc(var(--safe-bottom, 0px) + min(var(--dw-space-m), 2svh));
+  border-start-start-radius: var(--dw-radius-card);
+  border-start-end-radius: var(--dw-radius-card);
+  background: var(--dw-role-card-raised);
+  color: var(--dw-role-text-primary);
+}
+
+.pin-lock-pad:has(.pin-keys[data-os="android"]) {
+  border-radius: 0;
+  background: var(--dw-role-canvas);
+}
+
+.pin-lock-gone {
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  max-width: 360px;
+}
+
+/* A sheet's pad (credential prompts): the dots and keys under the sheet's own title, the keys a
+   little smaller so a review sheet keeps its facts and its whole pad on a small phone. */
+.sheet .pin-pad {
+  padding-top: var(--dw-space-xs);
+}
+
+.sheet .pin-key,
+.sheet .pin-key-blank {
+  height: min(52px, 5.8svh);
+}
+
+.sheet .pin-pad {
+  gap: var(--dw-space-xs);
+}
+
+.sheet .pin-keys[data-os="android"] {
+  gap: var(--dw-space-xxs) var(--dw-space-s);
+}
+
+.sheet .pin-title {
+  font-size: var(--dw-type-headline-size);
+  line-height: var(--dw-type-headline-line);
+}
+
+/* A short phone (360 × 640): a sheet's pad drops its heading; the dots and keys say what it is. */
+@media (max-height: 680px) {
+  .sheet .pin-title {
+    display: none;
+  }
+}
+
+/* Onboarding's Set PIN: the title and dots up top, the keys down in the thumb zone. */
+.pin-step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: var(--dw-space-s);
+}
+
+.pin-step > .pin-keys {
+  margin-top: auto;
+}

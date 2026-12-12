@@ -129,6 +129,43 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   await noOverflow(page);
 });
 
+for (const os of ["ios", "android"] as const) {
+  test(`a passphrase sheet that opens after a background step starts on ${os === "ios" ? "the dialog: iOS types only into a tapped field" : "its field"}`, async ({ page }) => {
+    test.skip(test.info().project.name.startsWith(os === "ios" ? "android" : "iphone"), "one phone per variant");
+    await openPhone(page, "dashpay-no-identity", "light", "&unlock=passphrase", os);
+    await tab(page, "contacts");
+    await page.getByTestId("join-create").tap();
+    await page.getByTestId("pay-with-core").getByRole("radio").check();
+    await page.getByTestId("registration-next").tap();
+    const mix = page.getByTestId("mix-dash-first-continue");
+    await expect(mix.or(page.getByTestId("registration-name-field"))).toBeVisible();
+    if (await mix.isVisible()) await mix.tap();
+    await page.getByTestId("registration-name-field").fill("satoshi-fan");
+    await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
+    await page.getByTestId("registration-next").tap();
+    const decline = page.getByTestId("instant-offer-decline");
+    await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+    if (await decline.isVisible()) await decline.tap();
+    await page.getByTestId("registration-accept").check();
+    // The grant's sheet opens once the engine answers: here after the tap has been handled.
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("payment_authentication"));
+    await page.getByTestId("registration-pay").tap();
+    await page.waitForTimeout(300);
+    await release.evaluate((resume) => resume());
+    const sheet = page.getByTestId("grant-sheet");
+    const field = sheet.locator("input[type=password]");
+    await expect(field).toBeVisible();
+    if (os === "ios") {
+      await expect(field).not.toBeFocused();
+      await expect(sheet).toBeFocused();
+      await field.tap();
+    }
+    await expect(field).toBeFocused();
+    await authorize(page);
+    await expect(page.getByTestId("registration-stepper")).toBeVisible();
+  });
+}
+
 test("a registration under way shows its steps again after leaving and coming back", async ({ page }) => {
   await openPhone(page, "dashpay-registering");
   await tab(page, "contacts");

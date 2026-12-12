@@ -15,9 +15,8 @@ export const shell = {
       title: "Move money",
       send: "Send",
       receive: "Receive",
-      scan: "Scan QR code",
+      scan: "Scan",
       transfer: "Transfer",
-      transferHint: "Between your Dash, Shielded and Platform balances",
       swap: "Swap",
     },
     more: {
@@ -34,7 +33,6 @@ export const shell = {
       profileOpen: "View and edit your profile",
       /** The profile card while a username is being registered or contested. */
       profilePending: "Your username is on its way",
-      buySell: "Buy & sell",
       help: "Help & support",
       masternodes: "Masternodes and governance",
       coinJoinSettings: "CoinJoin settings",
@@ -44,7 +42,7 @@ export const shell = {
       hints: {
         swap: "Trade Dash for other coins",
         coinJoin: "Mix your coins for privacy",
-        explore: "Buy gift cards with Dash",
+        explore: "Gift cards, stores, ATMs and buying Dash",
         masternodes: "Your masternodes and budget votes",
         marketplace: "Buy and sell usernames",
         walletConnect: "Connect testnet apps",

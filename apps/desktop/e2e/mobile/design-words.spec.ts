@@ -30,6 +30,9 @@ const STATES: State[] = [
       await p.getByTestId("toolbar-wallet-menu").waitFor();
     },
   },
+  { name: "money-sheet-gifts", scenario: "funded", extra: "&network=mainnet&giftCards=on", go: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-sheet").waitFor()) },
+  { name: "spend-buy", scenario: "funded", extra: "&network=mainnet", go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)) },
+  { name: "more-mainnet", scenario: "funded", extra: "&network=mainnet", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
   { name: "money-sheet", scenario: "fiat", go: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-sheet").waitFor()) },
   { name: "more", scenario: "dashpay-registered", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
   { name: "more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
@@ -37,7 +40,7 @@ const STATES: State[] = [
   { name: "lock-device", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-screen").waitFor(), await p.waitForTimeout(800)) },
   { name: "lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-screen").waitFor()) },
   { name: "welcome", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-welcome").waitFor()) },
-  { name: "protect", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-create").tap(), await p.getByTestId("onboarding-device-lock").waitFor()) },
+  { name: "protect", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-create").tap(), await p.getByTestId("onboarding-pin-keys").waitFor()) },
   { name: "phrase", scenario: "no-wallet", go: toPhrase },
   {
     name: "verify",

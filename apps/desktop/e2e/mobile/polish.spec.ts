@@ -182,6 +182,7 @@ for (const theme of THEMES) {
       await shot(page, info, theme, "09-welcome");
       await page.getByTestId("onboarding-create").tap();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();
+      await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
       await page.getByTestId("onboarding-use-passphrase").tap();
       await settle(page);
       const submit = (await page.getByTestId("onboarding-passphrase-submit").boundingBox())!;
@@ -194,7 +195,7 @@ for (const theme of THEMES) {
       await fromMore(page, "settings-wallets");
       // A phone opens it from the wallet's own row.
       await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
-      await page.getByTestId("recovery-passphrase-device").waitFor();
+      await page.getByTestId("recovery-passphrase-pin-keys").waitFor();
       await shot(page, info, theme, "11-recovery-confirm");
       await confirmPrompt(page, "recovery-passphrase");
       await expect(page.getByTestId("recovery-words")).toBeVisible();
@@ -312,7 +313,13 @@ const CORE: Screen[] = [
       await p.getByTestId("contact-row").first().waitFor();
     },
   },
-  { name: "more", go: async (p) => void (await tab(p, "more")) },
+  {
+    name: "more",
+    go: async (p) => {
+      await tab(p, "more");
+      await p.getByTestId("page-more").waitFor();
+    },
+  },
   {
     name: "settings-security",
     go: async (p) => {
@@ -335,6 +342,8 @@ for (const screen of CORE) {
     for (const theme of THEMES) {
       await openPhone(page, screen.scenario ?? "funded", theme);
       await screen.go(page);
+      // A page that has just arrived is still fading in: its colours are read once it has settled.
+      await settle(page);
       expect(await seriousAxeViolations(page), theme).toEqual([]);
     }
   });

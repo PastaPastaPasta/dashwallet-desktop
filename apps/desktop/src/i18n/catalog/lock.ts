@@ -55,6 +55,22 @@ export const lock = {
   wrongPassphrase: "Wrong passphrase.",
   passphraseRequired: "Enter your wallet passphrase.",
   tryAgainIn: "Too many attempts. Try again in {wait}.",
+  /** A phone's app PIN (briefs/pin-unlock.md): titles and the pad, almost no sentences. */
+  pin: {
+    enter: "Enter PIN",
+    set: "Set a PIN",
+    confirm: "Confirm PIN",
+    current: "Current PIN",
+    new: "New PIN",
+    /** Set PIN's two entries differ. */
+    mismatch: "Doesn't match",
+    attemptsLeft: { one: "{count} attempt left", other: "{count} attempts left" },
+    forgot: "Forgot PIN?",
+    /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
+    useBiometric: "Use {method}?",
+    useBiometricYes: "Use {method}",
+    notNow: "Not now",
+  },
   /** A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's lock opens it. */
   device: {
     screen: "Use your fingerprint, face or screen lock to unlock your wallet.",

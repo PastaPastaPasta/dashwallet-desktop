@@ -2922,6 +2922,50 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
     assert_eq!(started(), [DashNetwork::Testnet]);
 }
 
+/// #1867 on a phone's start: opening the window's network before the renderer
+/// asks opens and syncs nothing on a first run.
+#[test]
+fn a_phones_early_open_opens_nothing_on_a_first_run() {
+    let demo = launched_on_mainnet_with_sync(None);
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(
+        *demo.state().spv_started.lock().unwrap(),
+        [] as [DashNetwork; 0]
+    );
+    assert!(!demo.data_root().join("mainnet").exists());
+    assert!(tauri::async_runtime::block_on(demo.state().session()).is_err());
+}
+
+/// A phone's early open of a chosen network is the session the renderer's
+/// `open_network` then finds: one open, one sync.
+#[test]
+fn a_phones_early_open_is_the_renderers_session() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let early = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    let opened = demo.ok("open_network", json!({}));
+    assert_eq!(opened["network"]["dirName"], "mainnet", "{opened}");
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let now = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    assert!(std::sync::Arc::ptr_eq(&early, &now));
+}
+
 /// A first run that picks the launch network on Welcome starts its sync.
 #[test]
 fn a_first_run_choice_of_the_launch_network_starts_its_sync() {

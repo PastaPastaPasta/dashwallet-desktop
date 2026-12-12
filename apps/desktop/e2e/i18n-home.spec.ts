@@ -244,8 +244,8 @@ test.describe("amounts keep their order under ar-XB", () => {
 
     const note = page.getByRole("tooltip");
     await expect(note).toContainText(/·.*·/);
-    const pendingStart = await span(note, /demrifnocnU|Unconfirmed/);
-    const pendingEnd = await span(note, /ecnalab|balance/);
+    const pendingStart = await span(note, /dedulcnI|Included/);
+    const pendingEnd = await span(note, /smrifnoc|confirms/);
     const immature = await span(note, /2\.00/);
     const immatureWord = await span(note, /erutammi|immature/);
     const locked = await span(note, /10\.00/);

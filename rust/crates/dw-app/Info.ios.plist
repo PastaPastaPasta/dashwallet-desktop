@@ -19,32 +19,5 @@
 	<!-- tauri-plugin-dw-device sets the status bar's style itself (device.statusBar). -->
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
-	<key>UIApplicationShortcutItems</key>
-	<array>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>dashwallet://shortcut/receive</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>Receive</string>
-			<key>UIApplicationShortcutItemIconSymbolName</key>
-			<string>arrow.down</string>
-		</dict>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>dashwallet://shortcut/send</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>Send</string>
-			<key>UIApplicationShortcutItemIconSymbolName</key>
-			<string>arrow.up</string>
-		</dict>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>dashwallet://shortcut/scan</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>Scan</string>
-			<key>UIApplicationShortcutItemIconSymbolName</key>
-			<string>qrcode.viewfinder</string>
-		</dict>
-	</array>
 </dict>
 </plist>

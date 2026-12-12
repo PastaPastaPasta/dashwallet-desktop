@@ -293,6 +293,9 @@ export interface Backend {
   /** A PIN wallet's biometric item on or off; `pin` is `pinCredential(pin)` (app/deviceUnlock.ts).
    * On shows the system biometric prompt. Phones only. */
   setPinBiometric?(pin: string, on: boolean): Promise<DeviceUnlockStatus>;
+  /** This build can make and open a PIN wallet; until the native PIN commands land only the fixture
+   * build can, and the screens offer the phone's lock instead (docs/design/MOBILE-UNLOCK.md). */
+  readonly pinSupported?: boolean;
   /** "Ask for my passphrase for every payment". Off is the post-unlock signing window. */
   paymentAuthentication(): Promise<boolean>;
   /** The spend limit and whether the post-unlock signing window is open. */

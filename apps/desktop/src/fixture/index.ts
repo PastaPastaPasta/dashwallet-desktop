@@ -55,6 +55,8 @@ export interface FixtureOptions {
   phone?: PhoneOptions;
   /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default there. */
   coinjoin?: "on" | "off";
+  /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
+  giftCards?: boolean;
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -87,6 +89,8 @@ export interface FixtureOptions {
   notPrivate?: NotPrivateReason;
   /** `capture=unavailable`: the shell cannot keep a shown secret out of screenshots (iOS, Linux). */
   captureUnavailable?: boolean;
+  /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today. */
+  pinUnsupported?: boolean;
   /** `storageInUse=retry|restart`: `open_network` finds the data still held, once or until a restart
    * (a fresh world only). */
   storageInUse?: "retry" | "restart";
@@ -168,6 +172,8 @@ export interface FixtureHandle {
   /** The renderer's clock (`Backend.now`). A test may move it; the handlers keep FIXTURE_NOW. */
   now: Date;
   readonly locale: string;
+  /** `pin=unsupported`: the build makes no PIN wallets, as the app's until its PIN commands land. */
+  readonly pinSupported: boolean;
 }
 
 const notImplemented = (call: string): AppError => ({
@@ -298,6 +304,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.pending.networkChoice = { chosen: opts.network === "testnet" ? "mainnet" : "testnet", saved: true };
     world.networkForced = true;
   }
+  if (!carried && opts.giftCards) world.settings.ui = { ...world.settings.ui, ctxGiftCardsNetworks: [world.launch.network.dirName] };
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
@@ -455,10 +462,11 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     },
     now: FIXTURE_NOW,
     locale: "en-US",
+    pinSupported: !opts.pinUnsupported,
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -525,8 +533,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const phone: PhoneOptions | undefined = os && {
     os,
     lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
-    wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "device",
+    wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
+    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(8, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {
@@ -547,6 +556,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     openRefused,
     notPrivate,
     captureUnavailable,
+    pinUnsupported: oneOf(p, "pin", ["unsupported"] as const) === "unsupported" || undefined,
     storageInUse,
     openRestore,
     openRetry,
@@ -560,6 +570,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcVerify,
     phone,
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
+    giftCards: p.get("giftCards") === "on" || undefined,
   };
 
 }

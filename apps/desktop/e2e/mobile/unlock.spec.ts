@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { fromMore, openPhone } from "./phone";
+import { fromMore, openPhone, protectWallet } from "./phone";
 
-// Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): the fixture phone's
-// wallet is device-protected by default, and its system prompt can be cancelled or held.
+// Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
+// lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
+// wallets, and onboarding; the PIN itself is pin.spec.ts. The system prompt can be cancelled or held.
 
 const prompts = (page: Page) => page.evaluate(() => window.__dwFixture!.world.phone!.prompts);
 const lockState = (page: Page) => page.evaluate(() => window.__dwFixture!.world.lock.state);
@@ -34,7 +35,7 @@ test.describe.configure({ timeout: 120_000 });
 
 test("a device-protected wallet asks the phone once when the lock screen appears, and opens", async ({ page }) => {
   const errors = trackPageErrors(page);
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=device");
   const before = await prompts(page);
   await lock(page);
   await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "device");
@@ -45,7 +46,7 @@ test("a device-protected wallet asks the phone once when the lock screen appears
 });
 
 test("a cancelled prompt leaves the wallet locked, says so in one sentence and is not asked again by itself", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await lock(page);
   await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
   expect(await lockState(page)).toBe("locked");
@@ -63,17 +64,17 @@ test("a cancelled prompt leaves the wallet locked, says so in one sentence and i
 });
 
 test("Android names its fingerprint, and a phone with only a passcode names that", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel", "android");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel", "android");
   await lock(page);
   await expect(page.getByTestId("lock-device")).toHaveText("Unlock with your fingerprint");
-  await openPhone(page, "funded", "light", "&prompt=cancel&phoneLock=passcode");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel&phoneLock=passcode");
   await lock(page);
   await expect(page.getByTestId("lock-device")).toHaveText("Unlock with your passcode");
 });
 
 test("the lock screen does not ask while the app is in the background; Immediately locks on leaving", async ({ page }) => {
   await controllableVisibility(page);
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=device");
   await fromMore(page, "settings-security");
   const autoLock = page.getByTestId("settings-auto-lock");
   // A phone starts at one minute, and offers Immediately first.
@@ -125,14 +126,16 @@ test("biometric unlock of a passphrase wallet: asked by itself; its own Use pass
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
 });
 
-test("Android focuses a passphrase wallet's field at once", async ({ page }) => {
+test("Android's passphrase field waits for a tap too: no phone raises a keyboard unasked", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase", "android");
   await lock(page);
+  await expect(page.getByTestId("lock-field")).not.toBeFocused();
+  await page.getByTestId("lock-field").tap();
   await expect(page.getByTestId("lock-field")).toBeFocused();
 });
 
 test("Quick Receive shows the receive QR and the wallet stays locked", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await lock(page);
   const receive = page.getByTestId("lock-receive");
   const scan = page.getByTestId("lock-scan-pay");
@@ -150,7 +153,7 @@ test("Quick Receive shows the receive QR and the wallet stays locked", async ({ 
 });
 
 test("a wallet this phone can no longer open offers its recovery phrase, and no Scan to pay", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await page.evaluate(() => void (window.__dwFixture!.world.phone!.keyLost = true));
   await lock(page);
   await expect(page.getByTestId("lock-forgot")).toBeVisible();
@@ -159,7 +162,7 @@ test("a wallet this phone can no longer open offers its recovery phrase, and no 
 });
 
 test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -178,7 +181,7 @@ test("Send on a device-protected wallet: no passphrase field; a cancelled prompt
 });
 
 test("Security on a phone: one line on what protects the wallet, no Forgot passphrase, no coming-soon row", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=device");
   await fromMore(page, "settings-security");
   const settings = page.getByTestId("page-settings");
   await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by Face ID and your iPhone passcode");
@@ -213,8 +216,10 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
 });
 
-test("create on a phone: protect with Face ID in one tap; launch to Home in 8 taps", async ({ page }) => {
-  await openPhone(page, "no-wallet");
+// A build without app PINs (the app until its PIN commands land: `pin=unsupported`) keeps the
+// round-1 flows: the phone's lock in one tap, and a passphrase with the reason on a phone without one.
+test("a build without app PINs: create protects with Face ID in one tap; launch to Home in 8 taps", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pin=unsupported");
   let taps = 0;
   const tap = async (id: string) => {
     taps++;
@@ -222,6 +227,7 @@ test("create on a phone: protect with Face ID in one tap; launch to Home in 8 ta
   };
   await tap("onboarding-create");
   await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
+  await expect(page.getByTestId("onboarding-pin-keys")).toHaveCount(0);
   await tap("onboarding-device-lock");
   await page.getByTestId("onboarding-showPhrase").waitFor();
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
@@ -235,22 +241,36 @@ test("create on a phone: protect with Face ID in one tap; launch to Home in 8 ta
     taps++;
     await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${word}$`) }).first().tap();
   }
-  // No "wallet is ready" page to tap through: Home, with a success toast.
   await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.getByText("Your wallet is ready")).toBeVisible();
   expect(taps).toBe(8);
   expect(await page.evaluate(() => window.__dwFixture!.world.phone!.protected)).toBe(true);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.pin)).toBe(false);
 });
 
-test("create on a phone without a screen lock: a passphrase only, and it says why", async ({ page }) => {
-  await openPhone(page, "no-wallet", "light", "&phoneLock=none");
+test("a build without app PINs on a phone without a screen lock: a passphrase only, and it says why", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pin=unsupported&phoneLock=none");
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-device-no-lock")).toBeVisible();
   await expect(page.getByTestId("onboarding-device-lock")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-use-pin")).toHaveCount(0);
   await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
 });
 
-test("restore on a phone: one screen with the options under Advanced, then protect; launch to Home in 3 taps and the phrase", async ({ page }) => {
+test("a build without app PINs: Security offers no PIN", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&pin=unsupported&unlock=device");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-pin")).toHaveCount(0);
+  await expect(page.getByTestId("settings-protection-advanced")).toHaveCount(0);
+});
+
+test("create on a phone without a screen lock: the app PIN still protects it", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&phoneLock=none");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
+  await expect(page.getByTestId("onboarding-device-no-lock")).toHaveCount(0);
+});
+
+test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("onboarding-restorePhrase").waitFor();
@@ -260,9 +280,9 @@ test("restore on a phone: one screen with the options under Advanced, then prote
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await page.getByTestId("restore-continue").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "2");
-  await page.getByTestId("onboarding-device-lock").tap();
+  await protectWallet(page);
   await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
-  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.protected)).toBe(true);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.pin)).toBe(true);
 });
 
 test("restore on a phone: Back from Protect returns to the phrase, not to a separate options screen", async ({ page }) => {
@@ -285,9 +305,9 @@ test("a phone never asks about prices in onboarding: they are on, and the switch
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.rates.settings)).toMatchObject({ enabled: true, disclosed: true });
 });
 
-/** Protect with the phone's lock, then write down and verify the phrase. */
+/** Protect with the app PIN, then write down and verify the phrase. */
 async function protectWalletAndVerify(page: Page) {
-  await page.getByTestId("onboarding-device-lock").tap();
+  await protectWallet(page);
   await page.getByTestId("onboarding-showPhrase").waitFor();
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
   await page.getByTestId("onboarding-written-down").check();
@@ -306,7 +326,7 @@ test("a lock screen that has not heard what the wallet is shows no field, words 
   await expect(page.getByTestId("lock-field")).toHaveCount(0);
   await expect(page.getByTestId("lock-device")).toHaveCount(0);
   await expect(page.getByTestId("lock-forgot")).toHaveCount(0);
-  await expect(page.locator(".lock-prompt[data-generic]")).toHaveText("");
+  await expect(page.locator(".lock-prompt")).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
   await expect(page.getByTestId("lock-device")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("lock-field")).toHaveCount(0);
