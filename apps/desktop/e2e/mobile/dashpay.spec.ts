@@ -53,14 +53,26 @@ test("Pay on a contact's page opens Send to that contact", async ({ page }) => {
   await expect(page.locator(".pushed-pane")).toHaveCount(0);
 });
 
-test("Add contact is a page with Search, Scan and My QR; back closes it", async ({ page }) => {
+test("Add contact is a page: the search field, then Scan and My QR side by side; back closes it", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.getByTestId("contacts-add").tap();
   await expect(page.getByTestId("compact-title")).toHaveText("Add a New Contact");
   await expect(page.getByTestId("add-contact-close")).toBeHidden();
-  await page.getByTestId("add-contact-tabs-myQr").tap();
-  await expect(page.getByTestId("add-contact-qr")).toBeVisible();
+  await expect(page.getByTestId("add-contact-tabs")).toHaveCount(0);
+  const field = page.getByTestId("add-contact-search").locator("input");
+  // Nothing in the page stops typing: no readonly, no inputmode none, nothing swallowing keys.
+  await expect(field).not.toHaveAttribute("readonly", /.*/);
+  await field.tap();
+  await page.keyboard.type("mal");
+  await expect(field).toHaveValue("mal");
+  const [scan, code] = await Promise.all(["add-contact-camera", "add-contact-my-code"].map((id) => page.getByTestId(id).boundingBox()));
+  expect(Math.abs(scan!.y - code!.y)).toBeLessThan(1);
+  expect(Math.abs(scan!.width - code!.width)).toBeLessThan(1);
+  expect(scan!.height).toBeGreaterThanOrEqual(44);
+  await page.getByTestId("add-contact-my-code").tap();
+  await expect(page.getByTestId("add-contact-my-code-sheet").getByTestId("add-contact-qr")).toBeVisible();
+  await page.getByTestId("add-contact-my-code-sheet").getByRole("button", { name: "Close" }).tap();
   await noOverflow(page);
   await page.getByTestId("compact-back").tap();
   await expect(page.getByTestId("add-contact")).toHaveCount(0);
@@ -85,12 +97,14 @@ test("a request is answered from its row with a tick and a cross that name the p
   await expect(requests.getByText("Grace Hopper")).toHaveCount(0);
 });
 
-test("Join DashPay: the pitch, the cost in one line, and Create pinned in reach; Shielded funds that are ready need no card", async ({ page }) => {
+test("Join DashPay: three short rows, no fee line or voting, and Create pinned in reach; Shielded funds that are ready need no card", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "dashpay-no-identity");
   await tab(page, "contacts");
   await expect(page.getByTestId("join-intro")).toBeVisible();
-  await expect(page.getByTestId("join-cost")).toHaveText(/^From about [\d.]+ tDASH\.$/);
+  await expect(page.locator(".join-feature-title")).toHaveText(["Pay by username", "Add friends and family", "Add a photo and name"]);
+  await expect(page.getByTestId("join-cost")).toHaveCount(0);
+  await expect(page.getByTestId("page-joinDashPay")).not.toContainText(/vot|cost/i);
   await inThumbReach(page, "join-create");
   await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("join-shielded-readiness")).toBeHidden();
@@ -163,11 +177,12 @@ test("a registration under way shows its steps again after leaving and coming ba
   await expect(page.getByTestId("registration-stepper").locator('[aria-current="step"]')).toBeVisible();
 });
 
-test("My Profile is an identity card: the code that adds you, then Edit, Share and Connect", async ({ page }) => {
+test("My Profile is one identity block (the code, Share, a quiet Edit) and one list of rows", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
-  await expect(page.getByTestId("profile-qr").getByTestId("add-contact-qr")).toBeVisible();
-  for (const id of ["profile-edit", "profile-share", "profile-connect-app", "profile-top-up", "profile-withdraw"]) {
+  await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
+  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(5);
+  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-connect-app", "profile-tokens-row", "profile-details-more"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }

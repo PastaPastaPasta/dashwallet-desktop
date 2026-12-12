@@ -113,7 +113,7 @@ export const dashpay = {
     coinsLocked: "The coins to pay with are held by another payment.",
     islockTimeout: "The network did not confirm the payment in time.",
     notSynced: "The wallet had not finished syncing.",
-    grantExceeded: "The cost went above what you approved.",
+    grantExceeded: "The fee went above what you approved.",
     insufficientCredits: "The DashPay balance does not cover the username.",
     unavailable: "The Dash network did not answer.",
     /** A paid failure of a registration from the Platform balance (C-funding F10): the engine
@@ -136,7 +136,7 @@ export const dashpay = {
     /** A run that stopped when its Platform plan changed (`registration.quote_changed` on the
      * row), whether or not its credits moved first; Confirm's start refusal has its own line. */
     quoteChanged:
-      "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again.",
+      "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the fee and confirm to try again.",
     stoppedWith: "It stopped with {code}.",
   },
   /** An invitation claim's refusals. */
@@ -153,12 +153,10 @@ export const dashpay = {
     headline: "Pay friends by name",
     /** A phone's tab already titles the page "Join DashPay" and its pinned button says "Create username". */
     features: {
-      usernames: { title: "Pay to usernames", },
-      friends: { title: "Add your friends & family", },
-      profile: { title: "Personalize profile", },
+      usernames: { title: "Pay by username", },
+      friends: { title: "Add friends and family", },
+      profile: { title: "Add a photo and name", },
     },
-    cost: "From about {amount}.",
-    costUnknown: "The cost is shown before you pay.",
     shortfall: "You need at least {amount} to create a username.",
     /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
      * with its unit. */
@@ -191,7 +189,6 @@ export const dashpay = {
         poolSize: { title: "Privacy set", ready: "Enough notes", notReady: "Wait for more Shielded notes" },
       },
     },
-    votingLink: "What is username voting?",
     faqLink: "About DashPay",
   },
   votingInfo: {
@@ -223,9 +220,9 @@ export const dashpay = {
           "DashPay is Dash's social payments experience, built on Dash Platform. You register a username, add other users as contacts, and pay them by name — no more copying addresses.",
       },
       cost: {
-        question: "What does it cost?",
+        question: "What is the fee?",
         answer:
-          "A one-time payment, shown before you pay; usernames the network votes on cost more. Part of it becomes your DashPay balance, which pays for contact requests and profile changes.",
+          "A one-time fee, shown before you pay. Part of it becomes your DashPay balance, which pays for contact requests and profile changes.",
       },
       privacy: {
         question: "How private is DashPay?",
@@ -268,8 +265,8 @@ export const dashpay = {
       title: "Choose your Dash username",
       addTitle: "Add a Dash username",
       field: "Username",
-      contested:
-        "The network votes on this username first.",
+      /** Beside an ⓘ that explains voting; shown only for a name that goes to a vote. */
+      contested: "This username goes to a vote.",
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
       instantOnly: "An instant username needs a number 2–9 or 20 characters or more.",
@@ -338,7 +335,7 @@ export const dashpay = {
     availability: {
       checking: "Checking…",
       available: "Username available",
-      contestOpen: "Someone already asked for this username. The network votes.",
+      contestOpen: "Someone else asked for this username.",
       taken: "Username taken",
       alreadyOwned: "You already own this username",
       locked: "This username is blocked",
@@ -349,22 +346,22 @@ export const dashpay = {
       title: "Confirm your username",
       addTitle: "Confirm your new username",
       message: "{username} can't be changed once it's registered.",
-      /** The phone's cost card (Dash wallet quotes): what the user gets, then what it costs. */
+      /** The phone's fee card (Dash wallet quotes): the username fee, the network fee and the total. */
       offer: {
         networkFee: "Network fee",
         total: "Total",
         /** `duration` as in `contested`; shown only for a contested name. */
         contested: "The network votes on this name for {duration}. If someone else gets it, the voting fee isn't returned.",
       },
-      fee: "Upgrade fee",
+      fee: "Username fee",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
       contested:
         "The network votes on this username for {duration}. If it isn't approved, the payment isn't returned and you can choose another username.",
       /** `duration` as in `contested`. */
       contestedCredits:
         "The network votes on this username for {duration}. If it isn't approved, the voting fee isn't returned.",
-      quoting: "Working out the cost…",
-      quoteFailed: "Could not work out the cost.",
+      quoting: "Working out the fee…",
+      quoteFailed: "Could not work out the fee.",
       shortfall: "You need at least {amount} to create this username.",
       /** `credits` is a number of credits. */
       fromCredits: "Paid from your DashPay balance: up to {amount}",
@@ -401,7 +398,7 @@ export const dashpay = {
     },
     recovery:
       "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
-    failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the cost" },
+    failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the fee" },
     stopped: { title: "Registration stopped" },
     done: {
       title: "Welcome to DashPay, {username}",
@@ -458,7 +455,7 @@ export const dashpay = {
       fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
-      grantExceeded: "The cost went above what you approved. Try again.",
+      grantExceeded: "The fee went above what you approved. Try again.",
       insufficientCredits: "The DashPay balance does not cover this username.",
       taken: "Username taken. Choose another one.",
       locked: "This username is blocked. Choose another one.",
@@ -466,7 +463,7 @@ export const dashpay = {
       contestOpen: "The network is already voting on this username, and it can no longer be joined.",
       unreachable: "Could not reach the Dash network. Try again.",
       unlock: "Unlock the wallet and try again.",
-      quoteChanged: "The cost changed. Review it and confirm again. Nothing was paid.",
+      quoteChanged: "The fee changed. Review it and confirm again. Nothing was paid.",
     },
   },
   /** Finish transfers' report. Each value but `kind` and `kinds` is a count. */
@@ -659,7 +656,7 @@ export const dashpay = {
       unlock: "Unlock the wallet and try again.",
       context: "Still syncing. Try again shortly.",
       trust: "Couldn't verify your profile with the network. Nothing was changed.",
-      grant: "The cost went above what you approved.",
+      grant: "The fee went above what you approved.",
       dialog: "The file dialog could not be shown.",
       fileRead: "The file could not be read.",
     },
@@ -673,7 +670,7 @@ export const dashpay = {
       receive: "Receive Dash",
       continue: "Continue",
       refresh: "Refresh quote",
-      costUnavailable: "Could not read the cost of topping up.",
+      costUnavailable: "Could not read the top-up fee.",
       finish: "Finish top-up",
     },
     amount: {
@@ -793,7 +790,7 @@ export const dashpay = {
       trust: "Couldn't verify with the network. Nothing was paid.",
       unavailable: "Dash Platform did not answer. Try again.",
       signer: "Unlock the wallet fully and try again.",
-      grantExceeded: "The cost went above what you approved.",
+      grantExceeded: "The fee went above what you approved.",
       stoppedWith: "It stopped with {code}.",
     },
   },
@@ -868,7 +865,7 @@ export const dashpay = {
       trust: "Couldn't verify with the network. Nothing was withdrawn.",
       unavailable: "Dash Platform did not answer. Try again.",
       signer: "Unlock the wallet fully and try again.",
-      grantExceeded: "The cost went above what you approved.",
+      grantExceeded: "The fee went above what you approved.",
       stoppedWith: "It stopped with {code}.",
     },
   },
@@ -990,7 +987,7 @@ export const dashpay = {
       /** `max` is the latest allowed end date, formatted in the user's locale. */
       tooFar: "Access can last at most 1 year (on or before {max}).",
     },
-    fee: "Adding these keys costs about {amount}.",
+    fee: "Fee: about {amount}.",
     approve: "Approve",
     deny: "Deny",
     close: "Close",
@@ -1082,7 +1079,7 @@ export const dashpay = {
       sheetBody: "This app can no longer sign for {who}. Anything it already did stays as it is.",
       sheetBodySelf: "This app can no longer sign for you. Anything it already did stays as it is.",
       keysLabel: "Keys to disable",
-      fee: "Disabling these keys costs about {amount}.",
+      fee: "Fee: about {amount}.",
       priorChargeKnown: "An earlier disconnect attempt couldn't finish after another change to this identity, and up to {amount} were debited. Disconnecting again sends a new paid update.",
       priorChargePossible: "An earlier disconnect attempt couldn't finish after another change to this identity and may already have been charged a Dash Platform fee. Disconnecting again sends a new paid update.",
       lowCredits: "You need {amount} more in your DashPay balance to disable these keys. Top up, then try again.",

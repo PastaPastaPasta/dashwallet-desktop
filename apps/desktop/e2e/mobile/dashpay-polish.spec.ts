@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // The DashPay tab says only what a person needs: no IDs or links on the social screens (Details
 // keeps them in a sheet), no question of where a username is paid from, no accept box, no lines
@@ -89,15 +89,23 @@ test.describe("joining", () => {
 });
 
 test.describe("profiles", () => {
-  test("My Profile: no link under the code and no ID; Details opens the ID on one line; Share on one line", async ({ page }) => {
+  test("My Profile's balance sheet has no hover bubble on a phone", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
-    await expect(page.getByTestId("profile-qr").getByTestId("add-contact-qr")).toBeVisible();
+    await page.getByTestId("profile-balance-row").tap();
+    const sheet = page.getByTestId("profile-balance-row-sheet");
+    await expect(sheet.getByTestId("profile-top-up")).toBeVisible();
+    await expect(sheet.locator(".info-tip-bubble")).toBeHidden();
+    await expect(sheet.getByTestId("profile-credits-tooltip")).toBeHidden();
+  });
+
+  test("My Profile: no link under the code and no ID; the balance short; Details opens the ID on one line", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await fromMore(page, "profile");
+    await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
     await expect(page.getByTestId("page-profile")).not.toContainText("dashpay://");
     await expect(page.getByTestId("page-profile")).not.toContainText("DashPay ID");
-    await expect(page.getByTestId("profile-share")).toHaveText("Share");
-    const [edit, share] = await Promise.all(["profile-edit", "profile-share"].map((id) => page.getByTestId(id).boundingBox()));
-    expect(Math.abs(edit!.height - share!.height)).toBeLessThan(1);
+    await expect(page.getByTestId("profile-balance-row")).not.toContainText(/\.\d{3,}/);
     await page.getByTestId("profile-details-more").tap();
     const sheet = page.getByTestId("profile-details-more-sheet");
     await expect(sheet.getByTestId("profile-identity").locator(".address-line")).toHaveText(IDENTITY.alice);
@@ -109,10 +117,12 @@ test.describe("profiles", () => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     await page.getByTestId("contacts-add").tap();
-    await page.getByTestId("add-contact-tabs-myQr").tap();
-    await expect(page.getByTestId("add-contact-qr")).toBeVisible();
-    await expect(page.getByTestId("add-contact-qr-link")).toHaveCount(0);
-    await expect(page.getByTestId("add-contact-copy-link")).toBeVisible();
+    await page.getByTestId("add-contact-my-code").tap();
+    const sheet = page.getByTestId("add-contact-my-code-sheet");
+    await expect(sheet.getByTestId("profile-name")).toHaveText("Alice Liddell");
+    await expect(sheet.getByTestId("add-contact-qr").locator(".qr-mark")).toBeVisible();
+    await expect(sheet.getByTestId("add-contact-qr-link")).toHaveCount(0);
+    await expect(sheet.getByTestId("my-code-share").or(sheet.getByTestId("my-code-copy"))).toBeVisible();
   });
 
   test("Edit Profile: a field's count shows only near its limit", async ({ page }) => {
@@ -162,6 +172,7 @@ test.describe("the DashPay balance", () => {
   test("Top up: each source's balance as the phone shows balances", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
+    await page.getByTestId("profile-balance-row").tap();
     await page.getByTestId("profile-top-up").tap();
     const sources = page.getByTestId("topup-pay-with");
     await expect(sources).toBeVisible();
@@ -171,6 +182,7 @@ test.describe("the DashPay balance", () => {
   test("Withdraw: the address on one line until edited, and no hint lines", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
+    await page.getByTestId("profile-balance-row").tap();
     await page.getByTestId("profile-withdraw").tap();
     const to = page.getByTestId("withdraw-to");
     await expect(to).not.toHaveValue("");
@@ -198,4 +210,190 @@ test("the marketplace says nothing once every name is read", async ({ page }) =>
   // Only the screen reader's line is left: nothing else in it has text.
   const seen = await check.locator("p").evaluate((p) => [...p.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("sr-only"))).map((n) => n.textContent).join(""));
   expect(seen.trim()).toBe("");
+});
+
+test.describe("accepting a request", () => {
+  /** The row's box, and the Accept control's, in one read. */
+  const boxes = (page: Page, name: string) =>
+    page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: name }).locator("..").evaluate((li) => {
+      const r = (el: Element | null) => {
+        const b = el!.getBoundingClientRect();
+        return { x: b.x, y: b.y, width: b.width, height: b.height };
+      };
+      return { row: r(li), accept: r(li.querySelector('[data-testid="contact-row-accept"]')) };
+    });
+
+  for (const motion of ["no-preference", "reduce"] as const)
+    test(`the control turns into a ring in its own box, closes into a check, then the row moves to My Contacts (${motion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion });
+      await openPhone(page, "dashpay-registered");
+      await tab(page, "contacts");
+      const requests = page.getByTestId("contacts-group-requests");
+      const row = requests.getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
+      await expect(row).toBeVisible();
+      await settle(page);
+      const before = await boxes(page, "Grace Hopper");
+      const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_accept_request"));
+      const accept = row.locator("..").getByTestId("contact-row-accept");
+      await accept.tap();
+      await authorize(page);
+      await expect(accept).toHaveAttribute("data-phase", "accepting");
+      await expect(row.locator("..").getByTestId("contact-row-ignore")).toBeDisabled();
+      expect(await boxes(page, "Grace Hopper")).toEqual(before);
+      // A second tap does nothing: the backend hears one accept.
+      await accept.tap({ force: true });
+      await release.evaluate((resume) => resume());
+      await expect(accept).toHaveAttribute("data-phase", "done");
+      expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_accept_request").length)).toBe(1);
+      await expect(accept).toHaveAttribute("data-phase", "done");
+      await expect(row).toHaveCount(0);
+      await expect(page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Grace Hopper" })).toBeVisible();
+    });
+
+  test("a refused accept turns back into Accept, and the row stays", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "feature"));
+    const row = page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
+    const accept = row.locator("..").getByTestId("contact-row-accept");
+    await accept.tap();
+    await authorize(page);
+    await expect(page.getByRole("alert").filter({ hasText: "platform.feature_off" })).toBeVisible();
+    await expect(accept).toHaveAttribute("data-phase", "idle");
+    await expect(accept).toBeEnabled();
+    await expect(row).toBeVisible();
+  });
+
+  test("two accepts in a row both land, and Contact Requests leaves once both have", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    const requests = page.getByTestId("contacts-group-requests");
+    for (const name of ["Grace Hopper", "heidi"]) {
+      const accept = requests.getByTestId("contact-row").filter({ hasText: name }).locator("..").getByTestId("contact-row-accept");
+      await expect(accept).toHaveAttribute("data-phase", "idle");
+      await accept.tap();
+      await authorize(page);
+      await expect(accept).toHaveAttribute("data-phase", "done");
+    }
+    await expect(requests).toHaveCount(0);
+    const contacts = page.getByTestId("contacts-group-contacts").getByTestId("contact-row");
+    for (const name of ["Grace Hopper", "heidi"]) await expect(contacts.filter({ hasText: name })).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_accept_request").length)).toBe(2);
+  });
+});
+
+/** Every overlay a DashPay, Contacts or Profile screen opens, each opened once and held to the screen. */
+const OVERLAYS: { name: string; scenario: string; open: (page: Page) => Promise<void>; overlay: string }[] = [
+  ...(["usernames", "balance", "tokens"] as const).map((row) => ({
+    name: `profile ${row} sheet`,
+    scenario: "dashpay-registered",
+    open: async (page: Page) => {
+      await fromMore(page, "profile");
+      await page.getByTestId(`profile-${row}-row`).tap();
+    },
+    overlay: `profile-${row}-row-sheet`,
+  })),
+  { name: "profile details sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-details-more").tap()), overlay: "profile-details-more-sheet" },
+  { name: "connect an app sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-connect-app").tap()), overlay: "connect-app-sheet" },
+  { name: "edit profile sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-edit").tap()), overlay: "edit-profile-sheet" },
+  {
+    name: "change picture sheet",
+    scenario: "dashpay-registered",
+    open: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-edit").tap();
+      await p.getByTestId("edit-profile-change").tap();
+    },
+    overlay: "edit-profile-change-sheet",
+  },
+  {
+    name: "top up sheet",
+    scenario: "dashpay-registered",
+    open: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-balance-row").tap();
+      await p.getByTestId("profile-top-up").tap();
+    },
+    overlay: "topup-pay-with",
+  },
+  {
+    name: "contact details sheet",
+    scenario: "dashpay-registered",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contact-row").filter({ hasText: "heidi" }).first().tap();
+      await p.getByTestId("contact-detail-more").tap();
+    },
+    overlay: "contact-detail-more-sheet",
+  },
+  {
+    name: "my QR sheet",
+    scenario: "dashpay-registered",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-my-code").tap();
+    },
+    overlay: "add-contact-my-code-sheet",
+  },
+  {
+    name: "scanner",
+    scenario: "dashpay-registered",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-camera").tap();
+    },
+    overlay: "add-contact-camera-screen",
+  },
+  {
+    name: "username voting sheet",
+    scenario: "dashpay-no-identity",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("join-create").tap();
+      await p.getByTestId("registration-name-field").fill("satoshi-fan");
+      await p.getByTestId("registration-voting-info").tap();
+    },
+    overlay: "voting-info",
+  },
+  {
+    name: "pay with sheet",
+    scenario: "dashpay-no-identity",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("join-create").tap();
+      await toFee(p, "satoshi42");
+      await p.getByTestId("registration-source").tap();
+    },
+    overlay: "registration-source-sheet",
+  },
+  {
+    name: "fee details sheet",
+    scenario: "dashpay-no-identity",
+    open: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("join-create").tap();
+      await toFee(p, "satoshi42");
+      await p.getByTestId("registration-cost-details").tap();
+    },
+    overlay: "registration-cost-details-sheet",
+  },
+];
+
+test.describe("overlays stay on the screen", () => {
+  for (const o of OVERLAYS)
+    test(o.name, async ({ page }) => {
+      await openPhone(page, o.scenario);
+      await o.open(page);
+      await expectInViewport(page, page.getByTestId(o.overlay));
+    });
+
+  test("the toast after accepting a request", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    await page.getByTestId("contacts-group-requests").getByTestId("contact-row-accept").first().tap();
+    await authorize(page);
+    await expectInViewport(page, page.locator(".toast").first());
+  });
 });

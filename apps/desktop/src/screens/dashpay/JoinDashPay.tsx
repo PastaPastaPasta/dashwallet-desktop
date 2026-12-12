@@ -1,5 +1,6 @@
 // Join DashPay (DASHPAY §4 `JoinDashPayViewModel`, F1; DP1-08): the intro (iOS
-// `JoinDashPayScreen`), the readiness under it by status (J1–J7), the voting info and the FAQ.
+// `JoinDashPayScreen`), the readiness under it by status (J1–J7), and the FAQ. Username voting is
+// explained on the name step, only for a name that goes to a vote.
 // Create username opens the registration wizard (DP1-09, Registration.tsx) at its "Make your
 // username private" step (C-funding F16, F19); while a registration
 // goes on, one stopped with its funds committed, or this session's has a result to show, the page
@@ -29,7 +30,7 @@ import { known } from "../../format/homeBalance";
 import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
-import { DashPayFaqSheet, VotingInfoSheet } from "./AboutDashPay";
+import { DashPayFaqSheet } from "./AboutDashPay";
 import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { chooseName, identityCardAction } from "./MyProfile";
@@ -105,7 +106,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const pools = usePoolBalances(walletId);
   const shielded = network.kind === "mainnet" ? { offered: false, enough: false, duffs: null } : shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shielded);
-  const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
+  const [sheet, setSheet] = useState<"faq" | "invitation" | null>(null);
   const [mixPrompt, setMixPrompt] = useState(false);
   const continueFromCore = () => {
     const mixer = coinJoin.isSuccess ? coinJoin.data : undefined;
@@ -303,9 +304,6 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       <div className="join-readiness" data-testid="join-readiness" data-kind={model.kind}>
         {model.kind === "join" && (
           <>
-            <p className="join-line" data-testid="join-cost">
-              {model.cost}
-            </p>
             {model.shortfall && (
               <p className="join-line join-shortfall" data-testid="join-shortfall">
                 {model.shortfall}
@@ -351,14 +349,10 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         )}
       </div>
       <div className="join-links">
-        <DashButton variant="tintedBlue" size="small" data-testid="join-voting-info" onClick={() => setSheet("voting")}>
-          {JOIN_COPY.votingLink}
-        </DashButton>
         <DashButton variant="tintedBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
           {JOIN_COPY.faqLink}
         </DashButton>
       </div>
-      {sheet === "voting" && <VotingInfoSheet onClose={() => setSheet(null)} />}
       {sheet === "faq" && <DashPayFaqSheet onClose={() => setSheet(null)} />}
       {sheet === "invitation" && <InvitationPasteSheet onClose={() => setSheet(null)} />}
     </Page>

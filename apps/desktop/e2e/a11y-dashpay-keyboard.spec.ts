@@ -119,14 +119,7 @@ async function toConfirmAndPay(page: Page, label: string) {
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expectAxeClean(page);
 
-  const votingInfo = page.getByTestId("join-voting-info");
-  const voting = page.getByTestId("voting-info");
-  await tabTo(page, votingInfo);
-  await page.keyboard.press("Enter");
-  await checkModal(page, voting, "What is username voting?");
-  await escapeReturnsTo(page, voting, votingInfo);
-
-  await tabTo(page, page.getByTestId("join-create"), { back: true });
+  await tabTo(page, page.getByTestId("join-create"));
   await page.keyboard.press("Enter");
   await dashWalletByKeyboard(page);
   // Step 1: the field has focus; availability is a live status as typed.

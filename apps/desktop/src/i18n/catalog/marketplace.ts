@@ -58,7 +58,7 @@ export const marketplace = {
   list: {
     title: "List {name} for sale",
     changeTitle: "Change the price of {name}",
-    text: "Anyone can buy the username at this price until you remove it. Listing costs a small fee from your DashPay balance.",
+    text: "Anyone can buy the username at this price until you remove it. Listing takes a small fee from your DashPay balance.",
     current: "Listed now for {price}.",
     field: "Price in {unit}",
     invalid: "Enter a price above zero.",
@@ -66,7 +66,7 @@ export const marketplace = {
   },
   delist: {
     title: "Remove {name} from sale",
-    text: "{name} stays yours and can no longer be bought. This costs a small fee from your DashPay balance.",
+    text: "{name} stays yours and can no longer be bought. This takes a small fee from your DashPay balance.",
   },
   transfer: {
     title: "Transfer {name}",
@@ -79,7 +79,7 @@ export const marketplace = {
     changedHands: "@{name} has a new owner since it was registered. Enter the user's ID instead.",
     self: "That identity already owns this username.",
     confirm: "Give {name} to {who}?",
-    final: "Only the new owner can give it back. This costs a small fee from your DashPay balance.",
+    final: "Only the new owner can give it back. This takes a small fee from your DashPay balance.",
   },
   done: {
     bought: "{name} is yours now.",

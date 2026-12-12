@@ -4,7 +4,9 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
 import type { ContactSummaryInfo } from "../../api/generated/types";
-import { useBackend, useQrMatrix } from "../../api/queries";
+import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
+import { Sheet } from "../../components/sheet";
+import { MyCode } from "../dashpay/MyCode";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, Icon } from "../../components/basics";
@@ -74,6 +76,8 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   const model = useModel(useMemo(() => new AddContactModel(backend, ctx.walletId), [backend, ctx.walletId]));
   const identity = ctx.owner.kind === "identity" ? ctx.owner.identity : null;
   const [tab, setTab] = useState<AddTab>("search");
+  const [showCode, setShowCode] = useState(false);
+  const compact = useCompact();
   // A link verifies once per link and wallet (D13). A new intent starts afresh on Search, with a
   // network row's hit shown at once (its full hit from the cached search when there).
   const searchHits = useNetworkSearch(ctx.walletId, identity ?? "", intent?.hit && identity ? networkPrefix(intent.query) : null);
@@ -143,7 +147,42 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
           {t("contacts.addContact.close")}
         </DashButton>
       </header>
-      {identity === null ? result : (
+      {identity === null ? result : compact ? (
+        // A phone searches; Scan and My QR are the two ways beside it, as both official apps have them.
+        <div className="add-contact-phone" data-testid="add-contact-phone">
+          <SearchTab
+            ctx={ctx}
+            identity={identity}
+            intent={intent}
+            text={text}
+            onText={setText}
+            onPick={(h) => pickHit(h, text)}
+            result={result}
+            ways={
+              <div className="add-contact-ways" data-testid="add-contact-ways">
+                <QrSources
+                  testIds={{ camera: "add-contact-camera", screen: "add-contact-screen", screenCancel: "add-contact-screen-cancel", image: "add-contact-open-image" }}
+                  disabled={model.scan.kind === "reading" || model.scan.kind === "verifying"}
+                  onCodes={(texts) => void model.codes(texts)}
+                  onImage={() => void model.openImage()}
+                  screen={null}
+                />
+                <DashButton variant="tintedBlue" size="medium" data-testid="add-contact-my-code" onClick={() => setShowCode(true)}>
+                  <QrGlyph />
+                  <span className="qr-source-label">{t("contacts.addContact.tabs.myQr")}</span>
+                </DashButton>
+              </div>
+            }
+          />
+          {scanStatus(scan) && (
+            <p className="add-contact-scan-status" role="status" data-testid="add-contact-scan-status">
+              {scanStatus(scan)}
+            </p>
+          )}
+          {scan.kind === "failed" && scan.source === "scan" && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
+          {showCode && <MyCodeSheet walletId={ctx.walletId} onClose={() => setShowCode(false)} />}
+        </div>
+      ) : (
         <Tabs label={t("contacts.addContact.tabsLabel")} tabs={ADD_TABS} current={tab} onSelect={setTab} testId="add-contact-tabs">
           {tab === "search" && <SearchTab ctx={ctx} identity={identity} intent={intent} text={text} onText={setText} onPick={(h) => pickHit(h, text)} result={result} />}
           {tab === "scan" && <ScanTab model={model} result={result} />}
@@ -156,6 +195,25 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
         </Tabs>
       )}
     </section>
+  );
+}
+
+function QrGlyph() {
+  return (
+    <svg className="qr-source-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+      <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h2v2h-2zM15 15h2v2h-2zM12 16v1M16 12h1" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** A phone's My QR: the one "my code" presentation, in a sheet over Add a contact. */
+function MyCodeSheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+  const t = useT();
+  const { main } = useDashPayShell(walletId);
+  return (
+    <Sheet title={t("contacts.addContact.tabs.myQr")} width="small" testId="add-contact-my-code-sheet" onClose={onClose}>
+      {main && <MyCode walletId={walletId} main={main} testId="add-contact-my-qr" />}
+    </Sheet>
   );
 }
 
@@ -312,6 +370,7 @@ function SearchTab({
   onText,
   onPick,
   result,
+  ways = null,
 }: {
   ctx: AddContext;
   identity: string;
@@ -320,6 +379,8 @@ function SearchTab({
   onText: (text: string) => void;
   onPick: (hit: HitFields) => void;
   result: ReactNode;
+  /** A phone's Scan and My QR, under the field. */
+  ways?: ReactNode;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -384,8 +445,9 @@ function SearchTab({
     <div className="add-contact-search">
       <label className="search-field" data-testid="add-contact-search">
         <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} onChange={(e) => onText(e.target.value)} />
+        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => onText(e.target.value)} />
       </label>
+      {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>
       {result}
     </div>

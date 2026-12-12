@@ -85,13 +85,13 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
 
   await field.fill("alice");
   await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
-  await expect(page.getByTestId("registration-contested")).toContainText("The network votes on this username first");
+  await expect(page.getByTestId("registration-contested")).toContainText("This username goes to a vote.");
   await page.getByTestId("registration-voting-info").click();
   await expect(page.getByTestId("voting-info")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await field.fill("carol");
-  await expect(page.getByTestId("registration-availability")).toContainText("The network votes");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Someone else asked for this username.");
   await expect(next).toBeEnabled();
 
   await field.fill(LABEL);
@@ -628,7 +628,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await platformRunFails(page, LABEL, "replanRefused");
   await expect(screen(page)).toContainText("Registration failed");
   await expect(page.getByTestId("registration-lines")).toHaveText(
-    "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again.",
+    "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the fee and confirm to try again.",
   );
   await expect(page.getByTestId("registration-lines")).not.toContainText("Nothing was paid");
   await expect(page.getByTestId("registration-lines")).not.toContainText("registration.quote_changed");
@@ -645,7 +645,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
     ];
   });
   const quotes = await calls(page, "registration_quote");
-  await expect(page.getByTestId("registration-reconfirm")).toHaveText("Review the cost");
+  await expect(page.getByTestId("registration-reconfirm")).toHaveText("Review the fee");
   await page.getByTestId("registration-reconfirm").click();
   // Confirm for the same name from the Platform balance, with the new quote; nothing starts by itself.
   await expect(page.getByTestId("registration-cost")).toContainText(
@@ -683,7 +683,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   });
   await page.getByTestId("registration-pay").click();
   await authorize(page);
-  await expect(page.getByTestId("registration-error")).toHaveText("The cost changed. Review it and confirm again. Nothing was paid.");
+  await expect(page.getByTestId("registration-error")).toHaveText("The fee changed. Review it and confirm again. Nothing was paid.");
   // The new cost, read after the refusal, is the one Pay pays.
   await expect(page.getByTestId("registration-cost")).toContainText(
     "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",

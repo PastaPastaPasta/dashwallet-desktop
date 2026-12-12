@@ -69,7 +69,7 @@ test("Disconnect shows the fee, requires the passphrase, and removes the app on 
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("heading", { name: "Disconnect this app?" })).toBeVisible();
   await expect(sheet.getByTestId("disconnect-claim")).toHaveText("“Yappr” (name given by the app, not verified)");
-  await expect(sheet.getByTestId("disconnect-fee")).toContainText("Disabling these keys costs about");
+  await expect(sheet.getByTestId("disconnect-fee")).toContainText("Fee: about");
   await expect(sheet.getByTestId("disconnect-fee")).toContainText("DASH.");
 
   await sheet.getByTestId("disconnect-confirm").click();

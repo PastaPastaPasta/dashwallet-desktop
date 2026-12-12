@@ -318,7 +318,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-abandon-button"), "no new spend while it may be out").toHaveCount(0);
     if (info.project.name === "chromium") await shot(page, "sh-spend-back-uncertain", theme);
     await page.getByTestId("sh-spend-back-resend").click();
-    await expect(page.getByTestId("sh-resend-abandon-text")).toHaveText(`Send the same spend again. It's the same transaction, so it costs at most ${(CHARGE / 1e8).toFixed(8)} tDASH, once.`);
+    await expect(page.getByTestId("sh-resend-abandon-text")).toHaveText(`Send the same spend again. It's the same transaction, so at most ${(CHARGE / 1e8).toFixed(8)} tDASH leaves, once.`);
     await page.getByTestId("sh-resend-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-resend-abandon-send").click();
     await expect(page.getByTestId("sh-resend-abandon")).toBeHidden();

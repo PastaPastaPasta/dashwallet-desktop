@@ -6,7 +6,7 @@ import type { GrantAction } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "../tools/grant";
 import { fakeVault } from "../tools/testApi";
-import { actionError, ContactActions, type ActionApi, type Refresh } from "./actions";
+import { actionError, ContactActions, SETTLE_HOLD_MS, type ActionApi, type Refresh } from "./actions";
 
 const ME = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF";
 const GRACE = "GrAC3eQhZmKGwKu4R7PDuBkaxWDcXuspNwGM8RHm9ZsZ";
@@ -103,6 +103,39 @@ describe("ContactActions", () => {
     expect(api.dashpayAcceptRequest).toHaveBeenCalledWith(WALLET_A, ME, GRACE, "grant-1");
     expect(refreshed).toEqual([["contacts"]]);
     expect(actions.running).toBeNull();
+  });
+
+  it("an accept that went through holds the contact as accepted through its moment, then lets go", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { actions, refreshed, authorize } = setup();
+      const seen: [boolean, number][] = [];
+      const done = actions.accept(GRACE, "Grace", async () => void seen.push([actions.isSettling(GRACE), refreshed.length]));
+      expect(actions.isSettling(GRACE)).toBe(false);
+      await authorize();
+      expect((await done)?.ok).toBe(true);
+      // Settled while held, before the lists re-read; free for the next action meanwhile.
+      expect(seen).toEqual([[true, 0]]);
+      expect(refreshed).toEqual([["contacts"]]);
+      expect(actions.busy).toBe(false);
+      expect(actions.isSettling(GRACE)).toBe(true);
+      vi.advanceTimersByTime(SETTLE_HOLD_MS);
+      expect(actions.isSettling(GRACE)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a refused accept holds nothing", async () => {
+    const { actions, authorize } = setup({
+      dashpayAcceptRequest: vi.fn(async () => {
+        throw appError("platform.unavailable");
+      }),
+    });
+    const done = actions.accept(GRACE, "Grace", async () => expect.unreachable());
+    await authorize();
+    expect((await done)?.ok).toBe(false);
+    expect(actions.isSettling(GRACE)).toBe(false);
   });
 
   it("a cancelled passphrase says nothing and sends nothing", async () => {

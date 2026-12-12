@@ -269,7 +269,7 @@ export const transfer = {
       trustMismatch: "Your Platform addresses could not be verified against the network. Nothing was moved.",
       unavailable: "Dash Platform did not answer. Try again.",
       signerUnavailable: "Unlock the wallet fully and try again.",
-      grantExceeded: "The cost went above what you approved. Try again.",
+      grantExceeded: "The fee went above what you approved. Try again.",
       quoteChanged: "What you can move changed. Review it again.",
       featureOff: "Platform addresses are turned off.",
       /** `code` is the engine's error code. */

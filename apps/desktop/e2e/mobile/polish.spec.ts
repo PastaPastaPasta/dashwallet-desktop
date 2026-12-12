@@ -278,7 +278,7 @@ test("profile: Share hands the link to the OS share sheet", async ({ page }) => 
   });
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
-  await page.getByTestId("profile-share").tap();
+  await page.getByTestId("my-code-share").tap();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __shared: { text?: string }[] }).__shared.length)).toBe(1);
   await expect(page.getByTestId("profile-share-sheet")).toHaveCount(0);
 });

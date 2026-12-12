@@ -24,6 +24,7 @@ import { useModel } from "../../onboarding/model";
 import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { RowChips } from "./ContactList";
+import { AcceptMark, acceptMoment } from "./RequestButtons";
 import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afterAction";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
@@ -177,6 +178,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
     toast(o, false);
     if (o?.ok) arm(offer.kind);
   };
+  const accepted = actions.isSettling(c.contact);
   const pay = () => navigate("pay", { payContact: { walletId: pane.walletId, identity: pane.identity, contact: c.contact } });
   let buttons;
   let note: string | null = null;
@@ -190,16 +192,20 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
           <DashButton
             key="accept"
             variant="filledBlue"
+            className="accept-button"
             data-testid="contact-accept"
-            disabled={busy || offer.acceptBlocked !== null}
-            onClick={() => void actions.accept(c.contact, shownName(c)).then(done)}
+            data-phase={accepted ? "done" : actions.isRunning("accept", c.contact) ? "accepting" : "idle"}
+            aria-label={accepted || actions.isRunning("accept", c.contact) ? t("contacts.request.accepting") : undefined}
+            disabled={busy || offer.acceptBlocked !== null || accepted}
+            onClick={() => void actions.accept(c.contact, shownName(c), () => acceptMoment(null, c.contact)).then(done)}
           >
-            {actions.isRunning("accept", c.contact) ? t("contacts.request.accepting") : t("contacts.request.accept")}
+            <span className="accept-label">{t("contacts.request.accept")}</span>
+            <AcceptMark />
           </DashButton>
-          <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null} onClick={pay}>
+          <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
             {t("contacts.pane.acceptPay")}
           </DashButton>
-          <DashButton key="ignore" variant="tintedGray" data-testid="contact-ignore" disabled={busy} onClick={() => void actions.ignore(c.contact).then(done)}>
+          <DashButton key="ignore" variant="tintedGray" data-testid="contact-ignore" disabled={busy || accepted} onClick={() => void actions.ignore(c.contact).then(done)}>
             {actions.isRunning("ignore", c.contact) ? t("contacts.request.ignoring") : t("contacts.request.ignore")}
           </DashButton>
         </>

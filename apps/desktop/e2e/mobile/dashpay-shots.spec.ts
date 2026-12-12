@@ -47,7 +47,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-no-identity",
     go: async (p) => {
       await tab(p, "contacts");
-      await p.getByTestId("join-readiness").waitFor();
+      await p.getByTestId("join-create").waitFor();
       await p.getByTestId("page-joinDashPay").evaluate((el) => el.scrollTo(0, el.scrollHeight));
     },
   },
@@ -183,12 +183,47 @@ const SHOTS: Shot[] = [
   },
   { name: "15-claim", scenario: "invitation-valid", go: async (p) => void (await p.waitForTimeout(1500)) },
   {
+    name: "23b-add-contact-typed",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contact-row").first().waitFor();
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-search").locator("input").fill("ma");
+      await p.getByTestId("add-contact-hit").first().waitFor();
+    },
+  },
+  {
+    name: "23c-add-contact-picked",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contact-row").first().waitFor();
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-search").locator("input").fill("ma");
+      await p.getByTestId("add-contact-hit").first().tap();
+      await p.getByTestId("add-contact-candidate").waitFor();
+    },
+  },
+  {
+    name: "23d-add-contact-scan",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contact-row").first().waitFor();
+      await p.getByTestId("contacts-add").tap();
+      await p.getByTestId("add-contact-camera").tap();
+      await p.getByTestId("add-contact-camera-screen").waitFor();
+      await p.waitForTimeout(600);
+    },
+  },
+  {
     name: "26-add-my-qr",
     scenario: "dashpay-registered",
     go: async (p) => {
       await tab(p, "contacts");
       await p.getByTestId("contacts-add").tap();
-      await p.getByTestId("add-contact-tabs-myQr").tap();
+      await p.getByTestId("add-contact-my-code").tap();
       await p.getByTestId("add-contact-qr").waitFor();
     },
   },
@@ -216,6 +251,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-registered",
     go: async (p) => {
       await fromMore(p, "profile");
+      await p.getByTestId("profile-balance-row").tap();
       await p.getByTestId("profile-top-up").tap();
       await p.locator(".sheet").first().waitFor();
     },
@@ -225,6 +261,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-registered",
     go: async (p) => {
       await fromMore(p, "profile");
+      await p.getByTestId("profile-balance-row").tap();
       await p.getByTestId("profile-withdraw").tap();
       await p.locator(".sheet").first().waitFor();
     },
@@ -237,6 +274,32 @@ const SHOTS: Shot[] = [
       await fromMore(p, "profile");
       await p.getByTestId("profile-details-more").tap();
       await p.getByTestId("profile-details-more-sheet").waitFor();
+    },
+  },
+  {
+    name: "30c-profile-balance",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-balance-row").tap();
+      await p.getByTestId("profile-balance-row-sheet").waitFor();
+    },
+  },
+  {
+    name: "30d-profile-usernames",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-usernames-row").tap();
+      await p.getByTestId("profile-usernames-row-sheet").waitFor();
+    },
+  },
+  {
+    name: "30e-profile-share",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-header").waitFor();
     },
   },
   {

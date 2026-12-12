@@ -176,3 +176,19 @@ export async function openGiftOnPhone(page: Page, key: string) {
   }
   await expect(pane).toBeVisible();
 }
+
+/** An opened overlay (sheet, popover, menu, tooltip, toast) sits wholly inside the screen: its box,
+ * after any animation, within the viewport (1 px of rounding allowed). Returns its box. */
+export async function expectInViewport(page: Page, overlay: import("@playwright/test").Locator) {
+  await expect(overlay).toBeVisible();
+  await settle(page);
+  const { box, width, height } = await overlay.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width: window.innerWidth, height: window.innerHeight };
+  });
+  expect(box.left, "left edge").toBeGreaterThanOrEqual(-1);
+  expect(box.top, "top edge").toBeGreaterThanOrEqual(-1);
+  expect(box.right, "right edge").toBeLessThanOrEqual(width + 1);
+  expect(box.bottom, "bottom edge").toBeLessThanOrEqual(height + 1);
+  return box;
+}
