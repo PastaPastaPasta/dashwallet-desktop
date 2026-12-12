@@ -503,6 +503,7 @@ fn assert_final(v: &View, amount: u64, what: &str) {
     let final_coin = Coin {
         listed_locked: true,
         selectable: Some(true),
+        round: Some(crate::coins::AutoRound::Trusted),
     };
     assert_eq!(v.coins, [final_coin], "{what}: one locked coin");
     assert_eq!(
