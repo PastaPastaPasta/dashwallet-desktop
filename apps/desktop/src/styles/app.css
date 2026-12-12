@@ -3129,6 +3129,16 @@ select.verbatim,
   justify-content: center;
 }
 
+/* An address line never sizes its block past the card: it is elided instead. */
+:is(.address-full, .withdraw-to):has(.address-line) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.copy-value.copy-value-line {
+  max-width: 100%;
+}
+
 /* ------------------------------------------------------------------ pay (§4.7) */
 
 .pay-card {
