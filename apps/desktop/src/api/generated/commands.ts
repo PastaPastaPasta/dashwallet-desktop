@@ -135,6 +135,7 @@ import type {
   IdentityRefresh,
   IdentitySummary,
   ImportOptions,
+  IncomingTransfer,
   InvitationStatus,
   JoinSharedRequest,
   JsonValue,
@@ -2488,6 +2489,14 @@ export function platformAddresses(walletId: string): Promise<PlatformAddressBala
  */
 export function platformActivity(walletId: string): Promise<Array<PlatformActivity>> {
   return invoke<Array<PlatformActivity>>("platform_activity", { walletId });
+}
+
+/**
+ * Money on its way between the wallet's own balances, the oldest first:
+ * what Home's total adds to the balances it reads.
+ */
+export function incomingTransfers(walletId: string): Promise<Array<IncomingTransfer>> {
+  return invoke<Array<IncomingTransfer>>("incoming_transfers", { walletId });
 }
 
 /**
@@ -5157,6 +5166,7 @@ export type CommandArgs = {
   credits_withdrawals: { walletId: string; identity: string };
   platform_addresses: { walletId: string };
   platform_activity: { walletId: string };
+  incoming_transfers: { walletId: string };
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
@@ -5707,6 +5717,7 @@ export type CommandResults = {
   credits_withdrawals: Array<Withdrawal>;
   platform_addresses: PlatformAddressBalance;
   platform_activity: Array<PlatformActivity>;
+  incoming_transfers: Array<IncomingTransfer>;
   platform_addresses_sync: PlatformAddressBalance;
   platform_move_to_core_quote: MoveToCoreQuote;
   platform_shield_quote: PlatformShieldQuote;
@@ -6259,6 +6270,7 @@ export const COMMANDS: Record<CommandName, string> = {
   credits_withdrawals: "identity",
   platform_addresses: "identity",
   platform_activity: "identity",
+  incoming_transfers: "identity",
   platform_addresses_sync: "identity",
   platform_move_to_core_quote: "identity",
   platform_shield_quote: "identity",
