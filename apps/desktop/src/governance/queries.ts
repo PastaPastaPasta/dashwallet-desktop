@@ -91,7 +91,7 @@ export function autoShowsMasternodes(overview: MasternodeOverview | undefined, m
  * Masternodes: On always shows it, Off hides it and reads nothing, Auto reads in the background and
  * shows it once the wallet holds something a masternode owner needs (`autoShowsMasternodes`);
  * `settled` is false while Auto's reads have no answer yet. */
-export function useMasternodesItem(walletId: string | null): { shown: boolean; badge: number; settled: boolean } {
+export function useMasternodesItem(walletId: string | null): { shown: boolean; badge: number; settled: boolean; voting: boolean } {
   const setting = useUi((s) => s.prefs.masternodesItem);
   const reads = walletId !== null && setting !== "off";
   const mine = useMyProposals(walletId ?? "", reads);
@@ -104,7 +104,9 @@ export function useMasternodesItem(walletId: string | null): { shown: boolean; b
   const answered = (q: { isPending: boolean; isError: boolean; isFetching: boolean; data: unknown }) =>
     !q.isPending && !q.isFetching && !(q.isError && q.data === undefined);
   const settled = walletId !== null && (setting !== "auto" || shown || (answered(nodes) && answered(mine) && answered(ops)));
-  return { shown, badge: shown ? badgeCount(mine.data) + bannedCount(nodes.data) : 0, settled };
+  // A masternode whose voting key this wallet holds: its holder can vote on contested usernames.
+  const voting = shown && (nodes.data?.masternodes.some((m) => m.roles.voting) ?? false);
+  return { shown, badge: shown ? badgeCount(mine.data) + bannedCount(nodes.data) : 0, settled, voting };
 }
 
 export function useUpcomingSuperblocks() {

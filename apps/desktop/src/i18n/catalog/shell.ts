@@ -35,6 +35,7 @@ export const shell = {
       profilePending: "Your username is on its way",
       help: "Help & support",
       masternodes: "Masternodes and governance",
+      usernameVoting: "Username voting",
       coinJoinSettings: "CoinJoin settings",
       /** The hub's list of power-user features, pushed over it. */
       advanced: "Advanced",
@@ -47,6 +48,7 @@ export const shell = {
         explore: "Gift cards, stores, ATMs and buying Dash",
         masternodes: "Your masternodes and budget votes",
         marketplace: "Buy and sell usernames",
+        usernameVoting: "Vote with your masternodes",
         walletConnect: "Connect testnet apps",
         general: "Display, currency and network",
         security: "Passphrase, locking and recovery phrase",

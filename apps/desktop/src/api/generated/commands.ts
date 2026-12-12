@@ -145,6 +145,7 @@ import type {
   Lease,
   LinkRoute,
   ListedMasternode,
+  Located,
   LockFinish,
   LockKind,
   LockOutcome,
@@ -190,6 +191,8 @@ import type {
   OpenedFile,
   OpenedNetwork,
   OutPoint,
+  PasteHint,
+  PastePlace,
   PaymentLockInfo,
   PaymentSourceName,
   PeerSummary,
@@ -3511,6 +3514,61 @@ export function deviceNotify(title: string, body: string): Promise<null> {
 }
 
 /**
+ * The pasteboard's text (`null`: none, or the user refused). iOS 16+
+ * asks the user each time ("Allow Paste") unless the app's "Paste from
+ * Other Apps" setting allows it; iOS 15 shows a "pasted from" banner.
+ * The one-tap way is `device_paste_button`.
+ */
+export function devicePasteText(): Promise<string | null> {
+  return invoke<string | null>("device_paste_text");
+}
+
+/**
+ * Whether the pasteboard holds text, without reading it: no prompt,
+ * no banner. For offering Paste only when it would paste something.
+ */
+export function devicePasteHint(): Promise<PasteHint> {
+  return invoke<PasteHint>("device_paste_hint");
+}
+
+/**
+ * Puts the system's own Paste button (iOS 16+) over the renderer's at
+ * `place`, or removes it (`null`). One tap pastes with no prompt; the
+ * text arrives as the shell event `pasted`. `true` when it is shown.
+ * The renderer moves it whenever its button moves, and removes it when
+ * the button goes.
+ */
+export function devicePasteButton(place: PastePlace | null): Promise<boolean> {
+  return invoke<boolean>("device_paste_button", { place });
+}
+
+/**
+ * Opens the app's page in the system settings (a permission the user
+ * refused: camera, location).
+ */
+export function deviceOpenAppSettings(): Promise<null> {
+  return invoke<null>("device_open_app_settings");
+}
+
+/**
+ * Full screen brightness, and the screen kept on, while `on` (a gift
+ * card's code at a till). The user's brightness returns with `off` and
+ * whenever the app leaves the front, and comes back on return.
+ */
+export function deviceSetScreenBright(on: boolean): Promise<null> {
+  return invoke<null>("device_set_screen_bright", { on });
+}
+
+/**
+ * Where the device is, once, behind the OS's when-in-use permission
+ * (asked the first time). `denied` leads to Settings, `unavailable` to
+ * the manual place entry.
+ */
+export function deviceLocate(): Promise<Located> {
+  return invoke<Located>("device_locate");
+}
+
+/**
  * The renderer's words, in the user's language, for what the shell
  * shows outside the web view: the background notifications and the
  * launcher shortcuts. Sent at start and when the language changes.
@@ -5282,6 +5340,12 @@ export type CommandArgs = {
   device_open_maps: { query: string };
   device_notifications: { ask: boolean };
   device_notify: { title: string; body: string };
+  device_paste_text: {  };
+  device_paste_hint: {  };
+  device_paste_button: { place: PastePlace | null };
+  device_open_app_settings: {  };
+  device_set_screen_bright: { on: boolean };
+  device_locate: {  };
   device_set_texts: { texts: ShellTexts };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
@@ -5832,6 +5896,12 @@ export type CommandResults = {
   device_open_maps: null;
   device_notifications: NotificationPermission;
   device_notify: null;
+  device_paste_text: string | null;
+  device_paste_hint: PasteHint;
+  device_paste_button: boolean;
+  device_open_app_settings: null;
+  device_set_screen_bright: null;
+  device_locate: Located;
   device_set_texts: null;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
@@ -6384,6 +6454,12 @@ export const COMMANDS: Record<CommandName, string> = {
   device_open_maps: "device",
   device_notifications: "device",
   device_notify: "device",
+  device_paste_text: "device",
+  device_paste_hint: "device",
+  device_paste_button: "device",
+  device_open_app_settings: "device",
+  device_set_screen_bright: "device",
+  device_locate: "device",
   device_set_texts: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",

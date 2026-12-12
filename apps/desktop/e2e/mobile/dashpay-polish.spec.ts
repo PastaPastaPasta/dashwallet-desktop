@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
-import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { deliverConnect, quoted } from "../connect";
+import { expectInViewport, fromMore, horizontalOverflow, openPhone, pickDate, settle, tab } from "./phone";
 
 // The DashPay tab says only what a person needs: no IDs or links on the social screens (Details
 // keeps them in a sheet), no question of where a username is paid from, no accept box, no lines
@@ -146,6 +147,30 @@ test.describe("profiles", () => {
   });
 });
 
+test("Edit Profile's zoom is the app's own slider on a phone: no browser range, its track filled to the value", async ({ page }) => {
+  await openPhone(page, "dashpay-avatar-upload");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-edit").tap();
+  await page.getByTestId("edit-profile-change").tap();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DAwMDAwMAAAAwAAQ5Zq6wAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.getByTestId("edit-profile-file").locator('input[type="file"]').setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: png });
+  const zoom = page.getByTestId("edit-profile-crop-zoom");
+  await expect(zoom).toBeEnabled();
+  expect(await zoom.evaluate((el) => getComputedStyle(el).appearance)).toBe("none");
+  const fill = () => zoom.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--zoom-fill"));
+  expect(await fill()).toBe("0%");
+  await zoom.evaluate((el: HTMLInputElement) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    set.call(el, el.max);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(fill).toBe("100%");
+  expect((await zoom.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 test.describe("contacts", () => {
   test("the list says nothing of what finishes on its own or can't be acted on", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
@@ -249,6 +274,33 @@ test.describe("accepting a request", () => {
       await expect(row).toHaveCount(0);
       await expect(page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Grace Hopper" })).toBeVisible();
     });
+
+  test("the last request takes its section with it: Contact Requests shrinks away, it does not vanish at once", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    const requests = page.getByTestId("contacts-group-requests");
+    await requests.getByTestId("contact-row").filter({ hasText: "Grace Hopper" }).locator("..").getByTestId("contact-row-ignore").tap();
+    await expect(requests.getByTestId("contact-row")).toHaveCount(1);
+    await settle(page);
+    // What the moment animates, and to what: recorded as it is asked, whatever the frame rate.
+    await page.evaluate(() => {
+      const w = window as unknown as { __animated: { testId: string | null; to: string | undefined }[] };
+      w.__animated = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const last = Array.isArray(frames) ? (frames.at(-1) as Keyframe | undefined) : undefined;
+        w.__animated.push({ testId: this.getAttribute("data-testid"), to: last?.height as string | undefined });
+        return animate.call(this, frames, options);
+      };
+    });
+    const before = (await requests.boundingBox())!.height;
+    expect(before).toBeGreaterThan(60);
+    await requests.getByTestId("contact-row-accept").tap();
+    await authorize(page);
+    await expect(requests).toHaveCount(0);
+    const animated = await page.evaluate(() => (window as unknown as { __animated: { testId: string | null; to: string | undefined }[] }).__animated);
+    expect(animated).toContainEqual({ testId: "contacts-group-requests", to: "0px" });
+  });
 
   test("a refused accept turns back into Accept, and the row stays", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
@@ -396,4 +448,26 @@ test.describe("overlays stay on the screen", () => {
     await authorize(page);
     await expectInViewport(page, page.locator(".toast").first());
   });
+});
+
+test("App Connect's custom end date is the app's date picker on a phone, its limits and refusals as in a window", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await deliverConnect(page, "ok");
+  await page.getByTestId("connect-sheet").waitFor();
+  await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+  await quoted(page);
+  await page.getByTestId("connect-expiry-preset-custom").tap();
+  const field = page.getByTestId("connect-expiry-date");
+  await expect(field).toHaveJSProperty("tagName", "BUTTON");
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  // No label holds the field: its sheet opens inside it, where a tap would re-activate the field.
+  await expect(page.locator("label").filter({ has: field })).toHaveCount(0);
+  await pickDate(page, "connect-expiry-date", "2026-11-20");
+  await expect(field).toHaveAttribute("data-value", "2026-11-20");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("");
+  await expect(page.getByTestId("connect-approve")).toBeEnabled();
+  // A day past the 1-year maximum can't be picked.
+  await field.tap();
+  await page.getByTestId("connect-expiry-date-title").tap();
+  await expect(page.getByTestId("connect-expiry-date-year-2028")).toHaveCount(0);
 });

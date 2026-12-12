@@ -238,6 +238,20 @@ test("Governance: tabs fit, the summary stacks, a proposal opens in a sheet with
   expect(errors).toEqual([]);
 });
 
+test("a wallet holding a masternode's voting key finds Username voting on More, one tap from the DashPay group; a wallet without has no row", async ({ page }) => {
+  await openPhone(page, "mn-list");
+  await tab(page, "more");
+  const row = page.getByTestId("more-group-profile").getByTestId("more-usernameVoting");
+  await expect(row).toHaveText(/Username voting/);
+  await row.tap();
+  await expect(page.getByTestId("page-masternodes")).toBeVisible();
+  await expect(page.getByTestId("masternodes-tabs-names")).toHaveAttribute("aria-selected", "true");
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "more");
+  await expect(page.getByTestId("page-more")).toBeVisible();
+  await expect(page.getByTestId("more-usernameVoting")).toHaveCount(0);
+});
+
 test("My masternodes: a row opens its pane in a sheet", async ({ page }) => {
   await openPhone(page, "mn-list");
   await fromMore(page, "masternodes");

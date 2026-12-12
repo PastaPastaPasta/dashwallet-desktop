@@ -207,3 +207,20 @@ export async function overlayBox(overlay: import("@playwright/test").Locator) {
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: window.innerWidth, height: window.innerHeight, safeTop: p.top, safeBottom: window.innerHeight - p.bottom };
   });
 }
+
+/** Picks `date` ("YYYY-MM-DD") in a DateField (components/DateField.tsx) whose test id is `testId`:
+ * its sheet's title opens the years, then a year its months, then a month its days. */
+export async function pickDate(page: Page, testId: string, date: string) {
+  const [year, month] = date.split("-").map(Number);
+  await page.getByTestId(testId).tap();
+  await page.getByTestId(`${testId}-title`).tap();
+  const yearButton = page.getByTestId(`${testId}-year-${year}`);
+  for (let i = 0; i < 20 && !(await yearButton.isVisible()); i++) {
+    const first = Number((await page.getByTestId(`${testId}-sheet`).locator("[data-testid*='-year-']").first().getAttribute("data-testid"))!.split("-year-")[1]);
+    await page.getByTestId(year < first ? `${testId}-prev` : `${testId}-next`).tap();
+  }
+  await yearButton.tap();
+  await page.getByTestId(`${testId}-month-${month}`).tap();
+  await page.getByTestId(`${testId}-day-${date}`).tap();
+  await expect(page.getByTestId(`${testId}-sheet`)).toHaveCount(0);
+}

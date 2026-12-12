@@ -332,6 +332,10 @@ in `ios/`, the same methods on both).
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
 | `setShellTexts(texts)` (`app/shellTexts.ts`) | `device_set_texts` | `DevicePlugin.setShortcuts` (`ShortcutManagerCompat` dynamic shortcuts) | `DevicePlugin.setShortcuts` (`UIApplication.shortcutItems`) |
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
+| (not wired yet) Paste in one tap | `device_paste_button(place \| null)` → shell event `pasted {text}`; `device_paste_text`, `device_paste_hint` | not yet (flag `pasteButton` absent) | `UIPasteControl` over the renderer's button at `place` (iOS 16+): one tap, no prompt. `device_paste_text` reads `UIPasteboard` (iOS 16+ asks "Allow Paste" each time unless allowed in Settings; iOS 15 shows a banner); `device_paste_hint` says whether it holds text without reading it |
+| (not wired yet) Settings for a refused permission | `device_open_app_settings` | not yet | `UIApplication.openSettingsURLString` |
+| (not wired yet) A code at a till | `device_set_screen_bright(on)` | not yet | `UIScreen.brightness` 1.0 and `isIdleTimerDisabled`; the user's brightness returns on off and on `away`, and comes back on `front` |
+| `locate()` (`bridge.locate`) | `device_locate` → `Located` | not yet | `CLLocationManager` when-in-use, one fix (100 m, 20 s); `NSLocationWhenInUseUsageDescription` "To show stores near you." |
 
 Adding a call: a method on `NativeDevice` (default `unsupported`), its
 implementation in `Phone`, a command in `api::device` with its `allow-` grant,
@@ -436,14 +440,28 @@ size by itself. It is read at start.
 ### Lifecycle
 
 - `WindowEvent::Suspended` (Android `onPause`, iOS `willResignActive`): the
-  signing window ends, and if Auto-Lock is set (`settings.json`
-  `autoLockSecs`) the shell locks the vault itself at the deadline (the web
-  view's timers may be paused) and, at the latest, on `Resumed` if the wall
-  clock says it passed (deep sleep stops the monotonic clock).
+  signing window ends.
+- Auto-Lock counts only time away from the app. On iOS, `willResignActive`
+  also comes with a Face ID prompt, a permission alert or Control Center over
+  the app, so the plugin's `presence` events (`Presence.swift`) tell them
+  apart: `away` (`didEnterBackground`), `covered` (resigned, not in the
+  background) and `front` (`willEnterForeground`, before a lock screen's
+  biometric prompt, or `didBecomeActive` after a cover). A share sheet, photo
+  picker or the camera are the app's own views and send nothing (the page
+  gets a `blur` for the photo picker, so `blur` is not leaving). Covered time
+  is not away up to 180 s or the Auto-Lock setting if longer; past that the
+  shell locks (Control Center held open). Android uses `Suspended`/`Resumed`
+  until its plugin sends the same events, as does iOS if the listener fails.
+- On `away`, if Auto-Lock is set (`settings.json` `autoLockSecs`), the shell
+  locks the vault itself at the deadline (the web view's timers may be
+  paused) and, at the latest, on `front` if the wall clock says it passed
+  (deep sleep stops the monotonic clock). The renderer hears each change as
+  the shell event `presence` (`state`: `front` | `covered` | `away`; `front`
+  after `away` carries `awayMs`), after any such lock.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
-- iOS suspends the process soon after `Suspended`, so the background timer
+- iOS suspends the process soon after `away`, so the background timer
   does not run there: the lock happens on return.
 
 ### Notifications

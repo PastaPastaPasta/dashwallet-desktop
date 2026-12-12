@@ -74,7 +74,8 @@ export interface Feed {
 }
 
 export function feedOf(pages: DashPayEventPage[], unreadAtOpen: ReadonlySet<number>): Feed {
-  const events = pages.flatMap((p) => [...p.new, ...p.earlier]).sort((a, b) => b.id - a.id);
+  // Newest first by when each happened: a restore journals old events late, in no time order.
+  const events = pages.flatMap((p) => [...p.new, ...p.earlier]).sort((a, b) => b.at - a.at || b.id - a.id);
   return {
     pending: pages[0]?.pending ?? [],
     fresh: events.filter((e) => e.readAt === null || unreadAtOpen.has(e.id)),
