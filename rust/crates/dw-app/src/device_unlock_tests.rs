@@ -632,7 +632,10 @@ fn a_marked_slot_whose_key_is_gone_takes_the_typed_passphrase() {
         .lock()
         .unwrap()
         .insert(other.clone(), zeroize::Zeroizing::new(vec![7; 32]));
+    // The shape that flow leaves: the recovery's pending index, marked by "Add a passphrase".
     let mut pending = committed.clone();
+    pending["vaultId"] = json!(null);
+    pending["replaces"] = json!("0b");
     pending["superseding"] = json!(true);
     pending["previous"] = json!({ "slot": other, "vaultId": "0b" });
     std::fs::write(

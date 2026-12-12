@@ -81,6 +81,7 @@ describe("forgot passphrase view model", () => {
     w.recoverErrors.push(appError("app.device_unlock_restart"));
     await model.useDeviceLock();
     expect(model.step).toBe("failed");
+    expect(model.error).toBe("Close and reopen the app to finish.");
     expect(model.entry.phrase).toBeFalsy();
   });
 

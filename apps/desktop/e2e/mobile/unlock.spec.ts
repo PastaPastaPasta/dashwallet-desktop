@@ -313,6 +313,13 @@ test("a lock screen that has not heard what the wallet is shows no field, words 
   await expect(page.getByTestId("lock-forgot")).toBeVisible();
 });
 
+test("a lock screen whose device-status read fails still offers the field and the recovery phrase", async ({ page }) => {
+  await openPhone(page, "locked", "light", "&prompt=cancel&fail=device_unlock_status:none");
+  await page.getByTestId("lock-screen").waitFor();
+  await expect(page.getByTestId("lock-field")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+});
+
 test("a typed passphrase the engine refuses as device-protected turns the lock screen to the phone's prompt", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase&prompt=cancel");
   await lock(page);

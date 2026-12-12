@@ -337,7 +337,7 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
       expect(authRefusal(err(code)), code).toMatchObject({ kind: "wrongPassphrase", waitSecs: 0 });
     expect(authRefusal(err("app.device_unlock_cancelled"))).toMatchObject({ text: "Cancelled. Nothing changed." });
     for (const code of ["app.device_unlock_locked_out", "app.device_unlock_required"] as const)
-      expect((authRefusal(err(code)) as { text: string }).text, code).not.toBe("");
+      expect((authRefusal(err(code)) as { text?: string }).text, code).toBeTruthy();
     expect(authRefusal(err("app.device_unlock_key_lost")).kind).toBe("other");
     expect(authRefusal(err("app.device_unlock_not_protected")).kind).toBe("other");
     expect(authRefusal(err("app.device_unlock_unsupported")).kind).toBe("other");
