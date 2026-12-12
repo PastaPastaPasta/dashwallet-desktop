@@ -9029,6 +9029,48 @@ details[open]:not(.row-menu) > summary::before,
   display: none;
 }
 
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field with the chosen value and the
+   dropdown's mark. */
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-xs);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: start;
+  cursor: default;
+}
+
+.select-trigger:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+.select-trigger[aria-invalid="true"] {
+  border-color: var(--dw-role-danger);
+}
+
+.select-trigger-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select .select-trigger {
+  width: auto;
+}
+
 /* A "More" button's menu (mg-00.css's .mg-menu, with real menu items). */
 .mg-menu-anchor {
   position: relative;

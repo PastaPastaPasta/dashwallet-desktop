@@ -88,11 +88,13 @@ test.describe("tax categories", () => {
     const txid = await firstReceive(page);
     await openDetail(page, txid);
     const select = page.getByTestId("tx-tax-select");
-    await expect(select).toHaveValue("");
-    await expect(select.locator("option").first()).toHaveText("Automatic (Income)");
-    await select.selectOption("transferIn");
+    await expect(select).toHaveAttribute("data-value", "");
+    await expect(select).toHaveText("Automatic (Income)");
+    await select.click();
+    await page.getByTestId("tx-tax-select-transferIn").click();
     await expect.poll(() => world(page, (w) => Object.values(w.wallets[0].notes ?? {}).map((n) => [n.txid, n.category]))).toEqual([[txid, "transferIn"]]);
-    await select.selectOption("");
+    await select.click();
+    await page.getByTestId("tx-tax-select-automatic").click();
     await expect.poll(() => world(page, (w) => Object.keys(w.wallets[0].notes ?? {}).length)).toBe(0);
     expect(errors).toEqual([]);
   });

@@ -3,6 +3,7 @@
 // (MP-01), what the payment was worth when first seen (its stamp, rates-engine §6) and its value now.
 
 import { DetailsSheet } from "../components/DetailsSheet";
+import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
@@ -358,15 +359,21 @@ function TaxCategoryField({ walletId, txid, row }: { walletId: string; txid: str
   };
   return (
     <div className="tx-notes-field tx-tax-field" data-testid="tx-detail-tax">
-      <label htmlFor={id}>{t("activity.tax.title")}</label>
-      <select id={id} className="tx-tax-select" data-testid="tx-tax-select" value={chosen ?? ""} disabled={busy || notes.data === undefined} onChange={(e) => void pick(e.target.value)}>
-        <option value="">{t("activity.tax.automatic", { category: taxClassTitle(defaultTaxClass(row)) })}</option>
-        {TAX_CATEGORIES.map((c) => (
-          <option key={c} value={c}>
-            {taxClassTitle(c)}
-          </option>
-        ))}
-      </select>
+      <label id={id}>{t("activity.tax.title")}</label>
+      <SelectMenu<string>
+        className="tx-tax-menu"
+        testId="tx-tax-select"
+        label={t("activity.tax.title")}
+        labelledBy={id}
+        align="end"
+        value={chosen ?? ""}
+        disabled={busy || notes.data === undefined}
+        onChange={(v) => void pick(v)}
+        options={[
+          { value: "", label: t("activity.tax.automatic", { category: taxClassTitle(defaultTaxClass(row)) }), testId: "tx-tax-select-automatic" },
+          ...TAX_CATEGORIES.map((c) => ({ value: c, label: taxClassTitle(c) })),
+        ]}
+      />
       {problem && (
         <span className="field-error" role="alert">
           {t("activity.tax.failed")}

@@ -129,7 +129,8 @@ test.describe("tax categories on a phone", () => {
     const row = page.getByTestId("tx-detail-tax");
     await row.scrollIntoViewIfNeeded();
     expect(await tapSize(page, "tx-tax-select")).toBeGreaterThanOrEqual(44);
-    await page.getByTestId("tx-tax-select").selectOption("transferIn");
+    await page.getByTestId("tx-tax-select").tap();
+    await page.getByTestId("tx-tax-select-transferIn").tap();
     await expect.poll(() => world(page, (w) => w.wallets[0].notes?.[Object.keys(w.wallets[0].notes ?? {})[0]]?.category ?? null)).toBe("transferIn");
     await settle(page);
     expect(await horizontalOverflow(page)).toEqual([]);

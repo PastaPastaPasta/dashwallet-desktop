@@ -273,17 +273,8 @@
 
 /* ------------------------------------------------------------------ tax category field */
 
-.tx-tax-select {
+.tx-tax-menu {
   grid-column: 1 / -1;
-  width: 100%;
-  padding: var(--dw-space-xs) var(--dw-space-sm);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-  font-size: var(--dw-type-subhead-size);
-  line-height: var(--dw-type-subhead-line);
 }
 
 /* A note this device kept from before notes moved into the wallet, which the wallet did not take. */
