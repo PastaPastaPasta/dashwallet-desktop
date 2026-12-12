@@ -156,7 +156,6 @@ test.describe("a damaged store (Q107 C1)", () => {
   async function restorePhrase(page: Page, phrase: string) {
     await page.getByTestId("onboarding-restore").click();
     await page.getByTestId("restore-input").fill(phrase);
-    await page.getByTestId("restore-continue").click();
     await page.getByTestId("restore-finish").click();
   }
 

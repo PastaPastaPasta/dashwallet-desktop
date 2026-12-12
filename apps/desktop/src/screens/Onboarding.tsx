@@ -30,7 +30,6 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "showPhrase",
   "verifyPhrase",
   "restorePhrase",
-  "restoreOptions",
   "restoreFile",
 ]);
 
@@ -205,20 +204,19 @@ function Step({
             }}
             coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
+          <RestoreAdvanced model={model} />
           <DashButton
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.canContinueRestore}
-            data-testid="restore-continue"
-            onClick={() => model.continueRestore()}
+            disabled={!model.canContinueRestore || model.busy}
+            data-testid="restore-finish"
+            onClick={() => void model.finishRestore()}
           >
-            {t("onboarding.continue")}
+            {t(model.vaultState === "noVault" ? "onboarding.continue" : "onboarding.options.finish")}
           </DashButton>
         </>
       );
-    case "restoreOptions":
-      return <RestoreOptions model={model} />;
     case "restoreFile":
       return <RestoreFile model={model} network={network.dirName} />;
     case "working":
@@ -741,19 +739,35 @@ function VerifyPhrase({ model }: { model: OnboardingModel }) {
   );
 }
 
-function RestoreOptions({ model }: { model: OnboardingModel }) {
+function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   const t = useT();
-  const id = useId();
-  const scan = model.scanStart;
-  const { birthHeight, coreCompat } = model.options;
-  const [dateTouched, setDateTouched] = useState(false);
-  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
+  const [open, setOpen] = useState(model.customRestoreOptions);
   return (
     <>
-      <Title>{t("onboarding.options.title")}</Title>
+      <details className="onboarding-advanced" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary data-testid="restore-advanced">
+          {t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced")}
+        </summary>
+        <RestoreOptions model={model} open={open} />
+      </details>
+      {!open && model.birthDateError && <p className="form-problem" role="alert">{model.birthDateError}</p>}
+    </>
+  );
+}
+
+function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean }) {
+  const t = useT();
+  const id = useId();
+  const [dateTouched, setDateTouched] = useState(false);
+  if (!open) return null;
+
+  const scan = model.scanStart;
+  const { birthHeight, coreCompat } = model.options;
+  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
+  return (
+    <div className="onboarding-body" data-testid="restore-options">
       <Bip39Field
         testId="restore-bip39"
-        autoFocus
         revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}
@@ -832,16 +846,6 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
           </>
         )}
       </div>
-      <DashButton
-        variant="filledBlue"
-        size="large"
-        fill
-        disabled={model.birthDateError !== null || model.busy}
-        data-testid="restore-finish"
-        onClick={() => void model.finishRestore()}
-      >
-        {t("onboarding.options.finish")}
-      </DashButton>
-    </>
+    </div>
   );
 }

@@ -50,7 +50,6 @@ test("DP5-01 a link opened before any wallet survives onboarding and opens once"
   // Onboarding: restore the wallet; once it is open the saved links are offered.
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-open").click();
   // DP5-03 D2: the invitation goes first, on its claim screen; the sheet waits for the next offer.

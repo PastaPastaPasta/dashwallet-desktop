@@ -199,19 +199,18 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await page.keyboard.type("cro");
   await page.keyboard.press("Tab");
   await expect(input).toHaveValue("enjoy congress layer crop ");
-  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await expect(page.getByTestId("restore-finish")).toBeDisabled();
 
   await input.fill(CORE_ONLY_PHRASE);
   await expect(page.getByTestId("restore-core-only")).toContainText("A word is probably wrong");
-  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await expect(page.getByTestId("restore-finish")).toBeDisabled();
   await page.getByTestId("restore-core-confirm").check();
-  await expect(page.getByTestId("restore-continue")).toBeEnabled();
+  await expect(page.getByTestId("restore-finish")).toBeEnabled();
   await input.fill(`  ${SECOND_PHRASE.toUpperCase()}  `);
   await expect(page.getByTestId("restore-valid")).toHaveText("The recovery phrase is valid.");
   await expect.poll(() => secretShown(page)).toBe(true);
-  await page.getByTestId("restore-continue").click();
-
-  await expect(page.getByTestId("onboarding-restoreOptions")).toBeVisible();
+  const advanced = page.getByTestId("restore-advanced");
+  await advanced.click();
   // #1652: the corrected phrase no longer carries the forced Dash Core compatibility.
   await expect(page.getByTestId("restore-core-compat")).not.toBeChecked();
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
@@ -234,9 +233,10 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(bip39).toHaveAttribute("type", "password");
   await reveal.press("Space");
   await expect(bip39).toHaveAttribute("type", "text");
-  // Leaving the step hides it again.
-  await page.getByTestId("onboarding-back").click();
-  await page.getByTestId("restore-continue").click();
+  await advanced.click();
+  await expect(advanced).toHaveText("Advanced options (customized)");
+  await expect(bip39).toHaveCount(0);
+  await advanced.click();
   await expect(bip39).toHaveValue("twenty-fifth");
   await expect(bip39).toHaveAttribute("type", "password");
   await expect(reveal).toHaveAttribute("aria-pressed", "false");
@@ -251,6 +251,10 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
 
   // No vault yet: the passphrase comes last.
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await page.getByTestId("onboarding-back").click();
+  await expect(bip39).toHaveValue("twenty-fifth");
+  await expect(page.getByTestId("restore-height")).toHaveValue("1200");
+  await page.getByTestId("restore-finish").click();
   await choosePassphrase(page, "restored pass");
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
   await expect(page.getByTestId("restore-input")).toHaveCount(0);
@@ -265,13 +269,25 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   );
 });
 
+test("a first restore skips advanced options and goes straight to wallet protection", async ({ page }) => {
+  await open(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").click();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("restore-advanced")).toHaveText("Advanced options");
+  await expect(page.getByTestId("restore-options")).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await page.getByTestId("onboarding-back").click();
+  await expect(page.getByTestId("restore-input")).toHaveValue(MAIN_PHRASE);
+  await expect(page.getByTestId("restore-options")).toHaveCount(0);
+});
+
 test("restore into a vault that has no wallet yet: no passphrase step", async ({ page }) => {
   await open(page, "no-wallet-vault");
   await emptyPools(page);
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").click();
-  await page.getByTestId("restore-finish").click();
+  await page.getByRole("button", { name: "Restore wallet", exact: true }).click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
   expect(await calls(page)).not.toContain("create_vault");
   // Restored without a BIP39 passphrase: an empty wallet gets no hint about one.
@@ -297,7 +313,6 @@ test("Add Wallet: the menu and Settings open it over the shell, Cancel and Escap
   await page.getByTestId("settings-add-wallet").click();
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(SECOND_PHRASE);
-  await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await page.getByTestId("onboarding-open").click();
   await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
@@ -622,7 +637,7 @@ const AXE_SURFACES: Record<string, (page: Page, theme: Theme) => Promise<void>> 
     await page.getByTestId("restore-core-only").waitFor();
     await axe(page);
     await page.getByTestId("restore-core-confirm").check();
-    await page.getByTestId("restore-continue").click();
+    await page.getByTestId("restore-advanced").click();
     await page.getByTestId("restore-scan-date").check();
     await axe(page);
   },

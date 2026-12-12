@@ -36,7 +36,6 @@ async function restore(bip39: string) {
   const model = make(world);
   await model.startRestore();
   await model.updateRestoreText(PHRASE);
-  model.continueRestore();
   model.setBip39Passphrase(bip39);
   await model.finishRestore();
   expect(model.step).toBe("done");
@@ -86,7 +85,6 @@ describe("the BIP39 restore mark", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     model.setBip39Passphrase("25th word");
     const finishing = model.finishRestore();
     await Promise.resolve();
