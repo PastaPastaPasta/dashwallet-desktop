@@ -230,13 +230,15 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
-  test(`a pool still being read keeps a placeholder row (${theme})`, async ({ page }) => {
+  test(`a pool still being read keeps a placeholder row, and the total waits for it (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&hold=shielded_status"));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     const row = page.getByTestId("breakdown-shielded");
     await expect(row).toContainText("…");
     await expect(row).toContainText("loading");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("Loading…");
+    await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
   });
 
   test(`discreet mode shows the same rows whatever the pools hold (${theme})`, async ({ page }) => {

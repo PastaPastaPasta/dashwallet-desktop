@@ -93,6 +93,7 @@ export function mixAmountCheck(
   const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
   const earmark = plainEarmark(status);
   const minimum = wholeUp(Math.max(limits.minMixingBalance, limits.minAmountDash * DUFFS_PER_DASH - stock - earmark));
+  if (usable <= 0 && pending <= 0) return { text: t("coinjoin.mixAmount.noCore") };
   if (amountDuffs % DUFFS_PER_DASH !== 0) {
     const most = wholeDown(usable);
     const near = most >= minimum ? Math.min(Math.max(wholeUp(amountDuffs), minimum), most) : minimum;
@@ -104,7 +105,7 @@ export function mixAmountCheck(
   }
   if (usable <= 0) return { text: t("coinjoin.mixAmount.noCore") };
   if (amountDuffs < minimum) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(minimum) }) };
-  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(wholeDown(usable)) }) };
+  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(wholeDown(usable) >= minimum ? wholeDown(usable) : usable) }) };
   const coverDuffs = stock + earmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {

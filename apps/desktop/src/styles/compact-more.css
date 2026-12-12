@@ -349,6 +349,11 @@
   background: var(--dw-role-success);
 }
 
+/* A phone's network-setting button spans the card, as its other actions do. */
+[data-layout="compact"] .page-swap .dex-panel > [data-testid="dex-network-settings"] {
+  justify-self: stretch;
+}
+
 [data-layout="compact"] .page-swap .dex-panel-head > .dash-button {
   flex: none;
 }

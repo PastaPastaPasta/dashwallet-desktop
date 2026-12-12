@@ -13,6 +13,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 /** Amounts, usernames, ids, keys, paths, versions and the fixture's wallet names. */
 const DATA = [
   /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^\p{Lu}{1,2}$/u,
   /^@?[a-z0-9-]+$/,
   /^(@[a-z0-9-]+(, |،)?)+$/,
   /^[1-9A-HJ-NP-Za-km-z]{6}…[1-9A-HJ-NP-Za-km-z]{6}$/,

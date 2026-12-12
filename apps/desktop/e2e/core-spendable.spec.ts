@@ -322,9 +322,9 @@ test("Transfer to Mixing Max explains when the balance is below the minimum", as
 test("Transfer to Mixing distinguishes pending funds from mixable funds", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByRole("button", { name: "CoinJoin", exact: true }).waitFor();
-  await setFunds(page, 50_000_000, 149_999_810);
+  await setFunds(page, 50_000_000, 199_999_810);
   await openTransfer(page, "coreToMixing");
-  await page.getByTestId("mix-amount-amount").fill("1");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("1.49999810 tDASH is still confirming");
+  await page.getByTestId("mix-amount-amount").fill("2");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("1.99999810 tDASH is still confirming");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
 });
