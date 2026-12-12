@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
+use crate::shell::notices::ShellTexts;
 use crate::shell::device::{
     BarStyle, DeviceError, DeviceInfo, HapticKind, NativeDevice, NotificationPermission,
     ShareContent, ShareOutcome,
@@ -128,6 +129,14 @@ commands! {
     /// background). The renderer decides what it says and when.
     #[facade()]
     fn device_notify(state, title: String, body: String) -> () {
-        native(state.shell.device(), move |d| d.notify(&title, &body)).await
+        native(state.shell.device(), move |d| d.notify(&title, &body, None)).await
+    }
+
+    /// The renderer's words, in the user's language, for what the shell
+    /// shows outside the web view: the background notifications and the
+    /// launcher shortcuts. Sent at start and when the language changes.
+    #[facade()]
+    fn device_set_texts(state, texts: ShellTexts) -> () {
+        native(state.shell.device(), move |d| d.set_texts(texts)).await
     }
 }

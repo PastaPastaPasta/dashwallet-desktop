@@ -26,6 +26,42 @@ If the phone has no secure screen lock, onboarding offers only a passphrase
 and says why. There is no "no passphrase" choice on a phone: the desktop's
 OS-keyring option (Slot O) has no backend there.
 
+## The app PIN's screens (owner ruling 2026-12-11)
+
+"For mobile; the default flow is pin / faceid / touchid. passwords are advanced." A new phone
+wallet is protected by a six-digit app PIN (`PIN_LENGTH`), with the phone's biometric offered on
+top; a passphrase is under Advanced; the phone's lock alone (below) is no longer offered to a new
+wallet, and Security ▸ Advanced moves such a wallet to a PIN. The native side (how the PIN seals
+the vault's secret, the attempt counter, the biometric item) is the native lane's contract; until
+it lands, `apps/desktop/src/app/pin.ts` holds its names and the renderer passes the PIN's marker
+wherever a passphrase is accepted.
+
+- **The pad** (`components/PinPad.tsx`): six dots and the phone's own keys (iOS: round keys with
+  letters; Android: flat Material keys), Delete, and the biometric in the bottom-left key. No text
+  field, so no caret and no keyboard; a hardware keyboard types into it. The digits live in a ref,
+  never in React state or the DOM, and leave the pad once, as the credential marker. A screen
+  reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
+- **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
+  in one row above the keys; the keys on the page colour below. The biometric asks by itself once
+  per appearance; cancelled or failed, the pad is there, and its biometric key asks again. A wrong
+  PIN shakes and clears; the last three attempts are counted; a wait is a countdown; after the last
+  attempt only "Restore with recovery phrase" is left.
+- **Onboarding.** Set a PIN, Confirm PIN (a mismatch says "Doesn't match" and asks the
+  confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
+  before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
+  on (the phone's prompt shows then), when the wallet is added.
+- **Credential sheets.** With the biometric on, the button raises it ("Send with Face ID"); a
+  cancel or failure shows the pad in the sheet; without it the pad shows at once. The Send review
+  sends on the last digit; the vote and masternode sheets hold the PIN, as a typed passphrase,
+  until their button. The recovery phrase, wipe, key and backup export, the payment and spending
+  settings, a new PIN and turning the biometric on take the PIN itself, never the biometric.
+- **Security.** Change PIN (the current PIN, then the new one twice), the biometric's switch
+  (turning it on takes the PIN, then the phone's prompt), auto-lock, Confirm every payment, Show
+  recovery phrase; under Advanced, a passphrase instead (or a PIN instead, or Set a PIN for a
+  wallet the phone's lock protects).
+- **The fixture** is a PIN wallet with Face ID by default (PIN `123456`); `unlock=pin-nobio` has
+  no biometric on it and `pinFailed=<n>` starts it with that many wrong PINs.
+
 ## The phone's screens (wave 4)
 
 - **Lock screen.** A device-protected wallet, or a passphrase wallet with biometric unlock on, asks

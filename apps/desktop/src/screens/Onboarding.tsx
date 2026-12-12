@@ -3,7 +3,9 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { isPinWallet } from "../app/pin";
+import { PinDots, PinKeys, usePinEntry } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -30,6 +32,7 @@ import { DashMark } from "../components/icons/dashMark";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "choosePassphrase",
+  "biometricOffer",
   "unlockVault",
   "showPhrase",
   "verifyPhrase",
@@ -145,7 +148,8 @@ function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolea
 function StepProgress({ flow, step, newVault, optionsInline }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean }) {
   const t = useT();
   const steps = flowSteps(flow, newVault, optionsInline);
-  const at = steps.indexOf(step) + 1;
+  // "Use Face ID?" belongs to setting the PIN.
+  const at = steps.indexOf(step === "biometricOffer" ? "choosePassphrase" : step) + 1;
   if (at === 0 || steps.length < 2) return null;
   const label = t("onboarding.progress", { step: at, count: steps.length });
   return (
@@ -184,16 +188,19 @@ function Step({
   const compact = useCompact();
   const deviceLock = useDeviceProtected();
   const method = useUnlockMethodName();
+  const pinVault = isPinWallet(useDeviceUnlock());
   switch (model.step) {
     case "welcome":
       return <Welcome model={model} onCancel={onCancel} />;
     case "choosePassphrase":
       return <ChoosePassphrase model={model} />;
+    case "biometricOffer":
+      return <BiometricOffer model={model} />;
     case "unlockVault":
       return (
         <>
           <Title>{t("onboarding.unlock.title")}</Title>
-          <p className="onboarding-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("onboarding.unlock.text")}</p>
+          {!pinVault && <p className="onboarding-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("onboarding.unlock.text")}</p>}
           <PassphrasePrompt
             testId="onboarding-unlock"
             error={model.lock.message}
@@ -645,28 +652,29 @@ function focusStepIn(body: HTMLElement | null, compact: boolean) {
 function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
   const compact = useCompact();
-  // On a phone the default is the phone's own lock (docs/design/MOBILE-UNLOCK.md), one tap and no
-  // typing; a passphrase stays the stronger choice, and is the only one without a secure screen lock.
+  // A phone's default is an app PIN, with its biometric offered next (briefs/pin-unlock.md); a
+  // passphrase is under Advanced. A computer chooses a passphrase, as before.
   const unlock = useDeviceUnlock();
   const phone = unlock !== null && unlock.reason !== "notSupported";
-  const deviceOffered = phone && unlock.available;
-  const method = unlockMethod(unlock);
+  // Until this build makes PIN wallets (the native lane's commands), the phone's lock stands in.
+  const pinSupported = useBackend().pinSupported === true;
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
   // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
   const keyringOffered = !device.info.mobile && !phone;
   // A phone shows its choices once it knows them, never one and then the other.
   const waiting = useDeviceUnlockPending() && device.info.mobile;
-  const choice = waiting ? "waiting" : deviceOffered && !passphrase ? "device" : "passphrase";
+  const choice = waiting ? "waiting" : phone && !passphrase ? (pinSupported ? "pin" : unlock.available ? "device" : "passphrase") : "passphrase";
   useEffect(() => {
     if (choice !== "waiting") focusStepIn(document.querySelector<HTMLElement>(".onboarding-body"), compact);
   }, [choice, compact]);
   if (choice === "waiting") return null;
+  if (choice === "pin") return <SetPin model={model} offerBiometric={unlock?.biometrics === true || device.info.capabilities.biometrics} onPassphrase={() => setPassphrase(true)} />;
   if (choice === "device")
     return (
       <>
         <span className="onboarding-protect-art" aria-hidden="true">
-          <MethodGlyph method={method} />
+          <MethodGlyph method={unlockMethod(unlock)} />
         </span>
         <Title>{t("onboarding.device.title")}</Title>
         <p className="onboarding-text">{t("onboarding.device.textWith", { method: methodName })}</p>
@@ -688,7 +696,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   return (
     <>
       <Title>{t("onboarding.passphrase.title")}</Title>
-      {phone && !unlock.available ? (
+      {phone && !pinSupported && !unlock.available ? (
         <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
           {unlock.reason === "noSecureLockScreen" ? t("onboarding.device.noLock") : t("onboarding.device.unsupported")}
         </p>
@@ -702,9 +710,9 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onEdit={() => model.passphraseEdited()}
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
-        {deviceOffered && (
-          <DashButton variant="tintedBlue" data-testid="onboarding-use-device" onClick={() => setPassphrase(false)}>
-            {t("onboarding.device.useWith", { method: methodName })}
+        {phone && (pinSupported || unlock.available) && (
+          <DashButton variant="tintedBlue" data-testid="onboarding-use-pin" onClick={() => setPassphrase(false)}>
+            {pinSupported ? t("onboarding.pin.usePin") : t("onboarding.device.useWith", { method: methodName })}
           </DashButton>
         )}
       </NewPassphraseForm>
@@ -717,6 +725,74 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         </DashButton>
       </details>
       )}
+    </>
+  );
+}
+
+/** Set a PIN, then Confirm PIN: the first entry waits in a ref, never in state, and is dropped once
+ * the two match or the step goes away. A mismatch shakes and asks the confirmation again. */
+function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingModel; offerBiometric: boolean; onPassphrase: () => void }) {
+  const t = useT();
+  const first = useRef<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [mismatch, setMismatch] = useState(false);
+  useEffect(() => () => void (first.current = null), []);
+  const entry = usePinEntry({
+    disabled: model.busy,
+    onComplete: async (pin) => {
+      if (first.current === null) {
+        first.current = pin;
+        setMismatch(false);
+        setConfirming(true);
+        return true;
+      }
+      if (pin !== first.current) {
+        setMismatch(true);
+        return false;
+      }
+      first.current = null;
+      await model.choosePin(pin, offerBiometric);
+      return true;
+    },
+  });
+  // The title changes in place: focus stays on the step, and a screen reader hears the new title.
+  return (
+    <div className="pin-step" data-testid="onboarding-pin">
+      <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
+      <PinDots entry={entry} testId="onboarding-pin" />
+      <p className="pin-status" role="alert" data-testid="onboarding-pin-status">
+        {mismatch ? t("lock.pin.mismatch") : model.passphraseError}
+      </p>
+      <details className="onboarding-advanced" data-testid="onboarding-pin-advanced">
+        <summary>{t("onboarding.advanced")}</summary>
+        <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-use-passphrase" onClick={onPassphrase}>
+          {t("onboarding.device.usePassphrase")}
+        </DashButton>
+      </details>
+      <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
+    </div>
+  );
+}
+
+/** "Use Face ID?" once the PIN is set: the phone's prompt shows when the wallet is made with it. */
+function BiometricOffer({ model }: { model: OnboardingModel }) {
+  const t = useT();
+  const method = biometricMethod();
+  const name = t(`lock.method.${method}`);
+  return (
+    <>
+      <span className="onboarding-protect-art" aria-hidden="true">
+        <MethodGlyph method={method} />
+      </span>
+      <Title>{t("lock.pin.useBiometric", { method: name })}</Title>
+      <div className="onboarding-actions">
+        <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-biometric-yes" onClick={() => void model.answerBiometric(true)}>
+          {t("lock.pin.useBiometricYes", { method: name })}
+        </DashButton>
+        <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-biometric-no" onClick={() => void model.answerBiometric(false)}>
+          {t("lock.pin.notNow")}
+        </DashButton>
+      </div>
     </>
   );
 }

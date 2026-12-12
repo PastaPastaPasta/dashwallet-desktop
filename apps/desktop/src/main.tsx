@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
+import "./styles/pin.css";
 import "./styles/compact.css";
 import "./styles/compact-core.css";
 import "./styles/compact-datalist.css";
@@ -29,13 +30,16 @@ import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
+import { installShellTexts } from "./app/shellTexts";
 import { installDropGuard } from "./app/dropGuard";
 import { installInputModality, installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
-import { milestones } from "./app/startup";
+import { launchReady, milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
+import { device } from "./app/device";
+import { productName } from "./i18n/deviceCopy";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -103,7 +107,7 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     const { installFixture, fixtureOptionsFromUrl } = await import("./fixture");
     const fixture = installFixture(fixtureOptionsFromUrl(location.search));
     window.__dwFixture = fixture;
-    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale, fixture.pinSupported);
     // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the
     // world's own (fixture/phone.ts).
     return { backend: guardWhileLocked(backend), fixturePassphrase: fixture.world.passphrase };
@@ -136,6 +140,7 @@ async function boot() {
   installKeyboardInset();
   installInputModality();
   installSystemBack();
+  installShellTexts();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
   createRoot(document.getElementById("root")!, {
@@ -172,6 +177,7 @@ async function boot() {
 boot().catch((e) => {
   reportRenderError("boot", e);
   const root = document.getElementById("root")!;
-  root.textContent = "DashPay Desktop could not start. Please restart the app.";
+  root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
   root.className = "boot-error";
+  launchReady();
 });

@@ -79,28 +79,52 @@ export async function settle(page: Page) {
  * wallet (the fixture phone's default), else the passphrase `demo` typed first. */
 export async function confirmSend(page: Page) {
   const send = page.getByTestId("pay-confirm-send");
+  const pad = page.getByTestId("pay-confirm-pin-keys");
+  await send.or(pad).first().waitFor({ timeout: 15_000 });
+  // A PIN wallet without its biometric: the last digit sends.
+  if (await pad.isVisible()) {
+    await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled({ timeout: 15_000 });
+    return tapPin(page, "pay-confirm-pin");
+  }
   await expect(send).toBeEnabled({ timeout: 15_000 });
   const field = page.getByTestId("pay-confirm-passphrase");
   if (await field.isVisible()) await field.fill("demo");
   await send.tap();
 }
 
-/** Answers a `PassphrasePrompt` (testId `prefix`): its device button, else `demo` in its field. */
+/** Taps the fixture PIN (`123456`) on the pad whose test ids start with `pad`. */
+export async function tapPin(page: Page, pad: string, digits = "123456") {
+  for (const d of digits) await page.getByTestId(`${pad}-key-${d}`).tap();
+}
+
+/** Answers a `PassphrasePrompt` (testId `prefix`): its device or biometric button, else its PIN
+ * pad, else `demo` in its field. */
 export async function confirmPrompt(page: Page, prefix: string) {
-  const deviceButton = page.getByTestId(`${prefix}-device`);
+  const deviceButton = page.getByTestId(`${prefix}-device`).or(page.getByTestId(`${prefix}-biometric`));
+  const pad = page.getByTestId(`${prefix}-pin-keys`);
   const field = page.getByTestId(`${prefix}-field`);
-  await deviceButton.or(field).first().waitFor();
+  await deviceButton.or(pad).or(field).first().waitFor();
   if (await deviceButton.isVisible()) return deviceButton.tap();
+  if (await pad.isVisible()) return tapPin(page, `${prefix}-pin`);
   await field.fill("demo");
   await field.press("Enter");
 }
 
-/** Onboarding's protect step the phone's way: its lock where offered, else a passphrase. */
+/** Onboarding's protect step the phone's way: the fixture PIN twice and its biometric where
+ * offered, else a passphrase. */
 export async function protectWallet(page: Page) {
-  const deviceLock = page.getByTestId("onboarding-device-lock");
+  const pad = page.getByTestId("onboarding-pin-keys");
   const field = page.getByTestId("onboarding-passphrase-new");
-  await deviceLock.or(field).first().waitFor();
-  if (await deviceLock.isVisible()) return deviceLock.tap();
+  await pad.or(field).first().waitFor();
+  if (await pad.isVisible()) {
+    await tapPin(page, "onboarding-pin");
+    await page.getByRole("heading", { name: "Confirm PIN" }).waitFor();
+    await tapPin(page, "onboarding-pin");
+    const yes = page.getByTestId("onboarding-biometric-yes");
+    await yes.or(page.getByTestId("onboarding-choosePassphrase")).first().waitFor({ state: "attached" }).catch(() => undefined);
+    if (await yes.isVisible().catch(() => false)) await yes.tap();
+    return;
+  }
   await field.fill("Fixture pass 42!");
   await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
   await page.getByTestId("onboarding-passphrase-submit").tap();

@@ -1,8 +1,7 @@
 // Home's shortcut bar (U-03 D16), as each wallet's user arranges it. The catalog lists every
 // destination the bar can hold; one shows only where this build and this wallet have it (`shows`),
 // so a choice saved where a destination existed and opened where it doesn't is skipped and the bar
-// fills its slot from the defaults. Adding a destination is one entry here (another screen's lane
-// adds Buy Dash beside Explore this way). The choice is saved per wallet with the other display
+// fills its slot from the defaults. Adding a destination is one entry here. The choice is saved per wallet with the other display
 // settings (`UiSettings.homeShortcuts`, dw-app `settings.json`); a wallet with none shows the
 // defaults, which are what the bar always showed.
 
@@ -16,6 +15,9 @@ export type ShortcutId =
   | "requestAmount"
   | "swap"
   | "explore"
+  | "stores"
+  | "atms"
+  | "buyDash"
   | "coinJoin"
   | "shielded"
   | "backup"
@@ -26,7 +28,7 @@ export type ShortcutId =
 /** What decides whether a destination is there. */
 export interface ShortcutContext {
   compact: boolean;
-  /** Explore (gift cards) is turned on for this network. */
+  /** Gift cards are turned on for this network (the `explore` shortcut is Spend & buy's Gift cards). */
   explore: boolean;
   /** WalletConnect is turned on (testnet). */
   walletConnect: boolean;
@@ -55,6 +57,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "requestAmount", shows: always },
   { id: "swap", shows: always },
   { id: "explore", shows: (c) => c.explore },
+  { id: "stores", shows: always },
+  { id: "atms", shows: always },
+  { id: "buyDash", shows: always },
   { id: "coinJoin", shows: always },
   { id: "shielded", shows: (c) => c.shielded },
   { id: "backup", shows: always },

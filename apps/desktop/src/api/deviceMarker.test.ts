@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL, pinCredential } from "../app/deviceUnlock";
 import { IpcBackend } from "./tauri";
 
@@ -51,8 +52,15 @@ describe("device credential markers", () => {
     expect(markerSent()).toBe(false);
   });
 
-  it("routes a PIN to the PIN commands, with the digits alone", async () => {
+  it("routes a PIN to the PIN commands, with the digits alone, on a phone only", async () => {
+    const desktop = device.info;
+    expect(new IpcBackend("tauri").pinSupported).toBe(false);
+    await expect(new IpcBackend("tauri").unlock(pinCredential("482916"))).rejects.toMatchObject({ code: "app.pin_unavailable" });
+    expect(calls).toEqual([]);
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", "") });
+    onTestFinished(() => installDeviceBridge({ info: desktop }));
     const b = new IpcBackend("tauri");
+    expect(b.pinSupported).toBe(true);
     const pin = pinCredential("482916");
     const next = pinCredential("000000");
     await b.unlock(pin);

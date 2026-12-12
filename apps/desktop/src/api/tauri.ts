@@ -5,8 +5,18 @@ import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
-import type { AddressPurposeName, ChosenNetwork, CredentialSpec, DisplayUnit, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
+import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
+import { device } from "../app/device";
 import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
+
+/** Old or new is a PIN marker: change PIN, PIN to passphrase, or passphrase or device lock to PIN. */
+function changePin(oldPassphrase: string, newPassphrase: string): Promise<LockStatus> {
+  if (!isPinCredential(newPassphrase)) return cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase);
+  const pin = pinOf(newPassphrase);
+  if (isPinCredential(oldPassphrase)) return cmd.changePin(pinOf(oldPassphrase), pin).then(() => cmd.lockStatus());
+  if (isDeviceCredential(oldPassphrase)) return cmd.deviceToPin(pin, devicePrompt("confirm")).then(() => cmd.lockStatus());
+  return cmd.passphraseToPin(oldPassphrase, pin);
+}
 
 // Read once, when the module loads: the fixture backend's mock IPC installs its own
 // `__TAURI_INTERNALS__` later, and must not make Tauri-only tools look reachable.
@@ -51,7 +61,21 @@ export class IpcBackend implements Backend {
     private readonly clock: () => Date = () => new Date(),
     /** The fixture's fixed locale; the system's (`undefined`) otherwise. */
     private readonly baseLocale: string | undefined = undefined,
+    /** The fixture build's choice of whether it makes PIN wallets. */
+    private readonly fixturePin: boolean = true,
   ) {}
+
+  /** PIN wallets: the fixture's choice; in the app, a phone (docs/design/MOBILE-UNLOCK.md, "App PIN"). */
+  get pinSupported(): boolean {
+    return this.kind === "fixture" ? this.fixturePin : device.info.mobile;
+  }
+
+  /** A PIN flow: the app's PIN commands; the fixture build's phone takes the PIN marker in its
+   * passphrase commands (src/fixture/phone.ts). */
+  #pin<T>(fixture: () => Promise<T>, app: () => Promise<T>): Promise<T> {
+    if (!this.pinSupported) return Promise.reject({ code: "app.pin_unavailable", message: "no app PIN here", data: null } satisfies AppError);
+    return this.kind === "fixture" ? fixture() : app();
+  }
 
   /** The base locale, or the language chosen in Settings when it is not the system's (MP-14). */
   get locale(): string | undefined {
@@ -72,7 +96,7 @@ export class IpcBackend implements Backend {
   // system prompt. It is never sent as a passphrase.
   unlock = (passphrase: string) =>
     isPinCredential(passphrase)
-      ? cmd.unlockWithPin(pinOf(passphrase), false)
+      ? this.#pin(() => cmd.unlock(passphrase), () => cmd.unlockWithPin(pinOf(passphrase), false))
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
@@ -80,7 +104,7 @@ export class IpcBackend implements Backend {
         : cmd.unlock(passphrase);
   unlockMixingOnly = (passphrase: string) =>
     isPinCredential(passphrase)
-      ? cmd.unlockWithPin(pinOf(passphrase), true)
+      ? this.#pin(() => cmd.unlockMixingOnly(passphrase), () => cmd.unlockWithPin(pinOf(passphrase), true))
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
@@ -92,14 +116,28 @@ export class IpcBackend implements Backend {
   leases = () => cmd.leases();
   createVault = (passphrase: string | null) =>
     isPinCredential(passphrase)
-      ? cmd.createVaultWithPin(pinOf(passphrase))
+      ? this.#pin(() => cmd.createVault(passphrase), () => cmd.createVaultWithPin(pinOf(passphrase)))
       : isDeviceCredential(passphrase)
         ? cmd.createVaultWithDevice(devicePrompt("create"))
         : cmd.createVault(passphrase);
   deviceUnlockStatus = () => orAbsent(cmd.deviceUnlockStatus());
   enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
   removeBiometricUnlock = () => cmd.removeBiometricUnlock();
-  setPinBiometric = (pin: string, on: boolean) => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("biometricEnroll"));
+  setPinBiometric = (pin: string, on: boolean) =>
+    this.#pin(
+      async () => {
+        // The fixture: both ways take the PIN itself, under its counter.
+        const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
+        if (on)
+          return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll")).catch(async (e: unknown) => {
+            await cmd.revokeGrant(grant.id).catch(() => null);
+            throw e;
+          });
+        await cmd.revokeGrant(grant.id).catch(() => null);
+        return cmd.removeBiometricUnlock();
+      },
+      () => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("biometricEnroll")),
+    );
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
@@ -112,7 +150,10 @@ export class IpcBackend implements Backend {
   revealMnemonic = cmd.revealMnemonic;
   recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
     isPinCredential(newPassphrase)
-      ? cmd.recoverWithPin(walletId, mnemonic, bip39Passphrase, pinOf(newPassphrase))
+      ? this.#pin(
+          () => cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase),
+          () => cmd.recoverWithPin(walletId, mnemonic, bip39Passphrase, pinOf(newPassphrase)),
+        )
       : isDeviceCredential(newPassphrase)
         ? cmd.recoverWithDevice(walletId, mnemonic, bip39Passphrase, devicePrompt("create"))
         : cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase);
@@ -297,17 +338,15 @@ export class IpcBackend implements Backend {
   encryptVault = cmd.encryptVault;
   // Old and new may each be a PIN marker: change PIN, PIN to passphrase, passphrase or device lock to
   // PIN (docs/design/MOBILE-UNLOCK.md, "App PIN").
-  changePassphrase = (oldPassphrase: string, newPassphrase: string) => {
-    const oldPin = isPinCredential(oldPassphrase);
-    if (isPinCredential(newPassphrase)) {
-      const pin = pinOf(newPassphrase);
-      if (oldPin) return cmd.changePin(pinOf(oldPassphrase), pin).then(() => cmd.lockStatus());
-      if (isDeviceCredential(oldPassphrase)) return cmd.deviceToPin(pin, devicePrompt("confirm")).then(() => cmd.lockStatus());
-      return cmd.passphraseToPin(oldPassphrase, pin);
-    }
-    if (oldPin) return cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase);
-    return isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase);
-  };
+  changePassphrase = (oldPassphrase: string, newPassphrase: string) =>
+    isPinCredential(oldPassphrase) || isPinCredential(newPassphrase)
+      ? this.#pin(
+          () => (isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase)),
+          () => changePin(oldPassphrase, newPassphrase),
+        )
+      : isDeviceCredential(oldPassphrase)
+        ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase"))
+        : cmd.changePassphrase(oldPassphrase, newPassphrase);
   setPaymentAuthentication = cmd.setPaymentAuthentication;
   destroyVault = (credential: CredentialSpec) => cmd.destroyVault(engineCredential(credential));
   walletLoadStates = () => cmd.walletLoadStates();

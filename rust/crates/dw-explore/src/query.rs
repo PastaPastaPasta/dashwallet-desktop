@@ -265,9 +265,9 @@ pub enum QueryError {
 impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotInstalled => write!(f, "The Explore directory is not downloaded."),
+            Self::NotInstalled => write!(f, "The merchant directory is not downloaded."),
             Self::Invalid(m) => write!(f, "{m}"),
-            Self::Db(e) => write!(f, "The Explore directory could not be read: {e}"),
+            Self::Db(e) => write!(f, "The merchant directory could not be read: {e}"),
         }
     }
 }

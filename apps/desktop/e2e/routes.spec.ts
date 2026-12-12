@@ -68,7 +68,7 @@ for (const theme of THEMES) {
   }
 }
 
-test("the sidebar opens the DASHPAY sections in order, then Explore, Settings last", async ({ page }) => {
+test("the sidebar opens the DASHPAY sections in order, then Spend & buy, Settings last", async ({ page }) => {
   await open(page, "dashpay-registered");
   const ids = await page.getByTestId("sidebar").locator("button:not([data-testid=sidebar-toggle])").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
   expect(ids).toEqual(["sidebar-home", "sidebar-pay", "sidebar-receive", "sidebar-swap", "sidebar-contacts", "sidebar-activity", "sidebar-coinJoin", "sidebar-explore", "sidebar-settings"]);

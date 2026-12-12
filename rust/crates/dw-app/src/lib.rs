@@ -640,6 +640,15 @@ pub(crate) fn app_builder<R: Runtime>(
             }
             #[cfg(not(test))]
             app.state::<AppState>().start_engine();
+            // A phone's web view takes a while to start: the network opens meanwhile.
+            #[cfg(all(mobile, not(test)))]
+            {
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<AppState>();
+                    api::network::prewarm_window_network(&state).await;
+                });
+            }
             exit_on_signal(handle);
             Ok(())
         })

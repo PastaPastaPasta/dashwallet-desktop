@@ -26,7 +26,7 @@ describe("Home's shortcuts", () => {
   });
 
   it("skips ids this build does not know (a newer build's, a removed one) and duplicates", () => {
-    expect(shownShortcuts(["buyDash", "activity", "activity", "toString", "__proto__"], base)).toEqual(["activity", "receive", "send", "transfer"]);
+    expect(shownShortcuts(["aNewerBuildsId", "activity", "activity", "toString", "__proto__"], base)).toEqual(["activity", "receive", "send", "transfer"]);
   });
 
   it("puts a destination in a slot, swapping it with the slot it was in", () => {
