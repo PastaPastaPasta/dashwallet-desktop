@@ -56,11 +56,13 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
   return username.data ?? last;
 }
 
-function VerifyAddress({ walletId, address }: { walletId: string; address: string }) {
+function VerifyAddress({ walletId, address, network }: { walletId: string; address: string; network: NetworkInfo }) {
   const backend = useBackend();
+  const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
   const t = useT();
   const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
   const [error, setError] = useState<string | null>(null);
+  if (!watchOnly || (network.kind !== "mainnet" && network.kind !== "testnet")) return null;
   const verify = async () => {
     setState("waiting");
     setError(null);
@@ -86,7 +88,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const t = useT();
   const b = useBackend();
   const current = useReceiveAddress(walletId);
-  const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
   // "New address" issues one (dash-qt getNewDestination); it is shown until the page closes.
   const [fresh, setFresh] = useState<AddressInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -167,9 +168,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
-            {watchOnly && (network.kind === "mainnet" || network.kind === "testnet") && (
-              <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} />
-            )}
+            <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           </div>
         </>
       )}
@@ -400,6 +399,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
+      <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
           <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />

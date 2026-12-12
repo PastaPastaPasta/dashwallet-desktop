@@ -364,6 +364,8 @@ export interface Backend {
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
   trezorAccount(): Promise<TrezorAccount>;
+  importTrezorAccount(xpub: string): Promise<string>;
+  trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;
   trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
   trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
