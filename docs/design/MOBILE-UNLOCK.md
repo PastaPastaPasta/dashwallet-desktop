@@ -336,9 +336,15 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   `pinWaitSecs` is the wait before the next PIN attempt after wrong ones (`null`: none). It is
   computed from the attempt record on the boot clock at every status read, so it is current after
   every refused attempt and after a relaunch or a reboot; sheets read it to show the countdown.
+  `pinAttemptsLeft` is the attempts left once three or fewer remain and the last one destroys the
+  PIN (`null` otherwise, and always while a wallet's phrase is not backed up): the lock screen and
+  every PIN pad say it in their status line before any attempt ("2 attempts left, then only your
+  recovery phrase opens this wallet"), as `pinWrong.attemptsLeft` says it after one.
 - A destroyed PIN (the last attempt failed, or its seal is gone) reads `pin: true, keyLost: true,
   biometricUnlock: false`: only the recovery phrase restores the wallet. A PIN wallet whose index
-  can't be read reads the same.
+  can't be read reads the same. A PIN whose store key the phone invalidated for good reads
+  `keyLost: true` only while no biometric item opens the wallet; the PIN itself answers
+  `app.pin_invalidated`.
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
@@ -372,6 +378,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 | `app.pin_wrong` | `pinWrong.attemptsLeft` (only when ≤ 3, else `null`; `pinAttemptsLeft(e)`) | the attempt was counted |
 | `app.pin_wait` | `retryAfter.secs` (`retryAfterSecs(e)`) | no attempt taken until the wait ends |
 | `app.pin_destroyed` | | the last attempt failed: PIN and biometric items are gone; restore with the recovery phrase |
+| `app.pin_invalidated` | | the phone invalidated the PIN's store key for good (a security change): no attempt counted, nothing deleted; the biometric item may still open the wallet, else restore with the recovery phrase. Never a wrong PIN |
 | `app.pin_biometric_changed` | | a new fingerprint or face invalidated the biometric item; it is gone, use the PIN |
 | `app.pin_biometric_unavailable` | | no biometric item or none enrolled; use the PIN |
 | `app.device_unlock_cancelled` | | the biometric prompt was closed; no PIN attempt counted |
@@ -419,14 +426,18 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
    seal gone too, the PIN is destroyed. A PIN that is not six digits is refused before this
    (`app.pin_rejected`) and counts nothing: it can never be right.
 2. At `PIN_MAX_ATTEMPTS` (10, the brief's cap; the vault throttle itself has none): destroy the seal,
-   the record and the biometric item; `app.pin_destroyed`.
+   the record and the biometric item; `app.pin_destroyed`. Only while every wallet's phrase is
+   backed up ("Phrase backed up" below, `Cap::Destroys`). Otherwise (`Cap::Waits`) the count stops
+   at nine: every next attempt waits the longest wait (9 failures, 32.4 days) and nothing is
+   destroyed, so a forgotten PIN on a wallet whose phrase was never written down is not lost funds.
 3. During a wait: `app.pin_wait` (`retryAfter.secs`); nothing is counted, not even the right PIN is
    tried.
 4. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
    Android, `SecItemUpdate` on iOS). Only then:
 5. Read the seal and open it. Right: reset the record, return S. Wrong: `app.pin_wrong`
-   (`attemptsLeft` once ≤ 3), or at the tenth, destroy everything and `app.pin_destroyed`. A seal
-   that is not a seal (truncated, another version) is destroyed too.
+   (`attemptsLeft` once ≤ 3 under `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth
+   under `Cap::Destroys`, destroy everything and `app.pin_destroyed`. A seal that is not a seal
+   (truncated, another version) is destroyed too.
 
 A process killed between 4 and 5 leaves the attempt counted. Waits follow the vault throttle's
 schedule (`dw_vault::throttle_wait_secs`: free for three, then 60 s × 6^(n−3)) on the **boot clock**
@@ -434,6 +445,44 @@ schedule (`dw_vault::throttle_wait_secs`: free for three, then 60 s × 6^(n−3)
 which counts sleep, with `kern.bootsessionuuid`). A wall-clock change cannot move it; after a reboot
 the wait counts from boot, so a restart never shortens it (it may lengthen it). The biometric item
 counts no PIN attempt: a cancel or a failed match is the OS's (its own lockout applies).
+
+**A boot clock that can't be read** never skips a wait and never makes the wallet unusable
+(`pin_unlock::reading`). An unreadable boot id is stored as a fixed "no boot id" and an unreadable
+clock as a fixed "no boot clock" with the time since this process started: either reads as a new
+boot against any other id, and the time since the failure counts as zero, so the wait restarts in
+full. A boot clock that went backwards under the same id reads as a reboot too.
+
+**The store's errors are not a wrong PIN** (the contract the native lanes keep):
+
+- `key_state(label)`: `Present` only when the entry and its key exist and are usable now or once the
+  phone is unlocked; `Missing` when there is no entry or key; `Invalidated` only for a permanent
+  invalidation by the OS.
+- `get` / `get_bound`: `KeyLost` only for a permanent loss. Anything passing (the phone locked
+  under `setUnlockedDeviceRequired`, a busy Keystore, I/O) is `Failed`.
+- Rust believes a `KeyLost` only once `key_state` agrees: `Missing` is a destroyed PIN
+  (`app.pin_destroyed`), `Invalidated` is `app.pin_invalidated` (the biometric item is kept), and
+  `Present` is a store failure (`app.device_unlock_failed`), which counts and deletes nothing.
+- A wrong PIN never comes from the store: the AES-GCM check is Rust's.
+
+### Phrase backed up
+
+`rust/crates/dw-app/src/phrase_backup.rs` keeps, per wallet, whether its recovery phrase was backed
+up: `phrase-backup.json` in the network's data directory (owner-only, written whole and renamed),
+`verified` or `pending`. Only two paths set `verified`:
+
+- the reveal-and-check path: `reveal_mnemonic` (and `check_new_phrase` for a phrase this process
+  generated) hands out a check ticket naming four positions; `confirm_phrase_backup(ticket, words)`
+  answers it. Tickets are single use (gone right or wrong), live 30 minutes and are compared in
+  constant time; the words are never stored;
+- a restore from the phrase (`import_wallet` of a phrase this app did not generate,
+  `recover_with_*`).
+
+A generated phrase imported before its check is `pending` ("Later"). A wallet with no record counts
+as not backed up in Rust; the renderer records each one once (`usePhraseBackupMigration`): a wallet
+the earlier renderer marked "Later" stays `pending`, every other one `verified`. The renderer keeps
+no fact of its own, only Home's row state: the row for a `pending` wallet that holds funds can only
+be put off for a day; an empty wallet's can be dismissed until it holds funds. Watch-only wallets
+have none.
 
 ### Flows
 
@@ -464,12 +513,13 @@ counts no PIN attempt: a cancel or a failed match is the OS's (its own lockout a
 | Biometric lockout (5 wrong tries) | The prompt offers the screen lock | That is `BiometricPrompt` with `DEVICE_CREDENTIAL`. Permanent lockout also falls back to the screen lock |
 | Prompt cancelled | The wallet stays locked, and no attempt is counted | Cancelling is not a failed credential |
 | No secure lock screen at onboarding | Onboarding offers only a passphrase and says why | The phone's prompt would protect nothing |
-| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's shell sends the `presence` event (iOS from its plugin, telling a system prompt from leaving; Android from the window's Suspended/Resumed), keeps that clock and locks before it says `front`; the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) then keeps none and follows the vault's state. Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run. Immediately is stored as 1 s: the shell locks one second into the background and the renderer when the page is hidden | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
+| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's shell sends the `presence` event (iOS from its plugin, telling a system prompt from leaving; Android from the window's Suspended/Resumed), keeps that clock and locks before it says `front`. It measures time away on the boot clock, never the wall clock (`shell/away.rs`): it locks when the boot id changed, the boot-clock gap reached the choice, the wall clock went backwards, or the boot clock can't be read; Android's timer checks the same before it lets a covered window go; the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) then keeps none and follows the vault's state. Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s: the shell locks one second into the background and the renderer when the page is hidden | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
 
 ### Recovery phrase
 
-- Showing and verifying the recovery phrase during create is unchanged and
-  mandatory: the phrase is shown, then three words are checked.
+- During create the phrase is shown, then four words dw-app chose are checked.
+  A phone may put that off ("Later"): the wallet stays `pending` ("Phrase
+  backed up") until the phrase is shown and checked from Home or Security.
 - On a device-protected wallet the phrase is the *only* backup that outlives
   the phone, and onboarding says so.
 - Revealing the phrase later prompts again, like any `requires_credential`
