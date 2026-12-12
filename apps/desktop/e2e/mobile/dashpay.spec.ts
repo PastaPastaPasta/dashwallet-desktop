@@ -102,14 +102,10 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   await openPhone(page, "dashpay-no-identity");
   await tab(page, "contacts");
   await page.getByTestId("join-create").tap();
-  await page.getByTestId("pay-with-core").getByRole("radio").check();
-  await inThumbReach(page, "registration-next");
-  await page.getByTestId("registration-next").tap();
-  const mix = page.getByTestId("mix-dash-first-continue");
-  await expect(mix.or(page.getByTestId("registration-name-field"))).toBeVisible();
-  if (await mix.isVisible()) await mix.tap();
+  // No "Make your username private" step: the phone pays from Shielded, which can pay here.
   const field = page.getByTestId("registration-name-field");
   await field.fill("satoshi-fan");
+  await inThumbReach(page, "registration-next");
   await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
   await expect(page.getByTestId("registration-rules").locator("li")).toHaveCount(0);
   await noOverflow(page);
@@ -118,8 +114,8 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
   await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
   await noOverflow(page);
-  await page.getByTestId("registration-accept").check();
   await page.getByTestId("registration-pay").tap();
   await authorize(page);
   const stepper = page.getByTestId("registration-stepper");
@@ -135,18 +131,12 @@ for (const os of ["ios", "android"] as const) {
     await openPhone(page, "dashpay-no-identity", "light", "&unlock=passphrase", os);
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
-    await page.getByTestId("pay-with-core").getByRole("radio").check();
-    await page.getByTestId("registration-next").tap();
-    const mix = page.getByTestId("mix-dash-first-continue");
-    await expect(mix.or(page.getByTestId("registration-name-field"))).toBeVisible();
-    if (await mix.isVisible()) await mix.tap();
     await page.getByTestId("registration-name-field").fill("satoshi-fan");
     await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
     await page.getByTestId("registration-next").tap();
     const decline = page.getByTestId("instant-offer-decline");
     await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
     if (await decline.isVisible()) await decline.tap();
-    await page.getByTestId("registration-accept").check();
     // The grant's sheet opens once the engine answers: here after the tap has been handled.
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("payment_authentication"));
     await page.getByTestId("registration-pay").tap();

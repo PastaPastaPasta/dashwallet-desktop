@@ -50,15 +50,18 @@ function CheckLine({ state, checked, reached, quiet, onMore }: { state: CheckSta
   const t = useT();
   return (
     <div className="marketplace-check" data-testid="marketplace-check">
+      {/* Seen: a spinner while it reads, and More where it stopped. The count is for a screen reader. */}
       <p role="status" aria-busy={state === "checking"} data-state={state}>
         {state === "checking" && <span className="spinner" aria-hidden="true" />}
-        {quiet
-          ? null
-          : state === "checking"
-            ? t("marketplace.check.checking", { count: checked })
-            : state === "paused"
-              ? t("marketplace.check.paused", { count: checked, reached: reached ?? "" })
-              : t("marketplace.check.done", { count: checked })}
+        <span className="sr-only">
+          {quiet
+            ? null
+            : state === "checking"
+              ? t("marketplace.check.checking", { count: checked })
+              : state === "paused"
+                ? t("marketplace.check.paused", { count: checked, reached: reached ?? "" })
+                : t("marketplace.check.done", { count: checked })}
+        </span>
       </p>
       {state === "paused" && (
         <DashButton variant="tintedBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
