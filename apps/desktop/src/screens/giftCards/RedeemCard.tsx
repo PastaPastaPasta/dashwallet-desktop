@@ -69,6 +69,7 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
         <button type="button" className="gift-redeem-code" data-testid="gift-redeem-code" data-format={shown.format} aria-label={t("explore.barcode.show")} onClick={() => setFull(true)}>
           <span className="gift-barcode-paper">
             <Drawn barcode={shown} large={false} />
+            {shown.content !== code && <span className="gift-barcode-text">{shown.content}</span>}
           </span>
         </button>
       )}
@@ -95,7 +96,7 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
           </div>
         )}
         {claimHost && onOpenClaim && (
-          <button type="button" className="gift-redeem-row is-link" data-testid="gift-redeem-online" aria-label={t("giftCards.redeem", { host: claimHost })} onClick={onOpenClaim}>
+          <button type="button" className="gift-redeem-row is-link" data-testid="gift-redeem-online" title={claimHost} onClick={onOpenClaim}>
             <span className="gift-redeem-label">{t("giftCards.redeemOnline")}</span>
             <span className="gift-redeem-chevron" aria-hidden="true">
               ›
@@ -121,6 +122,7 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
           <div className="gift-cashier">
             <div className="gift-barcode-paper is-large">
               <Drawn barcode={shown} large />
+              {shown.content !== code && <span className="gift-barcode-text">{shown.content}</span>}
             </div>
             {code && (
               <div className="gift-cashier-line">

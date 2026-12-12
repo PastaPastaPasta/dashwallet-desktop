@@ -42,10 +42,14 @@ function nocase(a: string, b: string): number {
 function rank(row: StoreRow, q: MergeQuery): [number, number, string] {
   const d = row.directory;
   const name = d?.name ?? row.name;
+  // The directory sorts by its own saving; a provider-only row by its live one. A matched row's
+  // badge shows the better of the two, so it can sit below a row with a smaller badge.
   if (q.sort === "discount") return [-(d?.discountBps ?? row.gift?.bestDiscountBps ?? 0), 0, name];
   if (q.sort === "distance" && q.located) {
-    const far = !d || d.kind === "online" || q.scope === "online" || d.nearest?.distanceKm == null;
-    return [far ? 1 : 0, far ? 0 : d!.nearest!.distanceKm!, name];
+    const online = !d || d.kind === "online" || q.scope === "online";
+    // dw-explore sorts a place without coordinates (no distance) before every distance.
+    if (!online && d!.nearest?.distanceKm == null) return [-1, 0, name];
+    return online ? [1, 0, name] : [0, d!.nearest!.distanceKm!, name];
   }
   return [0, 0, name];
 }
@@ -57,25 +61,22 @@ function before(a: [number, number, string], b: [number, number, string]): boole
 }
 
 /** The provider merchants a query shows that the directory does not: none for Nearby, for "Pay
- * with Dash" or within a region, since they have no place. */
+ * with Dash" or within a region, since they have no place. A second offer under the same name
+ * (another PiggyCards brand, a Bitrefill card in another currency) is a row of its own, as it is a
+ * different card. */
 export function giftOnly(catalog: readonly UnifiedMerchant[], matched: ReadonlySet<string>, q: MergeQuery): UnifiedMerchant[] {
   if (q.scope === "nearby" || q.payment === "dash" || q.territory) return [];
   const text = q.text.trim();
-  const seen = new Set<string>();
-  return catalog.filter((m) => {
-    const k = baseKey(m.key);
-    if (matched.has(k) || seen.has(k)) return false;
-    seen.add(k);
-    return !text || matchesMerchantSearch(m.name, text);
-  });
+  return catalog.filter((m) => !(m.key === baseKey(m.key) && matched.has(m.key)) && (!text || matchesMerchantSearch(m.name, text)));
 }
 
 /** The directory's loaded rows with their offers, and the provider-only merchants placed among
  * them; those that sort after the last loaded row wait until the directory has no more pages.
- * `extra` counts every provider-only merchant the query shows, for the total. */
-export function mergeStoreRows(directory: readonly MerchantSummary[], complete: boolean, catalog: readonly UnifiedMerchant[], q: MergeQuery): { rows: StoreRow[]; extra: number } {
+ * `placed` counts the provider-only rows shown: until the last page, one may yet turn out to be a
+ * directory merchant on a later page, so only those placed are counted. */
+export function mergeStoreRows(directory: readonly MerchantSummary[], complete: boolean, catalog: readonly UnifiedMerchant[], q: MergeQuery): { rows: StoreRow[]; placed: number } {
   const byKey = new Map<string, UnifiedMerchant>();
-  for (const m of catalog) if (!byKey.has(baseKey(m.key))) byKey.set(baseKey(m.key), m);
+  for (const m of catalog) if (m.key === baseKey(m.key)) byKey.set(m.key, m);
   const matched = new Set<string>();
   const dirRows: StoreRow[] = directory.map((d) => {
     const k = merchantMatchKey(d.name);
@@ -92,7 +93,7 @@ export function mergeStoreRows(directory: readonly MerchantSummary[], complete: 
     rows.push(row);
   }
   if (complete) while (j < only.length) rows.push(only[j++]);
-  return { rows, extra: only.length };
+  return { rows, placed: j };
 }
 
 /** The best saving a row offers: the provider's live one when it has one, else the directory's. */

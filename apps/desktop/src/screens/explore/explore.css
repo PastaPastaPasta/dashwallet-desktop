@@ -1160,3 +1160,14 @@ button.explore-row:hover {
 .page-explore .gift-layout {
   width: 100%;
 }
+
+.explore-gate-aside {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--dw-space-m);
+}
+
+.explore-location.is-count {
+  min-height: calc(var(--dw-type-subhead-line) + 2 * var(--dw-space-xxs));
+  line-height: var(--dw-type-subhead-line);
+}

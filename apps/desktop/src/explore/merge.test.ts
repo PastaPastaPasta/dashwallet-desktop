@@ -36,18 +36,19 @@ const names = (rows: { name: string }[]) => rows.map((r) => r.name);
 
 describe("mergeStoreRows", () => {
   it("gives a directory merchant its provider offer, matched across a country suffix", () => {
-    const { rows, extra } = mergeStoreRows([dir("Hudson Market")], true, [gift("hudson market", "Hudson Market USA", 500)], q());
+    const { rows, placed } = mergeStoreRows([dir("Hudson Market")], true, [gift("hudson market", "Hudson Market USA", 500)], q());
     expect(rows).toHaveLength(1);
     expect(rows[0].gift?.bestDiscountBps).toBe(500);
     expect(rowDiscount(rows[0])).toBe(500);
-    expect(extra).toBe(0);
+    expect(placed).toBe(0);
   });
 
   it("places provider-only merchants in name order, and holds the later ones until the last page", () => {
     const catalog = [gift("acme", "Acme"), gift("zebra", "Zebra")];
     const partial = mergeStoreRows([dir("Bean"), dir("Moon")], false, catalog, q());
     expect(names(partial.rows)).toEqual(["Acme", "Bean", "Moon"]);
-    expect(partial.extra).toBe(2);
+    // Only what is shown counts: Zebra may yet be a directory merchant on a later page.
+    expect(partial.placed).toBe(1);
     expect(names(mergeStoreRows([dir("Bean"), dir("Moon")], true, catalog, q()).rows)).toEqual(["Acme", "Bean", "Moon", "Zebra"]);
   });
 
@@ -64,8 +65,16 @@ describe("mergeStoreRows", () => {
     expect(names(rows)).toEqual(["Zed Cafe", "Acme", "Moon"]);
   });
 
-  it("searches provider-only merchants by name and lists one row per merchant", () => {
+  it("searches provider-only merchants by name, and keeps a second card under the same name", () => {
     const catalog = [gift("acme", "Acme"), gift("acme#bitrefill:x", "Acme"), gift("other", "Other")];
-    expect(names(mergeStoreRows([], true, catalog, q({ text: "ac" })).rows)).toEqual(["Acme"]);
+    expect(names(mergeStoreRows([], true, catalog, q({ text: "ac" })).rows)).toEqual(["Acme", "Acme"]);
+    // Matched to the directory, the first offer rides on its row; the second stays its own.
+    const { rows } = mergeStoreRows([dir("Acme")], true, catalog, q({ text: "ac" }));
+    expect(rows.map((r) => r.key)).toEqual(["d:acme", "g:acme#bitrefill:x"]);
+  });
+
+  it("puts a place without coordinates first when sorted by distance, as the directory does", () => {
+    const placeless = dir("Zed", { kind: "physical", nearest: { id: 1, address: [], city: null, territory: null, coord: { lat: 0, lon: 0 }, distanceKm: null, phone: null } });
+    expect(names(mergeStoreRows([placeless, dir("Moon")], true, [gift("acme", "Acme")], q({ scope: "all", sort: "distance", located: true })).rows)).toEqual(["Zed", "Acme", "Moon"]);
   });
 });

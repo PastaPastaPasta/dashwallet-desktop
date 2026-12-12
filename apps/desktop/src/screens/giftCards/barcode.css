@@ -52,13 +52,6 @@
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
 }
-
-.gift-barcode-qr-placeholder {
-  display: block;
-  border-radius: var(--dw-radius-small);
-  background: var(--dw-c-gray300-alpha20);
-}
-
 .gift-cashier {
   display: flex;
   flex-direction: column;

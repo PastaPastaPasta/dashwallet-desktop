@@ -17,18 +17,13 @@ import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, type GiftActions } from "./MerchantDetail";
 import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastScope: MerchantScope = "nearby";
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
-
-/** Opens Stores on what sells gift cards: every scope (no place needed), gift cards only. */
-export function showGiftCardMerchants() {
-  lastScope = "all";
-  lastFilters = { ...lastFilters, payment: "giftCard" };
-}
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
 
@@ -49,6 +44,8 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
   const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
   const distance = useDistance();
+  // The first time the list shows on a network, gift cards turn on (giftAutoOn.ts).
+  useGiftCardsAutoOn(network, true);
   const catalog = useGiftCatalog(wallet, network);
   const setScope = (s: MerchantScope) => {
     lastScope = s;
@@ -76,7 +73,7 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
     [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory],
   );
   const rows = needsPlace ? [] : merged.rows;
-  const total = (list.data?.pages[0]?.total ?? 0) + merged.extra;
+  const total = (list.data?.pages[0]?.total ?? 0) + merged.placed;
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? (rows[0]?.key ?? null) : null);

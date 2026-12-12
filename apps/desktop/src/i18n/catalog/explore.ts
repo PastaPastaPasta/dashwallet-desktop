@@ -144,12 +144,7 @@ export const explore = {
   barcode: {
     show: "Show to cashier",
     title: "Show this to the cashier",
-    hint: "Turn your screen brightness up for the scanner.",
-    number: "Card number",
-    pin: "PIN",
-    unsupported: "Can't show this barcode. Read the card number to the cashier.",
     label: "Barcode for the gift card",
-    done: "Done",
   },
   units: {
     km: "{n} km",
