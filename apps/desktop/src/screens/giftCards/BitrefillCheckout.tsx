@@ -115,7 +115,7 @@ export function BitrefillCheckout({
         <div className="gift-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="bitrefill" context="paymentGoesTo" /></p>
-            <AmountText text={shown.exact(invoice.duffs)} unitName={shown.name} />
+            <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.bitrefill.beforeFee")}</p>
             {marketMinor !== null && (

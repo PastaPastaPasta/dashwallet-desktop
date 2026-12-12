@@ -13,8 +13,6 @@ import {
 } from "./model";
 
 const LOGOS: Partial<Record<ProviderId, string>> = { ctx: ctxLogo, piggy: piggyLogo };
-/** Logos that spell the name already: the name beside them is for screen readers only. */
-const WORDMARKS: ReadonlySet<ProviderId> = new Set(["ctx"]);
 
 const NAME_KEYS = {
   ctx: "giftCards.ctxName",
@@ -46,7 +44,7 @@ export function ProviderIdentity({ provider, context }: {
   return (
     <span className="gift-provider" data-provider={provider} data-testid={`gift-provider-${provider}`}>
       {logo && <img src={logo} className="gift-provider-logo" alt="" />}
-      <span className={WORDMARKS.has(provider) && !context ? "gift-provider-name sr-only" : "gift-provider-name"}>
+      <span className="gift-provider-name">
         {context === "soldBy"
           ? t("giftCards.soldBy", { provider: name })
           : context === "paymentGoesTo"

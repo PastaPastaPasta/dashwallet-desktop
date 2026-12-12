@@ -7,7 +7,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import type { GeoPoint } from "../../../app/device";
-import { boundsOf, groupPins } from "./cluster";
+import { boundsOf, groupPins, nearOf } from "./cluster";
 import type { MapPoint } from "./MapBox";
 
 setWorkerUrl(workerUrl);
@@ -22,7 +22,10 @@ const PADDING = 44;
 /** On a phone the list's sheet overlaps the map's foot. */
 const FIT_PADDING = { top: PADDING, right: PADDING, bottom: PADDING + 24, left: PADDING };
 const MAX_FIT_ZOOM = 15;
+const GROUP_MAX_ZOOM = 16;
 const LOAD_TIMEOUT_MS = 20_000;
+/** How far from the chosen place the first view reaches. */
+const FIT_RADIUS_KM = 25;
 
 const ATM_GLYPH =
   '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="9" rx="1.6"/><path d="M6 13v3h8v-3M7.5 8.5h5"/></svg>';
@@ -44,8 +47,8 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const markers = useRef<Marker[]>([]);
-  const latest = useRef({ points, selected, onSelect, groupLabel });
-  latest.current = { points, selected, onSelect, groupLabel };
+  const latest = useRef({ points, center, selected, onSelect, groupLabel });
+  latest.current = { points, center, selected, onSelect, groupLabel };
   const fitted = useRef<string>("");
   const ready = useRef(false);
 
@@ -53,6 +56,8 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     const m = map.current;
     if (!m) return;
     const { points: pts, selected: sel, onSelect: pick, groupLabel: many } = latest.current;
+    const focused = (document.activeElement as HTMLElement | null)?.closest?.(".explore-pin") as HTMLElement | null;
+    const refocus = focused && m.getContainer().contains(focused) ? (focused.dataset.id ?? focused.dataset.ids ?? null) : null;
     for (const old of markers.current) old.remove();
     markers.current = [];
     const byId = new Map(pts.map((p) => [p.id, p]));
@@ -88,29 +93,43 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
         const members = g.ids.map((id) => byId.get(id)!);
         el.className = "explore-pin is-group";
         el.dataset.testid = "explore-map-group";
+        el.dataset.ids = g.ids.join(",");
         el.textContent = String(g.ids.length);
         el.setAttribute("aria-label", many(g.ids.length));
         el.addEventListener("click", (e) => {
           e.stopPropagation();
-          const b = boundsOf(members.map((p) => p.at));
-          if (b) m.fitBounds(b as LngLatBoundsLike, { padding: FIT_PADDING, maxZoom: 16 });
+          const b = boundsOf(members.map((p) => p.at))!;
+          // Places at one address never come apart: the group opens its first place instead.
+          if (m.getZoom() >= GROUP_MAX_ZOOM - 0.1 || (b[0][0] === b[1][0] && b[0][1] === b[1][1])) pick(members[0].id);
+          else m.fitBounds(b as LngLatBoundsLike, { padding: FIT_PADDING, maxZoom: GROUP_MAX_ZOOM });
         });
         markers.current.push(new Marker({ element: el, anchor: "center" }).setLngLat(m.unproject([g.x, g.y])).addTo(m));
       }
     }
+    // Redrawing replaces the buttons: keyboard focus goes back to the same place's pin.
+    if (refocus) {
+      const again = markers.current.map((mk) => mk.getElement()).find((e) => e.dataset.id === refocus || e.dataset.ids?.split(",").includes(refocus.split(",")[0]));
+      again?.focus();
+    }
   };
 
+  /** Frames the chosen place and what is near it; a far-off place in the list does not pull the
+   * view out to a continent. */
   const fit = (animate: boolean) => {
     const m = map.current;
     if (!m) return;
-    const { points: pts } = latest.current;
-    const key = pts.map((p) => p.id).join(",");
+    const { points: pts, center: at } = latest.current;
+    const near = nearOf(pts, at, FIT_RADIUS_KM);
+    // A later page ("Show more") adds farther places: the view the user moved stays.
+    const key = `${at.lat},${at.lon}:${near.map((p) => p.id).join(",")}`;
     if (key === fitted.current) return;
     fitted.current = key;
-    const b = boundsOf(pts.length ? pts.map((p) => p.at) : [center]);
-    if (!b) return;
-    if (pts.length <= 1) m.jumpTo({ center: [pts[0]?.at.lon ?? center.lon, pts[0]?.at.lat ?? center.lat], zoom: 13 });
-    else m.fitBounds(b as LngLatBoundsLike, { padding: FIT_PADDING, maxZoom: MAX_FIT_ZOOM, animate });
+    if (near.length === 0) {
+      m.jumpTo({ center: [at.lon, at.lat], zoom: 13 });
+      return;
+    }
+    const b = boundsOf([at, ...near.map((p) => p.at)])!;
+    m.fitBounds(b as LngLatBoundsLike, { padding: FIT_PADDING, maxZoom: MAX_FIT_ZOOM, animate });
   };
 
   useEffect(() => {
@@ -134,7 +153,8 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
       onFail();
       return;
     }
-    // The licence's credit, folded to MapLibre's ⓘ at the top (the list's sheet covers the foot).
+    // The licence's credit: MapLibre's own control, open until the map is first moved, then its ⓘ;
+    // at the top, since the list's sheet covers the foot on a phone.
     m.addControl(new AttributionControl({ compact: true }), "top-right");
     m.touchZoomRotate.disableRotation();
     m.keyboard.disableRotation();
@@ -145,7 +165,6 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     m.on("load", () => {
       clearTimeout(giveUp);
       ready.current = true;
-      node.querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
       fit(false);
       draw();
       onReady();
@@ -170,7 +189,7 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     // The map is made once per theme; points and selection redraw below.
   }, [dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const drawn = points.map((p) => `${p.id}@${p.at.lat},${p.at.lon}${p.logo ? "*" : ""}`).join("|");
+  const drawn = `${center.lat},${center.lon}|${points.map((p) => `${p.id}@${p.at.lat},${p.at.lon}${p.logo ? "*" : ""}`).join("|")}`;
   useEffect(() => {
     if (!ready.current) return;
     fit(true);

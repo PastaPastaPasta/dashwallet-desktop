@@ -11,7 +11,7 @@ import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, mon
 import { useCachedLogos, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import type { OpenGiftCards } from "./ExplorePage";
-import { MapBox, type MapPoint } from "./map/MapBox";
+import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView } from "./MerchantDetail";
 import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
@@ -61,7 +61,7 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
       }),
     [located, logos],
   );
-  const map = at && !needsPlace && scope !== "online" && (
+  const map = at && !needsPlace && scope !== "online" && mapSupported() && (
     <MapBox points={points} center={at} selected={split ? selected : chosen} onSelect={setChosen} testId="explore-map" />
   );
 

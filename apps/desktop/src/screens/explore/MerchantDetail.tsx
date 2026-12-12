@@ -8,7 +8,8 @@ import { DashButton } from "../../components/basics";
 import { discountText, sellerId } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
-import { ProviderIdentity } from "../giftCards/ProviderIdentity";
+import ctxLogo from "../giftCards/assets/ctx.svg";
+import piggyLogo from "../giftCards/assets/piggycards.svg";
 import type { OpenGiftCards } from "./ExplorePage";
 import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
@@ -112,11 +113,10 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
       <h3>{t("explore.merchant.sellers")}</h3>
       <ul className="explore-sellers" role="list" data-testid="explore-sellers">
         {sorted.map((p) => {
-          const id = sellerId(p.provider);
           return (
             <li key={p.provider} className={`explore-seller${p.provider === best ? " is-best" : ""}`} data-testid="explore-seller">
               <span className="explore-seller-name">
-                {id ? <ProviderIdentity provider={id} /> : p.provider}
+                <SellerMark provider={p.provider} />
                 <span className="explore-muted explore-seller-kind">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>
               </span>
               <span className="explore-seller-end">
@@ -128,5 +128,17 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** A seller's mark: CTX's logo is its name; PiggyCards' sits beside it. */
+function SellerMark({ provider }: { provider: string }) {
+  const id = sellerId(provider);
+  if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt="CTX" />;
+  return (
+    <span className="explore-seller-mark">
+      {id === "piggy" && <img src={piggyLogo} className="explore-seller-logo" alt="" />}
+      {id === "piggy" ? "PiggyCards" : provider}
+    </span>
   );
 }

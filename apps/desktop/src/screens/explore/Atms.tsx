@@ -8,7 +8,7 @@ import { Sheet } from "../../components/sheet";
 import { atmQuery } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
-import { MapBox, type MapPoint } from "./map/MapBox";
+import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
@@ -35,7 +35,7 @@ export function AtmsTab({ net }: { net: string }) {
   );
   const pick = (id: string) => setChosen(Number(id));
   const at = spot?.at ?? null;
-  const map = at && <MapBox points={points} center={at} selected={selectedId === null ? null : String(selectedId)} onSelect={pick} testId="explore-atm-map" />;
+  const map = at && mapSupported() && <MapBox points={points} center={at} selected={selectedId === null ? null : String(selectedId)} onSelect={pick} testId="explore-atm-map" />;
   const setFilter = (f: AtmFilter) => {
     lastFilter = f;
     setFilterState(f);

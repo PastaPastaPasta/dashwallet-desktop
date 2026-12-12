@@ -623,6 +623,22 @@ button.explore-row:hover {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.explore-seller-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+}
+
+.explore-seller-logo {
+  display: block;
+  block-size: 12px;
+  inline-size: auto;
+}
+
+.explore-seller-logo.is-wordmark {
+  block-size: 14px;
+}
+
 .explore-seller-kind {
   font-size: var(--dw-type-footnote-size);
   font-weight: normal;
@@ -990,11 +1006,20 @@ button.explore-row:hover {
 /* ------------------------------------------------------------------ map */
 
 /* The box is its final size before the map's chunk or its tiles arrive: nothing moves on load. */
+/* The list pane's wrapper keeps the pane's own spacing: on a phone it is the sheet over the map. */
+.explore-sheet,
+.explore-sheet-off {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
 .explore-map {
   position: relative;
+  flex: none;
   overflow: hidden;
   height: 260px;
-  margin-bottom: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-separator);
   isolation: isolate;

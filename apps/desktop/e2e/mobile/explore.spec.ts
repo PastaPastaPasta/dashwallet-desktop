@@ -64,7 +64,7 @@ for (const theme of THEMES) {
     const sheet = page.getByTestId("explore-merchant-sheet");
     await expect(sheet.getByTestId("explore-detail")).toBeVisible();
     await expect(sheet.getByTestId("explore-buy-gift-card")).toBeInViewport();
-    await expect(sheet.getByTestId("explore-seller").first()).toContainText("CTX");
+    await expect(sheet.getByTestId("explore-seller").first().getByRole("img", { name: "CTX" })).toBeVisible();
     await expect(sheet.getByTestId("explore-seller").first()).toContainText("Best");
     await shot(page, theme, "05-merchant", p);
     await sheet.getByRole("button", { name: "Close" }).first().tap();

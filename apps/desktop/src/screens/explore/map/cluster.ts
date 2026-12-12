@@ -55,3 +55,19 @@ export function boundsOf(points: readonly { lat: number; lon: number }[]): [[num
     [e, n],
   ];
 }
+
+/** Rough distance in kilometres, good enough to frame a view. */
+export function kmApart(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const rad = Math.PI / 180;
+  const x = (b.lon - a.lon) * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = b.lat - a.lat;
+  return Math.sqrt(x * x + y * y) * 111.32;
+}
+
+/** The points within `radiusKm` of `at`; else the nearest one, so the view always shows a place. */
+export function nearOf<T extends { at: { lat: number; lon: number } }>(points: readonly T[], at: { lat: number; lon: number }, radiusKm = 25): T[] {
+  if (points.length === 0) return [];
+  const within = points.filter((p) => kmApart(at, p.at) <= radiusKm);
+  if (within.length) return within;
+  return [points.reduce((best, p) => (kmApart(at, p.at) < kmApart(at, best.at) ? p : best))];
+}

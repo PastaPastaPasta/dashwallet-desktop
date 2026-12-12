@@ -9,7 +9,6 @@ import { CopyDashButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
-import { monogramTone } from "../../explore/model";
 import { ProviderIdentity } from "./ProviderIdentity";
 import { CardBarcode } from "./Barcode";
 import { BitrefillCheckout } from "./BitrefillCheckout";
@@ -173,7 +172,7 @@ function OrderHeader({
             large
           />
         ) : (
-          <span className={`gift-logo-tile is-large is-fallback tone-${monogramTone(title)}`} aria-hidden="true">
+          <span className="gift-logo-tile is-large is-fallback" aria-hidden="true">
             {merchantInitials(title)}
           </span>
         )}
