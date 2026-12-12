@@ -2722,6 +2722,44 @@ fn resume_refuses_an_unknown_lock_and_waits_for_a_proof() {
     assert!(fx.unused(&grant));
 }
 
+pub(super) async fn record_deposit(
+    session: &NetworkSession,
+    wallet: crate::WalletId,
+    lease: &Lease,
+    outpoint: OutPoint,
+) -> String {
+    let step = "shield/0/funding".to_owned();
+    lease
+        .scope_step(Some(step.clone()), async {
+            let fence = session.coin_fence(wallet).await.unwrap();
+            let permit = session
+                .funding_call_permit(
+                    lease,
+                    step.clone(),
+                    1_000_000,
+                    step.clone(),
+                    pool::SHIELD_KEY,
+                    fence,
+                )
+                .await
+                .unwrap();
+            let sighash = outpoint.txid.to_byte_array();
+            permit.note_signed(sighash);
+            session.leases.record_signed_locks(
+                wallet,
+                &[super::lease::StoredLock {
+                    txid: outpoint.txid,
+                    inputs: vec![OutPoint::new(Txid::from_byte_array([0x66; 32]), 0)],
+                    sighashes: Some(vec![sighash]),
+                    built: true,
+                }],
+            );
+            permit.finish(true);
+        })
+        .await;
+    step
+}
+
 #[test]
 fn finish_lock_reports_broadcast_only_with_matching_fund_evidence() {
     use super::flows::PendingDispatch;
@@ -2734,41 +2772,13 @@ fn finish_lock_reports_broadcast_only_with_matching_fund_evidence() {
         locks: vec![pending],
         ..FakeShielded::default()
     });
-    let step = "shield/0/funding".to_owned();
     let (broadcast_out, queued_out) = run(&fx, &lib, move |s, lib| async move {
         let lease = s
             .begin_lease(wallet, FlowKind::Shield, &[grant])
             .await
             .unwrap();
         let signer = lease.uncounted_funding_signer().unwrap();
-        lease
-            .scope_step(Some(step.clone()), async {
-                let fence = s.coin_fence(wallet).await.unwrap();
-                let permit = s
-                    .funding_call_permit(
-                        &lease,
-                        step.clone(),
-                        1_000_000,
-                        step.clone(),
-                        pool::SHIELD_KEY,
-                        fence,
-                    )
-                    .await
-                    .unwrap();
-                let sighash = outpoint.txid.to_byte_array();
-                permit.note_signed(sighash);
-                s.leases.record_signed_locks(
-                    wallet,
-                    &[super::lease::StoredLock {
-                        txid: outpoint.txid,
-                        inputs: vec![OutPoint::new(Txid::from_byte_array([0x66; 32]), 0)],
-                        sighashes: Some(vec![sighash]),
-                        built: true,
-                    }],
-                );
-                permit.finish(true);
-            })
-            .await;
+        let step = record_deposit(&s, wallet, &lease, outpoint).await;
         let broadcast_out = pool::finish_lock(
             &s,
             wallet,
@@ -5999,7 +6009,7 @@ fn shield_on(fx: &Fixture, lib: &Arc<FakeShielded>) -> (OutPoint, ShieldState) {
     (outpoint, shielded.state)
 }
 
-fn payment_grant(
+pub(super) fn payment_grant(
     session: &NetworkSession,
     wallet: crate::WalletId,
     max_duffs: u64,
