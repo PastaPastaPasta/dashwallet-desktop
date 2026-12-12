@@ -56,14 +56,23 @@ pub struct ClientConfig {
     pub metadata: Metadata,
 }
 
+fn resolve_project_id(runtime: Option<&str>, built_in: Option<&str>) -> Option<String> {
+    [runtime, built_in]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
 impl ClientConfig {
     pub fn from_env(enabled: bool) -> Self {
         Self {
             enabled,
-            project_id: std::env::var(PROJECT_ID_ENV)
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty()),
+            project_id: resolve_project_id(
+                std::env::var(PROJECT_ID_ENV).ok().as_deref(),
+                option_env!("DW_WALLETCONNECT_DEFAULT_PROJECT_ID"),
+            ),
             relay_url: DEFAULT_RELAY_URL.into(),
             metadata: wallet_metadata(),
         }
@@ -2428,6 +2437,24 @@ mod tests {
             relay_url,
             metadata: wallet_metadata(),
         }
+    }
+
+    #[test]
+    fn runtime_project_id_overrides_the_built_in_one() {
+        assert_eq!(resolve_project_id(None, None), None);
+        assert_eq!(resolve_project_id(Some("  "), Some("")), None);
+        assert_eq!(
+            resolve_project_id(None, Some(" built ")).as_deref(),
+            Some("built")
+        );
+        assert_eq!(
+            resolve_project_id(Some(""), Some("built")).as_deref(),
+            Some("built")
+        );
+        assert_eq!(
+            resolve_project_id(Some(" run "), Some("built")).as_deref(),
+            Some("run")
+        );
     }
 
     #[tokio::test]
