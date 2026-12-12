@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform::WithdrawalStatus;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedPayout {
+    pub address: String,
+    pub confirmed_not_p2sh: bool,
+}
+
 /// Which kind of key signs (MG-00 D23, MG-13 P2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

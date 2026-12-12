@@ -879,6 +879,7 @@ impl Fx {
             key,
             amount: WithdrawAmount::Credits { credits: amount },
             destination: None,
+            reviewed_payout: None,
             created_by: "wallet-1".into(),
         }
     }

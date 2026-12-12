@@ -47,6 +47,10 @@ buried). While it is `confirming`, an out registration session's `next` reads `n
 signed registration saved, a spend this wallet records of any of its inputs counts for this, a participant's too (one
 that pays this wallet). Key-change sessions keep their `next`.
 
+Version 34 adds `ReviewedPayout` to withdrawal and retry. Desktop passes the reviewed owner address and whether
+the user explicitly confirmed a payout of unknown type is not P2SH, never a review for a payout key. Under the identity lock,
+the final payout must still match and an unknown payout requires that acknowledgement before any signature.
+
 Code: `rust/crates/dw-engine/src/masternodes/` (§0). Design: [`MG-03-masternodes.md`](../design/MG-03-masternodes.md);
 its D-rows are cited as "D1" and so on. Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions) applies, with
 the changes in §1 below.
@@ -335,8 +339,8 @@ otherwise unchanged.
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|
 | `withdrawal_quote(wallet: WalletId, pro_tx_hash: String)` | async | What `wallet` can withdraw from the evonode's identity and where to (P13): `owner_key` and `payout_keys` (each wallet key the identity holds as an enabled key of its purpose, and its source: a keychain owner key 0–19, an attached `owner` key, the wallet's payout address key with its path, or an attached `payout` key), `claimable_credits` and `expected_duffs`, Drive's `rules` (`min_credits`, `max_credits`, `fee_credits`), `owner_destination` (Drive's window, when an owner key is held), `owner_payout_unknown` (§2.5) and `payout_destination` (the first payout key's address), each `fixed{address, platform_height, core_height, header_tip, lag}` or `checking{reason}` as above, `status` (the identity found, its keys with purpose and disabled flag, balance, heights, lag) and the identity's `open` record. Reads once and returns at once; starts the wait above while only Platform is behind. Signs nothing. `invalid_argument`, `wallet_not_found`, `platform_unavailable`, `withdrawal_shared`, `no_identity`, rule 5's mismatch. **Implemented.** | `MasternodesError` |
-| `withdraw_credits(wallet: WalletId, pro_tx_hash: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String)` | async | Withdraws `amount` (`all`, or `credits{credits}`) of the identity's credits signed by the wallet's `owner` or `payout` key, in the order above (P3–P5, P10, P12). The record is written `signed` before anything is sent; the stored bytes are sent once (`sent_at` durable first), and read back (P7). Returns the record, whatever the send's outcome: `sent`, `done`, or `refused{reason}` (a CheckTx refusal on the merits, not definitive, `state_reason`). **Implemented.** | `MasternodesError` |
-| `retry_withdrawal(wallet: WalletId, pro_tx_hash: String, id: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String)` | async | Try again (P15) on the masternode `pro_tx_hash` the user acted on: `id` must be one of its records: an `id` matching no record is `withdrawal_not_found`, and an existing record of another masternode is `withdraw_target_mismatch`, each before any read, grant or signature. A `refused` record's sibling at the record's nonce while Drive still takes it (else `withdrawal_retry_state`), with `key`, `amount` and `destination` as `withdraw_credits` takes them (they may change; P2–P4 apply again) under a new grant. In one transaction the refused record turns `superseded` and the sibling is inserted; both stay in the nonce group and are decided together, and at most one pays. Returns the sibling. **Implemented.** | `MasternodesError` |
+| `withdraw_credits(wallet: WalletId, pro_tx_hash: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, reviewed_payout: Option<ReviewedPayout>, grant: String)` | async | Withdraws `amount` (`all`, or `credits{credits}`) of the identity's credits signed by the wallet's `owner` or `payout` key, in the order above (P3–P5, P10, P12). The record is written `signed` before anything is sent; the stored bytes are sent once (`sent_at` durable first), and read back (P7). Returns the record, whatever the send's outcome: `sent`, `done`, or `refused{reason}` (a CheckTx refusal on the merits, not definitive, `state_reason`). **Implemented.** | `MasternodesError` |
+| `retry_withdrawal(wallet: WalletId, pro_tx_hash: String, id: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, reviewed_payout: Option<ReviewedPayout>, grant: String)` | async | Try again (P15) on the masternode `pro_tx_hash` the user acted on: `id` must be one of its records: an `id` matching no record is `withdrawal_not_found`, and an existing record of another masternode is `withdraw_target_mismatch`, each before any read, grant or signature. A `refused` record's sibling at the record's nonce while Drive still takes it (else `withdrawal_retry_state`), with `key`, `amount` and `destination` as `withdraw_credits` takes them (they may change; P2–P4 apply again) under a new grant. In one transaction the refused record turns `superseded` and the sibling is inserted; both stay in the nonce group and are decided together, and at most one pays. Returns the sibling. **Implemented.** | `MasternodesError` |
 | `withdrawals(pro_tx_hash: String)` | async | Every record of the masternode's identity, any wallet's, oldest first. Reads app.sqlite only. **Implemented.** | `MasternodesError` |
 | `recheck_withdrawal(id: String)` | async | Reads Platform again for the record's nonce group now (P8), as the background recheck does (at session start, then every 60 s while any record is undecided; neither while a restore holds Platform, version 32): a matching proved document is `done` (its siblings `sibling_paid`); a takeable nonce rebroadcasts the open record's stored bytes unchanged (nothing is ever re-signed); a used nonce with every candidate document proved absent or different is `not_executed` for the whole group; after `READ_BACK_TRIES` rounds Platform answered (reads passing rule 5) without deciding, the open record is `couldnt_confirm`, while rounds lost to failed or unverified reads count for nothing and don't change the withdrawal's disposition (an SPV-verified read's floor raise may still be stored). Every SPV-verified read a round uses (nonce, identity, documents) raises the group's floor (P5); so does a final record's recheck, under the identity lock: a `done` record's document read, before its status is stored, and a `not_executed` record's identity and document re-reads, matching or not; a `done` record's document status is refreshed only from a read at or above the group's floor that passes rule 5, so an older read never replaces a newer status. Under `Enforce` every deciding read passes rule 5 or the group stays undecided. Returns the record as it then stands. **Implemented.** | `MasternodesError` |
 | `mark_withdrawal(id: String, mark: WithdrawalMark)` | async | The user's `received` or `not_received` of a `couldnt_confirm` record (else `withdrawal_mark_state`; P9, MG-00 D47): kept apart from any proof, never `done`; it closes the record for the open set, the group stays undecided and is still read, and the next withdrawal signs at its nonce (P10). Returns the record. **Implemented.** | `MasternodesError` |
@@ -389,6 +393,7 @@ pub enum MasternodesError {
     WithdrawalUnverified,
     WithdrawalRetryState,
     WithdrawTargetMismatch,
+    WithdrawDestinationChanged,
     WithdrawalMarkState,
     WithdrawalNotFound,
     WithdrawalAmountOutOfRange { min: u64, max: u64 },
@@ -409,7 +414,7 @@ pub use protx_records::{ CollateralChoice, CollateralKind, EvonodeTerms, KeepOr,
 pub use records::{ AttachedKey, AttachedKeyRole, CollateralCoin, CollateralState, EvonodeCredits, HeldShares, KeyCheck, ListFacts, ListedMasternode, MasternodeDetail, MasternodeListState, MasternodeOverview, MasternodePayout, MasternodeRoles, MasternodeRow, MasternodeStatus, MasternodeType, RegistrarCapability, RegistrarSigner, RegistrationFacts, UntrackOutcome, };
 pub use shared_records::{ AbandonSpend, AbandonSpendState, Activation, Blocked, BlockedReason, DeadReason, DissolvePreview, DissolveRequest, HandoffError, HandoffErrorOutcome, HandoffTx, JoinSharedRequest, KeyBase, KeyChangeRequest, KeyChangeView, MaintenanceSent, RecoveryAction, RewardAttempt, RewardAttemptState, RewardChoice, RewardDestination, RewardUpdate, SettledBy, Settlement, ShareFact, ShareReturn, ShareRow, ShareSlot, ShareTerms, ShareTermsView, SharedCapability, SharedEligibility, SharedImport, SharedKind, SharedMessage, SharedNext, SharedOutcome, SharedRecovery, SharedRole, SharedSession, SharedShares, SharedStage, SharedWarning, Standby, StandbyDescription, StandbyFile, StandbySource, StandbyVariant, StartSharedRequest, UnreadableSession, UpdateSharePreview, UpdateShareRequest, };
 pub use tracking::MAX_MASTERNODE_LABEL;
-pub use withdrawal_records::{ CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey, WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus, WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules, };
+pub use withdrawal_records::{ CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout, WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey, WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus, WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules, };
 #[derive(Clone)]
 pub struct Masternodes {
     ..
@@ -1291,6 +1296,11 @@ impl Masternodes {
     pub async fn detach_key(&self, pro_tx_hash: String, role: AttachedKeyRole) -> Result<bool, MasternodesError>;
 }
 // src/masternodes/withdrawal_records.rs
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedPayout {
+    pub address: String,
+    pub confirmed_not_p2sh: bool,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WithdrawalKeyChoice {
@@ -1426,8 +1436,8 @@ pub struct CreditWithdrawal {
 // src/masternodes/withdrawals.rs
 impl Masternodes {
     pub async fn withdrawal_quote(&self, wallet: WalletId, pro_tx_hash: String) -> Result<WithdrawalQuote, MasternodesError>;
-    pub async fn withdraw_credits(&self, wallet: WalletId, pro_tx_hash: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String) -> Result<CreditWithdrawal, MasternodesError>;
-    pub async fn retry_withdrawal(&self, wallet: WalletId, pro_tx_hash: String, id: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String) -> Result<CreditWithdrawal, MasternodesError>;
+    pub async fn withdraw_credits(&self, wallet: WalletId, pro_tx_hash: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, reviewed_payout: Option<ReviewedPayout>, grant: String) -> Result<CreditWithdrawal, MasternodesError>;
+    pub async fn retry_withdrawal(&self, wallet: WalletId, pro_tx_hash: String, id: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, reviewed_payout: Option<ReviewedPayout>, grant: String) -> Result<CreditWithdrawal, MasternodesError>;
     pub async fn withdrawals(&self, pro_tx_hash: String) -> Result<Vec<CreditWithdrawal>, MasternodesError>;
     pub async fn recheck_withdrawal(&self, id: String) -> Result<CreditWithdrawal, MasternodesError>;
     pub async fn mark_withdrawal(&self, id: String, mark: WithdrawalMark) -> Result<CreditWithdrawal, MasternodesError>;
@@ -1440,7 +1450,7 @@ impl Masternodes {
 
 | Error enum | Codes |
 |---|---|
-| `MasternodesError` | `masternodes.list_unavailable`, `masternodes.not_found`, `masternodes.already_tracked`, `masternodes.not_tracked`, `masternodes.key_mismatch`, `masternodes.key_exists`, `masternodes.not_evonode`, `masternodes.no_identity`, `masternodes.platform_unavailable`, `masternodes.unsupported`, `masternodes.not_implemented`, `masternodes.protx_refused`, `masternodes.collateral_unavailable`, `masternodes.signature_mismatch`, `masternodes.operation_not_found`, `masternodes.operation_state`, `masternodes.in_flight`, `masternodes.keys_exhausted`, `masternodes.no_owner_key`, `masternodes.update_pending`, `masternodes.update_superseded`, `masternodes.update_abandoned_pending`, `masternodes.shared_session_not_found`, `masternodes.shared_stage`, `masternodes.shared_message`, `masternodes.shared_funding_mismatch`, `masternodes.share_not_mine`, `masternodes.shared_too_early`, `masternodes.shared_registration_unknown`, `masternodes.shared_actor_fee`, `masternodes.withdrawal_key_missing`, `masternodes.withdrawal_shared`, `masternodes.withdrawal_no_payout_key`, `masternodes.withdrawal_destination_checking`, `masternodes.withdrawal_pending`, `masternodes.withdrawal_unverified`, `masternodes.withdrawal_retry_state`, `masternodes.withdraw_target_mismatch`, `masternodes.withdrawal_mark_state`, `masternodes.withdrawal_not_found`, `masternodes.withdrawal_amount_out_of_range`, `masternodes.withdrawal_amount_insufficient` |
+| `MasternodesError` | `masternodes.list_unavailable`, `masternodes.not_found`, `masternodes.already_tracked`, `masternodes.not_tracked`, `masternodes.key_mismatch`, `masternodes.key_exists`, `masternodes.not_evonode`, `masternodes.no_identity`, `masternodes.platform_unavailable`, `masternodes.unsupported`, `masternodes.not_implemented`, `masternodes.protx_refused`, `masternodes.collateral_unavailable`, `masternodes.signature_mismatch`, `masternodes.operation_not_found`, `masternodes.operation_state`, `masternodes.in_flight`, `masternodes.keys_exhausted`, `masternodes.no_owner_key`, `masternodes.update_pending`, `masternodes.update_superseded`, `masternodes.update_abandoned_pending`, `masternodes.shared_session_not_found`, `masternodes.shared_stage`, `masternodes.shared_message`, `masternodes.shared_funding_mismatch`, `masternodes.share_not_mine`, `masternodes.shared_too_early`, `masternodes.shared_registration_unknown`, `masternodes.shared_actor_fee`, `masternodes.withdrawal_key_missing`, `masternodes.withdrawal_shared`, `masternodes.withdrawal_no_payout_key`, `masternodes.withdrawal_destination_checking`, `masternodes.withdrawal_pending`, `masternodes.withdrawal_unverified`, `masternodes.withdrawal_retry_state`, `masternodes.withdraw_target_mismatch`, `masternodes.withdraw_destination_changed`, `masternodes.withdrawal_mark_state`, `masternodes.withdrawal_not_found`, `masternodes.withdrawal_amount_out_of_range`, `masternodes.withdrawal_amount_insufficient` |
 
 - `masternodes.list_unavailable`: the call needs the synced SPV list and there is none yet (or it is still syncing).
 No code carries a hash, a key or a wallet id the caller passed, and no message repeats one: a pasted private key has
@@ -1541,6 +1551,7 @@ a hash's shape (D23).
 - `masternodes.withdraw_target_mismatch`: the masternode the call names isn't the one its Try again record, or its
   `MasternodeWithdraw` grant, is for. Refused before any Platform read, grant redemption or signature; the grant is
   left unredeemed.
+- `masternodes.withdraw_destination_changed`: the owner payout differs from the review or now needs verification. The grant stays unused.
 - `masternodes.withdrawal_mark_state`: a mark of a record that isn't `couldnt_confirm` (P9).
 - `masternodes.withdrawal_not_found`: no record has this id.
 - `masternodes.withdrawal_amount_out_of_range{min, max}` / `masternodes.withdrawal_amount_insufficient{needed,

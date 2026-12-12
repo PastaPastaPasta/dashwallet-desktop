@@ -1711,7 +1711,7 @@ export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" 
 /**
  * What a grant authorizes (E0-04 design §3.1).
  */
-export type GrantPurposeSpec = { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
+export type GrantPurposeSpec = { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
 
 /**
  * The caps of the `PlatformOp` grant an action needs: what to ask the
@@ -2234,7 +2234,7 @@ export type MasternodeStatusName = "enabled" | "pose_banned" | "removed" | "unco
 
 export type MasternodeTypeName = "regular" | "evonode";
 
-export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
+export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdraw_destination_changed" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
 
 /**
  * When the Masternodes sidebar item shows (MG-00 D2, amended by MG-10 Q5).
@@ -2361,6 +2361,16 @@ export type MixedShieldQuote = { inputs: number, totalDuffs: number, feeDuffs: n
  */
 credits: string, fullyMixedDuffs: number, notFullyMixedDuffs: number, };
 
+export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+
+export type MnDestination = { "kind": "fixed", address: string, } | { "kind": "checking", reason: MnCheckingReason, };
+
+export type MnDocumentStatus = "queued" | "pooled" | "broadcasted" | "complete" | "expired" | "failed" | "unknown";
+
+export type MnHeldKey = { source: MnKeySource, identityKeyId: number, };
+
+export type MnKeySource = { "kind": "keychain_owner", index: number, } | { "kind": "attached_owner" } | { "kind": "wallet_payout", path: string, } | { "kind": "attached_payout" };
+
 /**
  * A registration's plan before anything is locked or signed.
  */
@@ -2391,6 +2401,20 @@ ownerIndex: number | null, voting: VotingChoice, payout: PayoutChoice,
  * Set exactly for an evonode.
  */
 evonode: EvonodeTerms | null, };
+
+export type MnWithdrawal = { id: string, proTxHash: string, key: MnWithdrawalKey, credits: string, expectedDuffs: number, destination: string | null, paidTo: string | null, state: MnWithdrawalState, stateReason: string | null, documentStatus: MnDocumentStatus | null, lateProofLink: string | null, };
+
+export type MnWithdrawalKey = "owner" | "payout";
+
+export type MnWithdrawalMark = "received" | "not_received";
+
+export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, ownerPayoutUnknown: boolean, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
+
+export type MnWithdrawalRequest = { proTxHash: string, target: MnWithdrawalTarget, credits: string, feeCredits: string, };
+
+export type MnWithdrawalState = "signed" | "sent" | "refused" | "superseded" | "couldnt_confirm" | "marked_received" | "marked_not_received" | "done" | "sibling_paid" | "not_executed";
+
+export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, };
 
 /**
  * Word-by-word validation for the restore screen.

@@ -336,9 +336,9 @@ Errors:
 - **Payout key** (evonodes only): "Lets you withdraw this evonode's credits to any address."
 - **Voting key**: "Lets this wallet vote on proposals and usernames with this masternode." (Q3 as amended for 1.0;
   the 0.3 build didn't offer it.) Listed under the pane's "Keys you added", with Remove.
-- *Amended for 1.0 (MG ruling 11-24):* Add key offers the Voting key only; the owner and payout entries above are not
-  built, and owner, operator and payout key import stay out of the app. Keys already attached (dwcli) of any role are
-  still listed under "Keys you added" with Remove.
+- *Reward withdrawals (product request, 2026-12-12, superseding the voting-only limit of 11-24):* Add keys offers
+  each unoccupied role above. Shared nodes offer voting only. Operator secrets cannot be imported. Keys already
+  attached (including from dwcli) are listed under "Keys you added" with Remove.
 
 Input is WIF or 64 hex, in a masked field, never echoed in an error (mn §4).
 
@@ -460,9 +460,8 @@ Closing after step 1 asks "Discard this registration?" (nothing was sent). A pre
 - Rule: when the vault is locked **and** the row's `roles.attached` is `None` (custody unknown), the sheet shows
   "Unlock to check added withdrawal keys". [Unlock] opens the app's unlock sheet; after unlock the quote and the
   detail are re-read.
-- When the locked quote already holds a usable key (the keychain owner key of an own evonode), that line is a
-  secondary note under the key choice, not the sheet's state: the withdrawal with the held key proceeds as usual
-  (Opus n3).
+- Unlock before choosing a key, even when a derived key is visible: this refreshes custody and includes any
+  attached payout key before the user chooses a destination.
 - `withdrawal_key_missing` reads "This wallet doesn't hold a key Platform accepts for this evonode." only when
   custody is known: vault unlocked, or `roles.attached` is `Some`.
 - Relock while open: back to the unlock line. An attached key that was chosen is cleared, and Withdraw turns off.
@@ -473,8 +472,8 @@ Closing after step 1 asks "Discard this registration?" (nothing was sent). A pre
   on screen, with the note "The figures changed. Check them again."
 - A wallet change clears the reviewed snapshot and closes the sheet.
 - The grant is built from the figures shown: `masternodeWithdraw{maxCredits: amount + fee_credits, destination}`
-  (owner key: `None`), then `mn_withdraw_credits(wallet, hash, key, WithdrawAmount::credits{amount}, destination,
-  reviewed_destination, grant)`.
+  (owner key: `None`), then `mn_withdraw_credits(wallet, request, retry_id, grant)`. The request holds the ProTx
+  hash, exact credits and fee reserve, and either an owner review or an explicit payout-key destination.
 - **Owner key: the reviewed destination is checked at signing** (R3). An owner-key transition carries no output
   script by protocol (dw-vault `withdrawal.rs:207-213`, MG-13): Drive pays whatever payout address is registered
   when it executes. MG-13's final look reads the window's script (`withdrawal/sign.rs:184-190`) but doesn't compare
@@ -502,7 +501,7 @@ Closing after step 1 asks "Discard this registration?" (nothing was sent). A pre
 | `withdrawal_amount_out_of_range{min,max}` | "Withdraw between {min} and {max} credits." |
 | `withdrawal_amount_insufficient{needed,available}` | "{available} credits isn't enough for this amount plus the Platform fee: it needs {needed}." |
 | `signed`, `sent` | MG-00 D44's "Withdrawal sent; checking its result" block, with the warning "Don't send it again from another device." Withdraw off: "Waiting for the result of the withdrawal already sent" |
-| `refused` | "Platform refused the withdrawal: {state_reason}." [Try again] (`mn_retry_withdrawal`, a new grant from a fresh quote). Never "Nothing was withdrawn" (MG-13 D14) |
+| `refused` | "Platform refused the withdrawal: {state_reason}." [Try again] (pass that record's `retry_id` with a new grant from a fresh quote). Never "Nothing was withdrawn" (MG-13 D14) |
 | `superseded` | hidden behind its sibling, in the record's history: "Replaced by your next attempt" |
 | `couldnt_confirm` | "Couldn't confirm this withdrawal yet. Platform answered, but the wallet can't tell whether it went through." Then MG-00 D47's "Check whether 0.4199 Dash arrived at yPay8vK2…Wm4c…", with [It arrived] / [It didn't arrive…] (`mn_mark_withdrawal`). D47's two nonce-branch sentences go (G13) |
 | `marked_received` / `marked_not_received` | MG-00 D47 copy, plus "You marked this; the network hasn't confirmed it." |
@@ -1100,25 +1099,22 @@ The row stays in In progress until confirmed (§1.10).
 | `mn_release_collateral` / `mn_lock_collateral` | `release_collateral` / `lock_collateral` | — | event | S2 |
 | `mn_preview_update_registrar` / `mn_update_registrar` | same | `masternodeOp{total_debit}`, lease "Key change" | event | S3 |
 | `mn_withdrawal_quote(wallet_id, pro_tx_hash) -> WithdrawalQuote` | `withdrawal_quote` (MG-13) | — | `mnPlatform` rule | S4 |
-| `mn_withdraw_credits(wallet_id, pro_tx_hash, key, amount: WithdrawAmount, destination, reviewed_destination: Option<String>, grant)` | `withdraw_credits` (+ S4's `reviewed_destination`) | `masternodeWithdraw{maxCredits, destination}` (S4 adds the purpose) | event | S4 |
-| `mn_retry_withdrawal(wallet_id, id, key, amount, destination, reviewed_destination, grant)` | `retry_withdrawal` (same) | same | event | S4 |
+| `mn_review_withdrawal(request)` | check network and amount, hash the payout script | returns `masternodeWithdraw{proTxHash, maxCredits, destinationHash}` | — | S4 |
+| `mn_withdraw_credits(wallet_id, request, retry_id, grant)` | `withdraw_credits`, or `retry_withdrawal` for a specific refused record | `masternodeWithdraw` | event | S4 |
 | `mn_withdrawals(pro_tx_hash)` / `mn_recheck_withdrawal(id)` / `mn_mark_withdrawal(id, mark)` | same | — | poll 60 s / — / event | S4 |
 
 **S4's engine change** (R3), with its own `mn-engine.md` bump (the next free version after EP's):
-- `withdraw_credits` and `retry_withdrawal` take `reviewed_destination: Option<String>`, owner key only (with the
+- `withdraw_credits` and `retry_withdrawal` take `reviewed_payout: Option<ReviewedPayout>`, owner key only (with the
   payout key, `Some` is `invalid_argument`). It is distinct from `destination`, which an owner withdrawal still
   can't supply (`withdrawal/sign.rs:104-110`, MG-13).
 - In `plan`'s owner arm (`withdrawal/sign.rs:184-190`), after the final look under the identity lock and before
   `sign` uses the grant, the window script is compared with the reviewed address's script. A mismatch is the new
   `WithdrawalError::DestinationChanged` → `masternodes.withdraw_destination_changed`: nothing is signed, no record is
   written, the grant stays unused.
-- `None` skips the check, as today. The signature change touches every caller (Opus r3 n4): dwcli's call sites and
-  MG-13's test call sites pass `None`, which is what "dwcli keeps working" means.
-- **What the UI passes** (Sol r4 n1), for `mn_withdraw_credits` and `mn_retry_withdrawal` alike:
-  - owner key: `reviewed_destination: Some(the reviewed address)` and no `destination` (an owner withdrawal can't
-    supply one, `withdrawal/sign.rs:104-108`);
-  - payout key: `reviewed_destination: None` and an explicit reviewed `destination`.
-- **Argument check:** a malformed or other-network `reviewed_destination` is `invalid_argument`, checked with the
+- Desktop and dwcli pass `ReviewedPayout { address, confirmed_not_p2sh }` for an owner key and no `destination`.
+  An unknown payout requires the explicit confirmation, including if it became unknown since review. For a payout
+  key, Desktop passes no owner review and an explicit reviewed `destination` on both withdrawal and retry.
+- **Argument check:** a malformed or other-network reviewed address is `invalid_argument`, checked with the
   existing network-address parser before the P4 wait, so a bad argument never waits on Platform or takes the
   identity lock.
 - **The payout-key path** always passes an explicit `destination`: with `None`, `plan` picks the final look's own
@@ -2479,7 +2475,7 @@ Every merge gate is COMMON's gate, plus the rows below.
 |---|---|---|
 | Q1 | (b): the recorded payout with provenance and the caveat ("yPay8…Wm4c, from this wallet's registration records; a change made elsewhere wouldn't show here"). Own rows only; tracked rows have none. | §1.2 |
 | Q2 | (a), plus Opus m11 and Sol m2. "Payments to this payout address (may include shared-masternode payouts)" lists the flagged records; `last_payout` is qualified; "coinbase income", not "masternode rewards", for unattributed; the wallet-wide Generated filter is the aggregate Activity source. | §1.2, §1.9 |
-| Q3 | (a). Track offers Owner and Payout keys. Voting keys already attached are listed under "Keys you added" with Remove. G5 corrected: a tracked node with a derived voting key can already vote. *Amended for 1.0 (MG ruling 11-24):* `voting_masternodes` lists a matched attached voting key (`key: attached`); Add key offers the Voting key only, and owner, operator and payout key import stay out of the app (MG-00 D13). | §0.1 G5, §1.2, §1.4 |
+| Q3 | (a). Track offers Owner and Payout keys. Voting keys already attached are listed under "Keys you added" with Remove. G5 corrected: a tracked node with a derived voting key can already vote. *Amended for 1.0 (MG ruling 11-24):* `voting_masternodes` lists a matched attached voting key (`key: attached`); Add key offers the Voting key. *Reward withdrawals (2026-12-12):* Also offer Owner, and Payout for evonodes, on non-shared nodes (MG-00 D13). | §0.1 G5, §1.2, §1.4 |
 | Q4 | (a). Preselect "{recorded payout} (the address this wallet registered)" only when `payout_changes == Some(false)`; with `None`, no default. The final review shows the recorded destination and "If the payout was changed elsewhere, this sets it back." | §1.7 |
 | Q5 | (b), with an On/Auto/Off setting, shipped with **S2**. The discovery reads come in S1, without navigation. | §3.6, §6 S1/S2 |
 | Q6 | (a) stands: Abandon is an immediate secondary action behind the full confirmation, which says the coins come back only after a conflicting spend confirms. No timer. With R1: the two-step exit when the transaction is recorded (D16), and the `pending` / `confirming` / `settled` states. EP 4 supplies its facts and charges. Round 3: the two-step exit is offered only when Activity's Abandon would accept the transaction, and badges only once `overdue`; the buttons stay timer-free; no second abandon while the first may still confirm. Round 4 (D17): the spend back is stored before dispatch and only sent again while it may be out; a new spend back takes every reserved coin, after a recorded refusal, an Activity abandon, or (legacy) once overdue with its own confirmation; the spend back has its own two-step exit once overdue. Round 5: the legacy replacement and its "only one can confirm" promise need the shared coin test's inclusion proof; a refused replay never reads "didn't go out"; terminal state comes first. Round 6: a legacy replacement needs the whole original reservation (a durable mark until the first spend that takes it all); inherited refusal codes read unknown; the rescanning line wins over `coin_elsewhere` while the coins are on their way back. | §2.3.3, §4.4 |

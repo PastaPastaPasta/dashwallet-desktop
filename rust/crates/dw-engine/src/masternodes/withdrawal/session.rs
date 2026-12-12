@@ -33,7 +33,7 @@ use super::{
 };
 use crate::history::{Finality, SweptBy, TxEntry, block_beats, instant_locked};
 use crate::masternodes::protx_records::ProTxOperationState;
-use crate::masternodes::{MasternodesError, display_hex, parse_pro_tx_hash};
+use crate::masternodes::{MasternodesError, ReviewedPayout, display_hex, parse_pro_tx_hash};
 use crate::platform::trust::Rule5;
 use crate::platform::withdrawal::destination;
 use crate::platform::{BudgetPurpose, FlowKind};
@@ -694,6 +694,7 @@ pub(crate) struct WithdrawCall {
     pub(crate) amount: WithdrawAmount,
     /// A payout-key withdrawal's address; `None`: the signing key's.
     pub(crate) destination: Option<String>,
+    pub(crate) reviewed_payout: Option<ReviewedPayout>,
 }
 
 /// The Platform the session's withdrawal calls read and send to: the SDK's
@@ -845,6 +846,20 @@ impl NetworkSession {
         call: &WithdrawCall,
     ) -> Result<Request, WithdrawalError> {
         let network: Network = self.network.core_network();
+        let reviewed_payout = match &call.reviewed_payout {
+            Some(review) if call.key == WithdrawalKeyChoice::Owner => {
+                let script = destination(network, &review.address)
+                    .map_err(|_| EngineError::InvalidArgument("invalid reviewed payout".into()))?;
+                Some((script, review.confirmed_not_p2sh))
+            }
+            Some(_) => {
+                return Err(EngineError::InvalidArgument(
+                    "only owner withdrawals review a fixed payout".into(),
+                )
+                .into());
+            }
+            None => None,
+        };
         let destination = match &call.destination {
             Some(to) => Some(destination(network, to)?),
             None => None,
@@ -854,6 +869,7 @@ impl NetworkSession {
             key: call.key,
             amount: call.amount,
             destination,
+            reviewed_payout,
             created_by: wallet.to_string(),
         })
     }

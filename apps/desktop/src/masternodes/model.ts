@@ -171,8 +171,6 @@ export function voteBlocked(r: MasternodeRow, watchOnly: boolean): string | null
 
 const K = `${P}.keys`;
 
-/** "Voting key" for the offer, the name "In this wallet" uses. */
-const roleTitle = (role: AttachedKeyRoleName) => t(`${P}.role.${role}`);
 /** "voting", "owner", "payout": a key's role mid-sentence. */
 const roleWord = (role: AttachedKeyRoleName) => t(`${K}.roleWord.${role}`);
 
@@ -182,14 +180,16 @@ export interface KeyRoleView {
   help: string;
 }
 
-/** The keys Add keys offers: the voting key only (MG-00 D13, amended for 1.0 by MG's ruling of 11-24), and not
- * while one is attached: Add key never replaces a key; the pane's Remove comes first. Owner, operator and
- * payout keys are never imported here. While the vault is locked the attached keys are unread: the sheet
- * asks for the unlock first. */
-export function keyRoles(r: Pick<MasternodeRow, "roles">): KeyRoleView[] {
-  // Unread (locked): nothing is offered until the attached keys are known.
-  if (r.roles.attached === null || r.roles.attached.some((k) => k.role === "voting")) return [];
-  return [{ role: "voting", title: roleTitle("voting"), help: t(`${K}.votingHelp`) }];
+export function keyRoles(row: MasternodeRow): KeyRoleView[] {
+  const attached = row.roles.attached;
+  if (attached === null) return [];
+  const roles: AttachedKeyRoleName[] = ["voting"];
+  if (!row.sharedUnsupported && !row.shares) {
+    roles.push("owner");
+    if (row.kind === "evonode") roles.push("payout");
+  }
+  return roles.filter((role) => !attached.some((key) => key.role === role))
+    .map((role) => ({ role, title: t(`${K}.name.${role}`), help: role === "owner" && row.kind !== "evonode" ? t(`${K}.regularOwnerHelp`) : t(`${K}.${role}Help`) }));
 }
 
 /** More ▸ Add keys… on a tracked row: while a key can be added, or the vault must be unlocked to tell. */
@@ -201,21 +201,19 @@ export function untrackKeysText(r: Pick<MasternodeRow, "roles">): string | null 
   return r.roles.attached.length > 0 ? t(`${P}.untrack.keys`, { count: r.roles.attached.length }) : null;
 }
 
-/** Why an Add key sheet the vault could write shows no field: the added keys aren't read yet, or a voting key
- * was added meanwhile and must be removed first. */
-export function addKeyWaitText(r: Pick<MasternodeRow, "roles">): string | null {
+export function addKeyWaitText(r: MasternodeRow): string | null {
   if (r.roles.attached === null) return t("masternodes.keys.loading");
-  return keyRoles(r).length === 0 ? t(`${K}.exists`, { role: roleWord("voting") }) : null;
+  return keyRoles(r).length === 0 ? t(`${K}.allAdded`) : null;
 }
 
 /** The vault holds its full-scope key: an attach can be written (tracking.rs refuses `locked` and mixing-only). */
-export const canAttach = (state: LockStateName | undefined) => state !== "locked" && state !== "unlockedMixingOnly";
+export const canAttach = (state: LockStateName | undefined) => state === "unlocked" || state === "unencrypted" || state === "noKeys";
 
-/** What `mn_attach_key` answered for a voting key, as §1.4's result line. */
-export function keyResultText(check: KeyCheckName): string {
-  if (check === "matched") return t(`${K}.matched`);
+export function keyResultText(check: KeyCheckName, role: AttachedKeyRoleName, kind: MasternodeRow["kind"]): string {
+  if (check === "matched") return t(`${K}.${role === "owner" ? "matchedOwner" : role === "payout" ? "matchedPayout" : "matched"}`);
   if (check === "key_mismatch") return t(`${K}.mismatch`);
-  return t(`${K}.unchecked`);
+  if (role === "owner" && kind !== "evonode") return t(`${K}.savedOwner`);
+  return t(`${K}.${role === "voting" ? "unchecked" : "saved"}`);
 }
 
 /** An attach refusal as a sentence: a key that isn't this masternode's, a malformed key, a locked vault. */
@@ -331,6 +329,18 @@ const ERROR_KEYS = [
   "not_evonode",
   "no_identity",
   "platform_unavailable",
+  "withdrawal_key_missing",
+  "withdrawal_no_payout_key",
+  "withdrawal_destination_checking",
+  "withdrawal_pending",
+  "withdrawal_retry_state",
+  "withdraw_target_mismatch",
+  "withdraw_destination_changed",
+  "withdrawal_amount_out_of_range",
+  "withdrawal_amount_insufficient",
+  "withdrawal_mark_state",
+  "withdrawal_not_found",
+  "withdrawal_shared",
   "unsupported",
   "in_flight",
   "operation_state",

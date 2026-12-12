@@ -785,6 +785,7 @@ fn error_codes_match_the_contract() {
             MasternodesError::WithdrawalUnverified,
             MasternodesError::WithdrawalRetryState,
             MasternodesError::WithdrawTargetMismatch,
+            MasternodesError::WithdrawDestinationChanged,
             MasternodesError::WithdrawalMarkState,
             MasternodesError::WithdrawalNotFound,
             MasternodesError::WithdrawalAmountOutOfRange { min: 0, max: 0 },
@@ -1066,6 +1067,7 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 WithdrawalKeyChoice::Owner,
                 WithdrawAmount::All,
                 None,
+                None,
                 "g".into(),
             )
             .await
@@ -1076,6 +1078,7 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 "zz".into(),
                 WithdrawalKeyChoice::Owner,
                 WithdrawAmount::All,
+                None,
                 None,
                 "g".into(),
             )
@@ -1413,6 +1416,7 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 id(),
                 WithdrawalKeyChoice::Payout,
                 WithdrawAmount::Credits { credits: 1 },
+                None,
                 None,
                 "g".into(),
             )
@@ -1790,6 +1794,7 @@ fn errors_never_quote_a_secret_shaped_argument() {
                     WithdrawalKeyChoice::Payout,
                     WithdrawAmount::All,
                     Some(secret()),
+                    None,
                     secret(),
                 )
                 .await
@@ -1804,6 +1809,7 @@ fn errors_never_quote_a_secret_shaped_argument() {
                     WithdrawalKeyChoice::Payout,
                     WithdrawAmount::All,
                     Some(secret()),
+                    None,
                     secret(),
                 )
                 .await

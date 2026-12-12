@@ -203,19 +203,25 @@ describe("pane", () => {
 });
 
 describe("track and keys (MG-10 §1.3, §1.4; MG-00 D13 amended for 1.0)", () => {
-  it("offers the voting key only: owner, operator and payout keys stay out of the app (MG ruling 11-24)", () => {
+  it("offers distinct voting, owner and payout keys, never an operator key or an occupied role", () => {
     const plain = rowOf(CLUB);
-    // Even with an owner key already attached (a dwcli import), only the voting key is offered.
     const club = { ...plain, roles: { ...plain.roles, attached: [{ role: "owner" as const, keyId: null, check: "unchecked" as const }] } };
-    expect(keyRoles(club).map((r) => r.role)).toEqual(["voting"]);
+    expect(keyRoles(club).map((r) => r.role)).toEqual(["voting", "payout"]);
+    expect(keyRoles({ ...club, sharedUnsupported: true }).map((r) => r.role)).toEqual(["voting"]);
+    for (const kind of ["regular", null] as const) {
+      const roles = keyRoles({ ...plain, kind, roles: { ...plain.roles, attached: [] } });
+      expect(roles.map((view) => view.role)).toEqual(["voting", "owner"]);
+      expect(roles[1].help).not.toContain("Platform");
+    }
+    expect(keyRoles({ ...club, roles: { ...club.roles, attached: [] } }).map((r) => r.role)).toEqual(["voting", "owner", "payout"]);
     expect(keyRoles(club)[0]).toEqual({ role: "voting", title: "Voting key", help: "Lets this wallet vote on proposals and usernames with this masternode." });
   });
 
   it("never offers a second voting key: Remove comes first (Astra r1 1)", () => {
     const club = rowOf(CLUB);
     const withVoting = { ...club, roles: { ...club.roles, attached: [{ role: "voting" as const, keyId: null, check: "matched" as const }] } };
-    expect(keyRoles(withVoting)).toEqual([]);
-    expect(offersAddKey(withVoting)).toBe(false);
+    expect(keyRoles(withVoting).map((view) => view.role)).toEqual(["owner", "payout"]);
+    expect(offersAddKey(withVoting)).toBe(true);
     expect(offersAddKey(club)).toBe(true);
     // Locked, the attached keys are unread: Add keys stays, and the sheet asks for the unlock first.
     expect(offersAddKey({ ...club, roles: { ...club.roles, attached: null } })).toBe(true);
@@ -249,9 +255,12 @@ describe("track and keys (MG-10 §1.3, §1.4; MG-00 D13 amended for 1.0)", () =>
   });
 
   it("says what each attach answered", () => {
-    expect(keyResultText("matched")).toBe("Matches this masternode's voting key.");
-    expect(keyResultText("unchecked")).toBe("Saved. This masternode isn't in the masternode list now, so the key can't be checked. It can vote once the key matches.");
-    expect(keyResultText("key_mismatch")).toBe("This key doesn't belong to this masternode.");
+    expect(keyResultText("matched", "voting", "regular")).toBe("Matches this masternode's voting key.");
+    expect(keyResultText("unchecked", "voting", null)).toBe("Saved. This masternode isn't in the masternode list now, so the key can't be checked. It can vote once the key matches.");
+    expect(keyResultText("key_mismatch", "owner", "regular")).toBe("This key doesn't belong to this masternode.");
+    expect(keyResultText("unchecked", "owner", "regular")).toContain("registration");
+    expect(keyResultText("unchecked", "owner", "evonode")).toContain("Platform identity");
+    expect(keyResultText("matched", "payout", "evonode")).toContain("payout address");
   });
 
   it("turns attach and track refusals into sentences, never echoing the key", () => {
@@ -294,12 +303,10 @@ describe("track and keys (MG-10 §1.3, §1.4; MG-00 D13 amended for 1.0)", () =>
     // Unread (locked or not re-read yet): no key field until the attached keys are known.
     expect(keyRoles({ ...club, roles: { ...club.roles, attached: null } })).toEqual([]);
     // An open sheet the vault could write says why it has no field: still reading, or a voting key came meanwhile.
-    expect(addKeyWaitText({ roles: { ...club.roles, attached: null } })).toBe("Loading keys…");
+    expect(addKeyWaitText({ ...club, roles: { ...club.roles, attached: null } })).toBe("Loading keys…");
     const voting = { role: "voting" as const, keyId: null, check: "matched" as const };
-    expect(addKeyWaitText({ roles: { ...club.roles, attached: [voting] } })).toBe(
-      "A voting key is already added for this masternode on this computer. Remove it first.",
-    );
-    expect(addKeyWaitText({ roles: { ...club.roles, attached: [] } })).toBeNull();
+    expect(addKeyWaitText({ ...club, sharedUnsupported: true, roles: { ...club.roles, attached: [voting] } })).toContain("All available keys");
+    expect(addKeyWaitText({ ...club, roles: { ...club.roles, attached: [] } })).toBeNull();
   });
 
   it("warns that Stop tracking deletes any added keys while their count isn't known", () => {
