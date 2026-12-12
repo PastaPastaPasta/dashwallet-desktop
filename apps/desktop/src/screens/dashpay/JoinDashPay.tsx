@@ -16,6 +16,7 @@ import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { DashMark } from "../../components/icons/dashMark";
 import { PhoneDisclosure } from "../../components/PhoneDisclosure";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
@@ -40,6 +41,9 @@ function Intro() {
   useT();
   return (
     <div className="join-intro card-l1" data-testid="join-intro">
+      <span className="join-hero" aria-hidden="true">
+        <DashMark />
+      </span>
       <h2 className="join-intro-headline">{JOIN_COPY.headline}</h2>
       <ul className="join-features" role="list">
         {JOIN_COPY.features.map((f) => (

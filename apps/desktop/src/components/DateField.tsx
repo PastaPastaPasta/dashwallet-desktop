@@ -90,6 +90,8 @@ export function DateField({
   placeholder,
   labelledBy,
   disabled = false,
+  invalid = false,
+  describedBy,
 }: {
   /** The sheet's title, and the field's name when no visible label names it. */
   label: string;
@@ -103,6 +105,9 @@ export function DateField({
   /** The id of the visible label beside it. */
   labelledBy?: string;
   disabled?: boolean;
+  /** The chosen date is refused; `describedBy` names the line that says why. */
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const compact = useCompact();
   const { locale } = useBackend();
@@ -119,6 +124,8 @@ export function DateField({
         disabled={disabled}
         aria-labelledby={labelledBy}
         aria-label={labelledBy ? undefined : label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.value)}
       />
     );
@@ -134,6 +141,8 @@ export function DateField({
         aria-haspopup="dialog"
         aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
         aria-label={labelledBy ? undefined : `${label}, ${shown}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         disabled={disabled}
         onClick={() => {
           device.haptic("selection");

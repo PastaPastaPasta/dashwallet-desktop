@@ -6179,6 +6179,11 @@ button.bell-row-open:focus-visible {
   border-radius: var(--dw-radius-card);
 }
 
+/* A phone's picture above the pitch (compact-dashpay.css); a window's card has none. */
+.join-hero {
+  display: none;
+}
+
 .join-intro-headline,
 .join-shielded-readiness-title {
   margin: 0;
