@@ -1526,23 +1526,20 @@
    nothing of that box shows through the track or shifts the knob. */
 [data-layout="compact"] {
   --ph-switch-on: var(--dw-role-switch-on);
-  --ph-switch-off: rgb(120 120 128 / 0.16);
-  --ph-switch-knob: #fff;
-  --ph-switch-outline: #79797f;
-  --ph-switch-off-android: #e3e4e8;
+  --ph-switch-off: color-mix(in srgb, var(--dw-role-text-tertiary) 18%, transparent);
+  --ph-switch-knob: var(--dw-role-text-on-hero);
+  --ph-switch-knob-shadow: 0 1.5px 2px color-mix(in srgb, var(--dw-role-overlay) 40%, transparent), 0 0.5px 0.5px color-mix(in srgb, var(--dw-role-overlay) 20%, transparent);
+  --ph-switch-outline: var(--dw-role-text-tertiary);
+  --ph-switch-off-android: color-mix(in srgb, var(--dw-role-text-tertiary) 14%, var(--dw-role-card));
 }
 
 [data-layout="compact"][data-theme="dark"] {
-  --ph-switch-off: rgb(120 120 128 / 0.32);
-  --ph-switch-outline: #8e9097;
-  --ph-switch-off-android: #36373c;
+  --ph-switch-off: color-mix(in srgb, var(--dw-role-text-tertiary) 26%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   [data-layout="compact"]:not([data-theme="light"]) {
-    --ph-switch-off: rgb(120 120 128 / 0.32);
-    --ph-switch-outline: #8e9097;
-    --ph-switch-off-android: #36373c;
+    --ph-switch-off: color-mix(in srgb, var(--dw-role-text-tertiary) 26%, transparent);
   }
 }
 
@@ -1587,7 +1584,7 @@
   border-radius: 50%;
   background: var(--ph-switch-knob);
   /* Below the knob only: a wider blur would darken the 2 pt rim beside it. */
-  box-shadow: 0 1.5px 2px rgb(0 0 0 / 0.16), 0 0.5px 0.5px rgb(0 0 0 / 0.08);
+  box-shadow: var(--ph-switch-knob-shadow);
   transform: none;
   transition: transform 200ms var(--compact-ease);
 }

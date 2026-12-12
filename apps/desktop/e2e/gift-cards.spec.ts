@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
-const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
-const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX (experimental)" });
-const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill (experimental)" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
+const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
+const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill", exact: true });
 
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -15,7 +15,8 @@ async function signIn(page: Page, theme: Theme) {
   await page.getByTestId("sidebar-explore").click();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -403,7 +404,8 @@ test("a second account keeps the first one selectable, and each signup accepts t
   const signUp = async (email: string) => {
     await page.getByLabel("First name").fill("Fixture");
     await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").selectOption("CA");
+    await page.getByLabel("US state").click();
+    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();
@@ -647,7 +649,8 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await page.getByTestId("sidebar-explore").click();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("US state").click();
+  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).click();
