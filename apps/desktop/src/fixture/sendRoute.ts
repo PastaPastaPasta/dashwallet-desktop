@@ -40,7 +40,15 @@ function step1(ctx: Ctx, walletId: string, source: SendRouteSource, withdraw: nu
     const q = call("platform_move_to_core_quote", { walletId, amount: { kind: "credits", credits } }, ctx) as MoveToCoreQuote;
     return { credits: q.credits, feeCredits: q.feeCredits, expectedDuffs: q.expectedDuffs, to: q.to };
   }
-  const q = call("unshield_quote", { walletId, credits, to: null }, ctx) as ShieldedSpendQuote;
+  let q: ShieldedSpendQuote;
+  try {
+    q = call("unshield_quote", { walletId, credits, to: null }, ctx) as ShieldedSpendQuote;
+  } catch (error) {
+    const refusal = error as AppError;
+    if (refusal.code !== "shielded.too_many_notes" || refusal.data?.kind !== "spendNotes") throw error;
+    const duffs = BigInt(refusal.data.most) / CREDITS_PER_DUFF - BigInt(ROUTE_STEP2_FEE);
+    throw { ...refusal, data: { ...refusal.data, most: String(duffs > 0n ? duffs * CREDITS_PER_DUFF : 0n) } };
+  }
   return { credits: q.totalCredits, feeCredits: q.feeCredits, expectedDuffs: q.expectedDuffs ?? withdraw, to: null };
 }
 
@@ -65,7 +73,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>
     quote(ctx, walletId, source, recipient, amountDuffs),
   send_route_start: (
-    { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string },
+    { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant, confirmUnrecorded }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean },
     ctx: Ctx,
   ): SendRouteView => {
     const routes = routesOf(ctx, walletId);
@@ -82,7 +90,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
       call("platform_move_to_core", { walletId, amount: { kind: "credits", credits: withdraw }, to: own, exitOf: null, grant, progressId: null }, ctx);
     } else {
       own = HANDLERS.current_receive_address!({ walletId }, ctx).address;
-      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded: false, progressId: null }, ctx);
+      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded, progressId: null }, ctx);
     }
     const view: SendRouteView = {
       id: `route-${routes.length + 1}`,

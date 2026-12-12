@@ -124,6 +124,10 @@ pub enum GrantPurpose {
         max_duffs: u64,
         max_credits: u64,
     },
+    ShieldPayment {
+        max_duffs: u64,
+        plan: [u8; 32],
+    },
     /// The identity scan (E0-04 design §3.2): the only grant that releases
     /// the wallet's master key ([`crate::Vault::scan_key`]). Uncapped.
     IdentityScan,
@@ -192,6 +196,7 @@ pub enum GrantKind {
     ChangeCredential,
     Wipe,
     PlatformOp,
+    ShieldPayment,
     IdentityScan,
     Governance,
     MasternodeOp,
@@ -212,6 +217,7 @@ impl GrantPurpose {
             GrantPurpose::ChangeCredential => GrantKind::ChangeCredential,
             GrantPurpose::Wipe => GrantKind::Wipe,
             GrantPurpose::PlatformOp { .. } => GrantKind::PlatformOp,
+            GrantPurpose::ShieldPayment { .. } => GrantKind::ShieldPayment,
             GrantPurpose::IdentityScan => GrantKind::IdentityScan,
             GrantPurpose::Governance => GrantKind::Governance,
             GrantPurpose::MasternodeOp { .. } => GrantKind::MasternodeOp,
@@ -269,9 +275,9 @@ impl GrantPurpose {
     /// Saturates at `u64::MAX`, which is above every spending limit.
     pub fn quick_unlock_value(&self) -> Option<u64> {
         match *self {
-            GrantPurpose::Spend { max_duffs } | GrantPurpose::MasternodeOp { max_duffs } => {
-                Some(max_duffs)
-            }
+            GrantPurpose::Spend { max_duffs }
+            | GrantPurpose::ShieldPayment { max_duffs, .. }
+            | GrantPurpose::MasternodeOp { max_duffs } => Some(max_duffs),
             GrantPurpose::PlatformOp {
                 max_duffs,
                 max_credits,
@@ -489,6 +495,7 @@ impl GrantToken {
         match self.purpose {
             GrantPurpose::Spend { max_duffs }
             | GrantPurpose::PlatformOp { max_duffs, .. }
+            | GrantPurpose::ShieldPayment { max_duffs, .. }
             | GrantPurpose::MasternodeOp { max_duffs } => Some(max_duffs),
             _ => None,
         }

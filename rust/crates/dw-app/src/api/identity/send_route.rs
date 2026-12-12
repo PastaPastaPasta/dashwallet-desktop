@@ -211,7 +211,15 @@ async fn step1_quote(
             }
         }
         SendRouteSource::Shielded => {
-            let q = dashpay.unshield_quote(credits, None).await?;
+            let q = match dashpay.unshield_quote(credits, None).await {
+                Err(engine::ShieldedError::TooManyNotes { notes, max, most }) => {
+                    let available = most / CREDITS_PER_DUFF * CREDITS_PER_DUFF;
+                    let arrives = dashpay.unshield_quote(available, None).await?.expected_duffs.unwrap_or(0);
+                    let most = arrives.saturating_sub(step2_fee()).saturating_mul(CREDITS_PER_DUFF);
+                    return Err(engine::ShieldedError::TooManyNotes { notes, max, most }.into());
+                }
+                result => result?,
+            };
             Step1Quote {
                 input: credits,
                 total: q.total_credits,
@@ -422,6 +430,7 @@ pub(crate) async fn start(
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
     spend_grant: String,
     grant: String,
+    confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
     let evidence = evidence(session, dashpay, wallet).await?;
@@ -463,7 +472,7 @@ pub(crate) async fn start(
             })
             .map_err(AppError::from),
         SendRouteSource::Shielded => dashpay
-            .unshield_to_core(q.input, Some(own), grant, false, None)
+            .unshield_to_core(q.input, Some(own), grant, confirm_unrecorded, None)
             .await
             .map(|o| Some(o.unresolved.map(|u| u.activity_id).unwrap_or_default()))
             .map_err(AppError::from),

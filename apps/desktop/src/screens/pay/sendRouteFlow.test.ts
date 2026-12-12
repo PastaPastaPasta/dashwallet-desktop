@@ -144,7 +144,7 @@ describe("SendRouteFlow", () => {
     const { api, calls } = fakeVault({ encrypted: false });
     const shieldPayment = vi.fn().mockRejectedValue(new Error("connection lost"));
     const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
-    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, grant: { maxDuffs: 2000, maxCredits: "0" } });
+    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" } });
     expect(outcome).toBe("unknown");
     expect(shieldPayment).toHaveBeenCalledTimes(1);
     expect(calls.revoked).toEqual(["grant-1"]);

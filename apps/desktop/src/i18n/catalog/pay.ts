@@ -582,6 +582,11 @@ export const pay = {
     pendingTitle: "Payment pending",
     pending: "Check Unfinished transfers on Home before sending again.",
     pendingTo: "Payment pending to {recipient}.",
+    sentToShielded: "Sent to Shielded",
+    recipientUnavailable: "This payment is paused until the wallet can verify its recipient.",
+    restoreTitle: "Recover to your own wallet?",
+    restoreText: "The original recipient of {amount} in Shielded transfers is unknown. Any unclaimed funds will go to your own Shielded balance, less fees. This won’t pay anyone else.",
+    restoreConfirm: "Recover to my wallet",
     oneRecipient: "Remove the other recipients to send from your {source}.",
     confirm: {
       to: "To",

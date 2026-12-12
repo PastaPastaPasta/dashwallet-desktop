@@ -2368,8 +2368,8 @@ export function sendRouteQuote(walletId: string, source: SendRouteSource, recipi
  * quote's caps). Refused when step 1 would now take more than
  * `step1_credits`, or while another two-step payment is unfinished.
  */
-export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string): Promise<SendRouteView> {
-  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant });
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string, confirmUnrecorded: boolean): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant, confirmUnrecorded });
 }
 
 /**
@@ -4963,7 +4963,7 @@ export type CommandArgs = {
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
-  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean };
   send_routes: { walletId: string };
   send_route_finish: { walletId: string; id: string; grant: string };
   send_route_cancel: { walletId: string; id: string };

@@ -129,7 +129,7 @@ export interface Backend {
   sendRouteQuote(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number): Promise<SendRouteQuote>;
   /** Records the payment, then runs step 1 under a `platformOp` `grant` of the quote's caps. `auto`:
    * the confirm sheet said step 2 runs on its own (armed only if the engine agrees). */
-  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string): Promise<SendRouteView>;
+  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string, confirmUnrecorded: boolean): Promise<SendRouteView>;
   /** The wallet's two-step payments, each with its state. */
   sendRoutes(walletId: string): Promise<SendRouteView[]>;
   /** Step 2 of a ready payment under a `spend` `grant`: pays the recipient once. */

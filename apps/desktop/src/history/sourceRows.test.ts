@@ -724,6 +724,18 @@ describe("findSourceRecord", () => {
 describe("a rescanned Shielded round trip (issue 283)", () => {
   const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent" };
   const unlock: TxRow = { ...core("unlock1", 1200, 19_609_190), txType: "platformTransfer", category: "received", address: "yUnshield" };
+  it("keeps the exact Core debit, not the provisional or outgoing copy of a Shielded payment", () => {
+    const payment: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: "payment" } };
+    const other = shieldedRow(shield("unrelated", { kind: "sent", direction: "out" }));
+    for (const kind of ["shieldFromCore", "sent"] as const) {
+      const copy = shieldedRow(shield("payment", { kind, direction: kind === "sent" ? "out" : "in" }));
+      const merged = mergeActivity([payment], false, [other, copy]);
+      expect(merged).toHaveLength(2);
+      expect(merged).toContain(other);
+      expect(merged).toContain(payment);
+      expect(txTitle(payment)).toBe("Sent to Shielded");
+    }
+  });
   const history = [
     shield("w1", { kind: "withdrawal", direction: "out", credits: "19609190000", feeCredits: "226670000", counterparty: "yUnshield", createdAt: 1200, coreTxid: "unlock1" }),
     shield("s1", { kind: "shieldFromCore", credits: "19835860000", createdAt: 900, coreTxid: "lock1" }),

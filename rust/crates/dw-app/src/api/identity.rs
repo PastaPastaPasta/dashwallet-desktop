@@ -796,6 +796,7 @@ commands! {
         step1_credits: String,
         spend_grant: String,
         grant: String,
+        confirm_unrecorded: bool,
     ) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
@@ -803,7 +804,7 @@ commands! {
         let credits = shielded::parse_credits(&step1_credits)?;
         let _in_flight = state.broadcasting();
         let args = (source, recipient, amount_duffs, credits);
-        send_route::start(&session, &dashpay, wallet, args, spend_grant, grant).await
+        send_route::start(&session, &dashpay, wallet, args, spend_grant, grant, confirm_unrecorded).await
     }
 
     /// The wallet's two-step payments, oldest first, each with its state.

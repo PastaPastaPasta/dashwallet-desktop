@@ -157,7 +157,7 @@ export function finishRestored(ctx: Ctx, walletId: string): RestoredReport {
   let alreadyUsed = 0;
   const byKind = kinds.flatMap((kind) => {
     if (r.unread.includes(kind)) return [];
-    const listed = r.locks.filter((l) => l.kind === kind);
+    const listed = r.locks.filter((l) => l.kind === kind && !(kind === "shielded" && l.origin === "restored"));
     if (listed.length === 0) return [];
     const row: TransfersReport = { kind, resumed: 0, completed: 0, stillPending: 0 };
     for (const lock of listed) {
@@ -192,7 +192,8 @@ export const RECOVERY_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
       a.started = true;
       if (a.afterMs !== null) setTimeout(() => endAutoCheck(ctx, walletId), a.afterMs);
     }
-    return { locks: r.locks.filter((l) => !r.unread.includes(l.kind)), complete: r.complete, unread: r.unread, checking: a?.started === true };
+    const locks = r.locks.filter((lock) => !r.unread.includes(lock.kind)).map((lock) => lock.kind === "shielded" && lock.origin === "restored" ? { ...lock, recoveryPlan: `recover-shield:${lock.txid}:${lock.vout}` } : lock);
+    return { locks, complete: r.complete, unread: r.unread, checking: a?.started === true };
   },
   finish_transfer: ({ walletId, kind, txid, vout, grant }: { walletId: string; kind: LockKind; txid: string; vout: number; grant: string }, ctx: Ctx): LockFinish => {
     wallet(ctx.world, walletId);
@@ -204,9 +205,11 @@ export const RECOVERY_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if (lock.state === "notActive") return { kind: "notApplied", error: SHIELDED_CODES.notActive };
     if (lock.state === "unsupported") return { kind: "notApplied", error: "recovery.unsupported_output" };
     if (lock.state === "tooSmall") return { kind: "notApplied", error: lock.kind === "platformAddress" ? "credits.below_minimum" : "shielded.below_minimum" };
-    const g = checkGrant(ctx.world, grant, walletId, ["platformOp"]);
-    if (g?.grant.purpose.kind !== "platformOp") return raise("platform.grant_invalid", "grant invalid");
-    if (g.grant.purpose.maxDuffs < 1) return raise("platform.needs_grant", "needs a grant", { kind: "needsGrant", purpose: "funding" });
+    const restored = kind === "shielded" && lock.origin === "restored";
+    const purpose = checkGrant(ctx.world, grant, walletId, [restored ? "shieldPayment" : "platformOp"])?.grant.purpose;
+    if (restored) {
+      if (purpose?.kind !== "shieldPayment" || purpose.maxDuffs !== 1 || purpose.plan !== `recover-shield:${txid}:${vout}`) return raise("platform.grant_invalid", "grant invalid");
+    } else if (purpose?.kind !== "platformOp" || purpose.maxDuffs < 1) return raise("platform.needs_grant", "needs a grant", { kind: "needsGrant", purpose: "funding" });
     useGrant(ctx.world, grant);
     if (lock.state !== "ready" && lock.state !== "checking") return { kind: "checking" };
     if (lock.state === "ready" && r.failures > 0) {

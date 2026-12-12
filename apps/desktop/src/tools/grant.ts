@@ -22,7 +22,7 @@ export type GrantAsk = (GrantPurposeSpec & { spendDuffs?: number }) | { kind: "p
 export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth: boolean): boolean {
   if (!lock.encrypted) return false;
   if (purpose.kind === "appConnect" || purpose.kind === "appDisconnect") return true;
-  if (purpose.kind === "spend" || purpose.kind === "platformOp" || purpose.kind === "platformSend") return paymentAuth || lock.state !== "unlocked";
+  if (purpose.kind === "spend" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
   return lock.state !== "unlocked";
 }
 

@@ -212,8 +212,14 @@ pub struct TxRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TxPurpose {
-    UsernameRegistration { username: String },
+    UsernameRegistration {
+        username: String,
+    },
     Shield,
+    ShieldPayment {
+        #[serde(rename = "activityId")]
+        activity_id: Option<String>,
+    },
 }
 
 impl From<dw_engine::history::TxPurpose> for TxPurpose {
@@ -223,6 +229,9 @@ impl From<dw_engine::history::TxPurpose> for TxPurpose {
                 TxPurpose::UsernameRegistration { username }
             }
             dw_engine::history::TxPurpose::Shield => TxPurpose::Shield,
+            dw_engine::history::TxPurpose::ShieldPayment { activity_id } => {
+                TxPurpose::ShieldPayment { activity_id }
+            }
         }
     }
 }

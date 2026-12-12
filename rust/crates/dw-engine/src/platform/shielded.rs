@@ -183,6 +183,8 @@ pub struct ShieldedAddress {
 /// What moving `duffs` of the Core balance into the pool costs and buys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldQuote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_plan: Option<[u8; 32]>,
     /// The asset lock's value.
     pub duffs: u64,
     /// The asset lock transaction's fee bound.
@@ -289,6 +291,10 @@ pub struct ShieldRepairCost {
 /// A Core → Shielded asset lock not applied to the pool yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingShield {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_plan: Option<[u8; 32]>,
+    #[serde(default)]
+    pub recipient_unavailable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipient: Option<String>,
     /// The asset lock's txid (hex, display order).

@@ -2042,6 +2042,7 @@ impl NetworkSession {
     ) -> Result<Labels, EngineError> {
         let appdb = Arc::clone(appdb);
         let shield_locks = self.leases.shield_lock_txids(wallet);
+        let payments = self.leases.shield_payment_txids(wallet).unwrap_or_default();
         let settled_shields = match &shield_locks {
             Some(locks) if !locks.is_empty() => match self.leases.top_ups_settled(wallet).await {
                 Ok(settled) => settled,
@@ -2076,9 +2077,16 @@ impl NetworkSession {
                             if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
                                 && !remaining.contains(&txid)
                             {
-                                purpose
-                                    .entry(txid.to_string())
-                                    .or_insert(crate::history::TxPurpose::Shield);
+                                let label = if payments.contains(&txid) {
+                                    let activity_id = appdb.setting(
+                                        &format!("shield-dispatch:{wallet}"),
+                                        &format!("activity:{txid}"),
+                                    )?;
+                                    crate::history::TxPurpose::ShieldPayment { activity_id }
+                                } else {
+                                    crate::history::TxPurpose::Shield
+                                };
+                                purpose.entry(txid.to_string()).or_insert(label);
                             }
                         }
                     }

@@ -83,6 +83,15 @@ fn a_restored_shield_lock_is_listed_and_finished_on_its_outpoint() {
         ..FakeShielded::default()
     });
     assert!(pending_of(&fx, &lib).is_empty(), "0.1 shows it as history");
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |session, lib| async move {
+        let kind = ShieldLocks::new(&session, wallet, &*lib);
+        assert!(kind.deposits_only().locks().await.is_empty());
+    });
+    let mut row = listed(&fx, &lib).unwrap().remove(0);
+    let plan = row.shield_recovery_plan().unwrap();
+    row.vout += 1;
+    assert_ne!(row.shield_recovery_plan(), Some(plan));
     assert_eq!(
         listed(&fx, &lib).unwrap(),
         [UnfinishedLock {

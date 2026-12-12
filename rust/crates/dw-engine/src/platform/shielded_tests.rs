@@ -236,6 +236,7 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
 fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
     use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
     let rows = &mut [1, 2, 3].map(|index| ShieldedActivityEntry {
+        created_at_ms: 1,
         direction: Direction::In,
         note_cmxs: vec![[index; 32]],
         ..entry(Kind::ShieldFromAssetLock, 50, Status::Confirmed)
@@ -247,12 +248,26 @@ fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
         memo: Vec::new(),
         block_height: 1,
     });
+    let provisional = rows[1].clone();
     pool::mark_shield_payments(rows, &[note(1, 50)], outgoing.into());
     assert_eq!(rows[0].direction, Direction::In);
     assert_eq!(rows[1].kind, Kind::Sent);
     assert_eq!(rows[1].direction, Direction::Out);
     assert_eq!(rows[1].counterparty, Some(vec![2; 43]));
     assert_eq!(rows[2].direction, Direction::In);
+    let corrected = super::shielded_kept::to_keep(&rows[1..2], std::slice::from_ref(&provisional));
+    assert_eq!(corrected[0].direction, Direction::Out);
+    assert_eq!(corrected[0].kind, Kind::Sent);
+    let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let wallet = crate::WalletId([7; 32]);
+    super::shielded_kept::write(&db, wallet, &corrected).unwrap();
+    super::shielded_kept::write(&db, wallet, std::slice::from_ref(&provisional)).unwrap();
+    let saved = super::shielded_kept::read(&db, wallet).unwrap();
+    assert_eq!(saved[0].kind, Kind::Sent);
+    assert_eq!(saved[0].counterparty, Some(vec![2; 43]));
+    let merged = super::shielded_kept::merge(vec![provisional], corrected, &HashSet::new());
+    assert_eq!(merged[0].direction, Direction::Out);
+    assert_eq!(merged[0].counterparty, Some(vec![2; 43]));
 }
 
 /// The library's spend kinds the wallet does not make show as own spends,
@@ -5984,6 +5999,80 @@ fn shield_on(fx: &Fixture, lib: &Arc<FakeShielded>) -> (OutPoint, ShieldState) {
     (outpoint, shielded.state)
 }
 
+fn payment_grant(
+    session: &NetworkSession,
+    wallet: crate::WalletId,
+    max_duffs: u64,
+    plan: Option<[u8; 32]>,
+) -> String {
+    session
+        .vault
+        .authorize(
+            dw_vault::GrantPurpose::ShieldPayment {
+                max_duffs,
+                plan: plan.unwrap(),
+            },
+            Some(&wallet.0),
+            dw_vault::Credential::None,
+        )
+        .unwrap()
+        .id
+}
+
+#[test]
+fn shield_payments_reject_deposit_authority_substitution_and_replay() {
+    let fixture = Fixture::new(0);
+    let lib = real_rows(&fixture);
+    let wallet = fixture.wallet;
+    let deposit = shield_grant(&fixture, 2_000_000);
+    run(&fixture, &lib, move |session, lib| async move {
+        let to = stranger().to_bech32m_string(Network::Regtest);
+        let quote = pool::payment_quote(&session, &*lib, &to, 1_000_000)
+            .await
+            .unwrap();
+        let plan = quote.payment_plan.unwrap();
+        let total = quote.total_duffs;
+        let lease = pool::authority(&session, wallet, &deposit, FlowKind::Shield)
+            .await
+            .unwrap();
+        assert!(
+            session
+                .shield_payment_lease(wallet, &lease.id_string(), total, plan)
+                .await
+                .is_err()
+        );
+        let grant = payment_grant(&session, wallet, total, Some(plan));
+        for (destination, amount) in [(payee_text(), 1_000_000), (to, 999_999)] {
+            let changed = pool::payment_quote(&session, &*lib, &destination, amount)
+                .await
+                .unwrap();
+            assert!(
+                session
+                    .shield_payment_lease(wallet, &grant, total, changed.payment_plan.unwrap())
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            session
+                .shield_payment_lease(wallet, &grant, total + 1, plan)
+                .await
+                .is_err()
+        );
+        session
+            .shield_payment_lease(wallet, &grant, total, plan)
+            .await
+            .unwrap();
+        assert!(
+            session
+                .shield_payment_lease(wallet, &grant, total, plan)
+                .await
+                .is_err()
+        );
+        assert!(lib.funded.lock().unwrap().is_empty());
+    });
+}
+
 #[test]
 fn core_payment_funds_the_shielded_recipient_even_on_resume() {
     let fixture = Fixture::new(0);
@@ -5998,6 +6087,19 @@ fn core_payment_funds_the_shielded_recipient_even_on_resume() {
             .unwrap();
         assert_eq!(quote.credits / 1000, 1_000_000);
         assert!(quote.total_duffs > 1_000_000);
+        assert!(
+            pool::shield_to(
+                &session,
+                wallet,
+                &*lib,
+                FundAmount::Duffs { duffs: 1_000_000 },
+                &grant,
+                Some(&to)
+            )
+            .await
+            .is_err()
+        );
+        let grant = payment_grant(&session, wallet, quote.total_duffs, quote.payment_plan);
         pool::shield_to(
             &session,
             wallet,
@@ -6013,6 +6115,15 @@ fn core_payment_funds_the_shielded_recipient_even_on_resume() {
     let grant = shield_grant(&fixture, 1);
     *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
     run(&fixture, &lib, move |session, lib| async move {
+        assert!(
+            pool::resume(&session, wallet, &*lib, &result.txid, &grant)
+                .await
+                .is_err()
+        );
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        let grant = payment_grant(&session, wallet, 1, status.pending_shields[0].payment_plan);
         pool::resume(&session, wallet, &*lib, &result.txid, &grant).await
     })
     .unwrap();
@@ -6028,10 +6139,13 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
     let fixture = Fixture::new(0);
     let lib = real_rows(&fixture);
     let wallet = fixture.wallet;
-    let grant = shield_grant(&fixture, 2_000_000);
     *lib.fund_end.lock().unwrap() = Some(FundEnd::ProofTimeout);
     run(&fixture, &lib, move |session, lib| async move {
         let to = stranger().to_bech32m_string(Network::Regtest);
+        let quote = pool::payment_quote(&session, &*lib, &to, 1_000_000)
+            .await
+            .unwrap();
+        let grant = payment_grant(&session, wallet, quote.total_duffs, quote.payment_plan);
         let outcome = pool::shield_to(
             &session,
             wallet,
@@ -6058,7 +6172,19 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
             .unwrap();
         assert!(!key.contains(&to));
         session
-            .appdb_op(move |db| db.set_setting_durable(&wallet.to_string(), &key, None))
+            .appdb_op(move |db| db.delete_wallet(&wallet.to_string()))
+            .await
+            .unwrap();
+        assert_eq!(
+            pool::payment_recipient(&session, wallet, outpoint.txid)
+                .await
+                .unwrap(),
+            Some(stranger())
+        );
+        session
+            .appdb_op(move |db| {
+                db.set_setting_durable(&format!("shield-dispatch:{wallet}"), &key, None)
+            })
             .await
             .unwrap();
         assert!(
@@ -6066,6 +6192,15 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
                 .await
                 .is_err()
         );
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        assert!(status.pending_shields[0].recipient_unavailable);
+        assert!(status.pending_shields[0].payment_plan.is_none());
+        use super::unfinished_locks::LockKind;
+        let kind = super::unfinished_shields::ShieldLocks::new(&session, wallet, &*lib);
+        assert!(kind.locks().await.is_empty());
+        assert!(kind.deposits_only().locks().await.is_empty());
     });
 }
 

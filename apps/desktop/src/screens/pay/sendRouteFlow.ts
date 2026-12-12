@@ -27,6 +27,7 @@ export const finishCap = (v: Pick<SendRouteView, "amountDuffs" | "step2FeeDuffs"
 
 export type PaymentQuote = SendRouteQuote | {
   source: "core";
+  paymentPlan: string;
   recipient: string;
   amountDuffs: number;
   totalDuffs: number;
@@ -153,10 +154,10 @@ export class SendRouteFlow extends Model {
     }
   }
 
-  start(quote: PaymentQuote) {
+  start(quote: PaymentQuote, confirmUnrecorded = false) {
     return this.run("start", null, async () => {
       const move = { kind: "platformOp" as const, ...quote.grant };
-      const purpose = quote.source === "core" ? move : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
+      const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;
       try {
         const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
@@ -166,7 +167,7 @@ export class SendRouteFlow extends Model {
           }
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;
-          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id);
+          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
         });
         return got?.value ?? null;
       } catch (error) {

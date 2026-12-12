@@ -390,9 +390,14 @@ pub struct TxRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxPurpose {
     /// The lock funded the registration of this username.
-    UsernameRegistration { username: String },
+    UsernameRegistration {
+        username: String,
+    },
     /// The lock funded a transfer into Shielded (`shield/<k>/funding`).
     Shield,
+    ShieldPayment {
+        activity_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3718,6 +3723,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                     username.to_lowercase().contains(text)
                 }
                 TxPurpose::Shield => "added to shielded".contains(text),
+                TxPurpose::ShieldPayment { .. } => "sent to shielded".contains(text),
             });
         if !hit {
             return false;

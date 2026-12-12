@@ -340,7 +340,8 @@ export function useSendRouteQuote(walletId: string, source: SendRouteSource | "c
     queryFn: async () => {
       if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
       const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!);
-      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, grant: quote.grant } as const;
+      if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
+      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant } as const;
     },
     enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
     retry: false,

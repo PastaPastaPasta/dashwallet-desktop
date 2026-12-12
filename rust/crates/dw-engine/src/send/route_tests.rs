@@ -852,10 +852,10 @@ fn sent(outcome: &AutoOutcome, id: &str) -> bool {
     })
 }
 
-fn authorized_route(fixture: &Fixture) -> RouteRecord {
+fn authorized_route(fixture: &Fixture, every_payment: bool) -> RouteRecord {
     fixture.relock_and_unlock();
     fixture.accept_auto();
-    fixture.asks_every_payment(true);
+    fixture.asks_every_payment(every_payment);
     let own = fixture.own_address();
     let grant = fixture
         .session
@@ -894,7 +894,7 @@ fn authorized_route(fixture: &Fixture) -> RouteRecord {
 #[test]
 fn locking_revokes_the_approval_for_a_pending_payment() {
     let fixture = fixture(true);
-    let record = authorized_route(&fixture);
+    let record = authorized_route(&fixture, false);
     fixture.relock_and_unlock();
     fixture.asks_every_payment(false);
     fixture.credit_at(&record.own_address, 42, EXPECTED, true);
@@ -909,7 +909,7 @@ fn locking_revokes_the_approval_for_a_pending_payment() {
 #[test]
 fn one_authorization_pays_the_confirmed_route_with_every_payment_authentication() {
     let fixture = fixture(true);
-    let record = authorized_route(&fixture);
+    let record = authorized_route(&fixture, true);
     fixture.credit_at(&record.own_address, 42, EXPECTED, true);
     let outcome = fixture.auto();
     assert!(sent(&outcome, &record.id), "{outcome:?}");

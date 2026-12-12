@@ -127,6 +127,30 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(page.getByTestId("pay-route-total")).toContainText("1.25000000");
   });
 
+  test("Max fits a fragmented withdrawal and the final Dash fee", async ({ page }) => {
+    await openPay(page, "funded");
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.notes = Array(10).fill("12500000000"); });
+    await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await page.getByTestId("pay-max").click();
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-total")).toContainText("0.75000000");
+  });
+
+  test("a routed payment requires an explicit Send anyway for an unrecorded spend", async ({ page }) => {
+    await openPay(page, "shielded-unrecorded");
+    await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-unrecorded")).toBeVisible();
+    await page.getByTestId("pay-route-back").click();
+    expect(await callsOf(page, "send_route_start")).toBe(0);
+    await page.getByTestId("pay-continue").click();
+    await page.getByRole("button", { name: "Send anyway" }).click();
+    await authorize(page);
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    expect(await callsOf(page, "send_route_start")).toBe(1);
+  });
+
   test("says why when the balance does not cover the fee, and fills nothing", async ({ page }) => {
     await payTo(page, "shielded-below-fee");
     await page.getByTestId("pay-max").click();

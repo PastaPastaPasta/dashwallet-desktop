@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
-import { keys, useBackend, useLockStatus, useSendRoutes } from "../../api/queries";
+import { keys, useBackend, useLockStatus, useSendRoutes, useShieldedStatus } from "../../api/queries";
+import { SHIELDED_CODES } from "../../api/pending";
+import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet, Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
@@ -34,6 +36,8 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
   const total = paymentTotal(quote);
+  const status = useShieldedStatus(walletId);
+  const warning = quote.source === "shielded" && (!!status.data?.unrecordedSpends.length || isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend));
   const [result, setResult] = useState<"sent" | "pending" | "unknown" | null>(null);
   const close = () => {
     if (flow.busy !== null) return;
@@ -42,7 +46,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   };
   const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }, quote.source) : null;
   const start = async () => {
-    const view = await flow.start(quote);
+    const view = await flow.start(quote, warning);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
     if (view === null) return;
     if (view === "unknown") setResult("unknown");
@@ -69,7 +73,8 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
         </dl>
         {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pending")}</p>}
         {result === "unknown" && <p role="status" className="sheet-text">{t("pay.route.unknown")}</p>}
-        {refused && (
+        {warning && !result && <p className="sheet-text" role="alert" data-testid="pay-route-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
+        {refused && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
           </p>
@@ -79,7 +84,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
             {t("pay.route.confirm.back")}
           </DashButton>}
           <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={flow.busy !== null} onClick={() => result ? close() : void start()}>
-            {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : t("pay.confirm.send")}
+            {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
           </DashButton>
         </div>
       </div>

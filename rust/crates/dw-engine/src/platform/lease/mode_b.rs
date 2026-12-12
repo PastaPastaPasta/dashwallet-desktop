@@ -1499,6 +1499,16 @@ impl LeaseTable {
         })
     }
 
+    pub(crate) fn shield_payment_txids(&self, wallet: WalletId) -> Option<HashSet<Txid>> {
+        self.with_j(|inner, _| {
+            (inner.fence.journal == JournalState::Ready).then(|| {
+                inner
+                    .fence
+                    .signed_lock_txids_where(&wallet, |step| step.starts_with("shield/pay-"))
+            })
+        })
+    }
+
     /// The txids of the asset locks `wallet`'s shield funding steps
     /// (`shield/<k>/funding`) signed: every lock a dw shield funded (0.1
     /// E1). `None` until the dispatch journal is read.

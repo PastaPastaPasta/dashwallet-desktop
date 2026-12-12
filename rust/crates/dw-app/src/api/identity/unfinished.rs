@@ -78,6 +78,9 @@ mirror_enum!(engine::UnfinishedState => UnfinishedState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UnfinishedLock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recovery_plan: Option<String>,
     pub txid: String,
     pub vout: u32,
     pub kind: LockKind,
@@ -94,6 +97,7 @@ pub struct UnfinishedLock {
 
 impl From<engine::UnfinishedLock> for UnfinishedLock {
     fn from(l: engine::UnfinishedLock) -> Self {
+        let recovery_plan = l.shield_recovery_plan().map(hex::encode);
         let engine::UnfinishedLock {
             txid,
             vout,
@@ -104,6 +108,7 @@ impl From<engine::UnfinishedLock> for UnfinishedLock {
             remaining_credits,
         } = l;
         UnfinishedLock {
+            recovery_plan,
             txid,
             vout,
             kind: kind.into(),

@@ -5,11 +5,11 @@
 // hosts the Shielded send and passphrase sheets and settles a pending move, whatever it shows.
 
 import { useEffect, useState } from "react";
-import type { NetworkInfo } from "../api/generated/types";
+import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
 import { useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
-import { Sheet } from "../components/sheet";
+import { QuestionSheet, Sheet } from "../components/sheet";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
@@ -60,10 +60,17 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
   useEffect(() => model.settle(data), [model, data]);
   const view = cardView(data, model.state, fmt.duffs, errorText, network.kind === "mainnet");
   const checking = data?.locks.filter((l) => l.origin === "restored" && l.state === "checking") ?? [];
+  const ready = data?.locks.filter((lock) => lock.origin === "restored" && lock.state === "ready") ?? [];
+  const [review, setReview] = useState<UnfinishedLock[] | null>(null);
+  const finish = (locks: UnfinishedLock[]) => {
+    if (locks.some((lock) => lock.recoveryPlan)) setReview(locks);
+    else if (locks.length === 1) void model.finish(locks[0]);
+    else void model.checkAgain(locks);
+  };
   const run: Record<CardAction, () => void> = {
-    finish: () => view?.lock && void model.finish(view.lock),
-    finishAll: () => void model.finishAll(),
-    checkAgain: () => void model.checkAgain(checking),
+    finish: () => view?.lock && finish([view.lock]),
+    finishAll: () => finish(ready),
+    checkAgain: () => finish(checking),
     recover: () => view?.lock && void model.askRecover(view.lock, fmt.duffs),
     details: () => setDetails(true),
     retry: () => void model.retry(),
@@ -120,7 +127,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             )}
             {shields.map((p) => (
               <p key={p.txid} className="platform-card-text" data-testid={p.consumptionUnknown ? "shielded-checking" : "shielded-unfinished"}>
-                {p.recipient ? (
+                {p.recipientUnavailable ? tr("pay.route.recipientUnavailable") : p.recipient ? (
                   tr.rich("pay.route.pendingTo", { recipient: <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi> })
                 ) : p.consumptionUnknown ? (
                   <>
@@ -129,9 +136,9 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
                 ) : (
                   S.card.unfinished(fmt.duffs(p.duffs))
                 )}{" "}
-                <DashButton variant="tintedBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid, p.recipient)}>
+                {!p.recipientUnavailable && <DashButton variant="tintedBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid, p.recipient, p.paymentPlan)}>
                   {p.consumptionUnknown ? S.card.checkAgain : p.recipient ? tr("pay.route.card.finish") : S.card.finish}
-                </DashButton>
+                </DashButton>}
               </p>
             ))}
             {funds.map(({ p, row }) => (
@@ -192,12 +199,14 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
         </section>
       )}
       {details && <UnfinishedTransfersSheet model={model} walletId={walletId} network={network} onClose={() => setDetails(false)} />}
+      {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       <RecoverConfirmSheet model={model} format={fmt.duffs} />
     </>
   );
 }
 
 export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: { model: RecoveryModel; walletId: string; network: NetworkInfo; onClose: () => void }) {
+  const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const tr = useT();
   useModel(model);
   const query = useUnfinishedTransfers(walletId);
@@ -214,6 +223,7 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
   const lineId = (part: "intro" | "footer", kind: SheetLine["kind"]) => `unfinished-${part}${kind === "recover" ? "-recover" : ""}`;
   return (
     <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" onClose={onClose}>
+      {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       {copy.intros.map((l) => (
         <p key={l.kind} className="sheet-text" data-testid={lineId("intro", l.kind)}>
           {l.text}
@@ -278,7 +288,7 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
                       size="small"
                       data-testid={`unfinished-row-${action}`}
                       disabled={model.running}
-                      onClick={() => void (action === "finish" ? model.finish(lock) : action === "recover" ? model.askRecover(lock, fmt.duffs) : model.checkAgain([lock]))}
+                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs) : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
                     >
                       {action === "finish" ? C.finish : action === "recover" ? C.recover : C.checkAgain}
                     </DashButton>
@@ -311,6 +321,12 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
       </div>
     </Sheet>
   );
+}
+
+function RestoreDestination({ locks, model, format, close }: { locks: UnfinishedLock[]; model: RecoveryModel; format: (duffs: number) => string; close: () => void }) {
+  const tr = useT();
+  const amount = format(locks.filter((lock) => lock.recoveryPlan).reduce((total, lock) => total + lock.duffs, 0));
+  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
 }
 
 /** MG's confirmation of a recover: the amount Platform's proved state showed left just now. */

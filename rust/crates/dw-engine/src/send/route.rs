@@ -128,7 +128,7 @@ pub struct RouteRecord {
 }
 
 /// A route as the caller plans it from step 1's quote.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RoutePlan {
     pub spend_grant: Option<String>,
     pub source: RouteSource,
@@ -792,7 +792,7 @@ impl NetworkSession {
             auto: false,
         };
         let record = RouteRecord {
-            auto: shown_auto && self.route_auto_usable(&record).await?,
+            auto: shown_auto && payment.is_none() && self.route_auto_usable(&record).await?,
             ..record
         };
         IN_FLIGHT.lock().unwrap().insert(record.id.clone());

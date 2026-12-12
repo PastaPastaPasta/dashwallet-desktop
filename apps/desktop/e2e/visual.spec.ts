@@ -1622,6 +1622,7 @@ for (const theme of THEMES) {
     const card = page.getByTestId("unfinished-card");
     await expect(card).toHaveAttribute("data-kind", "ready");
     await card.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(card).toHaveAttribute("data-kind", "done");
     await fontsReady(page);

@@ -102,7 +102,11 @@ pub(crate) fn issue(
     platform_address: bool,
 ) -> Result<Issued, LeaseError> {
     let epoch_before = vault.epoch();
-    let allowed = kinds_for(flow);
+    let allowed = if flow == FlowKind::Shield && source == Some(PaymentSource::Core) {
+        &[GrantKind::ShieldPayment][..]
+    } else {
+        kinds_for(flow)
+    };
     let mut kinds = Vec::with_capacity(grants.len());
     for g in grants {
         let kind = allowed
@@ -215,6 +219,11 @@ pub(crate) fn issue(
                 };
                 out.signers.shielded = Some(spend_key.map_err(issuing)?);
                 out.signers.crypto = Some(scoped(SignerScope::DashPayCrypto).map_err(issuing)?);
+            }
+            GrantPurpose::ShieldPayment { max_duffs, .. } => {
+                out.funding = max_duffs;
+                out.signers.funding =
+                    Some(scoped(SignerScope::PlatformFunding { max_duffs }).map_err(issuing)?);
             }
             GrantPurpose::PlatformOp { max_duffs, .. } if flow == FlowKind::PlatformAddressFund => {
                 // "Add from Dash wallet" (0.2): the asset-lock credit keys
@@ -378,6 +387,29 @@ impl NetworkSession {
     ) -> Result<Lease, LeaseError> {
         self.begin_issuing((wallet, flow, None), grants, None, false)
             .await
+    }
+
+    pub(crate) async fn shield_payment_lease(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        grant: &str,
+        max_duffs: u64,
+        plan: [u8; 32],
+    ) -> Result<Lease, LeaseError> {
+        let approved = self
+            .vault
+            .grant_purpose(grant, GrantKind::ShieldPayment, Some(&wallet.0))
+            .map_err(|_| LeaseError::Invalid)?;
+        if approved != (GrantPurpose::ShieldPayment { max_duffs, plan }) {
+            return Err(LeaseError::Invalid);
+        }
+        self.begin_issuing(
+            (wallet, FlowKind::Shield, Some(PaymentSource::Core)),
+            &[grant.to_owned()],
+            None,
+            false,
+        )
+        .await
     }
 
     /// A `Registration` lease; `from_platform`: it also carries the
