@@ -820,6 +820,13 @@ select.verbatim,
   line-height: var(--dw-type-body-line);
 }
 
+/* The withdraw sheet's To: the field and, on a phone, its one-line address over it. */
+.withdraw-to-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 .form-field input.mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-footnote-size);

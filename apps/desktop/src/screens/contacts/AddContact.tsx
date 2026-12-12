@@ -12,8 +12,8 @@ import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { CopyIconButton } from "../../components/copy";
-import { AddressLine } from "../../components/AddressLine";
 import { useCompact } from "../../app/layout";
+import { device } from "../../app/device";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import {
   ADD_TABS,
@@ -487,7 +487,8 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
 /** My QR (D12): the identity's plain `dashpay://user` link. */
 /** `qrSize`: the code's side in CSS px; a share sheet shows it larger, to scan across a table. */
 /** `username`: the name a share sheet says it shares; a link for another is not shown. */
-export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: { walletId: string; identity: string; qrSize?: number; username?: string | null }) {
+/** `footer`: the link and its copy (and on a phone, Share) under the code; My Profile has its own. */
+export function MyQrTab({ walletId, identity, qrSize = 220, username = null, footer = true }: { walletId: string; identity: string; qrSize?: number; username?: string | null; footer?: boolean }) {
   const t = useT();
   const compact = useCompact();
   const link = useMyUserLink(walletId, identity);
@@ -531,14 +532,17 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: {
   return (
     <div className="add-contact-my-qr" data-testid="add-contact-my-qr">
       {body}
-      {(state.kind === "loading" || state.kind === "link") && (
+      {footer && (state.kind === "loading" || state.kind === "link") && (
         <div className="add-contact-qr-footer">
           {state.kind === "link" && (
             <>
+              {/* A phone shows no link under the code: Share and copy carry it. */}
               {compact ? (
-                <span className="add-contact-link-text">
-                  <AddressLine address={state.link} testId="add-contact-qr-link" />
-                </span>
+                device.info.capabilities.share && (
+                  <DashButton variant="tintedBlue" size="small" data-testid="add-contact-share-link" onClick={() => void device.share({ title: t("dashpay.profile.share"), text: state.link })}>
+                    {t("dashpay.profile.share")}
+                  </DashButton>
+                )
               ) : (
                 <p className="mono add-contact-link-text" data-testid="add-contact-qr-link">{state.link}</p>
               )}

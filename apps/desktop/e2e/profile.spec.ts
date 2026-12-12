@@ -98,7 +98,7 @@ test("Share username shows a large DashPay QR and link; Copy Link copies it; Esc
   });
   const errors = await openProfile(page, "dashpay-registered");
   const share = page.getByTestId("profile-share");
-  await expect(share).toHaveText("Share Username");
+  await expect(share).toHaveText("Share");
   await share.click();
   const shareSheet = page.getByTestId("profile-share-sheet");
   await expect(shareSheet).toBeVisible();

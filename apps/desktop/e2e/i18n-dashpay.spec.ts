@@ -72,7 +72,6 @@ async function offered(page: Page) {
 
 async function started(page: Page, label = LABEL) {
   await confirm(page, label);
-  if (label === "alice") await page.getByTestId("registration-accept").check();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
 }

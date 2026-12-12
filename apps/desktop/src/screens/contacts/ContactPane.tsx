@@ -10,7 +10,8 @@ import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext, type RowContext } from "../../components/history";
-import { CompactOnly } from "../../components/adaptive";
+import { CompactOnly, FoldOnPhone } from "../../components/adaptive";
+import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
 import { navigate, ui } from "../../app/ui";
@@ -72,6 +73,46 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
   useEffect(() => {
     if (takeDetailFocus(c.contact)) focusInView(heading.current);
   }, [c.contact]);
+  const facts = (
+    <dl className="about-list contact-detail-facts">
+      <dt>{t("contacts.pane.identity")}</dt>
+      <dd data-testid="contact-detail-identity">
+        <CopyValue value={c.contact} action={t("contacts.pane.copyIdentity")} mono truncate line />
+      </dd>
+      {others.length > 0 && (
+        <>
+          <dt>{t("contacts.pane.otherUsernames")}</dt>
+          <dd data-testid="contact-detail-other-usernames">
+            {others.map((n, i) => (
+              <span key={n}>
+                {i > 0 && t("common.listSeparator")}
+                <bdi className="verbatim">@{n}</bdi>
+              </span>
+            ))}
+          </dd>
+        </>
+      )}
+      <dt className="contact-fact-relation">{t("contacts.pane.relation")}</dt>
+      <dd className="contact-fact-relation" data-testid="contact-detail-relation">
+        {relationTitle(c.relation)}
+      </dd>
+      {c.relation === "contact" && (
+        <>
+          <dt className="contact-fact-channel">{t("contacts.pane.payments")}</dt>
+          <dd className="contact-fact-channel" data-testid="contact-detail-channel">
+            {channelTitle(c.channel)}
+          </dd>
+        </>
+      )}
+      {c.since !== null && (
+        <>
+          {/* When the row's time was: a contact's start, else its request's. */}
+          <dt>{t(`contacts.pane.since.${c.relation}`)}</dt>
+          <dd>{detailDate(new Date(c.since * 1000), locale)}</dd>
+        </>
+      )}
+    </dl>
+  );
   return (
     <section className="add-contact contact-detail card-l1" aria-labelledby="contact-detail-name" data-testid="contact-detail">
       <header className="contact-detail-header">
@@ -100,44 +141,12 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
           )}
         </div>
       </header>
-      <dl className="about-list contact-detail-facts">
-        <dt>{t("contacts.pane.identity")}</dt>
-        <dd data-testid="contact-detail-identity">
-          <CopyValue value={c.contact} action={t("contacts.pane.copyIdentity")} mono truncate line />
-        </dd>
-        {others.length > 0 && (
-          <>
-            <dt>{t("contacts.pane.otherUsernames")}</dt>
-            <dd data-testid="contact-detail-other-usernames">
-              {others.map((n, i) => (
-                <span key={n}>
-                  {i > 0 && t("common.listSeparator")}
-                  <bdi className="verbatim">@{n}</bdi>
-                </span>
-              ))}
-            </dd>
-          </>
-        )}
-        <dt className="contact-fact-relation">{t("contacts.pane.relation")}</dt>
-        <dd className="contact-fact-relation" data-testid="contact-detail-relation">
-          {relationTitle(c.relation)}
-        </dd>
-        {c.relation === "contact" && (
-          <>
-            <dt className="contact-fact-channel">{t("contacts.pane.payments")}</dt>
-            <dd className="contact-fact-channel" data-testid="contact-detail-channel">
-              {channelTitle(c.channel)}
-            </dd>
-          </>
-        )}
-        {c.since !== null && (
-          <>
-            {/* When the row's time was: a contact's start, else its request's. */}
-            <dt>{t(`contacts.pane.since.${c.relation}`)}</dt>
-            <dd>{detailDate(new Date(c.since * 1000), locale)}</dd>
-          </>
-        )}
-      </dl>
+      {/* A phone keeps the person's page social: the ID and the dates open in a sheet. */}
+      <InsetGroup className="contact-detail-more">
+        <FoldOnPhone title={t("common.details")} testId="contact-detail-more">
+          {facts}
+        </FoldOnPhone>
+      </InsetGroup>
       <PaneButtons contact={c} pane={pane} locked={!!detail.data?.paymentLock} />
       {c.relation === "contact" && (
         <>
@@ -319,6 +328,8 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   const ctx = useRowContext(pane.network);
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
   const compact = useCompact();
+  // A phone shows a contact's payments once there are some: Pay above is the next step without them.
+  if (compact && filter === "all" && (activity.isPending || (activity.isSuccess && items.length === 0 && !activity.hasNextPage))) return null;
   return (
     <section className="contact-pane-section" aria-labelledby={`${id}-title`} data-testid="contact-activity">
       <h3 id={`${id}-title`} className="contact-pane-heading">

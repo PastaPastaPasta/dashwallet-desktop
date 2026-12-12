@@ -11,7 +11,7 @@ import { Avatar } from "./Avatar";
 /** A row's chips, each with what it means as its tooltip. */
 export function RowChips({ chips, testIds = false }: { chips: RowChip[]; testIds?: boolean }) {
   return chips.map((chip) => (
-    <span key={chip.id} title={chip.detail} data-testid={testIds ? `contact-chip-${chip.id}` : undefined}>
+    <span key={chip.id} title={chip.detail} data-chip={chip.id} data-testid={testIds ? `contact-chip-${chip.id}` : undefined}>
       <Chip tone={chip.tone}>{chip.text}</Chip>
     </span>
   ));
@@ -206,11 +206,6 @@ export function NetworkResults({
           <DashButton variant="tintedBlue" size="small" onClick={onRetry}>
             {t("contacts.tryAgain")}
           </DashButton>
-        </p>
-      )}
-      {state === "done" && shown.length === 0 && (
-        <p className="contacts-network-note" data-testid="contacts-network-none">
-          {t("contacts.noUsernames")}
         </p>
       )}
       {state === "done" && shown.length > 0 && (

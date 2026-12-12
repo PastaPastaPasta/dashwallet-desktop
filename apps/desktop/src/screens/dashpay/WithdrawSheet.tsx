@@ -28,6 +28,8 @@ import {
 } from "../../dashpay/withdraw";
 import { useWithdrawals, useWithdrawQuote } from "../../dashpay/withdrawQueries";
 import { useDisplay } from "../../format/display";
+import { useCompact } from "../../app/layout";
+import { AddressLine } from "../../components/AddressLine";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -49,7 +51,9 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
   const text = flow.text.trim();
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: !flow.max && checked !== "", staleTime: Infinity });
-  const to = (flow.to ?? receive.data?.address ?? "").trim();
+  const typed = flow.to ?? receive.data?.address ?? "";
+  const to = typed.trim();
+  const compact = useCompact();
   const checkedTo = useDebounced(to, 300);
   const cls = useQuery({ queryKey: ["classifyAddress", network.dirName, checkedTo], queryFn: () => b.classifyAddress(network.dirName, checkedTo), enabled: checkedTo !== "", staleTime: Infinity });
   const duffs = !flow.max && checked === text && typeof parsed.data === "number" ? parsed.data : null;
@@ -100,22 +104,27 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
       <p className="form-problem" id={`${id}-amount-problem`} role="alert" data-testid="withdraw-amount-problem">
         {amountProblem}
       </p>
-      <label className="form-field">
+      <label className="form-field withdraw-to-field">
         {C.form.to}
-        <input
-          className="verbatim"
-          data-testid="withdraw-to"
-          spellCheck={false}
-          autoComplete="off"
-          value={flow.to ?? receive.data?.address ?? ""}
-          aria-invalid={toProblem !== null}
-          aria-describedby={`${id}-to-hint ${id}-to-problem`}
-          onChange={(e) => flow.setTo(e.target.value)}
-        />
+        <span className="withdraw-to-box">
+          <input
+            className="verbatim"
+            data-testid="withdraw-to"
+            spellCheck={false}
+            autoComplete="off"
+            value={typed}
+            aria-invalid={toProblem !== null}
+            aria-describedby={`${id}-to-problem`}
+            onChange={(e) => flow.setTo(e.target.value)}
+          />
+          {/* A phone shows the address on one line, its middle elided, until the field is edited. */}
+          {compact && to !== "" && (
+            <span className="withdraw-to-line" aria-hidden="true">
+              <AddressLine address={to} />
+            </span>
+          )}
+        </span>
       </label>
-      <p className="field-hint" id={`${id}-to-hint`}>
-        {C.form.toHint}
-      </p>
       <p className="form-problem" id={`${id}-to-problem`} role="alert" data-testid="withdraw-to-problem">
         {toProblem}
       </p>
@@ -123,7 +132,7 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
         <DashButton variant="tintedGray" size="large" type="button" data-testid="withdraw-cancel" onClick={() => flow.close()}>
           {C.form.cancel}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="withdraw-next" disabled={!ready} why={C.form.first}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="withdraw-next" disabled={!ready}>
           {C.form.next}
         </DashButton>
       </div>
