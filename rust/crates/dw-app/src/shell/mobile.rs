@@ -332,9 +332,9 @@ fn send_presence(app: &AppHandle<Wry>, state: super::Presence, away_ms: Option<u
     }
 }
 
-/// iOS: the plugin's presence events (`Presence.swift`) drive Auto-Lock's
-/// clock: only time in the background counts, never a Face ID prompt, a
-/// permission alert or Control Center over the app. The system Paste
+/// The plugin's presence events (`Presence.swift`, `Presence.kt`) drive
+/// Auto-Lock's clock: only time away from the app counts, never a biometric
+/// prompt, a permission dialog or a system panel over the app. The system Paste
 /// button's text goes to the renderer the same way. Both arrive on the main
 /// thread, in order: the clocks change there, and anything that waits runs off
 /// it.
@@ -342,9 +342,6 @@ fn presence(app: &AppHandle<Wry>) {
     let handle = app.clone();
     let heard = app.dw_device().on_presence(move |state| {
         use tauri_plugin_dw_device::Presence as Native;
-        if cfg!(not(target_os = "ios")) {
-            return;
-        }
         match state {
             Native::Away => went_away(&handle),
             Native::Front => came_back(&handle),
@@ -353,7 +350,7 @@ fn presence(app: &AppHandle<Wry>) {
     });
     match heard {
         // Without them Auto-Lock keeps to `Suspended`/`Resumed`.
-        Ok(()) => PRESENCE_EVENTS.store(cfg!(target_os = "ios"), Ordering::SeqCst),
+        Ok(()) => PRESENCE_EVENTS.store(true, Ordering::SeqCst),
         Err(e) => eprintln!("dw-lifecycle: presence not followed: {e}"),
     }
     let handle = app.clone();
@@ -653,11 +650,11 @@ impl NativeDevice for Phone {
                 notifications: true,
                 maps: true,
                 paste_text: cfg!(target_os = "ios").then_some(true),
-                // iOS only until the Kotlin side has the same methods.
+                // iOS only: Android reads the clipboard without asking.
                 paste_button: cfg!(target_os = "ios").then_some(true),
-                app_settings: cfg!(target_os = "ios").then_some(true),
-                screen_bright: cfg!(target_os = "ios").then_some(true),
-                locate: cfg!(target_os = "ios").then_some(true),
+                app_settings: Some(true),
+                screen_bright: Some(true),
+                locate: Some(true),
                 ..DeviceCapabilities::default()
             },
         }

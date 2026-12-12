@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { device, documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, phoneViewport, setTextScale, webDeviceInfo } from "./device";
+import { device, documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, nativeBridge, phoneViewport, setTextScale, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -123,6 +123,18 @@ describe("fromNative text size", () => {
   });
   it("leaves it out where the shell does not know it", () => {
     expect(fromNative({ os: "android", mobile: true, capabilities }).textScale).toBeUndefined();
+  });
+});
+
+describe("nativeBridge", () => {
+  const capabilities = { screenCapture: false, haptics: true, share: true, nativeScan: true, systemBack: true, screenProtection: true, notifications: true, maps: true, fileManager: false, launchAtLogin: false, selfUpdate: false };
+  it("routes brightness and location to the shell only where it reports them", () => {
+    const able = nativeBridge(fromNative({ os: "android", mobile: true, capabilities: { ...capabilities, screenBright: true, locate: true } }, {}));
+    expect(typeof able.screenBright).toBe("function");
+    expect(typeof able.locate).toBe("function");
+    const unable = nativeBridge(fromNative({ os: "android", mobile: true, capabilities }, {}));
+    expect(unable.screenBright).toBeUndefined();
+    expect(unable.locate).toBeUndefined();
   });
 });
 
