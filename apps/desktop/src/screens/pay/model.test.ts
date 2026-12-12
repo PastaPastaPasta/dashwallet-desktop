@@ -244,7 +244,7 @@ describe("the engine's refusals", () => {
 });
 
 describe("a contact payment's refusals over the contact's data (H-09)", () => {
-  const UNCHECKED = "This contact can't be checked yet. Try again in a few minutes.";
+  const UNCHECKED = "The wallet is still syncing, so nothing was sent. Try again in a few minutes.";
   const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
   it("says the contact's details can't be checked yet, or don't match", () => {
@@ -263,7 +263,7 @@ describe("a contact payment's refusals over the contact's data (H-09)", () => {
 });
 
 describe("a contact payment waiting for the contacts to be re-checked after a launch (H-09)", () => {
-  const NOTICE = "This contact is still being checked, so nothing was sent. Try again in a moment.";
+  const NOTICE = "The wallet is still syncing, so nothing was sent. Try again in a moment.";
   const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
   it("is a notice with Try again, not an error", () => {

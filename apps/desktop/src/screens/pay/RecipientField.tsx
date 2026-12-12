@@ -5,7 +5,7 @@ import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, Glyph, VisuallyHidden } from "../../components/basics";
+import { DashButton, Glyph, VisuallyHidden } from "../../components/basics";
 import { CrossIcon, RoundIconButton } from "../../components/RoundIconButton";
 import { CompactOnly } from "../../components/adaptive";
 import { middleTruncate } from "../../components/detail";
@@ -252,7 +252,6 @@ export function RecipientField({
     }
   };
   const title = t("pay.toAddress.payTo");
-  const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const groupLabels = {
     recent: t("pay.recipient.recent"),
@@ -304,7 +303,6 @@ export function RecipientField({
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
               <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
-              {warning && <Chip tone="warning">{warning}</Chip>}
             </span>
           ) : (
             <input
@@ -445,7 +443,6 @@ export function RecipientField({
                             {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
                           </span>
                         )}
-                        {row.unverified && <Chip tone="warning">{t("pay.contact.unverified")}</Chip>}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}
                       </div>
                     ))}

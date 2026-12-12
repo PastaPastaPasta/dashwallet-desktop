@@ -70,7 +70,7 @@ export const pay = {
     noIdentity: "Your DashPay account isn't available. Try again once DashPay has synced.",
     platformUnreachable: "Could not reach Dash Platform. Try again.",
     /** A contact payment whose contact's data the wallet could not check in time (H-09). */
-    contactUnchecked: "This contact can't be checked yet. Try again in a few minutes.",
+    contactUnchecked: "The wallet is still syncing, so nothing was sent. Try again in a few minutes.",
     /** A contact payment whose contact's data did not match what the Dash network proves (H-09). */
     contactMismatch: "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.",
     leaseRevoked: "The wallet locked during the payment.",
@@ -84,7 +84,7 @@ export const pay = {
     /** A contact payment refused while the contact's payment details aren't checked yet: after a
      * launch until the first DashPay pass, or while the check can't finish (H-09). Nothing is ever
      * sent to an unchecked contact. */
-    contactsUpdating: "This contact is still being checked, so nothing was sent. Try again in a moment.",
+    contactsUpdating: "The wallet is still syncing, so nothing was sent. Try again in a moment.",
     /** Runs the estimate again and reopens the review, where Send runs the check again. */
     tryAgain: "Try again",
   },
@@ -473,7 +473,6 @@ export const pay = {
     unlock: "Unlock",
     pay: "Send to {name}",
     acceptAndPay: "Accept and pay",
-    unverified: "Unverified",
     /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {
       title: "From",

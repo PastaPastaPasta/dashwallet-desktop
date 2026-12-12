@@ -1053,8 +1053,7 @@ select.verbatim,
 }
 
 .add-contact-action-note,
-.add-contact-claim-slot,
-.add-contact-unverified-slot {
+.add-contact-claim-slot {
   overflow: auto;
   overflow-wrap: anywhere;
 }
@@ -1065,10 +1064,6 @@ select.verbatim,
 
 .add-contact-action-slot:empty + .add-contact-action-note {
   grid-area: 1 / 1 / 2 / -1;
-}
-
-.add-contact-unverified-slot {
-  block-size: calc(4 * var(--dw-type-footnote-line) + 2 * var(--dw-space-sm));
 }
 
 .add-contact-claim-slot {
@@ -5918,10 +5913,6 @@ select.verbatim,
 .contact-pane-message {
   block-size: calc(2 * var(--dw-type-footnote-line));
   overflow: auto;
-}
-
-.contact-pane-message.is-unverified {
-  block-size: calc(5 * var(--dw-type-footnote-line) + 2 * var(--dw-space-sm));
 }
 
 .contact-pane-message p {

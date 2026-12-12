@@ -92,7 +92,7 @@ test("D15 a request row's Ignore works without selecting it, and a toast says so
 
   await group(page, "hidden").getByRole("button").click();
   await row(page, "Grace Hopper").click();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("You ignored this contact request.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("Ignored");
   await page.getByTestId("contact-unignore").click();
   await expect(page.locator(".toast-host")).toHaveText("The request is back in Contact Requests.");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);

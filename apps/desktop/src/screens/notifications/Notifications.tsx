@@ -7,7 +7,7 @@ import type { ContactSummaryInfo, NetworkInfo, DashPayEventInfo } from "../../ap
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
-import { Chip, DashButton } from "../../components/basics";
+import { DashButton } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { EMPTY } from "../../components/emptyStates";
 import { usePopoverDismiss } from "../../components/ErrorBoundary";
@@ -271,7 +271,6 @@ function Requests({
                 <span className="bell-row-text">
                   <span className="bell-row-title">
                     <bdi>{shownName(c)}</bdi>
-                    {c.unverified && <Chip tone="warning">{t("contacts.unverified")}</Chip>}
                   </span>
                   {sub && (
                     <span className="bell-row-sub">

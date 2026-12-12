@@ -7,7 +7,7 @@ import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, Icon } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
@@ -35,7 +35,7 @@ import {
   type Listed,
   watchClaim,
 } from "../../contacts/add";
-import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, unverifiedWarning, type ContactsOwner } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, type ContactsOwner } from "../../contacts/model";
 import { useEligibility, useMyUserLink, useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -233,7 +233,6 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       break;
   }
   const note = claimNote(c.claim, now);
-  const warning = line?.next === "send" ? unverifiedWarning("send", c.unverified) : null;
   return (
     <div className="add-contact-candidate" data-testid="add-contact-candidate">
       <header className="contact-detail-header">
@@ -252,8 +251,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       <p className="add-contact-identity" data-testid="add-contact-identity">
         <CopyValue value={c.identity} action={t("contacts.addContact.copyIdentity")} mono truncate line />
       </p>
-      <p className="add-contact-meta" data-testid="add-contact-verified">
-        {c.unverified ? <Chip tone="warning">{t("contacts.unverified")}</Chip> : <Chip tone="info">{t("contacts.addContact.verified")}</Chip>}
+      <p className="add-contact-meta" data-testid="add-contact-source">
         <span className="add-contact-source">{t(`contacts.addContact.sources.${c.source}`)}</span>
       </p>
       {c.claim && (
@@ -262,11 +260,6 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
         </div>
       )}
       <div className="add-contact-status" data-testid="add-contact-status">
-        {c.unverified && (
-          <div className="add-contact-unverified-slot">
-            {warning && <p className="sheet-warning" role="note" data-testid="add-contact-unverified">{warning}</p>}
-          </div>
-        )}
         <div className="add-contact-action-row">
           <div className="add-contact-action-slot" ref={action}>
             {line === undefined ? (
@@ -369,7 +362,6 @@ function SearchTab({
               trailing={
                 <>
                   {relation !== "stranger" && <span className="contact-row-note">{relationTitle(relation)}</span>}
-                  {h.unverified && <Chip tone="warning">{t("contacts.unverified")}</Chip>}
                 </>
               }
               data-testid="add-contact-hit"
