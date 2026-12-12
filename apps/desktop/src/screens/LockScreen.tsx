@@ -256,12 +256,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     active: pinWallet && !covered,
   });
   const biometricKey = useBiometricKey(() => void promptUnlock());
-  // A scan's answer is the news now: a wrong PIN before it no longer is.
+  // A scan's answer is the news now: a plain Wrong PIN before it no longer is. The attempts left
+  // stay, with their Wrong PIN, over the scan's answer: they matter more.
   const scannedKey = scanned?.key;
-  const { reset: resetPin } = pinEntry;
+  const { reset: resetPin, refused: pinRefused } = pinEntry;
+  const attemptsShown = model.message !== null;
   useEffect(() => {
-    if (scannedKey) resetPin();
-  }, [scannedKey, resetPin]);
+    if (scannedKey && pinRefused && !attemptsShown) resetPin();
+  }, [scannedKey, pinRefused, attemptsShown, resetPin]);
 
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet

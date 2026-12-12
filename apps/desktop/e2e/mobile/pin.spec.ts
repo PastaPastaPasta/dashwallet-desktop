@@ -91,7 +91,7 @@ test.describe("lock screen", () => {
   });
 
   test("a failure that is not a wrong PIN: no shake, no Wrong PIN, its own line", async ({ page }) => {
-    await lockToPad(page, "&fail=unlock_with_pin:none");
+    await lockToPad(page, "&fail=unlock:none");
     await enterPin(page, "lock-pin", PIN);
     await expect(page.getByTestId("lock-error")).not.toHaveText("");
     await expect(page.getByTestId("lock-error")).not.toContainText("Wrong PIN");
