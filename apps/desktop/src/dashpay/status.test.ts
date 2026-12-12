@@ -148,12 +148,17 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     });
   });
 
-  it("S12: waiting for an unlock; Unlock only while mixing-only", () => {
+  it("S12: waiting for an unlock offers the missing credential", () => {
     const r = row({ phase: "keysPrepared", waiting: "unlock" });
     expect(homeCard(inputs(REGISTERING, { registration: r, lock: "unlockedMixingOnly" }))).toMatchObject({
       state: "creatingUnlock",
       lines: ["Unlock the wallet to continue."],
       action: { kind: "unlock" },
+    });
+    expect(homeCard(inputs(REGISTERING, { registration: r, lock: "unlocked", deviceUnlocked: true }))).toMatchObject({
+      state: "creatingUnlock",
+      lines: ["Enter your wallet passphrase."],
+      action: { kind: "unlock", label: "Enter passphrase" },
     });
     expect(homeCard(inputs(REGISTERING, { registration: r }))!.action).toBeNull();
   });

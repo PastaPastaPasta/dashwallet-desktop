@@ -242,6 +242,7 @@ export const onboarding = {
       not_encrypted: "The wallet is not encrypted.",
       not_empty: "The wallet vault still holds a wallet's keys.",
       credential_required: "Enter your wallet passphrase.",
+      quick_unlock_limit_exceeded: "This payment exceeds your quick unlock spending limit. Enter your wallet passphrase.",
       grant_invalid: "The authorization expired. Try again.",
     },
     backup: {
