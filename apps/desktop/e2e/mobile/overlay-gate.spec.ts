@@ -111,7 +111,8 @@ async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: bo
     return bad;
   }
   const box = await overlayBox(el).catch(() => null);
-  if (!box) return [];
+  // A toast that went between the listing and this measure has an empty box, not a place.
+  if (!box || box.right - box.left < 2) return [];
   const bad: string[] = [];
   if (box.left < -1) bad.push(`left ${box.left.toFixed(0)}`);
   if (box.right > box.width + 1) bad.push(`right ${box.right.toFixed(0)} > ${box.width}`);
