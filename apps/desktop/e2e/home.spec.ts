@@ -16,10 +16,18 @@ for (const theme of THEMES) {
 
   test(`Home has no pool card with only Platform dust, and Transfer says why (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("platform-dust-small", theme));
-    await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
+    await expect(page.getByTestId("hero-amount").locator(".amount-number")).toHaveText(/\d/);
+    await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(page.getByTestId("page-home")).not.toContainText("cannot be moved");
     expect(await platformMoveWhy(page)).toBe("0.00400500 tDASH on your Platform addresses cannot be moved to your Dash wallet right now.");
+  });
+
+  test(`an empty Platform keeps its row while its activity cannot be read (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("platform-empty", theme, "&fail=platform_activity:none"));
+    const platform = page.getByTestId("breakdown-platform");
+    await expect(platform.locator(".amount-number")).toHaveText("0.00", { timeout: 15_000 });
+    await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
   });
 
   test(`Unfinished transfers keeps both Finish paths, with no pool card (${theme})`, async ({ page }) => {
@@ -142,7 +150,7 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
-test("Home keeps a Core-only breakdown and masks pending amounts in discreet mode", async ({ page }) => {
+test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
   await page.goto(fixtureUrl("pools-absent", "light"));
   await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
   const core = page.getByTestId("breakdown-core");
@@ -161,11 +169,11 @@ test("Home keeps a Core-only breakdown and masks pending amounts in discreet mod
   await setCore(page, { confirmed: 125_000_000, unconfirmed: 0, immature: 0, locked: 0, total: 125_000_000 });
   await expect(page.getByTestId("hero-amount").locator(".amount-number")).toHaveText("1.25");
   await expect(page.getByTestId("hero-amount").locator(".amount-minor")).toHaveCount(0);
-  await expect(subtitle).toBeEmpty();
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
 });
 
 for (const theme of THEMES) {
-  test(`pending stays on its own balance type without resizing the breakdown (${theme})`, async ({ page }) => {
+  test(`pending shows an empty balance type's row on its own, and the row goes when it clears (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await setCore(page, { unconfirmed: 0 });
     const setShielded = async (pending: boolean, balance = "0") => page.evaluate(({ pending, balance }) => {
@@ -182,7 +190,7 @@ for (const theme of THEMES) {
     await expect(shielded).toBeVisible();
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await setShielded(false);
-    await expect(shielded.locator(".amount-number")).toHaveText("0.00");
+    await expect(shielded).toHaveCount(0);
     const hero = page.getByTestId("hero-amount");
     await expect(hero).toHaveAccessibleName("30.59698287 tDASH");
     const initialBox = await strip.boundingBox();
@@ -208,6 +216,9 @@ for (const theme of THEMES) {
     await expect(shielded.locator(".amount-number")).toHaveText("0.00");
     await expect(hero).toHaveAccessibleName("30.79698287 tDASH");
     expect(await strip.boundingBox()).toEqual(initialBox);
+
+    await setShielded(false);
+    await expect(shielded).toHaveCount(0);
 
     await setCore(page, { unconfirmed: 0, withheld: 0 });
     await setShielded(false, "49609190000");
@@ -241,15 +252,15 @@ for (const theme of THEMES) {
   test(`discreet mode shows the same rows whatever the pools hold (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-    // Shielded and Platform keep their rows when empty.
+    // Empty Shielded and Platform drop their rows, and discreet mode brings them back masked.
     await page.evaluate(() => {
       const f = window.__dwFixture!;
       f.world.pending.shielded!.balance = "0";
       f.world.pending.platform!.addresses = [];
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
     });
-    await expect(page.getByTestId("breakdown-shielded").locator(".amount-number")).toHaveText("0.00");
-    await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
+    await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
+    await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     await page.getByTestId("toolbar-discreet").click();
     for (const pool of ["core", "shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}`)).toContainText("#.##");
     await expect(page.getByTestId("breakdown-core").locator(".breakdown-subtitle")).toBeEmpty();

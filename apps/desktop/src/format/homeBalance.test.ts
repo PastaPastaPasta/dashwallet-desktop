@@ -16,6 +16,7 @@ import {
   heroSyncLine,
   homeBalance,
   newHeroWatch,
+  platformBusy,
   POOL_ROWS,
   shieldedDetails,
   watchHero,
@@ -136,27 +137,52 @@ describe("Home's balance", () => {
 });
 
 describe("Home's breakdown rows", () => {
-  const rows = (shielded: PoolReading, platform: PoolReading) => breakdownRows(homeBalance({ ...core, coinjoin: 0 }, shielded, platform).pools).map((row) => row.pool);
+  const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
 
-  it("reserves the same cells while a supported pool has zero spendable funds", () => {
-    expect(rows(0, 0)).toEqual(rows(COIN, COIN));
-    expect(rows("absent", "absent")).toEqual(["core"]);
+  it("shows only the pools that hold funds", () => {
+    expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
+    expect(rows(0, COIN / 2)).toEqual(["core", "platform"]);
+    expect(rows(1, 0)).toEqual(["core", "shielded"]);
+    expect(rows("absent", COIN / 2)).toEqual(["core", "platform"]);
+    expect(rows(0, COIN, {}, empty)).toEqual(["platform"]);
   });
 
-  it("omits a pool only when the wallet has none", () => {
-    expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
-    expect(rows(0, COIN / 2)).toEqual(["core", "shielded", "platform"]);
-    expect(rows("absent", COIN / 2)).toEqual(["core", "platform"]);
-    expect(rows(1, 0)).toEqual(["core", "shielded", "platform"]);
+  it("has no strip for an empty wallet or for Core alone with nothing pending", () => {
+    expect(rows(0, 0, {}, empty)).toEqual([]);
+    expect(rows(0, 0)).toEqual([]);
+    expect(rows("absent", "absent")).toEqual([]);
+    expect(rows(0, 0, { core: true })).toEqual(["core"]);
+    const used = { state: "idle", balances: { mixedBalance: 0, mixingBalance: 0, used: true } } as unknown as Parameters<typeof homeBalance>[3];
+    expect(breakdownRows(homeBalance(empty, 0, 0, used).pools).map((row) => row.pool)).toEqual([]);
+  });
+
+  it("keeps an empty pool that has something pending or held", () => {
+    expect(rows(0, 0, { core: true, shielded: true, platform: true }, empty)).toEqual(["core", "shielded", "platform"]);
+    expect(rows(0, 0, { platform: true })).toEqual(["core", "platform"]);
   });
 
   it("keeps the row of a pool still being read or whose read failed", () => {
-    expect(rows("loading", 0)).toEqual(["core", "shielded", "platform"]);
-    expect(rows(0, "failed")).toEqual(["core", "shielded", "platform"]);
+    expect(rows("loading", 0)).toEqual(["core", "shielded"]);
+    expect(rows(0, "failed")).toEqual(["core", "platform"]);
     expect(rows("loading", "failed")).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
   });
 
+  it("shows every pool the wallet has in discreet mode, empty or not", () => {
+    expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
+    expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
+    expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
+  });
+
+  it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {
+    expect(platformBusy(undefined, null)).toBe(false);
+    expect(platformBusy([], null)).toBe(false);
+    expect(platformBusy([], "failed")).toBe(true);
+    expect(platformBusy([], "checking")).toBe(false);
+    expect(platformBusy([], "pending")).toBe(true);
+    expect(platformBusy([{ state: "pending", kind: "incoming" } as never], null)).toBe(true);
+  });
 });
 
 describe("the hero's digits", () => {
