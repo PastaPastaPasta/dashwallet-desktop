@@ -88,8 +88,13 @@ pub const DUST_PROTECTION_KEY: &str = "dust_protection_threshold";
 /// dash-qt's range for the threshold (QT-075).
 pub const DUST_PROTECTION_MAX: u64 = 1_000_000;
 
-/// Settings key for Dash Core's `-spendzeroconfchange` (QT-065).
-/// Absent or `"1"` = on (default, matching Core); `"0"` = off.
+/// Settings key of "Spend unconfirmed funds" (QT-065, owner ruling
+/// 2026-12-12), stored under the name of Dash Core's
+/// `-spendzeroconfchange` it began as. Absent or `"1"` = on (default):
+/// an ordinary payment's automatic selection may spend unconfirmed coins
+/// once the trusted ones fall short ([`WalletCoin::auto_round`]). `"0"` =
+/// off: it spends confirmed or InstantSend-locked coins only, as Core with
+/// `-spendzeroconfchange=0`.
 pub const SPEND_UNCONFIRMED_CHANGE_KEY: &str = "spend_unconfirmed_change";
 
 /// Wall clock in UNIX seconds.
@@ -195,6 +200,10 @@ pub(crate) struct WalletCoin {
     /// The funding transaction spent none of the wallet's coins (or, when
     /// key-wallet no longer has the record, the coin is not change).
     pub foreign_incoming: bool,
+    /// An output of an asset unlock: Dash moved out of Platform (an
+    /// unshield, a Platform address's or an identity's withdrawal). It has
+    /// no inputs, so no one can take it back with a double spend.
+    pub asset_unlock: bool,
     /// Locked by the user or by dust protection (`dust_locked` says which).
     pub user_locked: bool,
     /// The lock is dust protection's (QT-075), not the user's.
@@ -235,9 +244,32 @@ impl WalletCoin {
         self.utxo.is_spendable(height) && self.trusted() && !self.user_locked && !self.reserved
     }
 
-    /// Eligible for automatic selection in an ordinary payment.
+    /// Eligible for automatic selection in an ordinary payment's first
+    /// round ([`AutoRound::Trusted`]).
+    #[cfg(test)]
     pub(crate) fn auto_selectable(&self, height: u32) -> bool {
         self.trusted_spendable(height) && !self.counted_denomination
+    }
+
+    /// The round in which an ordinary payment's automatic selection may
+    /// spend the coin, or `None` (owner ruling 2026-12-12). Every hold of
+    /// [`Self::chosen_selectable`] and the denomination rule of
+    /// [`Self::auto_selectable`] apply to every round; only whether the
+    /// coin is trusted moves it between rounds. With `spend_unconfirmed`
+    /// off (QT-065) only trusted coins are offered, and the snapshot has
+    /// already cleared unconfirmed change's trust.
+    pub(crate) fn auto_round(&self, height: u32, spend_unconfirmed: bool) -> Option<AutoRound> {
+        if !self.chosen_selectable(height) || self.counted_denomination {
+            None
+        } else if self.trusted() {
+            Some(AutoRound::Trusted)
+        } else if !spend_unconfirmed {
+            None
+        } else if self.asset_unlock || !self.foreign_incoming {
+            Some(AutoRound::OwnUnconfirmed)
+        } else {
+            Some(AutoRound::ReceivedUnconfirmed)
+        }
     }
 
     pub(crate) fn asset_lock_selectable(&self, height: u32) -> bool {
@@ -261,11 +293,32 @@ impl WalletCoin {
     }
 }
 
+/// The rounds of an ordinary payment's automatic selection, in the order
+/// it reaches for them: each adds its coins to the earlier rounds' when
+/// those cannot pay (owner ruling 2026-12-12; Dash Core's ordered
+/// `CoinEligibilityFilter`s, wallet/spend.cpp `AutomaticCoinSelection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum AutoRound {
+    /// Confirmed, InstantSend-locked, or the wallet's own unconfirmed
+    /// change of final coins (Core's `CachedTxIsTrusted`).
+    Trusted,
+    /// Unconfirmed, and the wallet's own: an asset unlock (its unshield or
+    /// withdrawal), or an output of a transaction that spent its coins.
+    OwnUnconfirmed,
+    /// Unconfirmed and received from someone else: its sender could still
+    /// replace it.
+    ReceivedUnconfirmed,
+}
+
 /// Every unspent output of a wallet at its processed height.
 #[derive(Debug, Clone)]
 pub(crate) struct CoinSnapshot {
     pub height: u32,
     pub coins: Vec<WalletCoin>,
+    /// "Spend unconfirmed funds" (QT-065) as the snapshot read it: whether
+    /// automatic selection reaches past trusted coins
+    /// ([`WalletCoin::auto_round`]). `false` where no setting was read.
+    pub spend_unconfirmed: bool,
     /// Full exclusion map before unlisted reasons (`ForkKeptLock`,
     /// `RescanHold`, `Defeated`) are pruned from `coins`.
     pub excluded: crate::withhold::Exclusions,
@@ -815,6 +868,9 @@ fn collect(
             foreign_incoming: record.map_or(!is_change, |r| {
                 r.direction == TransactionDirection::Incoming
             }),
+            asset_unlock: record.is_some_and(|r| {
+                r.transaction.tx_type() == dashcore::blockdata::transaction::special_transaction::TransactionType::AssetUnlock
+            }),
             user_locked: false,
             dust_locked: false,
             reserved: false,
@@ -867,6 +923,7 @@ pub(crate) fn read_coins(info: &ManagedWalletInfo) -> CoinSnapshot {
     CoinSnapshot {
         height: info.last_processed_height(),
         coins,
+        spend_unconfirmed: false,
         excluded: Default::default(),
         in_round: Vec::new(),
     }
@@ -1323,9 +1380,11 @@ impl NetworkSession {
                 .or_insert(ExclusionReason::RescanHold);
             *reason = (*reason).max(ExclusionReason::RescanHold);
         }
-        // QT-065: when "Spend unconfirmed change" is off, unconfirmed change
+        // QT-065: when "Spend unconfirmed funds" is off, unconfirmed change
         // that the library marked as trusted is no longer spendable until it
-        // is confirmed or InstantSend-locked.
+        // is confirmed or InstantSend-locked, and automatic selection takes
+        // no unconfirmed coin.
+        snapshot.spend_unconfirmed = spend_unconfirmed_change;
         if !spend_unconfirmed_change {
             for coin in &mut snapshot.coins {
                 if coin.is_change
@@ -1626,8 +1685,11 @@ impl NetworkSession {
         .await
     }
 
-    /// Dash Core's `spendzeroconfchange` (QT-065): whether the wallet's own
-    /// unconfirmed change is treated as spendable. Default `true`.
+    /// "Spend unconfirmed funds" (QT-065, owner ruling 2026-12-12): whether
+    /// an ordinary payment's automatic selection may spend unconfirmed
+    /// coins once the trusted ones fall short. Default `true`. Off, it
+    /// spends confirmed or InstantSend-locked coins only (Dash Core's
+    /// `-spendzeroconfchange=0`).
     pub async fn spend_unconfirmed_change(self: &Arc<Self>) -> Result<bool, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -1644,7 +1706,7 @@ impl NetworkSession {
         .await
     }
 
-    /// Turns "Spend unconfirmed change" on or off. The change takes effect
+    /// Turns "Spend unconfirmed funds" on or off. The change takes effect
     /// the next time the wallet's coins are read.
     pub async fn set_spend_unconfirmed_change(
         self: &Arc<Self>,
@@ -2224,6 +2286,7 @@ mod tests {
             block_time: None,
             chain_locked: false,
             foreign_incoming: false,
+            asset_unlock: false,
             user_locked: false,
             dust_locked: false,
             reserved: false,
@@ -2290,6 +2353,7 @@ mod tests {
                 coinjoin,
                 unresolved.clone(),
             ],
+            spend_unconfirmed: true,
             excluded: Default::default(),
             in_round: Vec::new(),
         };
@@ -2344,6 +2408,130 @@ mod tests {
         c.utxo.is_confirmed = false;
         c.utxo.is_instantlocked = true;
         assert!(c.trusted());
+    }
+
+    /// The eligibility truth table of an ordinary payment (owner ruling
+    /// 2026-12-12): origin × hold × "Spend unconfirmed funds" × automatic
+    /// selection (`auto_round`) or coin control (`chosen_selectable`).
+    #[test]
+    fn auto_round_truth_table() {
+        use AutoRound::{OwnUnconfirmed as Own, ReceivedUnconfirmed as Received, Trusted};
+        #[derive(Clone, Copy, Debug)]
+        enum Origin {
+            Confirmed,
+            InstantLocked,
+            TrustedChange,
+            UntrustedChange,
+            OwnUnlock,
+            Received,
+        }
+        let make = |origin: Origin| {
+            let mut c = coin(5, true);
+            match origin {
+                Origin::Confirmed => c.utxo.is_confirmed = true,
+                Origin::InstantLocked => c.utxo.is_instantlocked = true,
+                Origin::TrustedChange => {
+                    c.is_change = true;
+                    c.utxo.is_trusted = true;
+                }
+                Origin::UntrustedChange => c.is_change = true,
+                Origin::OwnUnlock => {
+                    c.foreign_incoming = true;
+                    c.asset_unlock = true;
+                }
+                Origin::Received => c.foreign_incoming = true,
+            }
+            c
+        };
+        // The snapshot's QT-065 off step: unconfirmed change loses its trust.
+        let setting = |mut c: WalletCoin, on: bool| {
+            if !on && c.is_change && !c.utxo.is_confirmed && !c.utxo.is_instantlocked {
+                c.utxo.is_trusted = false;
+            }
+            c
+        };
+        let rows = [
+            (Origin::Confirmed, Some(Trusted), Some(Trusted)),
+            (Origin::InstantLocked, Some(Trusted), Some(Trusted)),
+            (Origin::TrustedChange, Some(Trusted), None),
+            (Origin::UntrustedChange, Some(Own), None),
+            (Origin::OwnUnlock, Some(Own), None),
+            (Origin::Received, Some(Received), None),
+        ];
+        for (origin, on, off) in rows {
+            let free = make(origin);
+            assert_eq!(
+                setting(free.clone(), true).auto_round(100, true),
+                on,
+                "{origin:?} on"
+            );
+            assert_eq!(
+                setting(free.clone(), false).auto_round(100, false),
+                off,
+                "{origin:?} off"
+            );
+            assert!(
+                free.chosen_selectable(100),
+                "{origin:?}: coin control picks it"
+            );
+            assert_eq!(
+                free.auto_selectable(100),
+                on == Some(Trusted),
+                "{origin:?}: the trusted round"
+            );
+            // Every hold keeps it out of every round and out of coin control
+            // (an excluded, restore-held, awaiting-history or lock-input coin
+            // reads `reserved` in the snapshot).
+            let held = [
+                WalletCoin {
+                    user_locked: true,
+                    ..free.clone()
+                },
+                WalletCoin {
+                    user_locked: true,
+                    dust_locked: true,
+                    ..free.clone()
+                },
+                WalletCoin {
+                    reserved: true,
+                    ..free.clone()
+                },
+                WalletCoin {
+                    reserved: true,
+                    excluded: Some(crate::ExclusionReason::PendingUnproven),
+                    ..free.clone()
+                },
+            ];
+            for c in held {
+                for on in [true, false] {
+                    assert_eq!(
+                        setting(c.clone(), on).auto_round(100, on),
+                        None,
+                        "{origin:?} held"
+                    );
+                }
+                assert!(
+                    !c.chosen_selectable(100),
+                    "{origin:?} held: not by hand either"
+                );
+            }
+            // A denomination stays out of every automatic round; coin control
+            // may still pick it.
+            let denomination = WalletCoin {
+                counted_denomination: true,
+                ..free.clone()
+            };
+            assert_eq!(
+                denomination.auto_round(100, true),
+                None,
+                "{origin:?} denomination"
+            );
+            // An immature coinbase is never spendable.
+            let mut immature = free.clone();
+            immature.utxo.is_coinbase = true;
+            assert_eq!(immature.auto_round(150, true), None, "{origin:?} immature");
+            assert!(!immature.chosen_selectable(150));
+        }
     }
 
     /// One fence per wallet, never reentrant; `try_acquire` refuses a held

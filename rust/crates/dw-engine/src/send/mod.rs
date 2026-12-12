@@ -18,6 +18,7 @@
 //! spending limit means the same in both. The fee alone is also bounded by
 //! [`MAX_TX_FEE`] (`send.absurd_fee`).
 
+pub(crate) mod chain;
 mod contact;
 #[cfg(test)]
 mod contact_tests;
@@ -29,7 +30,7 @@ pub mod route;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -171,6 +172,12 @@ pub enum SendFailure {
     AbsurdFee { fee: u64 },
     #[error("transaction too large")]
     TxTooLarge,
+    /// The payment spends unconfirmed coins whose unconfirmed ancestors or
+    /// descendants would pass the mempool's chain limits ([`chain`]): the
+    /// network would refuse it. Dash Core's "Transaction has too long of a
+    /// mempool chain".
+    #[error("transaction has too long of a mempool chain")]
+    TooLongMempoolChain,
     #[error("invalid change address")]
     InvalidChangeAddress,
     #[error("watch-only wallet")]
@@ -1021,8 +1028,10 @@ impl NetworkSession {
     /// balance" starts from (review M-4). Hosts set a recipient to this
     /// minus the other recipients' amounts with `subtract_fee_from_amount`,
     /// so the fee comes out of it whatever the rate. `fee` is validated.
-    /// Excludes user-locked, reserved, immature and untrusted unconfirmed
-    /// coins.
+    /// Excludes user-locked, reserved and immature coins, and every coin
+    /// a payment's automatic selection may not reach for
+    /// ([`crate::coins::WalletCoin::auto_round`]: with "Spend unconfirmed
+    /// funds" on, unconfirmed coins count; off, only trusted ones).
     pub async fn max_spendable(
         self: &Arc<Self>,
         wallet_id: WalletId,
@@ -1034,8 +1043,8 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let fence = this.coin_fence(wallet_id).await?;
-            let (coins, _) = (this.source_coins(&fence, &source, &HashSet::new(), false)).await?;
-            Ok(coins.iter().map(Utxo::value).sum())
+            let offered = (this.payment_coins(&fence, &source, &HashSet::new(), false)).await?;
+            Ok(offered.rounds.iter().flatten().map(Utxo::value).sum())
         })
         .await
     }
@@ -1043,7 +1052,11 @@ impl NetworkSession {
     /// The coins `source` offers and the wallet height they were read at,
     /// under the fenced wallet's coin fence; coin control may also take the
     /// `exempt` ones a tracked asset lock reserves (only those, CoinJoin
-    /// coins, with `coinjoin_exempt`).
+    /// coins, with `coinjoin_exempt`). `CoinSource::Any` offers trusted
+    /// coins only ([`crate::coins::AutoRound::Trusted`]): what a ProTx
+    /// funds from. An ordinary payment reads [`Self::payment_coins`]. Like
+    /// it, this leaves out a coin past the mempool chain limits or built on
+    /// an asset unlock no block can mine ([`Offered`]).
     pub(crate) async fn source_coins(
         &self,
         fence: &CoinFence,
@@ -1051,9 +1064,48 @@ impl NetworkSession {
         exempt: &HashSet<OutPoint>,
         coinjoin_exempt: bool,
     ) -> Result<(Vec<Utxo>, u32), EngineError> {
+        let mut offered = self
+            .offered_coins(fence, source, exempt, coinjoin_exempt, false)
+            .await?;
+        offered.rounds.truncate(1);
+        Ok((
+            offered.rounds.into_iter().flatten().collect(),
+            offered.height,
+        ))
+    }
+
+    /// [`Self::source_coins`] for an ordinary payment, round by round
+    /// ([`crate::coins::AutoRound`], owner ruling 2026-12-12): automatic
+    /// selection takes the first round's coins, then adds each next
+    /// round's while the earlier ones cannot pay. With "Spend unconfirmed
+    /// funds" off there is one round, of trusted coins. Coin control and
+    /// the CoinJoin source have one round.
+    pub(crate) async fn payment_coins(
+        &self,
+        fence: &CoinFence,
+        source: &CoinSource,
+        exempt: &HashSet<OutPoint>,
+        coinjoin_exempt: bool,
+    ) -> Result<Offered, EngineError> {
+        self.offered_coins(fence, source, exempt, coinjoin_exempt, true)
+            .await
+    }
+
+    async fn offered_coins(
+        &self,
+        fence: &CoinFence,
+        source: &CoinSource,
+        exempt: &HashSet<OutPoint>,
+        coinjoin_exempt: bool,
+        unconfirmed: bool,
+    ) -> Result<Offered, EngineError> {
         if *source == CoinSource::FullyMixedOnly {
             let view = self.mix_view(fence).await?;
-            return Ok((crate::coinjoin::fully_mixed_candidates(&view), view.height));
+            return Ok(Offered {
+                rounds: vec![crate::coinjoin::fully_mixed_candidates(&view)],
+                too_long: Vec::new(),
+                height: view.height,
+            });
         }
         let wallet_id = fence.wallet_id();
         let (marks_unread, held) = self
@@ -1070,9 +1122,66 @@ impl NetworkSession {
         }
         let wallet = self.wallet(&wallet_id).await?;
         let snapshot = self.coin_snapshot(fence, &wallet).await?;
-        let mut coins = candidates(&snapshot, source, exempt, coinjoin_exempt)?;
-        coins.retain(|c| !held.contains(&c.outpoint));
-        Ok((coins, snapshot.height))
+        let reach = unconfirmed && snapshot.spend_unconfirmed;
+        let mut rounds = candidates(&snapshot, source, exempt, coinjoin_exempt, reach)?;
+        // A coin whose unconfirmed ancestors already fill the mempool's
+        // chain limits would only make a payment the network refuses; one
+        // that descends from an asset unlock no block can mine any more,
+        // one that can never confirm.
+        let height = snapshot.height;
+        let unmined = (matches!(source, CoinSource::Any)
+            && rounds.iter().flatten().any(|c| !c.is_confirmed))
+        .then(|| {
+            (self.hub.history).read_wallet(&wallet_id, |h| {
+                let unmined = chain::Unmined::of(&h.txs);
+                let never = unmined.never_minable(&h.txs, height);
+                (unmined, never)
+            })
+        });
+        let fits = |c: &Utxo| {
+            c.is_confirmed
+                || unmined
+                    .as_ref()
+                    .is_none_or(|(u, _)| u.fits([c.outpoint.txid], chain::SMALLEST_SPEND))
+        };
+        let never = |c: &Utxo| {
+            (unmined.as_ref()).is_some_and(|(_, never)| never.contains(&c.outpoint.txid))
+        };
+        let mut too_long = Vec::new();
+        for round in &mut rounds {
+            round.retain(|c| !held.contains(&c.outpoint) && !never(c));
+            too_long.extend(round.extract_if(.., |c| !fits(c)));
+        }
+        Ok(Offered {
+            rounds,
+            too_long,
+            height,
+        })
+    }
+
+    /// Refuses a payment spending `inputs` whose unconfirmed ancestors or
+    /// their descendants would pass the mempool's chain limits ([`chain`]).
+    fn check_mempool_chain(
+        &self,
+        wallet_id: &WalletId,
+        inputs: &[Utxo],
+        size: usize,
+    ) -> Result<(), SendFailure> {
+        let parents: Vec<dashcore::Txid> = (inputs.iter())
+            .filter(|u| !u.is_confirmed)
+            .map(|u| u.outpoint.txid)
+            .collect();
+        if parents.is_empty() {
+            return Ok(());
+        }
+        let fits = self.hub.history.read_wallet(wallet_id, |h| {
+            chain::Unmined::of(&h.txs).fits(parents, size)
+        });
+        if fits {
+            Ok(())
+        } else {
+            Err(SendFailure::TooLongMempoolChain)
+        }
     }
 
     pub(crate) async fn wallet(
@@ -1100,25 +1209,51 @@ fn finish(mut plan: Plan, coinjoin: bool, change_len: usize) -> Result<Plan, Sen
     Ok(plan)
 }
 
-/// The coins `source` offers to a build. Coin control may also take an
+/// The coins a payment may spend ([`NetworkSession::payment_coins`]).
+pub(crate) struct Offered {
+    /// By round: automatic selection adds each to the earlier ones while
+    /// they cannot pay. One round for coin control and CoinJoin.
+    pub rounds: Vec<Vec<Utxo>>,
+    /// Coins automatic selection would offer but whose unconfirmed
+    /// ancestors already fill the mempool's chain limits ([`chain`]): in
+    /// no round, nor in Max. A payment only they could fund is refused
+    /// as [`SendFailure::TooLongMempoolChain`] (Dash Core's "Unconfirmed
+    /// UTXOs are available, but spending them creates a chain of
+    /// transactions that will be rejected by the mempool").
+    pub too_long: Vec<Utxo>,
+    pub height: u32,
+}
+
+/// The coins `source` offers to a build, by round
+/// ([`NetworkSession::payment_coins`]). Coin control may also take an
 /// `exempt` coin that only a tracked asset lock reserves; automatic
 /// selection never does. With `coinjoin_exempt` it takes exempt CoinJoin
-/// coins only.
+/// coins only. Automatic selection offers unconfirmed coins only with
+/// `unconfirmed` ([`crate::coins::WalletCoin::auto_round`]).
 fn candidates(
     snapshot: &CoinSnapshot,
     source: &CoinSource,
     exempt: &HashSet<OutPoint>,
     coinjoin_exempt: bool,
-) -> Result<Vec<Utxo>, EngineError> {
+    unconfirmed: bool,
+) -> Result<Vec<Vec<Utxo>>, EngineError> {
+    use crate::coins::AutoRound;
     match source {
-        CoinSource::Any => Ok(snapshot
-            .coins
-            .iter()
-            .filter(|c| c.send_account && c.auto_selectable(snapshot.height))
-            .map(|c| c.utxo.clone())
-            .collect()),
+        CoinSource::Any => {
+            let mut rounds: BTreeMap<AutoRound, Vec<Utxo>> = BTreeMap::new();
+            for c in snapshot.coins.iter().filter(|c| c.send_account) {
+                if let Some(round) = c.auto_round(snapshot.height, unconfirmed) {
+                    rounds.entry(round).or_default().push(c.utxo.clone());
+                }
+            }
+            let mut out: Vec<Vec<Utxo>> = rounds.into_values().collect();
+            if out.is_empty() {
+                out.push(Vec::new());
+            }
+            Ok(out)
+        }
         // Read from the mixing view by `NetworkSession::source_coins`.
-        CoinSource::FullyMixedOnly => Ok(Vec::new()),
+        CoinSource::FullyMixedOnly => Ok(vec![Vec::new()]),
         CoinSource::Outpoints(outpoints) => outpoints
             .iter()
             .map(|o| {
@@ -1138,7 +1273,8 @@ fn candidates(
                     .map(|c| c.utxo.clone())
                     .ok_or_else(|| SendFailure::OutpointUnavailable(*o).into())
             })
-            .collect(),
+            .collect::<Result<Vec<_>, EngineError>>()
+            .map(|coins| vec![coins]),
     }
 }
 
@@ -1303,9 +1439,13 @@ impl TxDraft {
                     .into(),
             ));
         }
-        let (coins, height) = self
+        let Offered {
+            rounds,
+            too_long,
+            height,
+        } = self
             .session
-            .source_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
+            .payment_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
             .await?;
         let swap_op_return = state
             .swap_memo
@@ -1345,23 +1485,55 @@ impl TxDraft {
             ChangeTarget::Auto => 25,
             ChangeTarget::Address(a) => a.script_pubkey().len(),
         };
-        let choice = match state.source {
-            CoinSource::Outpoints(_) => InputChoice::UseAll(&coins),
-            _ => InputChoice::Select(&coins),
+        let use_all = matches!(state.source, CoinSource::Outpoints(_));
+        // Each round's coins join the earlier rounds' while those cannot pay
+        // ([`NetworkSession::payment_coins`]): short of the amount, or only
+        // with more inputs than a transaction may carry, which a larger coin
+        // of a later round may avoid. Any other refusal ends the search.
+        let short = |p: &Result<plan::Plan, PlanError>| {
+            matches!(
+                p,
+                Err(PlanError::AmountExceedsBalance { .. }
+                    | PlanError::AmountWithFeeExceedsBalance { .. }
+                    | PlanError::TooManyInputs { .. })
+            )
         };
-        let plan = plan::plan_with(choice, &outputs, state.fee, change_len, height, coinjoin)
-            .map_err(|e| match e {
-                // The CoinJoin page's own message (dash-qt "Insufficient
-                // mixed funds").
-                PlanError::AmountExceedsBalance { available }
-                | PlanError::AmountWithFeeExceedsBalance { available, .. }
-                    if coinjoin =>
-                {
-                    SendFailure::InsufficientMixedFunds { available }
-                }
-                e => SendFailure::from(e),
-            })?;
+        let plan_from = |coins: &[Utxo]| {
+            let choice = if use_all {
+                InputChoice::UseAll(coins)
+            } else {
+                InputChoice::Select(coins)
+            };
+            plan::plan_with(choice, &outputs, state.fee, change_len, height, coinjoin)
+        };
+        let mut coins: Vec<Utxo> = Vec::new();
+        let mut planned = Err(PlanError::AmountExceedsBalance { available: 0 });
+        for round in rounds {
+            coins.extend(round);
+            planned = plan_from(&coins);
+            if !short(&planned) {
+                break;
+            }
+        }
+        if short(&planned) && !too_long.is_empty() {
+            coins.extend(too_long);
+            if plan_from(&coins).is_ok() {
+                return Err(SendFailure::TooLongMempoolChain.into());
+            }
+        }
+        let plan = planned.map_err(|e| match e {
+            // The CoinJoin page's own message (dash-qt "Insufficient
+            // mixed funds").
+            PlanError::AmountExceedsBalance { available }
+            | PlanError::AmountWithFeeExceedsBalance { available, .. }
+                if coinjoin =>
+            {
+                SendFailure::InsufficientMixedFunds { available }
+            }
+            e => SendFailure::from(e),
+        })?;
         let plan = finish(plan, coinjoin, change_len)?;
+        (self.session).check_mempool_chain(&self.wallet_id, &plan.inputs, plan.estimated_size)?;
         let resolved = Resolved {
             plan,
             recipients: state.recipients,

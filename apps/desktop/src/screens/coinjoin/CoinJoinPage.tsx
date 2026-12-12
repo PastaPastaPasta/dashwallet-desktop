@@ -6,7 +6,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { pendingCoreDuffs } from "../../format/spendable";
-import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
+import { useBackend, useBalance, useConfirmedPlainSpendable, useLockStatus, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui } from "../../app/ui";
@@ -142,7 +142,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
 function MixAmountCard({ walletId, network, level, primary, keepPrimary, primaryNote, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ((busy: boolean) => ReactNode) | null | undefined; keepPrimary: boolean; primaryNote: ReactNode; caveat: ReactNode }) {
   const balance = useBalance(walletId).data;
   const { status } = useCoinJoinView(walletId, network);
-  const spendable = usePlainSpendable(walletId).data;
+  const spendable = useConfirmedPlainSpendable(walletId);
   const b = useBackend();
   const core = mixCore(balance, status, spendable);
   const id = useId();

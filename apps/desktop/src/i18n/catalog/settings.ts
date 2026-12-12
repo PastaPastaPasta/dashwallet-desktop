@@ -44,7 +44,7 @@ export const settings = {
     resetMessage: "Display settings go back to their defaults.",
     resetDone: "The options were reset.",
     wallet: "Wallet",
-    spendUnconfirmedChange: "Spend unconfirmed change",
+    spendUnconfirmedChange: "Spend unconfirmed funds",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",

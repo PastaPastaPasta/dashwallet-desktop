@@ -6699,6 +6699,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.outpoint_unavailable",
   "send.absurd_fee",
   "send.tx_too_large",
+  "send.too_long_mempool_chain",
   "send.invalid_change_address",
   "send.watch_only",
   "send.restored",
