@@ -67,7 +67,7 @@ export const TEST_DATA = { "vectors/accept.json": "accept_grant_vectors for acce
 export const NO_SENTINEL = {};
 
 /** Fixture literals a production dependency holds too, each with its reason: `{ literal, reason }`. */
-export const GENERIC = [];
+export const GENERIC = [{ literal: "#4294967296", reason: "2^32: MapLibre GL (the Stores and ATMs map) divides by it, as fixture/wallet.ts's PRNG does" }];
 
 /** Files no tool reads: Finder's folder data and editor swap and backup files. */
 export const IGNORED = /(^|\/)\.DS_Store$|\.sw[op]$|~$/;

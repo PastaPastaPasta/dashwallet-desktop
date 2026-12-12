@@ -1,6 +1,6 @@
 // ATMs: machines that sell Dash for cash, buy it for cash, or both, nearest first.
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type { AtmFilter, AtmSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
@@ -8,6 +8,7 @@ import { Sheet } from "../../components/sheet";
 import { atmQuery } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
+import { MapBox, type MapPoint } from "./map/MapBox";
 import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
@@ -23,11 +24,18 @@ export function AtmsTab({ net }: { net: string }) {
   const [chosen, setChosen] = useState<number | null>(null);
   const distance = useDistance();
   const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0), true);
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const total = list.data?.pages[0]?.total ?? 0;
   const split = !compact;
   const selectedId = chosen ?? (split ? (items[0]?.id ?? null) : null);
   const selected = items.find((a) => a.id === selectedId) ?? null;
+  const points = useMemo(
+    (): MapPoint[] => items.map((a) => ({ id: String(a.id), at: a.coord, kind: "atm", label: a.name, text: "", tone: null, logo: null })),
+    [items],
+  );
+  const pick = (id: string) => setChosen(Number(id));
+  const at = spot?.at ?? null;
+  const map = at && <MapBox points={points} center={at} selected={selectedId === null ? null : String(selectedId)} onSelect={pick} testId="explore-atm-map" />;
   const setFilter = (f: AtmFilter) => {
     lastFilter = f;
     setFilterState(f);
@@ -91,6 +99,8 @@ export function AtmsTab({ net }: { net: string }) {
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">
+        {!split && map}
+        <div className={map && !split ? "explore-sheet" : "explore-sheet-off"}>
         <div className="explore-controls">
           <div className="explore-search-row">
             <SearchBox value={text} onChange={setText} label={t("explore.search.atms")} testId="explore-atm-search" />
@@ -110,7 +120,9 @@ export function AtmsTab({ net }: { net: string }) {
           </div>
           <LocationBar current={spot} onChange={() => setPlaceOpen(true)} testId="explore-atm-location" />
         </div>
+        {split && map}
         {body}
+        </div>
       </div>
       {split && (
         <aside className="explore-detail-pane card-l1" aria-label={t("explore.tabs.atms")} data-testid="explore-atm-pane">

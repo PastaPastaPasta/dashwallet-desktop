@@ -19,3 +19,6 @@ export function setExploreRemoved(net: string, removed: boolean) {
     // Without storage the directory simply downloads again next time.
   }
 }
+
+/** Networks whose directory was checked this app run (Spend & buy checks once per run). */
+export const checkedThisRun = new Set<string>();

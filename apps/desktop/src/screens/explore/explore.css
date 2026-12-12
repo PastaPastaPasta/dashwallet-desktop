@@ -275,8 +275,7 @@ button.explore-row:hover {
   margin-top: var(--dw-space-xxs);
 }
 
-.explore-badge,
-.explore-tag {
+.explore-badge {
   display: inline-flex;
   align-items: center;
   padding: 1px var(--dw-space-s);
@@ -297,15 +296,9 @@ button.explore-row:hover {
   color: var(--dw-role-warning);
 }
 
-.explore-badge.is-discount,
-.explore-tag.is-app {
+.explore-badge.is-discount {
   background: var(--dw-role-success-tint);
   color: var(--dw-role-success-text);
-}
-
-.explore-tag {
-  background: var(--dw-role-neutral-tint);
-  color: var(--dw-role-text-secondary);
 }
 
 /* ------------------------------------------------------------------ logos */
@@ -345,28 +338,40 @@ button.explore-row:hover {
   background: var(--dw-c-white);
 }
 
-.explore-logo.tone-0 {
+.explore-logo.tone-0,
+.explore-pin.tone-0,
+.gift-logo-tile.is-fallback.tone-0 {
   background: var(--dw-c-blue);
 }
 
 /* Tones that hold white text in either theme. */
-.explore-logo.tone-1 {
+.explore-logo.tone-1,
+.explore-pin.tone-1,
+.gift-logo-tile.is-fallback.tone-1 {
   background: color-mix(in srgb, var(--dw-c-green) 70%, var(--dw-c-black));
 }
 
-.explore-logo.tone-2 {
+.explore-logo.tone-2,
+.explore-pin.tone-2,
+.gift-logo-tile.is-fallback.tone-2 {
   background: var(--dw-role-network-capsule);
 }
 
-.explore-logo.tone-3 {
+.explore-logo.tone-3,
+.explore-pin.tone-3,
+.gift-logo-tile.is-fallback.tone-3 {
   background: var(--dw-role-hero);
 }
 
-.explore-logo.tone-4 {
+.explore-logo.tone-4,
+.explore-pin.tone-4,
+.gift-logo-tile.is-fallback.tone-4 {
   background: var(--dw-c-gray400);
 }
 
-.explore-logo.tone-5 {
+.explore-logo.tone-5,
+.explore-pin.tone-5,
+.gift-logo-tile.is-fallback.tone-5 {
   background: var(--dw-role-accent);
 }
 
@@ -609,13 +614,46 @@ button.explore-row:hover {
 }
 
 .explore-seller-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.explore-seller .explore-muted {
+.explore-seller-kind {
   font-size: var(--dw-type-footnote-size);
-  text-align: end;
+  font-weight: normal;
+}
+
+.explore-seller-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+.explore-seller-saving {
+  color: var(--dw-role-success-text);
+  font-size: var(--dw-type-headline-size);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.explore-seller:not(.is-best) .explore-seller-saving {
+  color: var(--dw-role-text-secondary);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.explore-seller:first-child:last-child .explore-seller-saving {
+  color: var(--dw-role-success-text);
+}
+
+.explore-badge.is-best {
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
 }
 
 .explore-location-address {
@@ -867,14 +905,28 @@ button.explore-row:hover {
   font-weight: 600;
 }
 
-.explore-select {
-  height: 40px;
+.dropdown-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: 40px;
   padding: 0 var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-field-fill);
   color: var(--dw-role-text-primary);
   font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dropdown-field-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ Buy Dash */
@@ -930,17 +982,123 @@ button.explore-row:hover {
 }
 
 .explore-section-title {
-  margin: var(--dw-space-s) 0 var(--dw-space-xxs);
+  margin: var(--dw-space-s) 0 var(--dw-space-m);
   font-size: var(--dw-type-headline-size);
   line-height: var(--dw-type-headline-line);
 }
 
-.explore-section-body {
+/* ------------------------------------------------------------------ map */
+
+/* The box is its final size before the map's chunk or its tiles arrive: nothing moves on load. */
+.explore-map {
+  position: relative;
+  overflow: hidden;
+  height: 260px;
   margin-bottom: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-separator);
+  isolation: isolate;
 }
 
-.explore-section-note {
-  margin-top: var(--dw-space-s);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
+.explore-map > .explore-map-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.explore-map-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dw-role-text-tertiary);
+}
+
+.explore-map[data-state="loading"] .explore-map-placeholder {
+  animation: explore-pulse 1.4s ease-in-out infinite;
+}
+
+.explore-map-placeholder .explore-glyph {
+  width: 32px;
+  height: 32px;
+  opacity: 0.5;
+}
+
+.explore-map[data-state="loading"] .explore-map-canvas {
+  opacity: 0;
+}
+
+.explore-map .maplibregl-ctrl-attrib {
+  font-size: 10px;
+}
+
+.explore-pin {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--dw-c-white);
+  border-radius: 50%;
+  background: var(--dw-c-blue);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-c-black) 35%, transparent);
+  color: var(--dw-c-white);
+  font: 700 11px/1 inherit;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: width 0.15s, height 0.15s;
+}
+
+.explore-pin img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.explore-pin.has-image {
+  background: var(--dw-c-white);
+}
+
+.explore-pin.is-atm {
+  background: var(--dw-c-blue);
+}
+
+.explore-pin.is-atm svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+
+
+
+
+
+.explore-pin.is-group {
+  width: 36px;
+  height: 36px;
+  border-color: var(--dw-c-blue);
+  background: var(--dw-c-white);
+  color: var(--dw-c-blue);
+  font-size: 13px;
+}
+
+.explore-pin.is-selected {
+  z-index: var(--z-raised);
+  width: 42px;
+  height: 42px;
+  border-width: 3px;
+  box-shadow:
+    0 0 0 3px var(--dw-c-blue),
+    0 2px 8px color-mix(in srgb, var(--dw-c-black) 40%, transparent);
+}
+
+.explore-pin:focus-visible {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
 }

@@ -106,7 +106,7 @@ export function Checkout({
         <div className="gift-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="piggy" context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(invoice.duffs)} unitName={shown.name} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.beforeFee")}</p>
             {marketCents !== null && <p className={overFaceValue ? "fee-warning" : "field-hint"} role={overFaceValue ? "alert" : undefined}>
