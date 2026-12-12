@@ -323,7 +323,7 @@ function SessionDetailsBody({ status, network }: { status: CoinJoinStatus; netwo
   const { progress, amountAndRounds: ar } = status;
   const pct = (n: number) => `${Math.floor(n)}%`;
   return (
-    <>
+    <div className="coinjoin-details">
       <dl className="coinjoin-details-list">
         <DetailRow label={CoinJoinText.overallProgress} testId="coinjoin-detail-progress">
           {pct(progress.overallPercent)}
@@ -363,6 +363,6 @@ function SessionDetailsBody({ status, network }: { status: CoinJoinStatus; netwo
           />
         )}
       </div>
-    </>
+    </div>
   );
 }

@@ -160,7 +160,10 @@ test("Information and Peers show what the wallet knows, without rows that only s
   await expect(page.getByTestId("information-network")).not.toContainText("Local Addresses");
   await expect(page.getByTestId("tools-information")).not.toContainText("Requires full-node");
   await expect(page.getByTestId("tools-information")).not.toContainText("User Agent");
-  await expect(page.getByTestId("information-dashpay")).toHaveCount(0);
+  // The fixture reads Platform on the trusted service: a phone keeps that warning and nothing else of the card.
+  await expect(page.getByTestId("information-dashpay")).toContainText("Trusted service");
+  await expect(page.getByTestId("information-dashpay-sync-now")).toHaveCount(0);
+  await expect(page.getByTestId("information-dashpay")).not.toContainText("loop");
   await page.goBack();
   await fromMore(page, "tools-peers");
   await page.getByTestId("peers-table").waitFor();

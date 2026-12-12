@@ -270,6 +270,7 @@ export function SharedSetup({
           "period",
           t(`${P}.period`),
           <SelectMenu
+            id={`${id}-period`}
             testId="sh-setup-period"
             label={t(`${P}.period`)}
             labelledBy={`${id}-period-label`}

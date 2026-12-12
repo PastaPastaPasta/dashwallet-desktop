@@ -1,6 +1,6 @@
 // Tools ▸ Information (QT-143, QT-144, QT-040): dash-qt's Information tab over `nodeInfo`, read
 // again on every sync status change (D4); the warning banner shows the most severe warning. The
-// DashPay card is DP6-03's, in a window only: a phone needs no manual sync.
+// DashPay card is DP6-03's; a phone shows only its quorum warning.
 
 import { useState } from "react";
 import { useBackend } from "../../api/queries";
@@ -48,7 +48,7 @@ export function InformationTab() {
             </dl>
           </ToolCard>
         ))}
-      {!mobile && <DashPayInfoCard />}
+      <DashPayInfoCard phone={mobile} />
     </div>
   );
 }

@@ -390,8 +390,8 @@ describe("counts and weights", () => {
       "1 of 1 vote counted",
       "Lock on a11ce · weight 1,234 of 1,234",
       "weight 1,234 · Platform counted it",
-      "Each masternode has 5 votes per username.",
-      "Each masternode has 1 vote per username.",
+      "Each masternode has 5 votes per username. Votes sent from another wallet aren't counted.",
+      "Each masternode has 1 vote per username. Votes sent from another wallet aren't counted.",
     ]);
   });
 

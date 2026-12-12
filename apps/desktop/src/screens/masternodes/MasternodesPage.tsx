@@ -5,7 +5,7 @@
 // (vote, create, numbers) live here, so a list that changes under an open sheet (a filter, a
 // re-sort, a resync) keeps it (D31).
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { GovernanceInfo, MasternodesTab, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -342,6 +342,7 @@ function ProposalsView({
   onVote: (row: ProposalRow) => void;
 }) {
   const t = useT();
+  const sortLabel = useId();
   const walletId = wallet.walletId;
   const shown = useDisplay(network);
   const [search, setSearch] = useState("");
@@ -443,8 +444,8 @@ function ProposalsView({
           </div>
           {filter !== "mine" && (
             <div className="filter-select">
-              <span id="governance-sort-label">{GovText.sortBy}</span>
-              <SelectMenu testId="governance-sort" label={GovText.sortBy} labelledBy="governance-sort-label" align="end" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+              <span id={sortLabel}>{GovText.sortBy}</span>
+              <SelectMenu testId="governance-sort" label={GovText.sortBy} labelledBy={sortLabel} align="end" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
             </div>
           )}
         </div>

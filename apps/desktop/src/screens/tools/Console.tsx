@@ -61,11 +61,11 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
       <div className="console-bar">
         {model.showsWalletSelector && (
           <div className="inline-field">
-            <span id="console-wallet-label">{t("tools.console.wallet")}</span>
+            <span id={`${id}-wallet`}>{t("tools.console.wallet")}</span>
             <SelectMenu
               testId="console-wallet"
               label={t("tools.console.wallet")}
-              labelledBy="console-wallet-label"
+              labelledBy={`${id}-wallet`}
               value={model.walletId ?? ""}
               options={[{ value: "", label: t("tools.console.noWallet"), testId: "console-wallet-none" }, ...model.wallets.map((w) => ({ value: w.walletId, label: walletDisplayName(w) }))]}
               onChange={(v) => model.selectWallet(v || null)}

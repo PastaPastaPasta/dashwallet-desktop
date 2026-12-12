@@ -210,8 +210,9 @@ test("CoinJoin's session details open in a sheet, their rows and table on one ed
   await page.getByTestId("coinjoin-details-open").click();
   await page.getByTestId("coinjoin-sessions").waitFor();
   expect(await edges(page, "[data-testid=coinjoin-more]"), "the page doesn't move").toEqual(more);
-  const rows = await edges(page, "[data-testid=coinjoin-detail-progress]");
-  expect((await edges(page, "[data-testid=coinjoin-sessions]")).left, "its table on the rows' edge").toBe(rows.left);
+  const body = await edges(page, "[data-testid=coinjoin-details] .coinjoin-details");
+  expect(await edges(page, ".coinjoin-details-list"), "its rows on the sheet's edges").toEqual(body);
+  expect(await edges(page, "[data-testid=coinjoin-sessions]"), "its table on the sheet's edges").toEqual(body);
 });
 
 test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {

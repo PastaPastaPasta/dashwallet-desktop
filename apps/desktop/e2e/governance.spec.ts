@@ -24,7 +24,7 @@ for (const theme of THEMES) {
   test(`governance list ${theme}: clock, budget, rows and pane; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "governance", theme);
     await expect(page.getByTestId("governance-clock-title")).toHaveText("About 1 day 7 hours left to vote");
-    await expect(page.getByTestId("governance-budget")).toContainText("goes to 1 passing proposal");
+    await expect(page.getByTestId("governance-budget")).toContainText("to 1 proposal");
     await expect(page.getByTestId("governance-filter-all")).toHaveText("All 5");
     await expect(page.getByTestId("proposal-row-dash-incubator-nov")).toHaveAttribute("aria-current", "true");
     await expect(page.getByTestId("proposal-row-alt-wallet-hardening")).toContainText("Too close to call");

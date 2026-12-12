@@ -3,7 +3,7 @@
 // voters, and Vote. The vote sheet lives here, so a list that re-reads or re-sorts under it keeps
 // it (MG-09 D31). The D-rows are docs/design/MG-11-contested-voting-ui.md's.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
@@ -41,6 +41,7 @@ const TALLY_BAR: Record<string, string> = { lock: "mg-tally-lock", abstain: "mg-
 
 export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const sortLabel = useId();
   const names = useContestedNames(wallet.walletId);
   const nodeNames = useNodeNames(wallet.walletId);
   const [search, setSearch] = useState("");
@@ -121,8 +122,8 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                 />
               </label>
               <div className="filter-select">
-                <span id="names-sort-label">{t("masternodes.names.sortBy")}</span>
-                <SelectMenu testId="names-sort" label={t("masternodes.names.sortBy")} labelledBy="names-sort-label" align="end" value={sort} options={NAME_SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+                <span id={sortLabel}>{t("masternodes.names.sortBy")}</span>
+                <SelectMenu testId="names-sort" label={t("masternodes.names.sortBy")} labelledBy={sortLabel} align="end" value={sort} options={NAME_SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
               </div>
             </div>
             {listed.length === 0 ? (

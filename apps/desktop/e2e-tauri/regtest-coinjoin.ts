@@ -104,11 +104,13 @@ async function main() {
     );
     // The radio follows the settings the write's refetch read back from the engine, and the
     // status's rounds are the engine's.
-    await wd.press(`${tid("coinjoin-details")} summary`);
+    await wd.press(tid("coinjoin-details-open"));
     evidence.amountAndRounds = await poll(TIMEOUT_MS, "8 rounds in the engine's status", async () => {
       const t = await textOf("coinjoin-detail-amount");
       return t.includes("8 Rounds") ? t : undefined;
     });
+    await wd.press(`${tid("coinjoin-details")} .sheet-close`);
+    await wd.waitGone(tid("coinjoin-details"), "Session details to close");
     step(`level: Advanced; the engine's status says "${evidence.amountAndRounds}"`);
 
     // Start: the engine runs a mixer, which waits for masternodes.

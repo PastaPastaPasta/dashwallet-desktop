@@ -59,7 +59,7 @@ export function useMaskedAmount(network: NetworkInfo): string | null {
 export function useCoinJoinView(walletId: string, network: NetworkInfo): { view: CoinJoinView; status: CoinJoinStatus | undefined; retry: () => void } {
   useT();
   const status = useCoinJoinStatus(walletId);
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const total = settledBalance(useBalance(walletId).data ?? null)?.total;
   const start = useSyncExternalStore(subscribe, () => starts.get(walletId));

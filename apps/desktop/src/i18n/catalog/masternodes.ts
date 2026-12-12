@@ -404,7 +404,6 @@ export const masternodes = {
   /** Masternodes ▸ My masternodes (MG-10 §1.2, S1). Collateral, payout and key lines are funds copy. */
   myMasternodes: {
     tab: "My nodes",
-    /** `height` is a block height, grouped for the display language. */
     loading: "Loading the masternode list…",
     listSyncing: "list syncing",
     failed: "Couldn't read your masternodes.",
@@ -416,11 +415,6 @@ export const masternodes = {
     emptyTitle: "No masternodes yet",
     /** `amount`: the collateral, 1,000 in English. */
     emptyCoin: "You have {amount} Dash that can be a masternode collateral.",
-    emptyPoints: {
-      own: { },
-      runs: { },
-      earn: { },
-    },
     watchOnly: "Watch-only wallet.",
     watchOnlyText:
       "Voting, registering and changing keys need the wallet that holds the keys.",
@@ -432,7 +426,6 @@ export const masternodes = {
     banned: "Banned: it earns nothing.",
     /** The operator, not this wallet, fixes a banned node: it needs the operator key. */
     bannedText: "Ask your operator to fix the server.",
-    /** After the banned text, only when Change keys or payout is offered. */
     bannedTextSeen:
       "Stopped working {date}. Ask your operator to fix the server.",
     vote: "Vote on proposals",
@@ -444,7 +437,6 @@ export const masternodes = {
     rename: "Rename",
     renameTitle: "Rename masternode",
     renameName: "Name",
-    /** A masternode's name is kept for every wallet on this network (app.sqlite's global settings, or the tracked registry). */
     cancel: "Cancel",
     save: "Save",
     copyHash: "Copy ProTx hash",
@@ -976,8 +968,8 @@ export const masternodes = {
     endedSentence: "Voting on this name has ended.",
     tryAgain: "Try again",
     limitNote: {
-      one: "Each masternode has {count} vote per username.",
-      other: "Each masternode has {count} votes per username.",
+      one: "Each masternode has {count} vote per username. Votes sent from another wallet aren't counted.",
+      other: "Each masternode has {count} votes per username. Votes sent from another wallet aren't counted.",
     },
     privacy: "Voting with several masternodes at once shows they have one owner.",
     partial: "Only the first 100 contenders can get votes.",

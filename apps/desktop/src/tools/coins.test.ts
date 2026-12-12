@@ -209,10 +209,13 @@ describe("Coin Selection (QT-069…074)", () => {
 
   it("toggleAll picks only the selectable coins shown", () => {
     const { m } = selection([utxo(1, 1000), utxo(2, 2000, { isCoinbase: true, spendable: false }), utxo(3, 3000, { coinjoinDenominated: true })]);
+    expect(m.allSelected).toBe(false);
     m.toggleAll();
     expect(m.selected).toEqual([key(1)]);
+    expect(m.allSelected).toBe(true);
     m.toggleAll();
     expect(m.selected).toEqual([]);
+    expect(m.allSelected).toBe(false);
   });
 
   it("QT069_aTreeAddressRowTogglesOnlyItsCoins", () => {
