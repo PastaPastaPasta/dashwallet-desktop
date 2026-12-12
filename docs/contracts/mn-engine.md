@@ -393,6 +393,7 @@ pub enum MasternodesError {
     WithdrawalUnverified,
     WithdrawalRetryState,
     WithdrawTargetMismatch,
+    WithdrawDestinationChanged,
     WithdrawalMarkState,
     WithdrawalNotFound,
     WithdrawalAmountOutOfRange { min: u64, max: u64 },
@@ -413,7 +414,7 @@ pub use protx_records::{ CollateralChoice, CollateralKind, EvonodeTerms, KeepOr,
 pub use records::{ AttachedKey, AttachedKeyRole, CollateralCoin, CollateralState, EvonodeCredits, HeldShares, KeyCheck, ListFacts, ListedMasternode, MasternodeDetail, MasternodeListState, MasternodeOverview, MasternodePayout, MasternodeRoles, MasternodeRow, MasternodeStatus, MasternodeType, RegistrarCapability, RegistrarSigner, RegistrationFacts, UntrackOutcome, };
 pub use shared_records::{ AbandonSpend, AbandonSpendState, Activation, Blocked, BlockedReason, DeadReason, DissolvePreview, DissolveRequest, HandoffError, HandoffErrorOutcome, HandoffTx, JoinSharedRequest, KeyBase, KeyChangeRequest, KeyChangeView, MaintenanceSent, RecoveryAction, RewardAttempt, RewardAttemptState, RewardChoice, RewardDestination, RewardUpdate, SettledBy, Settlement, ShareFact, ShareReturn, ShareRow, ShareSlot, ShareTerms, ShareTermsView, SharedCapability, SharedEligibility, SharedImport, SharedKind, SharedMessage, SharedNext, SharedOutcome, SharedRecovery, SharedRole, SharedSession, SharedShares, SharedStage, SharedWarning, Standby, StandbyDescription, StandbyFile, StandbySource, StandbyVariant, StartSharedRequest, UnreadableSession, UpdateSharePreview, UpdateShareRequest, };
 pub use tracking::MAX_MASTERNODE_LABEL;
-pub use withdrawal_records::{ CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey, WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus, WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules, };
+pub use withdrawal_records::{ CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout, WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey, WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus, WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules, };
 #[derive(Clone)]
 pub struct Masternodes {
     ..
@@ -1295,6 +1296,11 @@ impl Masternodes {
     pub async fn detach_key(&self, pro_tx_hash: String, role: AttachedKeyRole) -> Result<bool, MasternodesError>;
 }
 // src/masternodes/withdrawal_records.rs
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedPayout {
+    pub address: String,
+    pub confirmed_not_p2sh: bool,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WithdrawalKeyChoice {
