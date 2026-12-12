@@ -23,7 +23,6 @@ path = "src/main.rs"
 # Off in release and packaged builds; tauri-selftest.yml builds a binary with
 # it (E0-13 D17).
 selftest = []
-verify-touch-id = []
 
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
