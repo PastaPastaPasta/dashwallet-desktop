@@ -197,8 +197,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
-  const { amounts: pendingTo, present: transferTo } = usePendingAmounts(walletId);
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin, pendingTo.shielded + pendingTo.platform);
+  const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on

@@ -112,20 +112,26 @@ function usePending(walletId: string) {
 
 /** What is on its way to each balance, in duffs, for its row's caption: what goes on by itself or waits
  * for the user's Finish. What failed, may already have landed, or is late says so on Home instead.
- * `present`: any transfer to that balance at all, so a quiet row shows for as long as one is listed. */
-export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean> } {
+ * `present`: any transfer to that balance at all, so a quiet row shows for as long as one is listed.
+ * `inFlight`: what Home's total keeps, out of the Dash wallet and in no balance yet: this device's locks
+ * proved on the chain, and a restore's the chain shows ready or confirming; never one still being
+ * checked, which a balance may already hold. */
+export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean>; inFlight: number } {
   const { transfers, restored } = usePending(walletId);
   const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
   const present: Record<Pool, boolean> = { shielded: false, platform: false };
+  let inFlight = 0;
   for (const p of transfers) {
     present[p.kind] = true;
     if (p.state === "pending" || p.state === "needsUser") amounts[p.kind] += p.duffs;
+    if (p.proved && p.state !== "checking") inFlight += p.duffs;
   }
   for (const l of restoredPending(restored)) {
     present[lockPool(l.kind)] = true;
     amounts[lockPool(l.kind)] += l.duffs;
+    if (l.state === "ready" || l.state === "confirming") inFlight += l.duffs;
   }
-  return { amounts, present };
+  return { amounts, present, inFlight };
 }
 
 /** Why a Finish the user taps can't run now: the flow runs another call, holds a result not seen yet
