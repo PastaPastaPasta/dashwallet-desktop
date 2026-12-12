@@ -6,6 +6,7 @@ import * as cmd from "../../api/generated/commands";
 import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
 import { device, type GeoPoint } from "../../app/device";
 import { DashButton } from "../../components/basics";
+import { Dropdown, DropdownChevron } from "../../components/Dropdown";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { discountText, distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
@@ -64,7 +65,7 @@ export function Glyph20({ children, className }: { children: ReactNode; classNam
 
 // ------------------------------------------------------------------ logo
 
-const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+export const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 /** A merchant's logo, fetched once it scrolls near view; its initials until (or unless) one loads. */
 export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: string; id: string; name: string; hasLogo: boolean; size?: "row" | "large" }) {
@@ -331,5 +332,31 @@ export function SkeletonRows({ count = 6 }: { count?: number }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A value picked from a list: the list opens over the content under the trigger, never pushing
+ * it (components/Dropdown.tsx). */
+export function DropdownField<T extends string>({ value, options, onPick, label, testId, className }: { value: T; options: readonly { value: T; label: string }[]; onPick: (v: T) => void; label: string; testId: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  return (
+    <Dropdown
+      className={className}
+      open={open}
+      onOpenChange={setOpen}
+      value={value}
+      options={options.map((o) => ({ value: o.value, text: o.label, content: o.label, testId: `${testId}-${o.value || "any"}` }))}
+      onPick={onPick}
+      label={label}
+      testId={`${testId}-menu`}
+      triggerProps={{ className: "dropdown-field", "aria-label": `${label}: ${current?.label ?? ""}`, "data-testid": testId }}
+      trigger={
+        <>
+          <span className="dropdown-field-value">{current?.label}</span>
+          <DropdownChevron />
+        </>
+      }
+    />
   );
 }

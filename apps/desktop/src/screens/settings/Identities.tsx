@@ -9,6 +9,7 @@ import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
+import { DirectorySettingsCard } from "../explore/DirectorySettings";
 import {
   IDENTITIES_COPY as C,
   identitiesFor,
@@ -53,6 +54,7 @@ function AdvancedTabWallet({ walletId, network }: { walletId: string; network: N
           identity={main}
         />
       )}
+      <DirectorySettingsCard net={network.dirName} />
     </>
   );
 }

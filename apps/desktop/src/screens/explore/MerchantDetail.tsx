@@ -1,13 +1,15 @@
 // One merchant: how it takes Dash, its gift card sellers and discounts, and its locations nearest
 // first, each with directions and a call. The primary action pays in Dash or buys a gift card.
 
-import type { Coord, MerchantDetail } from "../../api/generated/types";
+import type { Coord, MerchantDetail, ProviderOffer } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { discountText, providerName } from "../../explore/model";
+import { discountText, sellerId } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
+import ctxLogo from "../giftCards/assets/ctx.svg";
+import piggyLogo from "../giftCards/assets/piggycards.svg";
 import type { OpenGiftCards } from "./ExplorePage";
 import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
@@ -63,23 +65,7 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
         testId="explore-detail-actions"
       />
 
-      {d.providers.length > 0 && (
-        <section className="explore-detail-section">
-          <h3>{t("explore.merchant.sellers")}</h3>
-          <ul className="explore-sellers" role="list">
-            {d.providers.map((p) => (
-              <li key={p.provider} className="explore-seller">
-                <span className="explore-seller-name">
-                  {p.discountBps > 0
-                    ? t("explore.merchant.seller", { provider: providerName(p.provider), percent: discountText(p.discountBps) })
-                    : t("explore.merchant.sellerNoDiscount", { provider: providerName(p.provider) })}
-                </span>
-                <span className="explore-muted">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {d.providers.length > 0 && <Sellers providers={d.providers} />}
 
       <section className="explore-detail-section">
         <h3>{nearest?.distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
@@ -113,5 +99,46 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
         )}
       </ActionBar>
     </div>
+  );
+}
+
+/** The gift card sellers side by side, the best discount first: one row each, its saving at the
+ * end. */
+function Sellers({ providers }: { providers: ProviderOffer[] }) {
+  const t = useT();
+  const sorted = [...providers].sort((a, b) => b.discountBps - a.discountBps);
+  const best = sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
+  return (
+    <section className="explore-detail-section">
+      <h3>{t("explore.merchant.sellers")}</h3>
+      <ul className="explore-sellers" role="list" data-testid="explore-sellers">
+        {sorted.map((p) => {
+          return (
+            <li key={p.provider} className={`explore-seller${p.provider === best ? " is-best" : ""}`} data-testid="explore-seller">
+              <span className="explore-seller-name">
+                <SellerMark provider={p.provider} />
+                <span className="explore-muted explore-seller-kind">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>
+              </span>
+              <span className="explore-seller-end">
+                {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
+                {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: discountText(p.discountBps) })}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** A seller's mark: CTX's logo is its name; PiggyCards' sits beside it. */
+function SellerMark({ provider }: { provider: string }) {
+  const id = sellerId(provider);
+  if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt="CTX" />;
+  return (
+    <span className="explore-seller-mark">
+      {id === "piggy" && <img src={piggyLogo} className="explore-seller-logo" alt="" />}
+      {id === "piggy" ? "PiggyCards" : provider}
+    </span>
   );
 }

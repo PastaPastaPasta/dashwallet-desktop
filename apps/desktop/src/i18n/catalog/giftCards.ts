@@ -170,7 +170,7 @@ export const giftCards = {
   piggyName: "PiggyCards",
   ctxName: "CTX",
   signInShort: "Sign in",
-  piggySignInBanner: "Sign in to PiggyCards to include its catalog and discounts.",
+  piggySignIn: "Sign in to PiggyCards",
   ctxSignInHint: "Sign in with email to buy from CTX.",
   amountPlaceholder: "0.00",
   soldBy: "Sold by {provider}",

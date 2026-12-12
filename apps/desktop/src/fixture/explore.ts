@@ -68,8 +68,8 @@ const BRANDS: Brand[] = [
     logo: true,
     website: "hudsonmarket.example",
     providers: [
-      { provider: "CTX", discountBps: 450, denominations: "$5 to $500" },
-      { provider: "PiggyCards", discountBps: 300, denominations: "$25, $50, $100" },
+      { provider: "CTX", discountBps: 450, denominations: "min-max" },
+      { provider: "PiggyCards", discountBps: 300, denominations: "fixed" },
     ],
     rows: [
       row("250 W 57th St", "New York", "New York", 40.7663, -73.9822, "+1 212 555 0250"),
@@ -108,7 +108,7 @@ const BRANDS: Brand[] = [
     discountBps: 280,
     logo: false,
     website: "ironside.example",
-    providers: [{ provider: "CTX", discountBps: 280, denominations: "$10 to $250" }],
+    providers: [{ provider: "CTX", discountBps: 280, denominations: "min-max" }],
     rows: [
       row("1 Ironside Way", "Hoboken", "New Jersey", 40.7440, -74.0324),
       row("300 Fulton St", "Brooklyn", "New York", 40.6928, -73.9874),
@@ -122,7 +122,7 @@ const BRANDS: Brand[] = [
     discountBps: 800,
     logo: true,
     website: "paragoncinemas.example",
-    providers: [{ provider: "PiggyCards", discountBps: 800, denominations: "$25, $50" }],
+    providers: [{ provider: "PiggyCards", discountBps: 800, denominations: "fixed" }],
     rows: [row("850 Broadway", "New York", "New York", 40.7340, -73.9910)],
   },
   {
@@ -144,7 +144,7 @@ const BRANDS: Brand[] = [
     discountBps: 350,
     logo: false,
     website: "pixelarcade.example",
-    providers: [{ provider: "CTX", discountBps: 350, denominations: "$10 to $100" }],
+    providers: [{ provider: "CTX", discountBps: 350, denominations: "min-max" }],
     rows: [],
   },
   {
@@ -155,7 +155,7 @@ const BRANDS: Brand[] = [
     discountBps: 600,
     logo: false,
     website: "petalpost.example",
-    providers: [{ provider: "PiggyCards", discountBps: 600, denominations: "$20 to $200" }],
+    providers: [{ provider: "PiggyCards", discountBps: 600, denominations: "min-max" }],
     rows: [],
   },
   {
@@ -217,10 +217,13 @@ const ATMS: Atm[] = [
 /** The row an online-only brand's website is opened through. */
 const ONLINE_ROWS = new Map(BRANDS.filter((b) => !b.rows.length).map((b) => [b.merchantId, nextRow++]));
 
+/** Hudson Market's logo, also its gift card's (fixture/giftCards.ts). */
+export const HUDSON_MARKET_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAB10lEQVR42u3dQU7DMBAFUDLqeUCC89EF92PBjVggVUi0aUgse8Z9f0chyJkXTxKTluX5/fVJxiWUAAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAkPY5FR3318fn3xdfzm/ldmSp9WDW1bqXligDsLH05RgKAOwofSGGmLv6TX7D4wK0ql1mg5i++skNkp4D7tbramfft5X7gGYn1Z9vJW/6BVrQSgW3HMIrP5PQJiarfjmDMmtB/23fVW6GY8rqFzLIBdCnP6TqQjHr4V9lEvh7AIARnSFPF8o+A473EKuhAgCA3MriwzrGZsBqaPLVys4n7a4zoNBCcTeGUP2xow3VHzvmUP2xI3cZOvt9QN3Dv8/4zQB3wgAEAAAZlOxPxl2WBI68PyDzldgpf+l/f7nvHTKZH1nUggBsOITvvt5qWwBmgABYOWFuOZEe2RaA+4Bkk2DftfyRbQE06xslVsK1IAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAKgBU/PeCPcdvBjxAC6o7CTqMPKbZk6Jjjsn2p9xoB3x0sU/OHQwgroIACAAAAgCAAAAAQAAAEAAABAAAAQBAAAAQAAAEwPz5Bu+CkCtFwOKlAAAAAElFTkSuQmCC";
+
 /** Three brands' logos, drawn for the fixture (128 px PNGs). */
 const LOGOS: Record<string, string> = {
   "f-bean": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAACaElEQVR42u3dzXnrIBCF4YQnHXrjIlxOisgmraSIVHBLuPv8KLKMmBl4z9q24HycAUmWeP73+fFEcWosAAAAAgAAAgAAAgAAAgAAAgAAAgAAAgAAAgAAAgAAOkcv5Vp8u162P/D69l6oO89V/pbyp+9FSWQH8JvvP5p714cB6Gl9XQwZAWxUm50mPv4L666CNsZvF+8OzCWrJKDXsN1pcZIotMncLxeFNpn7d9magcFLZvfv+uLr2/uBn7pdL7G1KHgO2LbsN2u6j9xABo37sbWo5XR/vFNRDFpO90NqQgiDSpejs51DVQWQ+XryeMatSg+HWTOYQboSVOt2SjEA+Yf/+MO5J7xMAvYMq7vuc80RAglYIwEVl/Bj2pwoAXnqz2wJqGvigJabA1Y6D6AAAI/cIs9Qu85ugwQoQQBY/wT2QgKUIABodQBrXoQ4HcBMDp7XFyVICQKAAACAAACAAACAAACAAACAAADgQc30qMV5fcn7qoJFHpVRggAAgKYFMEcdP7UXEqAEAZAhv2lXome3QQKUIACqp7h0yxMlYM0LEm2aoVS0zeaAZSbhPQMqTxUadlAJWGkZenhYDQ7ByMOVeX29BKwSgsFpC0jA4T1IplwuV5qEpzwpazmtDAlBCOBWazif51FUvCJL0HafR+5Gtej+AY8w+P7FKicZX5RiF6WoPWQyTOx5X1UwwNAMy6osy9CODGotatNtZdhl7j22O83SCfjTndv10iUK2c7m7KYKQD837Sccs1StUm1qA9hPwp7yVHkVBAABAAABAAABAAABAAABAAABAAABAAABAAABAAB1039YYBaY4LixhwAAAABJRU5ErkJggg==",
-  "f-grocer": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAB10lEQVR42u3dQU7DMBAFUDLqeUCC89EF92PBjVggVUi0aUgse8Z9f0chyJkXTxKTluX5/fVJxiWUAAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAkPY5FR3318fn3xdfzm/ldmSp9WDW1bqXligDsLH05RgKAOwofSGGmLv6TX7D4wK0ql1mg5i++skNkp4D7tbramfft5X7gGYn1Z9vJW/6BVrQSgW3HMIrP5PQJiarfjmDMmtB/23fVW6GY8rqFzLIBdCnP6TqQjHr4V9lEvh7AIARnSFPF8o+A473EKuhAgCA3MriwzrGZsBqaPLVys4n7a4zoNBCcTeGUP2xow3VHzvmUP2xI3cZOvt9QN3Dv8/4zQB3wgAEAAAZlOxPxl2WBI68PyDzldgpf+l/f7nvHTKZH1nUggBsOITvvt5qWwBmgABYOWFuOZEe2RaA+4Bkk2DftfyRbQE06xslVsK1IAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAKgBU/PeCPcdvBjxAC6o7CTqMPKbZk6Jjjsn2p9xoB3x0sU/OHQwgroIACAAAAgCAAAAAQAAAEAAABAAAAQBAAAAQAAAEwPz5Bu+CkCtFwOKlAAAAAElFTkSuQmCC",
+  "f-grocer": HUDSON_MARKET_LOGO,
   "f-cinema": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAACQElEQVR42u3dQU4jUQyEYWL1MWY5e64wJ+Fw3Ij7zGIWSCwQjID0a9vPX62jxM+/q6wknc7t968/D5Sn0AIAACAAACAAACAAACAAACAAACAAACAAACAAACAAPtXL818AaCqA1/FvbQIOAGBq+m/lgL4wRBAAJ418UxNwAABT1++GDugIRgQBMDh/NnRAOzyhvwDYAVIIgJn5s20ENUIVegqAJSyFAJiZPyIIgJXj38I3HADA7OUROgiACNp6/It7iAOSdbvnlmXbB/QX9fh05DjgnhfW/RMcMNwKp8xf1CllYPfPXMKjGJx42KhZ1pDun7YDhqyEFRMWXQrdsvsL34htxmDdcaJj0dt0f9UO2GYlXDBDsccx+pYdOx2mY8Gx35F6lXq7/g8cKq+E66ckJhyycmEx56g1S4ppB65WzC39T3xyV0L6HMTk6avgwhibAEUy0FURACStgSJvRzgAAABoNIDELK6wBjgAAABm5k+RAjhABAFAQwEU+TAgtwwOSFbvi9fePlJ28+7M7j90vgwy7SvJe2b2P+3+8dOO+1J+Rfc7WuHYpvXvHuaGTSfnz3dH+7uPzwJ2bDP4Ta0Qu3a/y1Y4Nm59CytUvDp63cwmvnSbCFragseno1oiRanWX9OdUgyujqDPQiClKR8Wc3ElMWfwa1oh0rs/Fn8ygFL7cMoPNN4yt+ybo9cKrywvJg9+BSvk/0RpuHwnDAAABAAABAAABAAABAAABAAABAAABAAABAAABAAABAAAtED/AMOssSYgbjDmAAAAAElFTkSuQmCC",
 };
 

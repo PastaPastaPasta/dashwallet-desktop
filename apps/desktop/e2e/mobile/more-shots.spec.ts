@@ -49,7 +49,7 @@ async function giftSignIn(p: Page) {
   await p.getByRole("button", { name: "Send email code" }).tap();
   await p.getByLabel("Email code", { exact: true }).fill("123456");
   await p.getByRole("button", { name: "Verify email" }).tap();
-  await p.getByTestId("gift-merchant-fixture groceries").waitFor();
+  await p.getByTestId("gift-merchant-hudson market").waitFor();
 }
 
 const SHOTS: Shot[] = [
@@ -127,7 +127,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet",
     go: async (p) => {
       await giftSignIn(p);
-      await p.getByTestId("gift-merchant-fixture groceries").tap();
+      await p.getByTestId("gift-merchant-hudson market").tap();
       await p.getByTestId("gift-amount-2500").waitFor();
     },
   },
@@ -136,7 +136,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet",
     go: async (p) => {
       await giftSignIn(p);
-      await p.getByTestId("gift-merchant-fixture groceries").tap();
+      await p.getByTestId("gift-merchant-hudson market").tap();
       await p.getByTestId("gift-amount-2500").tap();
       await p.getByTestId("gift-summary").waitFor();
     },

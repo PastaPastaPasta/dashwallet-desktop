@@ -1,7 +1,7 @@
 // Explore's reads and writes over dw-app's `explore_*` commands (api/explore.rs). Every key starts
 // with "explore" and the network's folder name: another network reads another directory.
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as cmd from "../api/generated/commands";
 import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
 
@@ -116,4 +116,17 @@ export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
     gcTime: 30 * 60_000,
     retry: false,
   });
+}
+
+/** The logos already fetched for these merchants (rows fetch them as they scroll near view); never
+ * fetches one itself. */
+export function useCachedLogos(net: string, ids: readonly string[]): Map<string, string> {
+  const results = useQueries({
+    queries: ids.map((id) => ({ ...LOCAL, queryKey: exploreKeys.logo(net, id), queryFn: () => cmd.exploreLogo(id), enabled: false, staleTime: Infinity, gcTime: 30 * 60_000 })),
+  });
+  const out = new Map<string, string>();
+  results.forEach((r, i) => {
+    if (typeof r.data === "string") out.set(ids[i], r.data);
+  });
+  return out;
 }

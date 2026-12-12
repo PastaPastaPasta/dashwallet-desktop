@@ -2,17 +2,18 @@
 // search as you type and a filter sheet. A window shows the list and the chosen merchant side by
 // side; a phone opens the merchant in a sheet.
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type { MerchantScope, MerchantSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
-import { useMerchants, useTerritories } from "../../explore/queries";
+import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
+import { useCachedLogos, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import type { OpenGiftCards } from "./ExplorePage";
+import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView } from "./MerchantDetail";
-import { EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastScope: MerchantScope = "nearby";
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
@@ -42,11 +43,27 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
   const at = scope === "online" ? null : (spot?.at ?? null);
   const q = merchantQuery(query, scope, filters, at, unit, 0);
   const list = useMerchants(net, q, !needsPlace);
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const total = list.data?.pages[0]?.total ?? 0;
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? (items[0]?.merchantId ?? null) : null);
+  const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
+  const logos = useCachedLogos(
+    net,
+    located.filter((m) => m.hasLogo).map((m) => m.merchantId),
+  );
+  const points = useMemo(
+    (): MapPoint[] =>
+      located.map((m) => {
+        const logo = logos.get(m.merchantId) ?? null;
+        return { id: m.merchantId, at: m.nearest!.coord!, kind: "merchant", label: m.name, text: monogram(m.name), tone: monogramTone(m.name), logo: logo && PNG_DATA_URL.test(logo) ? logo : null };
+      }),
+    [located, logos],
+  );
+  const map = at && !needsPlace && scope !== "online" && mapSupported() && (
+    <MapBox points={points} center={at} selected={split ? selected : chosen} onSelect={setChosen} testId="explore-map" />
+  );
 
   const header = (
     <div className="explore-controls">
@@ -131,8 +148,11 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">
-        {header}
-        {body}
+        {split ? header : map}
+        <div className={map && !split ? "explore-sheet" : "explore-sheet-off"}>
+          {split ? map : header}
+          {body}
+        </div>
       </div>
       {split && (
         <aside className="explore-detail-pane card-l1" aria-label={t("explore.tabs.spend")} data-testid="explore-detail-pane">
@@ -225,17 +245,16 @@ function FilterSheet({ net, scope, value, onApply, onClose }: { net: string; sco
             "explore-filter-radius",
           )}
         {scope !== "nearby" && (
-          <label className="explore-filter-group">
+          <div className="explore-filter-group">
             <span className="explore-field-label">{t("explore.filters.region")}</span>
-            <select className="explore-select" data-testid="explore-filter-region" value={f.territory ?? ""} onChange={(e) => setF({ ...f, territory: e.target.value || null })}>
-              <option value="">{t("explore.filters.regionAny")}</option>
-              {(territories.data ?? []).map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
+            <DropdownField
+              value={f.territory ?? ""}
+              options={[{ value: "", label: t("explore.filters.regionAny") }, ...(territories.data ?? []).map((r) => ({ value: r, label: r }))]}
+              onPick={(v) => setF({ ...f, territory: v || null })}
+              label={t("explore.filters.region")}
+              testId="explore-filter-region"
+            />
+          </div>
         )}
         <div className="sheet-actions">
           <DashButton variant="tintedGray" onClick={() => setF(DEFAULT_SPEND_FILTERS)}>

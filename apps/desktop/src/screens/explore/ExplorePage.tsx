@@ -6,10 +6,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
-import { QuestionSheet } from "../../components/sheet";
 import { ui, useUi, type ExploreTabId } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
-import { exploreRemoved, setExploreRemoved } from "../../explore/removed";
+import { checkedThisRun, exploreRemoved, setExploreRemoved } from "../../explore/removed";
 import { useT } from "../../i18n";
 import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
@@ -80,13 +79,12 @@ function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncEr
   return `explore.errors.${e ?? "generic"}`;
 }
 
-// The directory is checked once per app run when Explore opens (the app skips the server for six
-// hours after a successful check).
-const checkedThisRun = new Set<string>();
+// The directory refreshes by itself: checked once per app run when Spend & buy opens (the app
+// skips the server for six hours after a successful check).
 
 /** The directory's states before a list can show: downloading (it starts by itself), failed, or
- * deleted by the user (then a button brings it back); and once it is here, the lists with a footer
- * that says how old it is. */
+ * deleted in Settings (then a button brings it back); and once it is here, the lists with a footer
+ * that says how old it is and, behind its ⓘ, who sees what. */
 function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
   const t = useT();
   const status = useExploreStatus(net);
@@ -192,15 +190,10 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
 function DirectoryFooter({ net }: { net: string }) {
   const t = useT();
   const status = useExploreStatus(net);
-  const sync = useExploreSync(net);
-  const consent = useExploreConsent(net);
-  const [confirm, setConfirm] = useState(false);
-  const [asked, setAsked] = useState(false);
   const s = status.data;
   if (!s?.installed) return null;
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(s.installed.timestamp));
   const count = t("explore.footer.places", { count: s.installed.merchants + s.installed.atms });
-  const failed = !sync.isPending && s.lastError !== null;
   return (
     <footer className="explore-footer" data-testid="explore-footer">
       <span>
@@ -209,39 +202,6 @@ function DirectoryFooter({ net }: { net: string }) {
           <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
         </InfoTip>
       </span>
-      {failed && <span className="explore-footer-warning">{t("explore.footer.staleFailed")}</span>}
-      <span className="explore-footer-actions">
-        <DashButton
-          variant="tintedBlue"
-          size="small"
-          data-testid="explore-update"
-          disabled={sync.isPending}
-          onClick={() => {
-            setAsked(true);
-            sync.mutate(true);
-          }}
-        >
-          {sync.isPending ? t("explore.footer.checking") : asked && !failed && sync.isSuccess ? t("explore.footer.upToDate") : t("explore.footer.update")}
-        </DashButton>
-        <DashButton variant="plainRed" size="small" data-testid="explore-remove" disabled={consent.isPending} onClick={() => setConfirm(true)}>
-          {t("explore.footer.remove")}
-        </DashButton>
-      </span>
-      {confirm && (
-        <QuestionSheet
-          title={t("explore.footer.remove")}
-          text={t("explore.footer.removeConfirm")}
-          confirm={t("explore.footer.remove")}
-          testId="explore-remove-sheet"
-          confirmTestId="explore-remove-confirm"
-          onConfirm={() => {
-            checkedThisRun.delete(net);
-            setExploreRemoved(net, true);
-            consent.mutate(false);
-          }}
-          onClose={() => setConfirm(false)}
-        />
-      )}
     </footer>
   );
 }
