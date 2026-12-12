@@ -3142,6 +3142,7 @@ impl PwShielded {
                 for txid in payments.intersection(&settled) {
                     if db.setting(&scope, &format!("activity:{txid}"))?.is_none()
                         && db.setting(&scope, &format!("own:{txid}"))?.as_deref() != Some("1")
+                        && db.setting(&scope, &format!("remainder:{txid}"))?.is_none()
                     {
                         missing.insert(*txid);
                     }

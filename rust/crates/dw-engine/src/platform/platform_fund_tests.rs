@@ -3112,7 +3112,7 @@ fn a_persistence_failure_leaves_a_restored_fund_lock_unfinished() {
 mod core_max_fund_tests;
 
 #[path = "unfinished_remainder_tests.rs"]
-mod unfinished_remainder_tests;
+pub(super) mod unfinished_remainder_tests;
 
 /// BL-921: Platform's "already consumed" for a restored fund lock is not
 /// taken without Platform's proof. With no proved answer (an error, no

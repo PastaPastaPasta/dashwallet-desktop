@@ -6178,12 +6178,15 @@ fn core_payment_history_only_counts_a_foreign_recipient_as_spending() {
 
 #[test]
 fn a_refused_shield_payment_only_exposes_its_proved_remainder() {
+    use super::platform_fund_tests::unfinished_remainder_tests::{recover_payment, shield_script};
     use super::unfinished_locks::{LockKind, UnfinishedState, detect};
     let fixture = Fixture::new(0);
     let lib = real_rows(&fixture);
     let wallet = fixture.wallet;
+    let input = OutPoint::new(Txid::from_byte_array([0x66; 32]), 0);
+    *lib.funds_next.lock().unwrap() = Some((vec![input], shield_script(&fixture)));
     *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
-    run(&fixture, &lib, move |session, lib| async move {
+    let row = run(&fixture, &lib, move |session, lib| async move {
         let to = stranger().to_bech32m_string(Network::Regtest);
         let result = pay_from_core(&session, wallet, &lib, &to).await;
         assert_eq!(result.state, ShieldState::ConsumptionUnknown);
@@ -6212,6 +6215,20 @@ fn a_refused_shield_payment_only_exposes_its_proved_remainder() {
         assert_eq!(listed[0].state, UnfinishedState::Recoverable);
         assert_eq!(listed[0].remaining_credits, Some(600_000_000));
         assert!(kind.deposits_only().locks().await.is_empty());
+        lib.row(outpoint).await.unwrap()
+    });
+    let txid = row.out_point.txid;
+    recover_payment(&fixture, row, 600_000_000);
+    run(&fixture, &lib, move |session, lib| async move {
+        let db = session.live().unwrap().appdb;
+        db.delete_wallet(&wallet.to_string()).unwrap();
+        assert!(db.readmit_wallet(&wallet.to_string()).unwrap());
+        let settled = session.leases.top_ups_settled(wallet).await.unwrap();
+        assert!(settled.contains(&txid));
+        let labels = session.labels(&db, wallet).await.unwrap();
+        assert!(!labels.purpose.contains_key(&txid.to_string()));
+        lib.real().await.recover_payment_rows().await.unwrap();
+        assert!(session.platform.payment_scans.lock().unwrap().is_empty());
     });
 }
 

@@ -2078,7 +2078,15 @@ impl NetworkSession {
                             if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
                                 && !remaining.contains(&txid)
                             {
-                                let label = if payments.contains(&txid)
+                                let payment = payments.contains(&txid);
+                                if payment
+                                    && appdb
+                                        .setting(&dispatch, &format!("remainder:{txid}"))?
+                                        .is_some()
+                                {
+                                    continue;
+                                }
+                                let label = if payment
                                     && appdb.setting(&dispatch, &format!("own:{txid}"))?.as_deref()
                                         != Some("1")
                                 {
