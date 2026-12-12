@@ -36,6 +36,7 @@ import androidx.browser.customtabs.CustomTabsSession
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
@@ -364,8 +365,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun fix(invoke: Invoke) {
     val manager = ContextCompat.getSystemService(activity, LocationManager::class.java)
     val provider = when {
-      manager == null || !manager.isLocationEnabled -> null
-      Build.VERSION.SDK_INT >= 31 && manager.hasProvider(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+      manager == null || !LocationManagerCompat.isLocationEnabled(manager) -> null
+      Build.VERSION.SDK_INT >= 31 && LocationManagerCompat.hasProvider(manager, LocationManager.FUSED_PROVIDER) ->
+        LocationManager.FUSED_PROVIDER
       manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
       else -> null
     }
@@ -373,9 +375,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve(JSObject().put("kind", "unavailable"))
       return
     }
-    var answered = false
     val main = Handler(Looper.getMainLooper())
     val cancel = CancellationSignal()
+    var answered = false
     val answer = { at: Location? ->
       if (!answered) {
         answered = true
@@ -389,18 +391,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
     main.post {
       try {
-        if (Build.VERSION.SDK_INT >= 30) {
-          manager.getCurrentLocation(provider, cancel, activity.mainExecutor) { answer(it) }
-        } else {
-          @Suppress("DEPRECATION")
-          manager.requestSingleUpdate(provider, { answer(it) }, Looper.getMainLooper())
-        }
+        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, ContextCompat.getMainExecutor(activity)) { answer(it) }
       } catch (e: SecurityException) {
         answer(null)
       }
       main.postDelayed({
-        val last = runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
-        answer(last)
+        answer(runCatching { manager.getLastKnownLocation(provider) }.getOrNull())
       }, LOCATE_TIMEOUT_MS)
     }
   }
@@ -421,24 +417,27 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     activity.runOnUiThread {
+      var launched = false
       val launch = { session: CustomTabsSession? ->
-        val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
-        // With a session the tab says when it shows and hides; without one it is a bounded cover.
-        if (session != null) Presence.openingBrowser() else Presence.openingOwnScreen()
-        runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
-          .onSuccess { invoke.resolve() }
-          .onFailure { invoke.reject(it.message ?: "no browser") }
+        if (!launched) {
+          launched = true
+          val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
+          runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
+            .onSuccess {
+              // With a session the tab says when it shows and hides; without one it is a bounded cover.
+              if (session != null) Presence.openedBrowser() else Presence.openedOwnScreen()
+              invoke.resolve()
+            }
+            .onFailure { invoke.reject(it.message ?: "no browser") }
+        }
       }
       tabConnection?.let { runCatching { activity.unbindService(it) } }
       tabConnection = null
       val provider = CustomTabsClient.getPackageName(activity, null)
       val connection = object : CustomTabsServiceConnection() {
-        private var launched = false
-
         override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
           // The browser reconnects the service when its process restarts: the tab is already open.
           if (launched) return
-          launched = true
           val session = client.newSession(object : CustomTabsCallback() {
             override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
               Log.d(TAG, "in-app browser event $navigationEvent")
@@ -457,7 +456,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val bound = provider != null && runCatching {
         CustomTabsClient.bindCustomTabsService(activity, provider, connection)
       }.getOrDefault(false)
-      if (bound) tabConnection = connection else launch(null)
+      if (bound) {
+        tabConnection = connection
+        // A browser that never answers the binding still opens the page, without a session.
+        Handler(Looper.getMainLooper()).postDelayed({ launch(null) }, TAB_CONNECT_MS)
+      } else {
+        launch(null)
+      }
     }
   }
 
@@ -496,7 +501,6 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       activity, 0, Intent(action).setPackage(activity.packageName), flags,
     )
     val chooser = Intent.createChooser(send, args.title, callback.intentSender)
-    Presence.openingOwnScreen()
     startActivityForResult(invoke, chooser, "shareClosed")
   }
 
@@ -530,5 +534,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
+
+    /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
+    const val TAB_CONNECT_MS = 3_000L
   }
 }

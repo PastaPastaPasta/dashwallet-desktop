@@ -11,6 +11,7 @@ import android.view.View
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
@@ -57,10 +58,10 @@ class MainActivity : TauriActivity() {
   // picker, the camera) is the app's own: the stop that follows is not leaving (Auto-Lock).
   @Deprecated("Activity Result API callers end here too")
   override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-    // startActivity comes here too, with no request code: another app (Settings, maps) is leaving.
-    if (requestCode >= 0) org.dash.wallet.device.Presence.openingOwnScreen()
     @Suppress("DEPRECATION")
     super.startActivityForResult(intent, requestCode, options)
+    // startActivity comes here too, with no request code: another app (Settings, maps) is leaving.
+    if (requestCode >= 0) org.dash.wallet.device.Presence.openedOwnScreen()
   }
 
   override fun onResume() {
@@ -83,7 +84,9 @@ class MainActivity : TauriActivity() {
     })
     view.evaluateJavascript("0") { answered = true }
     main.postDelayed({
-      if (resume != resumes || (drew && answered)) return@postDelayed
+      if (resume != resumes || (drew && answered) || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        return@postDelayed
+      }
       Log.w(TAG, "resume: web view silent after $RESUME_WAIT_MS ms (drew=$drew, answered=$answered); showing it again")
       view.visibility = View.INVISIBLE
       view.visibility = View.VISIBLE

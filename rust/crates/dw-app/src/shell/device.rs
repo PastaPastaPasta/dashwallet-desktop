@@ -330,9 +330,9 @@ pub trait NativeDevice: Send + Sync {
         unsupported()
     }
     /// Opens an https page the shell itself built (a Buy Dash provider) in
-    /// the OS's in-app browser over the app: Android Custom Tabs, iOS
-    /// `SFSafariViewController`. Unsupported: the caller opens the system
-    /// browser instead.
+    /// the OS's in-app browser over the app (the plugin's `openInApp`:
+    /// Android Custom Tabs, iOS `SFSafariViewController` where its plugin has
+    /// the method). Any failure: the caller opens the system browser instead.
     fn open_in_app(&self, _url: &str) -> DeviceResult<()> {
         unsupported()
     }
