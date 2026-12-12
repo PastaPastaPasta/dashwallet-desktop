@@ -123,6 +123,20 @@ pub(super) fn purchase_credits(price: Credits) -> Result<Credits, PlatformError>
 }
 
 impl DashPay {
+    pub async fn refresh_usernames(&self) -> Result<(), NameError> {
+        self.on_wallet(move |_, _, wallet| async move {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                wallet.identity().sync_dpns_marketplace(),
+            )
+            .await
+            .map_err(|_| PlatformError::Timeout)?
+            .map_err(pw)?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Browse DPNS names by prefix, returning marketplace state.
     /// An empty prefix browses alphabetically. `start_after` is the last
     /// returned document id for cursor pagination.

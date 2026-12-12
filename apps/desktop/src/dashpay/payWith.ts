@@ -45,6 +45,7 @@ export const PAY_WITH_COPY = withTable(
 
 /** What the step reads. Duffs; `null` while unread. */
 export interface PayWithInputs {
+  identityOnly?: boolean;
   /** The Core quote: what the funding account can spend and what the registration takes. */
   core: Pick<RegistrationQuote, "availableDuffs" | "totalDuffs"> | null;
   platformDuffs: number | null;
@@ -158,7 +159,7 @@ const NOTES = (n: number) => new Intl.NumberFormat().format(n);
 /** The tip for the first readiness check that fails (`null`: Shielded can pay, or is not offered
  * on this network at all). Discreet mode shows no balance, so a part-shielded balance reads as
  * the price alone. */
-export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "amount" | "clock" | "discreet">): PrivacyTip | null {
+export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "amount" | "clock" | "discreet" | "identityOnly">): PrivacyTip | null {
   const r = i.readiness;
   const failed = r?.checks.find((c) => !c.ready)?.check;
   if (r === null || failed === undefined || NOT_OFFERED.includes(failed) || r.denomination === null) return null;
@@ -166,11 +167,14 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
   switch (failed) {
     case "balance": {
       const have = i.shieldedDuffs;
+      if (i.identityOnly && (have === null || have <= 0 || i.discreet))
+        return { kind: "nothing", title: t(`${P}.nothingTitle`), text: t("dashpay.identityOnly.shieldFirst", { need: i.amount(need) }) };
       if (have === null || have <= 0) return { kind: "nothing", ...PRIVACY_COPY.tip.nothing(i.amount(need)) };
       if (i.discreet) return { kind: "partly", ...PRIVACY_COPY.tip.partlyDiscreet(i.amount(need)) };
       return { kind: "partly", ...PRIVACY_COPY.tip.partly(i.amount(have), i.amount(need), i.amount(Math.max(0, need - have))) };
     }
     case "rested":
+      if (i.identityOnly && r.readyAt !== null) return { kind: "resting", title: t(`${P}.restingTitle`), text: t("dashpay.identityOnly.resting", { time: i.clock(r.readyAt) }) };
       return r.readyAt === null ? { kind: "wait", ...PRIVACY_COPY.tip.wait(PAY_WITH_COPY.syncing) } : { kind: "resting", ...PRIVACY_COPY.tip.resting(i.clock(r.readyAt)) };
     case "poolSize":
       return { kind: "pool", ...PRIVACY_COPY.tip.pool(NOTES(r.poolNotes ?? 0), NOTES(r.poolRequired)) };

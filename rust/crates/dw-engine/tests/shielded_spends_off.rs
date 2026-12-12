@@ -78,6 +78,7 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
         let status = engine.block_on(dp.shielded_status()).unwrap();
         assert_eq!(status.spends_available, on, "{network:?}: status");
         let req = || RegistrationRequest {
+            identity_only: false,
             label: "spendsoff2".into(),
             temporary_label: None,
             funding: RegistrationFunding::Shielded { denomination: 0 },

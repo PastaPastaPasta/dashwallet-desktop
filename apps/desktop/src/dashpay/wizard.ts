@@ -41,7 +41,7 @@ export type WizardApi = Pick<
  * `extra` adds another username to an identity that already owns one;
  * `invitation`: the claim of a stashed invitation (DP5-03 D1), which pays for both. */
 export type WizardMode =
-  | { kind: "core" }
+  | { kind: "core"; identityOnly?: boolean }
   | { kind: "credits"; identity: string; instant?: boolean; extra?: boolean; returnTo?: "profile" | "settings" }
   | { kind: "invitation"; linkId: string; contestedAllowed: boolean; inviter: InvitationInviter | null };
 
@@ -86,6 +86,12 @@ export const shieldedRequest = (label: string, denomination = "0", temporaryLabe
 /** What Confirm starts under: the quote's grant, and its Platform numbers or Shielded readiness
  * when it is one. */
 export type ConfirmQuote = Pick<RegistrationQuote, "grant" | "platform" | "readiness">;
+
+export function identityRequest(source: PaySource, quote?: ConfirmQuote | null): RegistrationRequest {
+  const request = source === "platform" ? platformRequest("", quote?.platform ?? undefined)
+    : source === "shielded" ? shieldedRequest("", quote?.readiness?.denomination ?? undefined) : coreRequest("");
+  return { ...request, identityOnly: true };
+}
 
 /** DP5-03: the claim of the stashed invitation `linkId` for `label`; `requestInviter: false` asks
  * no one (D7). */
@@ -189,7 +195,7 @@ export class RegistrationWizard extends Model {
     if (this.source === null || !LIVE_SOURCES.has(this.source)) return;
     this.sourceDeferred = false;
     this.picked = true;
-    this.step = "name";
+    this.step = this.identityOnly ? "confirm" : "name";
     this.error = null;
     this.changed();
   }
@@ -225,9 +231,14 @@ export class RegistrationWizard extends Model {
     return this.mode.kind === "core" && this.source === "shielded";
   }
 
+  get identityOnly(): boolean {
+    return this.mode.kind === "core" && this.mode.identityOnly === true;
+  }
+
   /** What Confirm starts: the claim in invitation mode, else a registration paid from the chosen
    * source, with the numbers of `quote` when that is the Platform balance. */
   request(quote: ConfirmQuote | null = null): RegistrationRequest {
+    if (this.identityOnly) return identityRequest(this.source ?? "core", quote);
     const m = this.mode;
     const temp = this.temporaryLabel;
     if (m.kind === "invitation") return invitationRequest(this.label, m.linkId, this.requestInviter && m.inviter !== null, temp);
@@ -295,7 +306,7 @@ export class RegistrationWizard extends Model {
   }
 
   back() {
-    if (this.step === "confirm") this.step = this.temporaryLabel !== null ? "instant" : "name";
+    if (this.step === "confirm") this.step = this.identityOnly ? "source" : this.temporaryLabel !== null ? "instant" : "name";
     else if (this.step === "instant") {
       this.step = "name";
       this.temporaryLabel = null;
@@ -390,7 +401,7 @@ export class RegistrationWizard extends Model {
       // holds them, and a Core quote's grant carries duffs; a Shielded-funded row's lease takes none.
       const grant = row.invitation || row.fromPlatform || row.fromShielded || isExistingNamePair(row)
         ? await this.api.registrationResumeGrant(this.walletId, row.draft)
-        : (await this.api.registrationQuote(this.walletId, coreRequest(row.label, row.temporaryLabel))).grant;
+        : (await this.api.registrationQuote(this.walletId, row.identityOnly ? identityRequest("core") : coreRequest(row.label, row.temporaryLabel))).grant;
       const done = await this.#withGrant(grant, (g) => spend(() => this.api.resumeRegistration(this.walletId, row.draft, g.id)).then(() => true));
       if (done) this.draft = row.draft;
     });
@@ -422,7 +433,7 @@ export class RegistrationWizard extends Model {
         const returnTo = this.mode.kind === "credits" ? this.mode.returnTo : "profile";
         this.begin({ kind: "credits", identity: row.identity, extra: true, returnTo });
       } else if (identity) this.begin({ kind: "credits", identity });
-      else this.begin({ kind: "core" }, "source");
+      else this.begin({ kind: "core", identityOnly: row?.identityOnly }, "source");
     });
   }
 
@@ -432,7 +443,7 @@ export class RegistrationWizard extends Model {
     if (row.fundsCommitted) return;
     await this.#call("discard", async () => {
       await this.api.discardRegistration(this.walletId, row.draft);
-      this.begin({ kind: "core" }, "source");
+      this.begin({ kind: "core", identityOnly: row.identityOnly }, "source");
       this.source = row.fromPlatform ? "platform" : row.fromShielded ? "shielded" : "core";
       this.label = row.label;
       this.temporaryLabel = row.temporaryLabel;
@@ -516,7 +527,7 @@ export class RegistrationWizard extends Model {
       return;
     }
     // A funding entry with no registration of its own (no label) has no screen to show.
-    if (row && row.label !== "") {
+    if (row && (row.identityOnly || row.label !== "")) {
       this.#started(draft);
       // A row stopped for good shows again: say why no new one started (D27).
       if (row.failure?.retryable === false) this.error = e;

@@ -35,7 +35,7 @@ import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkTemporary, checkUsername, claimPlan, costs, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
@@ -826,6 +826,7 @@ export const HANDLERS: Handlers = {
   ...marketplaceHandlers({
     fail,
     wallet,
+    dashpay,
     identityOf: (w, walletId, identity) => {
       const me = dashpay(w, walletId, identity).identities.find((i) => i.identity === identity);
       if (!me) throw fail("identity.not_found", "not one of this wallet's identities");
@@ -1260,8 +1261,7 @@ export const HANDLERS: Handlers = {
   registration_quote: ({ walletId, request }, { world }) => {
     dashpay(world, walletId);
     const { label, funding } = request;
-    if (!/^[A-Za-z0-9-]{3,23}$/.test(label) || label.startsWith("-") || label.endsWith("-"))
-      throw fail("name.invalid", `invalid username: ${label}`);
+    checkRegistration(request);
     // A claim (DP5-02 §3): the invitation pays it all, so nothing in duffs.
     if (funding.kind === "invitation") {
       const plan = claimPlan(world, dashpay(world, walletId), request);
@@ -1282,15 +1282,14 @@ export const HANDLERS: Handlers = {
     if (funding.kind === "shielded") {
       // Shielded-funded username registration remains separately gated on mainnet.
       if (world.launch.network.kind === "mainnet") throw shieldedOff();
-      checkTemporary(request);
       const spendsOff = shieldedSpendsOff(world.pending.shielded);
       if (spendsOff) throw spendsOff;
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
-    checkTemporary(request);
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
     if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, world.launch.network.kind === "mainnet", dashpay(world, walletId));
-    const { contested, lockDuffs, feeDuffs, totalDuffs, credits } = costs(label, request.temporaryLabel);
+    const { contested, lockDuffs, feeDuffs, totalDuffs, credits: names } = costs(label, request.temporaryLabel);
+    const credits = request.identityOnly ? CREATE_CREDITS : names;
     return {
       contested,
       lockDuffs,

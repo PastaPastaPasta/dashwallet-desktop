@@ -26,6 +26,7 @@ export interface MarketplaceWorld {
 interface Deps {
   fail: (code: AppError["code"], message: string, data?: AppError["data"]) => AppError;
   wallet: (w: World, walletId: string) => unknown;
+  dashpay: (world: World, walletId: string) => World["dashpay"];
   identityOf: (w: World, walletId: string, identity: string) => { balance: string | null };
   writeLease: (ctx: Ctx, walletId: string, grant: string, flows: FlowKindName[], quote: bigint) => () => void;
   isIdentityId: (s: string) => boolean;
@@ -129,6 +130,15 @@ export function marketplaceHandlers(d: Deps): Handlers {
   };
 
   return {
+    refresh_usernames: ({ walletId }, { world, emit }) => {
+      for (const identity of d.dashpay(world, walletId).identities) {
+        const received = market(world).names.filter((name) => name.ownerId === identity.identity && name.transferredAtMs !== null);
+        identity.names = [...new Set([...identity.names, ...received.map((name) => name.label)])];
+        identity.mainName ??= identity.names[0] ?? null;
+      }
+      emit({ kind: "platform", network: world.launch.network.dirName, walletId, change: { domain: "names" } });
+      return null;
+    },
     search_marketplace_names: ({ walletId, prefix, limit, startAfter }, { world }) => {
       d.wallet(world, walletId);
       const p = prefix.trim().toLowerCase();

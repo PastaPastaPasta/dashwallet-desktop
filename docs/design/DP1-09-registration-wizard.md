@@ -24,6 +24,19 @@ follows the mobile wallets (Android `strings-dashpay.xml` at v11.9.1, iOS as DP1
 | Playwright (flows, resume across a relaunch, axe; light and dark; Chromium and WebKit) | `e2e/registration.spec.ts`; baselines in `e2e/visual.spec.ts` |
 | Real app on testnet (GL): wallet E created in the app, funded from A, registers, closed mid-flow, relaunched | `e2e-tauri/registration.ts`, `scripts/e2e-tauri-registration.sh` |
 
+## Receiving a username from another wallet
+
+Create username stays the default. On Join, **Advanced → Create an identity without a username**
+opens the normal funding and approval steps for a first, seed-derived identity. An explicit
+`identityOnly` request requires an empty label, no temporary name or profile, and wallet funding.
+It omits the name budget and all DPNS writes. The persisted empty label takes the existing
+identity-only completion path on resume, including after an interrupted payment.
+
+After confirmation, show the raw identity ID and QR, not a payment address or a username link.
+The old wallet transfers the name on the same network; no keys, profile, contacts or funds move.
+Check for transferred usernames here or in My Profile. The normal owned-name selection picks
+the first name when there is no preferred name. Choosing a new username later uses the same identity.
+
 ## The engine's states (inventory)
 
 `RegistrationStatus` (m4 §2.2, §3) gives each row's `phase`, `waiting`, `failure`, `fundsCommitted`, `holdsKey`,

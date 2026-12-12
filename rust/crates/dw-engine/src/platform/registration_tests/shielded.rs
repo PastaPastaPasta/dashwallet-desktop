@@ -560,6 +560,36 @@ fn a_shielded_row_is_run_by_this_build() {
 /// identity, and the flow goes on to its name; the pass carries the row's
 /// claim, slot, denomination and fallback, and no identity.
 #[test]
+fn shielded_identity_only_charges_just_the_denomination() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().shielded = ready();
+    lib.w().names_offline = true;
+    let req = RegistrationRequest {
+        funding: shielded(0).funding,
+        ..identity_only()
+    };
+    let quote = f.engine.block_on(registration::quote(&*lib, &req)).unwrap();
+    assert_eq!(
+        Some(quote.grant.max_credits),
+        quote.readiness.unwrap().denomination
+    );
+    let draft = f.insert(NewRegistration {
+        label: String::new(),
+        initial_profile: None,
+        ..shielded_row(None)
+    });
+    let id = created();
+    script(
+        &lib,
+        [(Some(id.clone()), Ok(ShieldedOutcome::Registered(id)))],
+    );
+    f.drive(&lib, draft, Some(f.lease()), false);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+    assert!(lib.w().names.is_empty());
+}
+
+#[test]
 fn a_proved_create_registers_the_named_identity() {
     let f = fixture(false);
     let lib = f.fake();

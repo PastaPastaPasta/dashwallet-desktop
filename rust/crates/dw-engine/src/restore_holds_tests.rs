@@ -1760,6 +1760,7 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
     let txid = "11".repeat(32);
     let ident = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF".to_string();
     let request = || RegistrationRequest {
+        identity_only: false,
         label: "alice".into(),
         temporary_label: None,
         funding: RegistrationFunding::CoreBalance,

@@ -262,22 +262,24 @@ export const CLAIM_REFUSAL = {
 };
 
 /** D5: why a registration stopped, by its failure's code. */
-export function failureText(failure: RegistrationFailure, amount: (duffs: number) => string, discreet = false, fromPlatform = false, fromShielded = false): string {
+export function failureText(failure: RegistrationFailure, amount: (duffs: number) => string, discreet = false, fromPlatform = false, fromShielded = false, identityOnly = false): string {
   switch (failure.code) {
     // C-funding F10, F12: a create that executed as a paid failure, from either balance.
     case "registration.refunded":
+      if (fromShielded && identityOnly) return t("dashpay.identityOnly.refunded");
       if (fromShielded) return t("dashpay.failure.refundedShielded");
       return fromPlatform ? t("dashpay.failure.refundedPlatform") : t("dashpay.failure.stoppedWith", { code: failure.code });
     case "registration.payment_consumed":
-      return t("dashpay.failure.consumedShielded");
+      return identityOnly ? t("dashpay.identityOnly.consumed") : t("dashpay.failure.consumedShielded");
     case "registration.shielded_not_ready":
-      return t("dashpay.failure.shieldedNotReady");
+      return identityOnly ? t("dashpay.identityOnly.shieldedNotReady") : t("dashpay.failure.shieldedNotReady");
     case "shielded.spend_refused":
       return t("dashpay.failure.shieldedRefused");
     // A run that stopped when its Platform plan changed: a re-plan refused, or an exit to the Dash wallet.
     case "registration.quote_changed":
       return t("dashpay.failure.quoteChanged");
     case "registration.funding_insufficient":
+      if (identityOnly) return failure.needed === null ? t("dashpay.identityOnly.insufficient") : t("dashpay.identityOnly.short", { amount: amount(Number(failure.needed)) });
       if (failure.needed === null) return t("dashpay.failure.fundingShort");
       // What the wallet holds stays hidden in discreet mode.
       return failure.available === null || discreet
@@ -295,12 +297,12 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.grant_exceeded":
       return t("dashpay.failure.grantExceeded");
     case "platform.insufficient_credits":
-      return t("dashpay.failure.insufficientCredits");
+      return identityOnly ? t("dashpay.identityOnly.insufficient") : t("dashpay.failure.insufficientCredits");
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
     case "invitation.already_has_identity":
-      return CLAIM_REFUSAL.hasIdentity;
+      return identityOnly ? t("dashpay.identityOnly.existing") : CLAIM_REFUSAL.hasIdentity;
     case "invitation.claimed":
       return t("dashpay.refusal.claimedSentence");
     case "invitation.expired":
@@ -358,8 +360,8 @@ function startupCard(startup: StartupStatus, lock: LockStateName | undefined, de
 /** S10–S14: the registration the status names, by its row. */
 function registeringCard(r: RegistrationStatus | undefined, i: StatusInputs): CardModel {
   if (!r) return card("registering", "pending", COPY.registering.title, [COPY.registering.message], { busy: true });
-  const step = stepOf(r.phase, r.failure, r.invitation !== null);
-  const title = COPY.creating(r.label);
+  const step = r.identityOnly ? null : stepOf(r.phase, r.failure, r.invitation !== null);
+  const title = r.identityOnly ? t("dashpay.identityOnly.creating") : COPY.creating(r.label);
   if (r.waiting === "fundingUnknown" || r.waiting === "needsFinish") {
     // Unknown: the lock may or may not have gone out; needsFinish: it did.
     const what = r.waiting === "fundingUnknown" ? COPY.repair.unknown : COPY.repair.finish;
@@ -375,7 +377,7 @@ function registeringCard(r: RegistrationStatus | undefined, i: StatusInputs): Ca
     });
   if (checksAgain(r)) return card("creatingPaused", "problem", title, [t("dashpay.wait.paymentUnknownShieldedIdle")], { step, action: action("continue", COPY.continue) });
   if (r.failure || awaitsContinue(r)) {
-    const why = r.failure ? failureText(r.failure, i.amount, i.discreet, r.fromPlatform, r.fromShielded) : WAITS.authorize;
+    const why = r.failure ? failureText(r.failure, i.amount, i.discreet, r.fromPlatform, r.fromShielded, r.identityOnly) : WAITS.authorize;
     return card("creatingPaused", "problem", title, [COPY.paused, why], { step, action: action("continue", COPY.continue) });
   }
   if (r.waiting === "unlock") return card("creatingUnlock", "problem", title, [WAITS.unlock], { step, action: unlockAction(i.lock) });

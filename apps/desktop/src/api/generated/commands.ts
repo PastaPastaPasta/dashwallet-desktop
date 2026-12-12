@@ -2116,6 +2116,10 @@ export function resolveUser(walletId: string, username: string): Promise<UserHit
   return invoke<UserHit | null>("resolve_user", { walletId, username });
 }
 
+export function refreshUsernames(walletId: string): Promise<null> {
+  return invoke<null>("refresh_usernames", { walletId });
+}
+
 /**
  * DPNS names with their sale state, ordered by normalized label.
  * An empty prefix browses the marketplace alphabetically. `start_after`
@@ -4935,6 +4939,7 @@ export type CommandArgs = {
   contest_status: { walletId: string; identity: string; label: string };
   search_users: { walletId: string; prefix: string; limit: number };
   resolve_user: { walletId: string; username: string };
+  refresh_usernames: { walletId: string };
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
@@ -5479,6 +5484,7 @@ export type CommandResults = {
   contest_status: ContestStatus;
   search_users: Array<UserHit>;
   resolve_user: UserHit | null;
+  refresh_usernames: null;
   search_marketplace_names: Array<MarketplaceName>;
   marketplace_name_state: MarketplaceName | null;
   marketplace_name_history: Array<MarketplaceHistoryEvent>;
@@ -6025,6 +6031,7 @@ export const COMMANDS: Record<CommandName, string> = {
   contest_status: "identity",
   search_users: "identity",
   resolve_user: "identity",
+  refresh_usernames: "identity",
   search_marketplace_names: "identity",
   marketplace_name_state: "identity",
   marketplace_name_history: "identity",

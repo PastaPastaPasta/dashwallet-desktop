@@ -34,6 +34,47 @@ fn funded(lib: &Fake) {
     lib.w().platform = [(PlatformAddress::P2pkh([2; 20]), HELD)].into();
 }
 
+#[test]
+fn platform_identity_only_funds_the_minimum_and_resumes_without_name_credits() {
+    let f = fixture(false);
+    let lib = f.fake();
+    funded(&lib);
+    lib.w().names_offline = true;
+    let req = RegistrationRequest {
+        funding: platform(0, 0).funding,
+        ..identity_only()
+    };
+    let quote = f.engine.block_on(registration::quote(&*lib, &req)).unwrap();
+    let plan = quote.platform.unwrap();
+    assert_eq!(
+        plan.funding_credits,
+        min_funding(PlatformVersion::get(PROTOCOL_VERSION_13).unwrap())
+    );
+    assert_eq!(quote.grant.max_credits, plan.debit_credits);
+    let draft = f.insert(NewRegistration {
+        label: String::new(),
+        initial_profile: None,
+        ..platform_row(None)
+    });
+    let grant = f
+        .engine
+        .block_on(registration::resume_grant(
+            &f.session,
+            f.wallet,
+            &*lib,
+            &draft.to_string(),
+        ))
+        .unwrap();
+    assert_eq!(grant.max_credits, FUNDING + RESERVE);
+    script(
+        &lib,
+        [(true, Ok(RegisterOutcome::Registered(platform_identity())))],
+    );
+    f.drive(&lib, draft, Some(f.lease()), false);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+    assert!(lib.w().names.is_empty());
+}
+
 fn quote(f: &Fixture, lib: &Arc<Fake>) -> Result<RegistrationQuote, RegistrationError> {
     f.engine
         .block_on(registration::quote(&**lib, &platform(0, 0)))

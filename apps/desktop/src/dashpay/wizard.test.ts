@@ -421,6 +421,23 @@ describe("DP5-03 the claim (invitation mode)", () => {
 });
 
 describe("the source step (C-funding F18, F19, mobile parity)", () => {
+  it("only skips the name for the advanced flow and keeps that choice through Back and a changed quote", async () => {
+    const { wiz } = setup();
+    wiz.begin({ kind: "core", identityOnly: true }, "source");
+    wiz.withoutPrivacy();
+    expect(wiz.step).toBe("confirm");
+    expect(wiz.request()).toEqual({ ...coreRequest(""), identityOnly: true });
+    wiz.back();
+    expect(wiz.step).toBe("source");
+    await wiz.reconfirm(row({ label: "", identityOnly: true, fromPlatform: true, fundsCommitted: false }));
+    expect(wiz.request()).toEqual({ ...platformRequest(""), identityOnly: true });
+    wiz.close();
+    wiz.begin({ kind: "core" }, "source");
+    wiz.withoutPrivacy();
+    expect(wiz.step).toBe("name");
+    expect(wiz.request().identityOnly).toBeFalsy();
+  });
+
   it("opens with nothing chosen every time, never the last choice", () => {
     const { wiz } = setup();
     wiz.begin({ kind: "core" }, "source");

@@ -283,7 +283,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // existing identity's new name is never shown as the one shared.
   const shareMain = inputs.main?.identity === shareIdentity ? inputs.main.mainName : null;
   const shareName = shareMain ?? (wiz.mode.kind === "credits" ? null : (wiz.named?.label ?? row?.label ?? null));
-  const share = shareIdentity === null || shareName === null ? null : { walletId, identity: shareIdentity, username: shareName };
+  const share = shareIdentity === null || !shareName || row?.identityOnly ? null : { walletId, identity: shareIdentity, username: shareName };
 
   if (wiz.step !== null)
     return (
@@ -296,6 +296,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {wiz.step === "source" && mixPrompt && (
           <MixDashFirstSheet
             walletId={walletId}
+            identityOnly={wiz.identityOnly}
             network={network}
             onClose={() => setMixPrompt(false)}
             onContinue={() => {
@@ -318,12 +319,13 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   if (wiz.draft !== null && !row)
     return (
       <Page route="joinDashPay" title={pageTitle}>
-        <RegistrationScreen wiz={wiz} model={pendingModel(rows.isError)} onAction={onScreenAction} inputs={inputs} />
+        <RegistrationScreen wiz={wiz} model={pendingModel(rows.isError, wiz.identityOnly)} onAction={onScreenAction} inputs={inputs} />
       </Page>
     );
   if (row) {
     const contest = status?.kind === "contestPending" && status.label === row.label ? status : null;
     const screen = screenModel(row, {
+      receivedName: row.identityOnly && inputs.main?.identity === row.identity && headerModel(inputs.main).shareable ? inputs.main.mainName : null,
       contestPending: contest !== null,
       contestEndsAt: contest?.endsAt ?? null,
       date: inputs.date,
@@ -388,6 +390,15 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                 {CLAIM_COPY.paste.open}
               </DashButton>
             </div>
+            {joining && (
+              <details className="join-advanced">
+                <summary data-testid="join-advanced">{tr("dashpay.identityOnly.advanced")}</summary>
+                <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
+                <DashButton variant="tintedGray" size="small" data-testid="join-identity-only" disabled={model.waiting} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
+                  {tr("dashpay.identityOnly.create")}
+                </DashButton>
+              </details>
+            )}
           </>
         )}
         {model.kind === "watchOnly" && (
@@ -416,7 +427,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   );
 }
 
-function MixDashFirstSheet({ walletId, network, onClose, onContinue }: { walletId: string; network: NetworkInfo; onClose: () => void; onContinue: () => void }) {
+function MixDashFirstSheet({ walletId, network, identityOnly, onClose, onContinue }: { walletId: string; network: NetworkInfo; identityOnly: boolean; onClose: () => void; onContinue: () => void }) {
   const mixing = useMixingAction(walletId, network);
   const live = useRef(false);
   useEffect(() => {
@@ -433,7 +444,7 @@ function MixDashFirstSheet({ walletId, network, onClose, onContinue }: { walletI
   };
   return (
     <Sheet title={JOIN_COPY.mixFirst.title} width="small" testId="mix-dash-first" onClose={onClose} closable={!mixing.busy}>
-      <p className="sheet-text">{JOIN_COPY.mixFirst.message}</p>
+      <p className="sheet-text">{identityOnly ? t("dashpay.identityOnly.mix") : JOIN_COPY.mixFirst.message}</p>
       {mixing.problem && <p className="form-problem" role="alert">{mixing.problem}</p>}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onContinue} disabled={mixing.busy}>
