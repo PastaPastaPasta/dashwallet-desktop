@@ -3036,6 +3036,41 @@ select.verbatim,
   user-select: text;
 }
 
+/* An address, a txid or a link on one line (components/AddressLine.tsx), in a window as on a phone:
+   whole when it fits, else its middle elided; its text (and what it copies) is always the whole. */
+.address-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address-line-tail {
+  flex: none;
+}
+
+.address-full:has(> .address-line),
+.copy-value.is-line {
+  display: flex;
+  min-width: 0;
+}
+
+.copy-value.is-line > .address-line {
+  flex: 0 1 auto;
+}
+
+:is([data-testid="receive-address"], [data-testid="platform-receive-address"]):has(> .address-line),
+.withdraw-to > .copy-value.is-line {
+  justify-content: center;
+}
+
 /* ------------------------------------------------------------------ pay (§4.7) */
 
 .pay-card {
@@ -3291,6 +3326,64 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+/* Coin control's choices keep their room: "Selected coins" carries its count and Choose coins on its
+   own row (out of sight until chosen), and the fee's and the change's fields are always in place,
+   off until their choice is made, the rate's problem in a line kept for it. */
+.coin-choice-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  min-height: 32px;
+}
+
+.coin-choice-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.coin-choice-chosen[data-hidden] {
+  visibility: hidden;
+}
+
+.field-error-slot {
+  min-height: calc(2 * var(--dw-type-footnote-line));
+}
+
+.fee-fields-detail:has(:disabled),
+.change-choice-field:has(input:disabled) {
+  opacity: 0.55;
+}
+
+.change-choice-field {
+  flex-direction: row;
+  align-items: center;
+}
+
+.change-choice-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coins-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.fee-sheet-line {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  min-height: var(--dw-type-footnote-line);
+  text-align: center;
+}
+
 .pay-footer {
   display: flex;
   align-items: center;
@@ -3504,10 +3597,18 @@ select.verbatim,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* A balance is one line in any engine: it shrinks a little to fit its card rather than wrap, so a
+   card's height never depends on its balance (or on one still unread). */
+.pay-from-row {
+  container: pay-from-card / inline-size;
+}
+
 .pay-from-balance {
   grid-column: 2;
+  overflow: hidden;
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
+  font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.6)));
+  white-space: nowrap;
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
@@ -6762,7 +6863,22 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
-.transfer-end-menu .dropdown-option-body {
+.transfer-end-menu .dropdown-option-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+}
+
+.dropdown-option[aria-disabled="true"] .dropdown-option-icon {
+  opacity: 0.5;
+}
+
+.dropdown-option-body {
   gap: var(--dw-space-xxs);
 }
 
@@ -8760,6 +8876,20 @@ details[open]:not(.row-menu) > summary::before,
 .mg-list-height {
   min-height: var(--dw-type-footnote-line);
   margin-bottom: var(--dw-space-s);
+}
+
+/* A phone's keypad keys, the amount keypad's and the PIN pad's: one look per OS, here only. Both
+   are flat, as the OS keypads are (iOS: borderless digits; Android: plain digits on the sheet),
+   with a press that tints the key; Android's press is a full round tint. */
+:root {
+  --keypad-key-radius: var(--dw-radius-standard);
+  --keypad-key-size: 28px;
+  --keypad-key-pressed: var(--dw-role-neutral-tint);
+}
+
+[data-os="android"] {
+  --keypad-key-radius: var(--dw-radius-capsule);
+  --keypad-key-size: var(--dw-type-title2-size);
 }
 
 /* A dropdown (components/Dropdown.tsx): its list drawn over what is under the trigger, never

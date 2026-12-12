@@ -560,14 +560,14 @@ export function ConfirmSheet({
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
                 {r.label && <span className="confirm-label verbatim">{r.label}</span>}
-                <span className="address-full">{compact ? <AddressLine address={r.address} /> : r.address}</span>
+                <span className="address-full"><AddressLine address={r.address} /></span>
                 <AmountText text={shown.exact(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
               {recipient.label && <span className="confirm-label verbatim">{recipient.label}</span>}
-              <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
+              <span className="address-full"><AddressLine address={recipient.address} /></span>
             </DetailRow>
           )}
           {contact?.acceptsToo && (
@@ -593,7 +593,7 @@ export function ConfirmSheet({
           {!compact && feeRows}
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">
-              <span className="address-full">{compact ? <AddressLine address={changeAddress} /> : changeAddress}</span>
+              <span className="address-full"><AddressLine address={changeAddress} /></span>
               <AmountText text={shown.exact(estimate.change ?? 0)} unitName={unit} glyph={false} />
             </DetailRow>
           )}

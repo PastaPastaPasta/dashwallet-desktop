@@ -197,7 +197,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       ) : (
         <>
           <p className="address-full" data-testid="receive-address">
-            {shown.address}
+            <AddressLine address={shown.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-address" text={shown.address}>
@@ -350,7 +350,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       ) : (
         <>
           <p className="address-full" data-testid="platform-receive-address">
-            {address.data.address}
+            <AddressLine address={address.data.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="platform-receive-copy" text={address.data.address}>
@@ -546,10 +546,10 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       </CompactOnly>
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
-          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />
+          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} line />
         </DetailRow>
         <DetailRow label={t("receive.sheet.address")} testId="request-address">
-          <CopyValue value={request.address} action={t("receive.copyAddress")} />
+          <CopyValue value={request.address} action={t("receive.copyAddress")} line />
         </DetailRow>
         {request.amount !== null && (
           <DetailRow label={t("receive.sheet.amount")} testId="request-amount-value">

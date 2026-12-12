@@ -233,6 +233,18 @@ export const pay = {
     customChange: "Custom change address",
     changeAddress: "Change address",
     changePlaceholder: "Dash address for the change",
+    /** The coin list's own sheet, and the button that opens it. */
+    choose: "Choose coins",
+    done: "Done",
+    paste: "Paste",
+    /** The coins chosen, in a few words. */
+    chosen: { one: "{count} coin · {amount}", other: "{count} coins · {amount}" },
+    /** A phone's Advanced rows: the chosen coins, the fee and its value at a custom rate. */
+    coinsRow: "Coins",
+    feeRow: "Fee",
+    feeCustom: "{rate} {unit}/kB",
+    /** A phone's Change address row value without a custom address. */
+    changeAutomatic: "Automatic",
   },
   confirm: {
     /** A phone's disclosure under the total: the fee's target, the coins used, the relay-fee note. */

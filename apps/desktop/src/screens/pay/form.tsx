@@ -600,7 +600,7 @@ function AvailableInfo({ shown, available, pending }: { shown: Shown; available:
 }
 
 /** Today's value of an amount where a phone shows it (none while Discreet mode hides amounts). */
-function usePhoneFiat(phone: boolean): ((duffs: number) => string | null) | null {
+export function usePhoneFiat(phone: boolean): ((duffs: number) => string | null) | null {
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
   return phone && !discreet ? fiat.text : null;

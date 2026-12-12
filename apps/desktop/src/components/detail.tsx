@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
+import { AddressLine } from "./AddressLine";
 import { CopyIconButton } from "./copy";
 
 export function DetailRow({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
@@ -53,16 +54,17 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
   );
 }
 
-/** `value` with a copy button; `display` is shown in its place when given (a shortened id). The
+/** `value` with a copy button; `display` is shown in its place when given (a shortened id), and
+ * `line` keeps it to one line with its middle elided (an address, a link: AddressLine). The
  * button's name is `action`, a whole sentence ("Copy data directory"), else the catalog's copy
  * sentence around the noun `label`. */
-export function CopyValue({ value, label, action, mono = false, display, truncate = false, suffix, ltr = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; suffix?: string; ltr?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
+export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
   const t = useT();
   const copied = suffix ? `${value}${suffix}` : value;
   const shown = display ?? copied;
   return (
-    <span className="copy-value">
-      {truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
+    <span className={line ? "copy-value is-line" : "copy-value"}>
+      {line ? <AddressLine address={shown} mono={mono} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
       <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} />
     </span>
   );

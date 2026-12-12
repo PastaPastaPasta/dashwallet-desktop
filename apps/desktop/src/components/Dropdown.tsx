@@ -12,6 +12,8 @@ export interface DropdownOption<T> {
   /** The words type-ahead matches. */
   text: string;
   content: ReactNode;
+  /** A glyph before the value's words. */
+  icon?: ReactNode;
   testId?: string;
   disabled?: boolean;
 }
@@ -266,6 +268,7 @@ export function Dropdown<T>({
                 onClick={() => pick(o)}
               >
                 <span className="dropdown-check">{chosen && <CheckIcon />}</span>
+                {o.icon && <span className="dropdown-option-icon">{o.icon}</span>}
                 <span className="dropdown-option-body">{o.content}</span>
               </li>
             );

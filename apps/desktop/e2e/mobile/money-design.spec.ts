@@ -69,14 +69,20 @@ test("Send: one quiet fee line in money above Review; the total is the Review's"
   await expect(page.getByTestId("pay-footer")).not.toContainText(/\d\.\d{8}/);
 });
 
-test("Send: the keypad is borderless digits on iOS and tonal keys on Android, each with a press state", async ({ page }) => {
+test("Send: the keypad is flat digits on both OSes, as their own keypads are, with a press state", async ({ page }) => {
+  const look = () => page.getByTestId("amount-key-5").evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { fill: s.backgroundColor, radius: s.borderTopLeftRadius };
+  });
   await openSend(page, "ios");
-  const ios = await page.getByTestId("amount-key-5").evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(ios).toBe("rgba(0, 0, 0, 0)");
+  expect((await look()).fill).toBe("rgba(0, 0, 0, 0)");
   await page.goto("about:blank");
   await openSend(page, "android");
-  const android = await page.getByTestId("amount-key-5").evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(android).not.toBe("rgba(0, 0, 0, 0)");
+  const android = await look();
+  expect(android.fill).toBe("rgba(0, 0, 0, 0)");
+  // Android's press is a round tint, the delete key's too.
+  expect(parseFloat(android.radius)).toBeGreaterThan(100);
+  await expect(page.getByTestId("amount-key-delete")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await settle(page);
   // Review stays above the keypad.
   const review = (await page.getByTestId("pay-continue").boundingBox())!;

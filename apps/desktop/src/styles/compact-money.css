@@ -655,9 +655,9 @@
 
 /* ------------------------------------------------------------------ the amount keypad (AmountInput) */
 
-/* The keypad reads as the phone's own. iOS: borderless digits on a raised panel with rounded top
-   corners, a soft disc while pressed. Android: Material tonal keys, a pill each. Delete repeats when
-   held; every press ticks (AmountInput). */
+/* The keypad reads as the phone's own: flat digits on a raised panel with rounded top corners, a
+   tint while pressed (the keys' look per OS is app.css's `--keypad-key-*`, shared with the PIN pad).
+   Delete repeats when held; every press ticks (AmountInput). */
 [data-layout="compact"] .amount-keypad {
   position: fixed;
   /* Over a sheet it types into: on the overlay level, and later in the document than the sheets. */
@@ -682,11 +682,11 @@
   place-items: center;
   height: 52px;
   border: 0;
-  border-radius: var(--dw-radius-standard);
+  border-radius: var(--keypad-key-radius);
   background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
-  font-size: 28px;
+  font-size: var(--keypad-key-size);
   font-weight: var(--dw-type-body-weight);
   font-variant-numeric: tabular-nums;
   box-shadow: none;
@@ -694,7 +694,7 @@
 }
 
 [data-layout="compact"] .amount-key:active {
-  background: var(--dw-role-neutral-tint);
+  background: var(--keypad-key-pressed);
   transition: none;
 }
 
@@ -704,28 +704,7 @@
 }
 
 [data-layout="compact"] .amount-key.is-delete:active {
-  background: var(--dw-role-neutral-tint);
-}
-
-[data-layout="compact"][data-os="android"] .amount-keypad {
-  gap: var(--dw-space-s);
-  border-radius: 0;
-  background: var(--dw-role-canvas);
-  box-shadow: none;
-}
-
-[data-layout="compact"][data-os="android"] .amount-key {
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-neutral-tint);
-  font-size: var(--dw-type-title2-size);
-}
-
-[data-layout="compact"][data-os="android"] .amount-key:active {
-  background: var(--dw-role-accent-tint-strong);
-}
-
-[data-layout="compact"][data-os="android"] .amount-key.is-delete {
-  background: var(--dw-role-accent-tint);
+  background: var(--keypad-key-pressed);
 }
 
 /* A short screen (an SE, 360 × 640) keeps Review above the keypad with no scrolling, and as much of
@@ -908,9 +887,7 @@
   align-items: center;
   gap: var(--dw-space-xs);
   max-width: 300px;
-  padding: var(--dw-space-l);
-  border-radius: var(--dw-radius-card);
-  background: color-mix(in srgb, var(--dw-c-black) 72%, transparent);
+  padding: 0;
   text-align: center;
 }
 
@@ -2101,4 +2078,60 @@
 /* Scan: with the camera off, the way back to it is the one line; the crossed-out camera says the rest. */
 [data-layout="compact"] .scan-middle [data-testid$="-denied"] .camera-scan-message-title {
   display: none;
+}
+
+/* ------------------------------------------------------------------ Send ▸ Options ▸ Advanced */
+
+/* Advanced is three rows (Send with, Fee, Change address), each opening its own sheet; the coin list
+   is a full-height sheet with its own Done. */
+[data-layout="compact"] .coin-control-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .coin-control-rows > .choice-row + .choice-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .coin-control-rows > .choice-row {
+  flex-wrap: nowrap;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-title {
+  flex: none;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-value {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  max-width: none;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-value > .address-line {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--dw-type-callout-size);
+}
+
+[data-layout="compact"] .sheet[data-testid="coins-sheet"] {
+  height: 100%;
+}
+
+[data-layout="compact"] :is([data-testid="fee-sheet"], [data-testid="change-sheet"]) .inline-field,
+[data-layout="compact"] :is([data-testid="fee-sheet"], [data-testid="change-sheet"]) .inline-field-column {
+  max-width: none;
+}
+
+[data-layout="compact"] [data-testid="fee-sheet"] .fee-fields > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

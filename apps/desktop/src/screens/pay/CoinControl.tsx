@@ -1,19 +1,29 @@
 // Advanced: coin control in Pay (U-03 D7, QT-067…075). Which coins pay (any, fully mixed only,
 // or a selection with dash-qt's summary), the fee (a confirmation target or a custom rate) and
 // where change goes. Pay's "Advanced" folds it away; nothing changes until the user picks something.
+// No choice moves what is around it: the coin list opens as its own sheet, and the fee's and the
+// change's fields are always in place, off until their choice is made. A phone shows each of the
+// three as a row with its value, opening its own sheet.
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { FeePolicy, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
+import { AddressLine } from "../../components/AddressLine";
+import { ChoiceOnPhone } from "../../components/adaptive";
+import { DashButton } from "../../components/basics";
+import { Sheet } from "../../components/sheet";
 import { useDebounced } from "../../app/useDebounced";
 import { CoinSummary, CoinTable } from "../../components/coins";
 import { LoadingState } from "../../components/history";
 import { full } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
-import { DEFAULT_TARGET_BLOCKS, feeMode, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { phoneFee, usePhoneFiat } from "./form";
+import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
 
 /** Dash's target block interval: 2.5 minutes. */
 const BLOCK_MINUTES = 2.5;
@@ -25,11 +35,15 @@ const COIN_CHOICES: { id: CoinChoice; readonly title: string }[] = (["any", "mix
   },
 }));
 
-export function targetTitle(blocks: number): string {
+/** How long a confirmation target waits ("15 minutes"). */
+function targetTime(blocks: number): string {
   const minutes = blocks * BLOCK_MINUTES;
   const hours = +(minutes / 60).toFixed(1);
-  const time = minutes < 60 ? tr("pay.coins.minutes", { minutes, count: minutes }) : tr("pay.coins.hours", { hours, count: hours });
-  return tr("pay.coins.target", { time, blocks: String(blocks), count: blocks });
+  return minutes < 60 ? tr("pay.coins.minutes", { minutes, count: minutes }) : tr("pay.coins.hours", { hours, count: hours });
+}
+
+export function targetTitle(blocks: number): string {
+  return tr("pay.coins.target", { time: targetTime(blocks), blocks: String(blocks), count: blocks });
 }
 
 /** Why a typed custom rate cannot be used, or `null` when it can. */
@@ -71,18 +85,46 @@ function Coins({ walletId, network, advanced, onChange, payAmount }: Props) {
   );
 }
 
-function Fee({ advanced, onChange, network }: Props) {
+/** The chosen coins in a few words ("3 coins · 1.20 DASH"), `null` before any is chosen. */
+function useChosenCoins(walletId: string, network: NetworkInfo, keys: readonly string[]): string | null {
+  const utxos = useUtxos(walletId, true);
+  const shown = useDisplay(network);
+  if (keys.length === 0) return null;
+  const chosen = new Set(keys);
+  const duffs = (utxos.data ?? []).filter((u) => chosen.has(outpointKey(u.outpoint))).reduce((sum, u) => sum + u.amount, 0);
+  return tr("pay.coins.chosen", { count: keys.length, amount: `${shown.brief(duffs)} ${shown.name}` });
+}
+
+/** The coin list as its own sheet, full height on a phone; Done closes it. */
+function CoinsSheet(props: Props & { onClose: () => void }) {
+  const t = useT();
+  return (
+    <Sheet title={t("pay.coins.choose")} width="large" testId="coins-sheet" onClose={props.onClose}>
+      <div className="coins-sheet-body">
+        <Coins {...props} />
+      </div>
+      <div className="sheet-actions">
+        <DashButton variant="filledBlue" size="large" data-testid="coins-done" onClick={props.onClose}>
+          {t("pay.coins.done")}
+        </DashButton>
+      </div>
+    </Sheet>
+  );
+}
+
+function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettled?: (settled: boolean) => void }) {
   const t = useT();
   const b = useBackend();
   const policy = useFeePolicy();
-  // A phone's Options sheet mounts this anew each time it opens: the rate already chosen comes back.
+  // A sheet mounts this anew each time it opens: the rate already chosen comes back.
   const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? full(advanced.fee.duffsPerKb, false) : ""));
   const custom = useDebounced(text.trim(), 300);
   const id = useId();
   const parsed = useQuery({ queryKey: ["parseAmount", "dash", custom], queryFn: () => b.parseAmount(custom, "dash"), enabled: custom !== "", staleTime: Infinity });
   const p = policy.data;
   const rate = parsed.data;
-  const problem = advanced.fee.kind !== "custom" || custom === "" || parsed.isPending || !p ? null : rateProblem(rate, p, network.unitName);
+  const isCustom = advanced.fee.kind === "custom";
+  const problem = !isCustom || custom === "" || parsed.isPending || !p ? null : rateProblem(rate, p, network.unitName);
   // Still typing (`text` ahead of the debounced `custom`) or parsing: the old rate must not be
   // the one Review confirms.
   const settled = custom === text.trim() && !parsed.isPending;
@@ -91,9 +133,10 @@ function Fee({ advanced, onChange, network }: Props) {
   useEffect(() => {
     if (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== good) onChange({ ...advanced, fee: { kind: "custom", duffsPerKb: good } });
   }, [advanced, good, onChange]);
+  useEffect(() => onSettled?.(!isCustom || settled), [onSettled, isCustom, settled]);
   const targets = p?.targets ?? [{ targetBlocks: DEFAULT_TARGET_BLOCKS, duffsPerKb: 0 }];
   return (
-    <fieldset className="radio-group" data-testid="fee-choice">
+    <fieldset className="radio-group fee-fields" data-testid="fee-choice">
       <legend>{t("pay.coins.fee")}</legend>
       <label className="radio-row">
         <input
@@ -104,59 +147,59 @@ function Fee({ advanced, onChange, network }: Props) {
         />
         {t("pay.coins.recommended")}
       </label>
-      {advanced.fee.kind === "recommended" && (
-        <label className="inline-field">
-          {t("pay.coins.targetLabel")}
-          <select
-            data-testid="fee-target"
-            value={advanced.fee.targetBlocks}
-            onChange={(e) => onChange({ ...advanced, fee: { kind: "recommended", targetBlocks: Number(e.target.value) } })}
-          >
-            {targets.map((t) => (
-              <option key={t.targetBlocks} value={t.targetBlocks}>
-                {targetTitle(t.targetBlocks)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <label className="inline-field fee-fields-detail">
+        {t("pay.coins.targetLabel")}
+        <select
+          data-testid="fee-target"
+          disabled={isCustom}
+          value={advanced.fee.kind === "recommended" ? advanced.fee.targetBlocks : DEFAULT_TARGET_BLOCKS}
+          onChange={(e) => onChange({ ...advanced, fee: { kind: "recommended", targetBlocks: Number(e.target.value) } })}
+        >
+          {targets.map((t) => (
+            <option key={t.targetBlocks} value={t.targetBlocks}>
+              {targetTitle(t.targetBlocks)}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="radio-row">
         <input
           type="radio"
           name={`${id}-fee`}
           data-testid="fee-custom"
-          checked={advanced.fee.kind === "custom"}
+          checked={isCustom}
           onChange={() => onChange({ ...advanced, fee: { kind: "custom", duffsPerKb: good } })}
         />
         {t("pay.coins.custom")}
       </label>
-      {advanced.fee.kind === "custom" && (
-        <span className="inline-field-column">
-          <label className="inline-field" htmlFor={`${id}-rate`}>
-            {t("pay.coins.rate", { unit: network.unitName })}
-          </label>
-          <input
-            id={`${id}-rate`}
-            data-testid="fee-rate"
-            value={text}
-            inputMode="decimal"
-            placeholder={p ? full(p.minRelayPerKb, false) : ""}
-            aria-invalid={!!problem}
-            aria-describedby={problem ? `${id}-rate-error` : undefined}
-            onChange={(e) => setText(e.target.value)}
-          />
+      <span className="inline-field-column fee-fields-detail">
+        <label className="inline-field" htmlFor={`${id}-rate`}>
+          {t("pay.coins.rate", { unit: network.unitName })}
+        </label>
+        <input
+          id={`${id}-rate`}
+          data-testid="fee-rate"
+          value={text}
+          disabled={!isCustom}
+          inputMode="decimal"
+          placeholder={p ? full(p.minRelayPerKb, false) : ""}
+          aria-invalid={!!problem}
+          aria-describedby={problem ? `${id}-rate-error` : undefined}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <span className="field-error-slot">
           {problem && (
             <span id={`${id}-rate-error`} className="field-error">
               {problem}
             </span>
           )}
         </span>
-      )}
+      </span>
     </fieldset>
   );
 }
 
-function Change({ advanced, onChange }: Props) {
+function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: boolean }) {
   const t = useT();
   const id = useId();
   const custom = advanced.changeAddress !== null;
@@ -171,22 +214,35 @@ function Change({ advanced, onChange }: Props) {
         />
         {t("pay.coins.customChange")}
       </label>
-      {custom && (
-        <span className="inline-field-column">
-          <label className="sr-only" htmlFor={id}>
-            {t("pay.coins.changeAddress")}
-          </label>
-          <input
-            id={id}
-            className="verbatim"
-            data-testid="change-address"
-            value={advanced.changeAddress ?? ""}
-            placeholder={t("pay.coins.changePlaceholder")}
-            spellCheck={false}
-            onChange={(e) => onChange({ ...advanced, changeAddress: e.target.value })}
-          />
-        </span>
-      )}
+      <span className="inline-field-column change-choice-field">
+        <label className="sr-only" htmlFor={id}>
+          {t("pay.coins.changeAddress")}
+        </label>
+        <input
+          id={id}
+          className="verbatim"
+          data-testid="change-address"
+          disabled={!custom}
+          value={advanced.changeAddress ?? ""}
+          placeholder={t("pay.coins.changePlaceholder")}
+          spellCheck={false}
+          onChange={(e) => onChange({ ...advanced, changeAddress: e.target.value })}
+        />
+        {paste && device.info.capabilities.pasteText && (
+          <DashButton
+            variant="tintedBlue"
+            size="small"
+            data-testid="change-paste"
+            onClick={() =>
+              void device.pasteText().then((text) => {
+                if (text !== null) onChange({ ...advanced, changeAddress: text });
+              })
+            }
+          >
+            {t("pay.coins.paste")}
+          </DashButton>
+        )}
+      </span>
     </div>
   );
 }
@@ -201,30 +257,145 @@ interface Props {
   payAmount: number | number[] | null;
 }
 
-export function CoinControl(props: Props) {
+function CoinChoices(props: Props & { chosen: string | null; onChoose: () => void }) {
   const t = useT();
-  const { advanced, onChange } = props;
+  const { advanced, onChange, chosen, onChoose } = props;
   const id = useId();
   return (
-    <div className="coin-control" data-testid="pay-advanced">
-      <fieldset className="radio-group" data-testid="coin-choice">
-        <legend>{t("pay.coins.payWith")}</legend>
-        {COIN_CHOICES.map((c) => (
-          <label key={c.id} className="radio-row">
+    <fieldset className="radio-group" data-testid="coin-choice">
+      <legend>{t("pay.coins.payWith")}</legend>
+      {COIN_CHOICES.map((c) => (
+        <span key={c.id} className="coin-choice-row">
+          <label className="radio-row">
             <input
               type="radio"
               name={`${id}-coins`}
               data-testid={`coin-choice-${c.id}`}
               checked={advanced.coins === c.id}
-              onChange={() => onChange({ ...advanced, coins: c.id })}
+              onChange={() => {
+                onChange({ ...advanced, coins: c.id });
+                if (c.id === "selected") onChoose();
+              }}
             />
             {c.title}
           </label>
-        ))}
-      </fieldset>
-      {advanced.coins === "selected" && <Coins {...props} />}
-      <Fee {...props} />
-      <Change {...props} />
+          {c.id === "selected" && (
+            <span className="coin-choice-chosen" data-hidden={advanced.coins !== "selected" || undefined}>
+              {chosen && <span data-testid="coin-chosen">{chosen}</span>}
+              <DashButton variant="tintedGray" size="small" data-testid="coin-choose" disabled={advanced.coins !== "selected"} onClick={onChoose}>
+                {t("pay.coins.choose")}
+              </DashButton>
+            </span>
+          )}
+        </span>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A phone's row of Advanced: the choice's name, its value, a chevron; it opens its sheet. */
+function SheetRow({ title, value, testId, onOpen }: { title: string; value: ReactNode; testId: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="settings-row choice-row"
+      data-testid={testId}
+      aria-haspopup="dialog"
+      onClick={() => {
+        device.haptic("selection");
+        onOpen();
+      }}
+    >
+      <span className="choice-row-title">{title}</span>
+      <span className="choice-row-value">{value}</span>
+      <svg className="choice-row-chevron" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </button>
+  );
+}
+
+function feeValue(advanced: Advanced, unit: string): string {
+  if (advanced.fee.kind === "recommended") return targetTime(advanced.fee.targetBlocks);
+  return advanced.fee.duffsPerKb === null ? tr("pay.coins.custom") : tr("pay.coins.feeCustom", { rate: full(advanced.fee.duffsPerKb, false).replace(/\.?0+$/, ""), unit });
+}
+
+function PhoneAdvanced(props: Props & { fee: number | null }) {
+  const t = useT();
+  const { walletId, network, advanced, onChange } = props;
+  const shown = useDisplay(network);
+  const fiat = usePhoneFiat(true);
+  const [open, setOpen] = useState<"coins" | "fee" | "change" | null>(null);
+  const [feeSettled, setFeeSettled] = useState(true);
+  const chosen = useChosenCoins(walletId, network, advanced.selected);
+  const close = () => setOpen(null);
+  return (
+    <div className="coin-control coin-control-rows" data-testid="pay-advanced">
+      <ChoiceOnPhone
+        title={t("pay.coins.payWith")}
+        choices={COIN_CHOICES.map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
+        current={advanced.coins}
+        testId="coin-choice-row"
+        onPick={(coins) => {
+          onChange({ ...advanced, coins });
+          if (coins === "selected") setOpen("coins");
+        }}
+      >
+        {null}
+      </ChoiceOnPhone>
+      {advanced.coins === "selected" && (
+        <SheetRow title={t("pay.coins.coinsRow")} value={chosen ?? ""} testId="coin-choose" onOpen={() => setOpen("coins")} />
+      )}
+      <SheetRow title={t("pay.coins.feeRow")} value={feeValue(advanced, network.unitName)} testId="fee-row" onOpen={() => setOpen("fee")} />
+      <SheetRow
+        title={t("pay.coins.changeAddress")}
+        value={advanced.changeAddress ? <AddressLine address={advanced.changeAddress} /> : t("pay.coins.changeAutomatic")}
+        testId="change-row"
+        onOpen={() => setOpen("change")}
+      />
+      {open === "coins" && <CoinsSheet {...props} onClose={close} />}
+      {open === "fee" && (
+        <Sheet title={t("pay.coins.fee")} width="small" testId="fee-sheet" onClose={close}>
+          <FeeFields {...props} onSettled={setFeeSettled} />
+          <p className="fee-sheet-line" data-testid="fee-sheet-line">
+            {props.fee === null ? "" : t("pay.form.networkFee", { amount: phoneFee(props.fee, shown, fiat) })}
+          </p>
+          <div className="sheet-actions">
+            <DashButton variant="filledBlue" size="large" data-testid="fee-done" disabled={!feeSettled} onClick={close}>
+              {t("pay.coins.done")}
+            </DashButton>
+          </div>
+        </Sheet>
+      )}
+      {open === "change" && (
+        <Sheet title={t("pay.coins.changeAddress")} width="small" testId="change-sheet" onClose={close}>
+          <ChangeFields {...props} paste />
+          <div className="sheet-actions">
+            <DashButton variant="filledBlue" size="large" data-testid="change-done" onClick={close}>
+              {t("pay.coins.done")}
+            </DashButton>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
+}
+
+function WindowAdvanced(props: Props) {
+  const [choosing, setChoosing] = useState(false);
+  const chosen = useChosenCoins(props.walletId, props.network, props.advanced.selected);
+  return (
+    <div className="coin-control" data-testid="pay-advanced">
+      <CoinChoices {...props} chosen={chosen} onChoose={() => setChoosing(true)} />
+      {choosing && <CoinsSheet {...props} onClose={() => setChoosing(false)} />}
+      <FeeFields {...props} />
+      <ChangeFields {...props} />
+    </div>
+  );
+}
+
+/** `fee`: what the payment's fee comes to now (duffs), said under a phone's fee choice. */
+export function CoinControl(props: Props & { fee?: number | null }) {
+  const compact = useCompact();
+  return compact ? <PhoneAdvanced {...props} fee={props.fee ?? null} /> : <WindowAdvanced {...props} />;
 }
