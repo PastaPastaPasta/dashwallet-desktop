@@ -183,6 +183,13 @@ pub struct SessionOptions {
     /// toggle ignored).
     #[cfg(test)]
     pub as_release_build: bool,
+    /// Tests: the session opens before masternode sync, as every session
+    /// does. Unit tests otherwise open it past masternode sync: they drive
+    /// Platform over fakes, with no SPV to sync, and model a session whose
+    /// reads verify (strict trust holds writes and the bring-up's answer
+    /// until masternode sync).
+    #[cfg(test)]
+    pub before_masternode_sync: bool,
     /// Tests: the SDK the session uses in place of one built from
     /// `dapi_addresses`, a mock whose answers the test set. It is used as
     /// given: no context provider, CA, initial version or protocol version
@@ -740,6 +747,10 @@ impl NetworkSession {
         } else {
             trust
         };
+        #[cfg(test)]
+        if !opts.before_masternode_sync {
+            trust.note_masternodes_synced();
+        }
         let trust = Arc::new(trust);
         let allowed = trust.trusted_only_allowed();
         trust.set_trusted_only({
@@ -1677,7 +1688,9 @@ impl NetworkSession {
         // operation guard, so it is cancelled before waiting for the guards,
         // and again after, for a start admitted meanwhile; then its blocking
         // key work is waited for (bounded). The loops drain once, sealed, in
-        // the manager's shutdown below (m1-engine §3.2 interpretations).
+        // the manager's shutdown below (m1-engine §3.2 interpretations). A
+        // quorum lookup waiting for SPV ends first.
+        self.trust.note_spv_running(false);
         self.platform.deactivate(true).await;
         // E0-04 §8.5: revoke, drain and abort the flows before the gate,
         // which waits for the flows' operation guards.

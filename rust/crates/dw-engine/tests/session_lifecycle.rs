@@ -655,7 +655,7 @@ fn the_trusted_only_toggle_survives_a_reopen() {
     assert!(!s.trusted_quorums_only().unwrap());
     assert_eq!(
         s.quorum_source().unwrap(),
-        dw_engine::platform::QuorumSource::Trusted
+        dw_engine::platform::QuorumSource::Spv
     );
     if !cfg!(debug_assertions) {
         assert!(engine.block_on(s.set_trusted_quorums_only(true)).is_err());

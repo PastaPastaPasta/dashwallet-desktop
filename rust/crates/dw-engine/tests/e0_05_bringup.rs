@@ -25,6 +25,11 @@ use zeroize::Zeroizing;
 const ABANDON_12: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const PASSPHRASE: &[u8] = b"correct horse battery staple";
+/// A bring-up the blackholed DAPI leaves unanswered (`PartialNoIdentity`),
+/// as `dashpay_startup` shows it: strict trust runs it again at masternode
+/// sync, which this offline session never reaches, and shows it starting
+/// meanwhile.
+const UNANSWERED: StartupStatus = StartupStatus::Starting;
 /// platform-wallet's `DEFAULT_STARTUP_BUDGET`, for a restored wallet.
 const RESTORE_BUDGET: Duration = Duration::from_secs(20);
 /// The acceptance bound past the budget for SPV's start (ROADMAP E0-05).
@@ -198,6 +203,28 @@ impl Fixture {
         self.session.dashpay_startup(id).unwrap().startup
     }
 
+    /// Waits for the bring-up to end, unanswered: shown as [`UNANSWERED`].
+    fn wait_unanswered(&self, id: &WalletId, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while self
+            .session
+            .dashpay_startup(id)
+            .unwrap()
+            .finished_at
+            .is_none()
+        {
+            assert!(Instant::now() < deadline, "the bring-up did not end");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.assert_unanswered(id);
+    }
+
+    fn assert_unanswered(&self, id: &WalletId) {
+        let startup = self.session.dashpay_startup(id).unwrap();
+        assert_eq!(startup.startup, UNANSWERED);
+        assert!(startup.finished_at.is_some(), "it ended");
+    }
+
     fn wait_startup(&self, id: &WalletId, want: StartupStatus, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         while self.startup(id) != want {
@@ -238,7 +265,7 @@ fn start_spv_returns_at_once_and_spv_starts_after_the_bring_up() {
     );
     assert_eq!(f.session.spv_state().unwrap(), SpvState::Running);
     let startup = f.session.dashpay_startup(&id).unwrap();
-    assert_eq!(startup.startup, StartupStatus::PartialNoIdentity);
+    assert_eq!(startup.startup, UNANSWERED);
     assert!(!startup.read_only);
     assert!(startup.finished_at.is_some());
     let notices = f.rec.notices(NoticeCode::DashPayStartupIncomplete);
@@ -311,7 +338,7 @@ fn a_restored_wallet_gets_the_full_budget() {
         after >= RESTORE_BUDGET - Duration::from_millis(200),
         "{after:?}"
     );
-    assert_eq!(f.startup(&id), StartupStatus::PartialNoIdentity);
+    f.assert_unanswered(&id);
     f.engine.block_on(f.engine.shutdown()).unwrap();
 }
 
@@ -450,11 +477,7 @@ fn a_locked_vault_defers_the_bring_up_to_the_unlock() {
         )
         .unwrap();
     f.wait_startup(&id, StartupStatus::Starting, Duration::from_secs(5));
-    f.wait_startup(
-        &id,
-        StartupStatus::PartialNoIdentity,
-        CREATED_HERE_BUDGET + Duration::from_secs(3),
-    );
+    f.wait_unanswered(&id, CREATED_HERE_BUDGET + Duration::from_secs(3));
     f.engine.block_on(f.engine.shutdown()).unwrap();
 }
 
@@ -536,11 +559,7 @@ fn a_wallet_added_while_running_is_brought_up() {
         .expect("SPV started");
     let id = f.create_wallet();
     f.wait_startup(&id, StartupStatus::Starting, Duration::from_secs(5));
-    f.wait_startup(
-        &id,
-        StartupStatus::PartialNoIdentity,
-        CREATED_HERE_BUDGET + Duration::from_secs(3),
-    );
+    f.wait_unanswered(&id, CREATED_HERE_BUDGET + Duration::from_secs(3));
     assert_eq!(f.session.spv_state().unwrap(), SpvState::Running);
     f.engine.block_on(f.engine.shutdown()).unwrap();
 }
@@ -776,7 +795,7 @@ fn a_held_key_read_does_not_hold_spv_past_the_budget() {
     let started = started.expect("SPV did not start while the key read was held");
     let after = started - called;
     eprintln!("held key read: SPV started {after:?} after the call");
-    assert_eq!(f.startup(&id), StartupStatus::PartialNoIdentity);
+    f.assert_unanswered(&id);
     store.release();
     // SPV started the loops, and their first pass can still be waiting on
     // the blackholed DAPI. A shutdown alone gives such a pass one drain

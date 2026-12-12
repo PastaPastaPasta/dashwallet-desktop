@@ -125,6 +125,7 @@ pub enum QuorumSource {
     /// dash-spv's masternode state.
     Spv,
     /// The trusted service, before masternode sync; results are unverified.
+    /// No session reports it since strict mode is the default.
     TrustedFallback,
     /// The trusted service only: the developer toggle or the degraded mode.
     Trusted,

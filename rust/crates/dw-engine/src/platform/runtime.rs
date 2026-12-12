@@ -157,6 +157,9 @@ pub(crate) struct PlatformRuntime {
     /// Orders `start_spv`, `stop_spv` and `reset_chain_data`.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     startup: RwLock<HashMap<WalletId, DashPayStartup>>,
+    /// Wallets whose last bring-up ended before SPV could verify Platform
+    /// (strict trust): masternode sync runs them again (`supervise`).
+    pub(super) looked_unverifiable: Mutex<HashSet<WalletId>>,
     /// Where a changed bring-up outcome is signalled ([`StartupWrite`]).
     hub: Arc<SessionHub>,
     /// Bumped when a wallet's bring-up outcome changes or a rerun a flow
@@ -628,6 +631,7 @@ impl PlatformRuntime {
             supervisor: Mutex::new(None),
             lifecycle: tokio::sync::Mutex::new(()),
             startup: RwLock::new(HashMap::new()),
+            looked_unverifiable: Mutex::default(),
             hub,
             startup_seen: watch::Sender::new(0),
             bring_up_waiters: AtomicUsize::new(0),
@@ -1309,6 +1313,15 @@ impl NetworkSession {
             .startup_of(wallet)
             .unwrap_or_else(|| DashPayStartup::new(StartupStatus::NotRun, read_only));
         startup.read_only = read_only;
+        // Strict trust: a look the bring-up could not answer before SPV runs
+        // again at masternode sync (`supervise`); until then, while SPV runs
+        // or is starting, it is starting.
+        if self.trust.awaits_spv()
+            && startup.startup.is_incomplete()
+            && guard(&self.platform.supervisor).is_some()
+        {
+            startup.startup = StartupStatus::Starting;
+        }
         Ok(startup)
     }
 
