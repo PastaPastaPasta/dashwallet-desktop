@@ -255,7 +255,7 @@ for (const theme of THEMES) {
     const short = page.getByTestId("gift-insufficient");
     await expect(short).toContainText("Not enough DASH in your Dash wallet for this card.");
     // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.05000000 DASH.
-    await expect(short).toContainText("costs about 3.21666667 DASH");
+    await expect(short).toContainText("needs about 3.21666667 DASH");
     await expect(short).toContainText("can spend 0.05000000 DASH");
     await expect(short).toContainText("Add about 3.16666667 DASH");
     await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
@@ -274,7 +274,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
   // The fixture quote, 0.12345678 DASH, and its 226-duff network fee.
-  await expect(short).toContainText("This costs 0.12345904 DASH with the network fee, but you have 0.05000000 DASH");
+  await expect(short).toContainText("You need 0.12345904 DASH with the network fee, but you have 0.05000000 DASH");
   await expect(short).toContainText("Nothing was paid");
   await expect(short).toContainText("Add 0.07345904 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);

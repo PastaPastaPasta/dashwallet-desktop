@@ -628,7 +628,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await platformRunFails(page, LABEL, "replanRefused");
   await expect(screen(page)).toContainText("Registration failed");
   await expect(page.getByTestId("registration-lines")).toHaveText(
-    "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again.",
+    "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the fee and confirm to try again.",
   );
   await expect(page.getByTestId("registration-lines")).not.toContainText("Nothing was paid");
   await expect(page.getByTestId("registration-lines")).not.toContainText("registration.quote_changed");
@@ -683,7 +683,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   });
   await page.getByTestId("registration-pay").click();
   await authorize(page);
-  await expect(page.getByTestId("registration-error")).toHaveText("The cost changed. Review it and confirm again. Nothing was paid.");
+  await expect(page.getByTestId("registration-error")).toHaveText("The fee changed. Review it and confirm again. Nothing was paid.");
   // The new cost, read after the refusal, is the one Pay pays.
   await expect(page.getByTestId("registration-cost")).toContainText(
     "About 0.02042 tDASH leaves your Platform balance, including a fee of about 0.00042 tDASH. Your DashPay balance starts at 0.02 tDASH.",
