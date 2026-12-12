@@ -879,6 +879,8 @@ impl Fx {
             key,
             amount: WithdrawAmount::Credits { credits: amount },
             destination: None,
+            reviewed_payout: None,
+            reviewed_key: None,
             created_by: "wallet-1".into(),
         }
     }
@@ -2266,12 +2268,18 @@ async fn a_done_records_verified_status_read_raises_the_groups_floor() {
     f.restart();
     set_status(&f.plat, 5);
     f.plat.claim(Read::Document, ALWAYS, 20);
-    recheck_record(&f.scene, &*f.plat, &ids[1]).await.unwrap();
+    assert!(matches!(
+        recheck_record(&f.scene, &*f.plat, &ids[1]).await,
+        Err(WithdrawalError::Unverified)
+    ));
     assert_eq!(f.row(&ids[1]).document_status, Some(4), "an older read");
     assert_eq!(floors(&f), [30, 30]);
     f.plat.claim(Read::Document, 0, 0);
     f.plat.deviate(Read::Document, Dev::Unverified, ALWAYS);
-    recheck_record(&f.scene, &*f.plat, &ids[1]).await.unwrap();
+    assert!(matches!(
+        recheck_record(&f.scene, &*f.plat, &ids[1]).await,
+        Err(WithdrawalError::Unverified)
+    ));
     assert_eq!(
         f.row(&ids[1]).document_status,
         Some(4),
@@ -2377,7 +2385,12 @@ async fn a_done_refresh_holds_the_identity_lock_against_an_older_concurrent_read
         assert_eq!(first.document_status, Some(4), "unlocked {unlocked}");
         first_done_tx.send(()).unwrap();
         let second = handle.lock().unwrap().take().expect("the second started");
-        second.await.unwrap().unwrap();
+        let result = second.await.unwrap();
+        if unlocked {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(WithdrawalError::Unverified)));
+        }
         UNLOCKED.lock().unwrap().retain(|id| *id != f.id);
         let status = f.row(&ids[1]).document_status;
         assert_eq!(
@@ -2429,10 +2442,11 @@ async fn a_done_records_recheck_refreshes_its_status_and_a_not_executed_match_al
     set_status(&f.plat, 5);
     let floor = f.row(&row.signed.id).floor_height;
     f.plat.claim(Read::Document, ALWAYS, floor - 1);
-    let kept = recheck_record(&f.scene, &*f.plat, &row.signed.id)
-        .await
-        .unwrap();
-    assert_eq!(kept.document_status, Some(4));
+    assert!(matches!(
+        recheck_record(&f.scene, &*f.plat, &row.signed.id).await,
+        Err(WithdrawalError::Unverified)
+    ));
+    assert_eq!(f.row(&row.signed.id).document_status, Some(4));
     f.plat.claim(Read::Document, 0, 0);
     // A not-executed group whose document later matches: kept, alarmed.
     f.plat.answer(Answer::Unknown("lost".into()), false);

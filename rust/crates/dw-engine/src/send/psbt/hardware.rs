@@ -11,17 +11,72 @@ use crate::coins::own_funds_address_info;
 use crate::multiwallet::watch_only_wallet_id;
 use crate::{EngineError, HardwareError, NetworkSession, WalletId};
 
+#[test]
+fn trezor_final_rate_uses_the_actual_signature_length() {
+    use dashcore::{Network, OutPoint, Transaction, TxIn, TxOut};
+    use dpp::secp256k1::{Message, PublicKey, SecretKey};
+    let secret = SecretKey::from_secret_bytes([42; 32]).unwrap();
+    let public = dashcore::PublicKey::new(PublicKey::from_secret_key(&secret));
+    let script = Address::p2pkh(&public, Network::Testnet).script_pubkey();
+    let parent = Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![TxIn::default()],
+        output: vec![TxOut {
+            value: 3_000_000,
+            script_pubkey: script.clone(),
+        }],
+        special_transaction_payload: None,
+    };
+    let mut tx = parent.clone();
+    tx.input[0].previous_output = OutPoint::new(parent.txid(), 0);
+    tx.output[0].value -= 1_920_000;
+    let mut lengths = std::collections::BTreeSet::new();
+    for lock_time in 0..64 {
+        tx.lock_time = lock_time;
+        let mut psbt = Psbt::from_unsigned_tx(tx.clone()).unwrap();
+        psbt.inputs[0].non_witness_utxo = Some(parent.clone());
+        check_fee(&psbt, &dw_psbt::analyze(&psbt, Network::Testnet)).unwrap();
+        let hash = dashcore::sighash::SighashCache::new(&tx)
+            .legacy_signature_hash(0, &script, 1)
+            .unwrap();
+        let signature = secret.sign_ecdsa(Message::from_digest(*hash.as_byte_array()));
+        let mut signed = tx.clone();
+        signed.input[0].script_sig = dashcore::blockdata::script::Builder::new()
+            .push_slice(dashcore::ecdsa::Signature::sighash_all(signature).serialize())
+            .push_key(&public)
+            .into_script();
+        let len = signed.input[0].script_sig.len();
+        assert_eq!(super::check_final_fee(&psbt, &signed).is_ok(), len == 107);
+        lengths.insert(len);
+        if lengths.contains(&106) && lengths.contains(&107) {
+            return;
+        }
+    }
+    panic!("missing signature lengths: {lengths:?}");
+}
+
+pub(super) fn check_fee(psbt: &Psbt, analysis: &dw_psbt::Analysis) -> Result<(), EngineError> {
+    let fee = analysis.fee.ok_or(PsbtFailure::FeeUnknown)?;
+    if fee > super::super::MAX_TX_FEE {
+        return Err(PsbtFailure::AbsurdFee { fee }.into());
+    }
+    let max_signed_size = analysis.estimated_size.saturating_add(psbt.inputs.len());
+    super::check_fee_rate(fee.saturating_mul(1000) / max_signed_size.max(1) as u64)
+}
+
 impl NetworkSession {
     pub async fn trezor_account(self: &Arc<Self>) -> Result<(String, String), EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
-            this.refuse_while_restored()?;
+            this.pending_trezor.lock().unwrap().take();
             let network = this.network.core_network();
             let epoch = this.vault.epoch();
             let (key, address) = this
                 .hardware_request(epoch, move |cancelled| dw_hw::pair(network, cancelled))
                 .await?;
+            *this.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
             Ok((key.to_string(), address.to_string()))
         })
         .await
@@ -43,8 +98,15 @@ impl NetworkSession {
         Ok(result?)
     }
 
-    async fn hardware_key(&self, id: WalletId) -> Result<ExtendedPubKey, EngineError> {
+    pub(super) async fn hardware_key(&self, id: WalletId) -> Result<ExtendedPubKey, EngineError> {
         self.refuse_while_restored()?;
+        self.device_account_key(id).await
+    }
+
+    pub(crate) async fn device_account_key(
+        &self,
+        id: WalletId,
+    ) -> Result<ExtendedPubKey, EngineError> {
         self.require_wallet(&id)?;
         if self.vault.has_wallet_secret(&id.0) {
             return Err(HardwareError::Unsupported.into());
@@ -90,7 +152,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let epoch = this.vault.epoch();
-            let key = this.hardware_key(id).await?;
+            let key = this.device_account_key(id).await?;
             let (address, path) = this.hardware_address(id, address).await?;
             this.hardware_request(epoch, move |cancelled| {
                 dw_hw::verify_address(&key, &path, &address, cancelled)
@@ -131,7 +193,11 @@ impl NetworkSession {
         .await
     }
 
-    async fn hardware_coins(&self, id: WalletId, psbt: &Psbt) -> Result<(), EngineError> {
+    pub(super) async fn hardware_coins(
+        &self,
+        id: WalletId,
+        psbt: &Psbt,
+    ) -> Result<(), EngineError> {
         let wallet = self.wallet(&id).await?;
         let fence = self.coin_fence(id).await?;
         self.replay_guard(id, 0).await?;
@@ -163,6 +229,25 @@ impl NetworkSession {
         psbt: Psbt,
         grant_id: String,
     ) -> Result<Psbt, EngineError> {
+        self.sign_device_payment(id, psbt, grant_id, dw_hw::sign)
+            .await
+    }
+
+    pub(in crate::send) async fn sign_device_payment(
+        self: &Arc<Self>,
+        id: WalletId,
+        psbt: Psbt,
+        grant_id: String,
+        sign: impl FnOnce(
+            &ExtendedPubKey,
+            Psbt,
+            &dw_psbt::KeyPaths,
+            Option<(usize, DerivationPath)>,
+            &dyn Fn() -> bool,
+        ) -> Result<Psbt, HardwareError>
+        + Send
+        + 'static,
+    ) -> Result<Psbt, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -170,15 +255,8 @@ impl NetworkSession {
             let epoch = this.vault.epoch();
             this.vault
                 .check_grant(&grant_id, GrantKind::Spend, Some(&id.0))?;
-            let analysis = dw_psbt::analyze(&psbt, key.network);
-            let fee = analysis.fee.ok_or(PsbtFailure::FeeUnknown)?;
-            if fee > super::super::MAX_TX_FEE {
-                return Err(PsbtFailure::AbsurdFee { fee }.into());
-            }
-            let rate = fee * 1000 / analysis.estimated_size.max(1) as u64;
-            if rate > dw_psbt::MAX_BROADCAST_FEE_PER_KB {
-                return Err(PsbtFailure::FeeRateTooHigh { duffs_per_kb: rate }.into());
-            }
+            dw_hw::validate_shape(&psbt)?;
+            check_fee(&psbt, &dw_psbt::analyze(&psbt, key.network))?;
             let wallet = this.wallet(&id).await?;
             let (owned, change) = {
                 let state = crate::wallet_read::info_of(&wallet).await?;
@@ -197,9 +275,7 @@ impl NetworkSession {
                         });
                 (ownership(info, &psbt, key.network), change)
             };
-            if owned.paths.len() != psbt.inputs.len() {
-                return Err(HardwareError::Unsupported.into());
-            }
+            dw_hw::validate_payment(&key, &psbt, &owned.paths, change.clone())?;
             let outflow = owned.outflow(&psbt).ok_or(PsbtFailure::FeeUnknown)?;
             this.hardware_coins(id, &psbt).await?;
             let max_duffs = this
@@ -212,9 +288,11 @@ impl NetworkSession {
             }
             let signed = this
                 .hardware_request(epoch, move |cancelled| {
-                    dw_hw::sign(&key, psbt, &owned.paths, change, cancelled)
+                    sign(&key, psbt, &owned.paths, change, cancelled)
                 })
                 .await?;
+            let tx = dw_psbt::extract(&signed).map_err(PsbtFailure::from)?;
+            super::check_final_fee(&signed, &tx)?;
             this.hardware_coins(id, &signed).await?;
             if this.vault.epoch() != epoch {
                 return Err(VaultError::Locked.into());

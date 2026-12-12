@@ -53,7 +53,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   };
 
   const { step } = model;
-  const device = model.analysis?.signability === "watchOnly" && (network.kind === "mainnet" || network.kind === "testnet");
+  const device = model.analysis?.signability === "trezor" && (network.kind === "mainnet" || network.kind === "testnet");
   const busy = step === "loading" || step === "signing" || step === "broadcasting";
   return (
     <div className="tool-stack" data-testid="tools-psbt">

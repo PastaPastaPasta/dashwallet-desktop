@@ -37,6 +37,8 @@ pub(crate) struct LogoHost {
     pub host: &'static str,
     pub port: Option<u16>,
     pub path: &'static str,
+    /// Another host and path prefix the provider also serves logos from.
+    pub also: Option<(&'static str, &'static str)>,
 }
 
 pub(crate) const PIGGY: LogoHost = LogoHost {
@@ -44,6 +46,7 @@ pub(crate) const PIGGY: LogoHost = LogoHost {
     host: "piggy.cards",
     port: None,
     path: "/image/",
+    also: None,
 };
 
 pub(crate) const CTX: LogoHost = LogoHost {
@@ -51,6 +54,7 @@ pub(crate) const CTX: LogoHost = LogoHost {
     host: "ctx-spend.s3.us-west-2.amazonaws.com",
     port: None,
     path: "/",
+    also: None,
 };
 
 pub(crate) const BITREFILL: LogoHost = LogoHost {
@@ -58,6 +62,7 @@ pub(crate) const BITREFILL: LogoHost = LogoHost {
     host: "cdn.bitrefill.com",
     port: None,
     path: "/primg/",
+    also: None,
 };
 
 pub(crate) const CARDSRELAY: LogoHost = LogoHost {
@@ -65,17 +70,19 @@ pub(crate) const CARDSRELAY: LogoHost = LogoHost {
     host: "ops.cardsrelay.com",
     port: None,
     path: "/files/",
+    also: Some(("assets.cardsrelay.com", "/")),
 };
 
 impl LogoHost {
     pub(crate) fn allows(&self, url: &Url) -> bool {
         url.scheme() == self.scheme
-            && url.host_str() == Some(self.host)
             && url.port() == self.port
             && url.username().is_empty()
             && url.password().is_none()
             && url.fragment().is_none()
-            && url.path().starts_with(self.path)
+            && std::iter::once((self.host, self.path))
+                .chain(self.also)
+                .any(|(host, path)| url.host_str() == Some(host) && url.path().starts_with(path))
     }
 
     pub(crate) fn parse(&self, raw: &str) -> Option<Url> {

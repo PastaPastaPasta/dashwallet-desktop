@@ -60,9 +60,21 @@ function psbt(lock: Partial<LockStatus> = { encrypted: false }, walletId: string
 }
 
 describe("PSBT (QT-076…079)", () => {
+  it("rechecks Trezor coins before authorization when a loaded payment goes stale", async () => {
+    const { m, byPsbt, api, vault } = psbt();
+    byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
+    await m.loadText(UNSIGNED);
+    expect(m.canSignOnDevice).toBe(true);
+    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    await m.sign(true);
+    expect(m.canSignOnDevice).toBe(false);
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.trezorSignPsbt).not.toHaveBeenCalled();
+  });
+
   it("keeps the unsigned payment on a device refusal and requires a fresh grant for retry", async () => {
     const { m, byPsbt, api } = psbt();
-    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
     await m.loadText(UNSIGNED);
     api.trezorSignPsbt.mockRejectedValueOnce(appError("hardware", { kind: "hardware", reason: "cancelled" }));
     await m.sign(true);
@@ -76,7 +88,7 @@ describe("PSBT (QT-076…079)", () => {
 
   it("requires a separate device action and never signs locally or broadcasts automatically", async () => {
     const { m, byPsbt, api } = psbt();
-    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
     await m.loadText(UNSIGNED);
     await m.sign();
     expect(api.trezorSignPsbt).not.toHaveBeenCalled();
@@ -155,6 +167,7 @@ describe("PSBT (QT-076…079)", () => {
       await m.loadText(UNSIGNED);
       expect(m.status).toBe(`${PsbtText.needsSignatures} ${but}`);
       expect(m.canSign).toBe(false);
+      expect(m.canSignOnDevice).toBe(false);
     }
     // Signed but not finalized: the engine still counts the input; complete says no line (D26).
     byPsbt[UNSIGNED] = analysis({ unsignedInputs: 1, status: "complete" });

@@ -42,11 +42,14 @@ for (const theme of THEMES) {
     await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Service update or revoke…", "Add keys…", "Stop tracking"]);
     await page.getByTestId("mn-more-add-keys").click();
     const sheet = page.getByTestId("mn-add-key-sheet");
-    // The voting key only (MG ruling 11-24): no role picker, no owner or payout key.
     await expect(sheet.getByTestId("mn-add-key-role")).toContainText("Voting key");
-    await expect(sheet.getByRole("radio")).toHaveCount(0);
-    await expect(sheet).not.toContainText("Owner key");
-    await expect(sheet).not.toContainText("Payout key");
+    await expect(sheet.getByTestId("mn-add-owner")).toHaveText("Owner key");
+    await expect(sheet.getByTestId("mn-add-payout")).toHaveText("Payout key");
+    await expect(sheet).not.toContainText("Operator key");
+    await sheet.getByTestId("mn-add-key-input").fill(KEY_OTHER);
+    await sheet.getByTestId("mn-add-owner").click();
+    await expect(sheet.getByTestId("mn-add-key-input")).toHaveValue("");
+    await sheet.getByTestId("mn-add-voting").click();
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
@@ -71,7 +74,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("mn-vote")).toBeEnabled();
     // Add key never replaces a key: Remove comes first (Astra r1 1).
     await page.getByTestId("mn-more").click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Service update or revoke…", "Stop tracking"]);
+    await page.getByTestId("mn-more-add-keys").click();
+    await expect(sheet.getByTestId("mn-add-voting")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -157,10 +161,11 @@ test("locked: Keys you added and Add key ask for the full unlock before any key 
   await page.getByTestId("unlock-sheet-field").fill("demo");
   await page.getByTestId("unlock-sheet-submit").click();
   await expect(page.getByTestId("unlock-sheet")).toHaveCount(0);
-  // Unlocked: the key attached before is read again, so Add key isn't offered.
   await expect(page.getByTestId("mn-key-added-voting")).toContainText("Voting key · matches");
   await page.getByTestId("mn-more").click();
-  await expect(page.getByTestId("mn-more-add-keys")).toHaveCount(0);
+  await page.getByTestId("mn-more-add-keys").click();
+  await expect(sheet.getByTestId("mn-add-owner")).toBeVisible();
+  await expect(sheet.getByTestId("mn-add-voting")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

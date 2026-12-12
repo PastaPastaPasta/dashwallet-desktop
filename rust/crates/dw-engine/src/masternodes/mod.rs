@@ -61,7 +61,7 @@ pub use withdrawal_records::{
     CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
-    WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
+    WithdrawalProofFacts, WithdrawalQuote, WithdrawalReview, WithdrawalRules,
 };
 
 use crate::{EngineError, NetworkSession};

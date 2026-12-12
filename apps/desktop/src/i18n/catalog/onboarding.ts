@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
     restoreOnly:
-      "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
+      "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     restoreOnlyAdd:
-      "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
+      "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     restoreFile: "Restore from a file",
@@ -47,6 +47,7 @@ export const onboarding = {
       cancelled: "Cancelled on the Trezor.",
       protocol: "DashPay could not verify the Trezor response. Nothing was sent.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
+      pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
       unsupported: "Use the first Dash account on a Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
     },
   },
@@ -134,7 +135,7 @@ export const onboarding = {
   },
   showPhrase: {
     title: "Your recovery phrase",
-    writtenDown: "I have written down my recovery phrase",
+    writtenDown: "I have saved my recovery phrase somewhere safe",
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
@@ -156,7 +157,7 @@ export const onboarding = {
     mistake: "Wrong word. Try again.",
   },
   options: {
-    title: "Restore options",
+    custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
     scanFrom: "Scan the blockchain from",
@@ -222,7 +223,7 @@ export const onboarding = {
     wallet_not_found: "This wallet is not open.",
     shielded_spend_unresolved: "DashPay Desktop doesn't know yet whether a Shielded payment from this wallet went through, so closing the wallet now would lose track of it. This usually clears on its own once the payment is confirmed. You can still quit DashPay Desktop.",
     last_startup_wallet: "At least one wallet opens at start.",
-    restore_only: "Nothing was added. Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase.",
+    restore_only: "Nothing was added. Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase.",
     invalid_xpub: "This is not an extended public key (tpub or xpub) of this network.",
     not_implemented: "DashPay Desktop cannot do this yet.",
     io: "The file could not be read or written.",
@@ -241,6 +242,7 @@ export const onboarding = {
       not_encrypted: "The wallet is not encrypted.",
       not_empty: "The wallet vault still holds a wallet's keys.",
       credential_required: "Enter your wallet passphrase.",
+      quick_unlock_limit_exceeded: "This payment exceeds your quick unlock spending limit. Enter your wallet passphrase.",
       grant_invalid: "The authorization expired. Try again.",
     },
     backup: {

@@ -390,6 +390,7 @@ fn core_row(label: &str) -> NewRegistration {
 
 fn request(label: &str) -> RegistrationRequest {
     RegistrationRequest {
+        identity_only: false,
         label: label.into(),
         temporary_label: None,
         funding: RegistrationFunding::CoreBalance,
@@ -1719,6 +1720,141 @@ fn a_grant_of_the_quote_runs_to_done() {
             );
         }
     }
+}
+
+fn identity_only() -> RegistrationRequest {
+    RegistrationRequest {
+        identity_only: true,
+        ..request("")
+    }
+}
+
+#[test]
+fn identity_only_requires_explicit_wallet_funding_without_names_or_profile() {
+    let f = fixture(false);
+    let lib = f.fake();
+    for req in [
+        request(""),
+        RegistrationRequest {
+            label: PLAIN.into(),
+            ..identity_only()
+        },
+        RegistrationRequest {
+            temporary_label: Some(PLAIN.into()),
+            ..identity_only()
+        },
+        RegistrationRequest {
+            funding: RegistrationFunding::ExistingIdentity {
+                identity: platform_identity(),
+            },
+            ..identity_only()
+        },
+        RegistrationRequest {
+            funding: RegistrationFunding::Invitation {
+                link_id: "link".into(),
+                request_inviter: false,
+            },
+            ..identity_only()
+        },
+        RegistrationRequest {
+            initial_profile: Some(InitialProfile {
+                display_name: Some("Name".into()),
+                public_message: None,
+                avatar_candidate: None,
+            }),
+            ..identity_only()
+        },
+    ] {
+        assert!(f.engine.block_on(registration::quote(&*lib, &req)).is_err());
+    }
+}
+
+#[test]
+fn identity_only_stops_before_funding_when_sync_discovers_an_identity() {
+    let fixture = fixture(false);
+    let lib = fixture.fake();
+    lib.ready.store(false, Ordering::SeqCst);
+    let grant = fixture.grant(COIN, 10 * COIN * 1000, Credential::None);
+    let draft = fixture
+        .engine
+        .block_on(registration::start(
+            &fixture.session,
+            fixture.wallet,
+            Arc::clone(&lib),
+            identity_only(),
+            grant,
+        ))
+        .unwrap()
+        .parse()
+        .unwrap();
+    eventually("the registration waits for sync", || {
+        fixture.status(&lib, draft).waiting == Some(RegistrationWait::Sync)
+    });
+    lib.w().identities.push((0, "restored-identity".into()));
+    lib.ready.store(true, Ordering::SeqCst);
+    fixture.settle(draft);
+
+    let row = fixture.row(draft);
+    assert_eq!(phase(&row), Phase::Draft);
+    assert_eq!(
+        row.error.as_deref(),
+        Some("invitation.already_has_identity")
+    );
+    assert!(!row.retryable);
+    assert_eq!(row.identity_index, None);
+    assert!(!fixture.status(&lib, draft).funds_committed);
+    assert_eq!(lib.counts(), (0, 0));
+}
+
+#[test]
+fn identity_only_resumes_after_creation_without_a_second_payment_or_name() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().names_offline = true;
+    lib.hang_at(Call::RegisterIdentity, When::After);
+    let quote = f
+        .engine
+        .block_on(registration::quote(&*lib, &identity_only()))
+        .unwrap();
+    assert!(!quote.contested);
+    assert_eq!(quote.grant.max_credits, flow::IDENTITY_CREATE_CREDITS);
+    let grant = f.grant(
+        quote.grant.max_duffs,
+        quote.grant.max_credits,
+        f.credential(),
+    );
+    let draft = f
+        .engine
+        .block_on(registration::start(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            identity_only(),
+            grant,
+        ))
+        .unwrap()
+        .parse()
+        .unwrap();
+    eventually("identity created", || lib.hung.load(Ordering::SeqCst));
+    f.kill(draft);
+    assert!(f.status(&lib, draft).identity_only);
+    lib.w().hang = None;
+    f.drive(&lib, draft, Some(f.lease()), true);
+    let status = f.status(&lib, draft);
+    assert_eq!(status.phase, RegistrationPhase::Done);
+    assert!(status.identity.is_some());
+    assert_eq!(lib.counts(), (1, 1));
+    assert!(lib.w().names.is_empty());
+    assert!(lib.w().profiles.is_empty());
+    let again = f.engine.block_on(registration::start(
+        &f.session,
+        f.wallet,
+        Arc::clone(&lib),
+        identity_only(),
+        "unused".into(),
+    ));
+    assert_eq!(again.unwrap_err().code(), "invalid_argument");
+    assert_eq!(f.rows().len(), 1);
 }
 
 #[test]

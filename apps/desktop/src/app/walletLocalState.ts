@@ -4,6 +4,29 @@ import { forgetBip39Restore } from "./bip39Restore";
 
 const LAST_WALLET_PREFIX = "dashpay.last-wallet:";
 const COINJOIN_EXPLAINER_PREFIX = "dashpay.coinjoin.explainer.seen:";
+const GIFT_FAVORITES_PREFIX = "dashpay.gift-favorites:";
+
+export function giftFavoritesKey(walletId: string, network: string, country: string): string {
+  return `${GIFT_FAVORITES_PREFIX}${walletId}:${network}:${country}`;
+}
+
+export function readGiftFavorites(key: string): Set<string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return new Set(Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeGiftFavorites(key: string, favorites: ReadonlySet<string>): void {
+  try {
+    if (favorites.size) localStorage.setItem(key, JSON.stringify([...favorites]));
+    else localStorage.removeItem(key);
+  } catch {
+    return;
+  }
+}
 
 function storageKeys(): string[] {
   if (typeof localStorage === "undefined") return [];
@@ -27,6 +50,7 @@ export function forgetWalletLocalState(walletId: string): void {
   try {
     localStorage.removeItem(`${COINJOIN_EXPLAINER_PREFIX}${walletId}`);
     for (const k of storageKeys()) {
+      if (k.startsWith(`${GIFT_FAVORITES_PREFIX}${walletId}:`)) localStorage.removeItem(k);
       if (k.startsWith(LAST_WALLET_PREFIX) && localStorage.getItem(k) === walletId) {
         localStorage.removeItem(k);
       }

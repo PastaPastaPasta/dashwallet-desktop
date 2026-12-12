@@ -340,6 +340,11 @@ commands! {
 
     // Marketplace (browse).
 
+    #[facade("DashPay::refresh_usernames")]
+    fn refresh_usernames(state, wallet_id: String, identity: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.refresh_usernames(identity).await?)
+    }
+
     /// DPNS names with their sale state, ordered by normalized label.
     /// An empty prefix browses the marketplace alphabetically. `start_after`
     /// is the last returned document id for cursor pagination.
@@ -778,8 +783,6 @@ commands! {
     /// address of the wallet under `grant` (a `platformOp` grant of the
     /// quote's caps). Refused when step 1 would now take more than
     /// `step1_credits`, or while another two-step payment is unfinished.
-    /// `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
-    /// armed only then, and only if the wallet's settings agree.
     #[facade(
         "NetworkSession::route_refuse_off",
         "NetworkSession::route_records",
@@ -796,8 +799,9 @@ commands! {
         recipient: String,
         amount_duffs: u64,
         step1_credits: String,
-        auto: bool,
+        spend_grant: String,
         grant: String,
+        confirm_unrecorded: bool,
     ) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
@@ -805,7 +809,7 @@ commands! {
         let credits = shielded::parse_credits(&step1_credits)?;
         let _in_flight = state.broadcasting();
         let args = (source, recipient, amount_duffs, credits);
-        send_route::start(&session, &dashpay, wallet, args, auto, grant).await
+        send_route::start(&session, &dashpay, wallet, args, spend_grant, grant, confirm_unrecorded).await
     }
 
     /// The wallet's two-step payments, oldest first, each with its state.
@@ -1142,6 +1146,18 @@ commands! {
     fn shield_quote(state, wallet_id: String, amount: FundAmount) -> ShieldQuote {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.shield_quote(amount.into()).await?.into())
+    }
+
+    #[facade("DashPay::shield_payment_quote")]
+    fn shield_payment_quote(state, wallet_id: String, to: String, amount_duffs: u64) -> ShieldQuote {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shield_payment_quote(to, amount_duffs).await?.into())
+    }
+
+    #[facade("DashPay::shield_payment")]
+    fn shield_payment(state, wallet_id: String, to: String, amount_duffs: u64, grant: String) -> ShieldOutcome {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shield_payment(to, amount_duffs, grant).await?.into())
     }
 
     /// Core → Shielded: moves `amount` of the Core balance into the pool

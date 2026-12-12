@@ -44,6 +44,13 @@ afterEach(() => readPlatformOffFrom(() => false));
 /** The session as restore_status says it: without Dash Platform. */
 const withoutPlatform = () => client.setQueryData(keys.restoreStatus, held(true));
 
+it("distinguishes a temporary evonode outage from Platform disabled for the session", () => {
+  const failure = { code: "masternodes.platform_unavailable", message: "unavailable" };
+  expect(platformHoldText(failure, false)).toBeNull();
+  withoutPlatform();
+  expect(platformHoldText(failure, false)).toBe(OFF_NOT_SENDING);
+});
+
 const n = String;
 const FLOWS: Record<string, (e: unknown) => string> = {
   shielded: (e) => shieldedErrorText(e, n, n),

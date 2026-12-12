@@ -1711,7 +1711,7 @@ export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" 
 /**
  * What a grant authorizes (E0-04 design §3.1).
  */
-export type GrantPurposeSpec = { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
+export type GrantPurposeSpec = { "kind": "shieldPayment", maxDuffs: number, plan: string, } | { "kind": "spend", maxDuffs: number, } | { "kind": "revealSecret" } | { "kind": "signMessage" } | { "kind": "changeCredential" } | { "kind": "wipe" } | { "kind": "platformOp", maxDuffs: number, maxCredits: string, } | { "kind": "identityScan" } | { "kind": "governance" } | { "kind": "masternodeOp", maxDuffs: number, } | { "kind": "masternodeWithdraw", proTxHash: string, maxCredits: string, destinationHash: string | null, } | { "kind": "appConnect", maxCredits: string, request: string, plan: string, } | { "kind": "appDisconnect", maxCredits: string, identity: string, request: string, revision: string, confirmedLegacyKeys: boolean, priorConflict: string | null, };
 
 /**
  * The caps of the `PlatformOp` grant an action needs: what to ask the
@@ -1727,7 +1727,7 @@ maxDuffs: number,
  */
 maxCredits: string, };
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -2119,7 +2119,7 @@ encrypted: boolean,
 /**
  * Quick unlock (slot B) is enrolled.
  */
-quickUnlockEnrolled: boolean, failedAttempts: number,
+quickUnlockEnrolled: boolean, legacyQuickUnlock?: boolean, deviceUnlocked?: boolean, failedAttempts: number,
 /**
  * Seconds until the next passphrase attempt is accepted, when throttled.
  */
@@ -2234,7 +2234,7 @@ export type MasternodeStatusName = "enabled" | "pose_banned" | "removed" | "unco
 
 export type MasternodeTypeName = "regular" | "evonode";
 
-export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
+export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdraw_destination_changed" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
 
 /**
  * When the Masternodes sidebar item shows (MG-00 D2, amended by MG-10 Q5).
@@ -2361,6 +2361,16 @@ export type MixedShieldQuote = { inputs: number, totalDuffs: number, feeDuffs: n
  */
 credits: string, fullyMixedDuffs: number, notFullyMixedDuffs: number, };
 
+export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+
+export type MnDestination = { "kind": "fixed", address: string, } | { "kind": "checking", reason: MnCheckingReason, };
+
+export type MnDocumentStatus = "queued" | "pooled" | "broadcasted" | "complete" | "expired" | "failed" | "unknown";
+
+export type MnHeldKey = { source: MnKeySource, identityKeyId: number, };
+
+export type MnKeySource = { "kind": "keychain_owner", index: number, } | { "kind": "attached_owner" } | { "kind": "wallet_payout", path: string, } | { "kind": "attached_payout" };
+
 /**
  * A registration's plan before anything is locked or signed.
  */
@@ -2391,6 +2401,22 @@ ownerIndex: number | null, voting: VotingChoice, payout: PayoutChoice,
  * Set exactly for an evonode.
  */
 evonode: EvonodeTerms | null, };
+
+export type MnWithdrawal = { id: string, proTxHash: string, key: MnWithdrawalKey, credits: string, expectedDuffs: number, destination: string | null, paidTo: string | null, state: MnWithdrawalState, stateReason: string | null, documentStatus: MnDocumentStatus | null, lateProofLink: string | null, };
+
+export type MnWithdrawalKey = "owner" | "payout";
+
+export type MnWithdrawalMark = "received" | "not_received";
+
+export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, ownerPayoutUnknown: boolean, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
+
+export type MnWithdrawalRequest = { proTxHash: string, target: MnWithdrawalTarget, credits: string, feeCredits: string, };
+
+export type MnWithdrawalReview = { purpose: GrantPurposeSpec, expectedDuffs: number, };
+
+export type MnWithdrawalState = "signed" | "sent" | "refused" | "superseded" | "couldnt_confirm" | "marked_received" | "marked_not_received" | "done" | "sibling_paid" | "not_executed";
+
+export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
 
 /**
  * Word-by-word validation for the restore screen.
@@ -2739,13 +2765,11 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
- * A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`), or one
- * that pays a shielded address on the network, which dash-qt has no type
- * for: read the same way, plus its `memo`.
+ * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
  */
 export type PaymentUri = {
 /**
- * A valid L1 address on the network, or a shielded one (lower-cased).
+ * A valid address on the network. Platform and Shielded addresses are lower-cased.
  */
 address: string,
 /**
@@ -2808,7 +2832,7 @@ state: UnfinishedState, };
 /**
  * A Core → Shielded lock not applied yet.
  */
-export type PendingShield = { txid: string, duffs: number, proved: boolean,
+export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string, duffs: number, proved: boolean,
 /**
  * Broadcast evidence for this asset lock.
  */
@@ -3457,7 +3481,7 @@ isMine: boolean, };
 /**
  * The suffix of "needs signature(s)" for the selected wallet.
  */
-export type PsbtSignability = "noWallet" | "watchOnly" | "noMatchingKeys" | "canSign";
+export type PsbtSignability = "noWallet" | "watchOnly" | "trezor" | "noMatchingKeys" | "canSign";
 
 /**
  * dash-qt's status line.
@@ -3563,10 +3587,12 @@ rate: FiatRate | null,
  */
 volatile: boolean, lastAttemptFailed: boolean, lastAttemptAt: number | null, lastSuccessAt: number | null, };
 
+export type ReceivePool = "dash" | "platform" | "shielded";
+
 /**
  * A stored payment request (QT-081/083, IOS-055).
  */
-export type ReceiveRequest = { includeUsername: boolean | null, id: number,
+export type ReceiveRequest = { pool: ReceivePool, includeUsername: boolean | null, id: number,
 /**
  * UNIX seconds.
  */
@@ -3707,7 +3733,7 @@ platform: PlatformRegistrationQuote | null, };
 /**
  * What to register. Passed to the quote and to the start alike.
  */
-export type RegistrationRequest = { label: string,
+export type RegistrationRequest = { identityOnly?: boolean, label: string,
 /**
  * A non-contested name registered next to a contested `label`.
  */
@@ -3716,7 +3742,7 @@ temporaryLabel: string | null, funding: RegistrationFunding, initialProfile: Ini
 /**
  * One persisted registration.
  */
-export type RegistrationStatus = { draft: string, phase: RegistrationPhaseName, label: string, temporaryLabel: string | null, identity: string | null, txid: string | null,
+export type RegistrationStatus = { identityOnly?: boolean, draft: string, phase: RegistrationPhaseName, label: string, temporaryLabel: string | null, identity: string | null, txid: string | null,
 /**
  * `resumeRegistration` needs a grant exactly when this is `unlock` or
  * `authorize`.
@@ -3921,14 +3947,11 @@ export type SecurityLevelName = "master" | "critical" | "high" | "medium";
 export type SendCode = "send.no_recipients" | "send.invalid_address" | "send.platform_address" | "send.invalid_amount" | "send.dust_amount" | "send.duplicate_address" | "send.amount_exceeds_balance" | "send.amount_with_fee_exceeds_balance" | "send.amount_too_small_after_fee" | "send.insufficient_mixed_funds" | "send.outpoint_unavailable" | "send.absurd_fee" | "send.tx_too_large" | "send.invalid_change_address" | "send.watch_only" | "send.restored" | "send.vault_locked" | "send.grant_invalid" | "send.grant_exceeded" | "send.prepared_tx_spent" | "send.no_peers" | "send.broadcast_rejected" | "send.broadcast_unknown" | "send.cancelled" | "send.held_until_restart" | "send.record_unreadable" | "send.route_refused";
 
 /**
- * Whether step 2 runs on its own once the funds are ready. `off`: Finish
- * sends it (the route was not armed since the app started and the vault was
- * fully unlocked, or the wallet asks for the passphrase for every payment).
- * `armed`: it sends on its own once the funds arrive while the vault is
- * fully unlocked. `refused`: the automatic attempt met `error`; Finish may
- * still send it.
+ * `armed` sends automatically. `awaitingPassphrase` retains prior consent
+ * but device unlock alone cannot send it. Resume is available in that
+ * state, when automatic sending is `off`, or after a `refused` attempt.
  */
-export type SendRouteAuto = { "kind": "off" } | { "kind": "armed" } | { "kind": "refused", error: AppError, };
+export type SendRouteAuto = { "kind": "off" } | { "kind": "armed" } | { "kind": "awaitingPassphrase" } | { "kind": "refused", error: AppError, };
 
 /**
  * What a two-step payment takes. Step 1 moves `step1Credits` (its fee
@@ -4284,7 +4307,7 @@ pendingDispatch?: PendingDispatch, };
 /**
  * What moving duffs of the Core balance into the pool costs and buys.
  */
-export type ShieldQuote = { duffs: number, feeDuffs: number, totalDuffs: number, poolFeeCredits: string,
+export type ShieldQuote = { paymentPlan?: string, duffs: number, feeDuffs: number, totalDuffs: number, poolFeeCredits: string,
 /**
  * What the shielded balance gains.
  */
@@ -5080,7 +5103,7 @@ dataHex: string | null, };
 /**
  * What a Dash Platform funding transaction paid for.
  */
-export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" };
+export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" } | { "kind": "shieldPayment", activityId: string | null, };
 
 /**
  * One dash-qt history record.
@@ -5159,10 +5182,9 @@ autoLockSecs: number | null,
 subtractFeeByDefault: boolean,
 /**
  * Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
- * MG-10 Q5): the Masternodes sidebar item and route. Auto shows it when
- * the wallet holds masternode keys, a collateral-shaped coin, a tracked
- * masternode or a proposal in progress. A file from before this setting
- * reads `showMasternodes: true` as On and anything else as Auto.
+ * MG-10 Q5): the Masternodes sidebar item and route, On unless the user
+ * picks otherwise. Auto shows it when the wallet holds masternode keys, a
+ * collateral-shaped coin, a tracked masternode or a proposal in progress.
  */
 masternodesItem: MasternodesItem,
 /**
@@ -5218,7 +5240,7 @@ cardsrelayGiftCardsNetworks: Array<string>,
  */
 walletConnectNetworks: Array<string>, };
 
-export type UnfinishedLock = { txid: string, vout: number, kind: LockKind,
+export type UnfinishedLock = { recoveryPlan?: string, txid: string, vout: number, kind: LockKind,
 /**
  * The credit output's value.
  */
@@ -5497,7 +5519,7 @@ export type UtxoFilter = { includeLocked: boolean,
  */
 fullyMixedOnly: boolean, minConfirmations: number | null, };
 
-export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt";
+export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.attestation_unsupported" | "vault.attestation_failed" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt";
 
 /**
  * Outcome of `recoverWithMnemonic`.

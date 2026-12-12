@@ -21,7 +21,7 @@
 
 import type { AppError, AppEvent } from "../api/generated/commands";
 import type { FlowKindName, IdentitySummary, InvitationInviter, InvitationStatus, Lease, NameAvailability, NetworkKind, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationQuote, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, UsernameCheck } from "../api/generated/types";
-import { isExistingNamePair } from "../dashpay/registration";
+import { isExistingNamePair, onlyLocalCompletionRemains } from "../dashpay/registration";
 import type { UsernameRuleName } from "../api/generated/types";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
@@ -197,7 +197,7 @@ function runLease(world: World, walletId: string): Lease | undefined {
 function active(world: World, walletId: string, dp: DashPayWorld, draft: string): boolean {
   if (!dp.runs.includes(draft)) return false;
   // F12: a named Shielded payment's check runs on its evidence alone, with no lease.
-  if (dp.registrations.some((r) => r.draft === draft && r.fromShielded && r.waiting === "paymentUnknown")) return true;
+  if (dp.registrations.some((row) => row.draft === draft && (onlyLocalCompletionRemains(row) || (row.fromShielded && row.waiting === "paymentUnknown")))) return true;
   return runLease(world, walletId) !== undefined || !world.leases.some((l) => l.walletId === walletId && l.flow === "registration");
 }
 
@@ -263,7 +263,7 @@ export function fundable(w: FixtureWallet): number {
 /** PV13's smallest member, 0.03 Dash in credits: a plain name's Shielded registration (C-funding F14). */
 export const SHIELDED_DENOMINATION = 3_000_000_000n;
 /** registration_flow.rs `IDENTITY_CREATE_CREDITS`: the create's fee bound the quote takes from it. */
-const CREATE_CREDITS = 300_000_000n;
+export const CREATE_CREDITS = 300_000_000n;
 const CONTEST_FUND = 20_000_000_000n;
 const SHIELDED_DENOMINATIONS = [SHIELDED_DENOMINATION, 10_000_000_000n, 25_000_000_000n];
 
@@ -466,7 +466,7 @@ const creating = (r: RegistrationStatus) => r.fromPlatform && r.phase === "keysP
  * addresses. Refused while a move, or a registration's create, holds the addresses, and off on
  * mainnet (registration_platform.rs `FEATURE`). */
 function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
-  validLabel(label);
+  if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
@@ -509,8 +509,18 @@ export function costs(label: string, temporaryLabel: string | null = null) {
   const contested = checkUsername(label).contested;
   const lockDuffs = contested ? 25_000_000 : 3_000_000;
   const totalDuffs = lockDuffs + 2_260;
-  const credits = contested && temporaryLabel !== null ? 2n * NAME_CREDITS : NAME_CREDITS;
+  const credits = !label ? 0n : contested && temporaryLabel !== null ? 2n * NAME_CREDITS : NAME_CREDITS;
   return { contested, lockDuffs, feeDuffs: 2_260, totalDuffs, credits };
+}
+
+export function checkRegistration(request: RegistrationRequest) {
+  if (request.identityOnly) {
+    if (request.label !== "" || request.temporaryLabel !== null || request.initialProfile !== null || !["coreBalance", "platformAddresses", "shielded"].includes(request.funding.kind))
+      throw invalid("identity-only registration requires wallet funding and no name or profile");
+    return;
+  }
+  validLabel(request.label);
+  checkTemporary(request);
 }
 
 /** names.rs `check_temporary_name` as registration.rs `plan` applies it: valid, not contested. */
@@ -547,10 +557,10 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     const { world } = ctx;
     const w = d.wallet(world, walletId);
     const dp = d.dashpay(world, walletId);
+    checkRegistration(request);
+    if (request.identityOnly && dp.identities.length) throw invalid("this wallet already has an identity");
     if (request.funding.kind === "invitation") return startClaim(ctx, walletId, request, grantId);
     if (request.funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
-    validLabel(request.label);
-    checkTemporary(request);
     if (request.funding.kind === "existingIdentity") {
       const quote = existingNameQuote(dp, request);
       return startWithoutCoins(ctx, walletId, request, grantId, BigInt(quote.grant.maxCredits), request.funding.identity, null);
@@ -566,7 +576,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     const blocker = dp.registrations.find((r) => blocks(r) && !(past.includes(r.draft) && reported(world, walletId, dp, r).waiting === "fundingUnknown"));
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
     if (plan) return startFromPlatform(ctx, walletId, request, grantId, plan);
-    const { totalDuffs, credits } = costs(request.label, request.temporaryLabel);
+    const { totalDuffs, credits: names } = costs(request.label, request.temporaryLabel);
+    const credits = request.identityOnly ? CREATE_CREDITS : names;
     const g = d.grant(world, grantId, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp") throw fail("platform.grant_invalid", "grant invalid");
     const { maxDuffs, maxCredits } = g.grant.purpose;
@@ -587,6 +598,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       {
         draft,
         phase: "fundingSent",
+        identityOnly: request.identityOnly,
         label: request.label,
         temporaryLabel: request.temporaryLabel,
         identity: null,
@@ -646,6 +658,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       {
         draft,
         phase: "draft",
+        identityOnly: request.identityOnly,
         label: request.label,
         temporaryLabel: request.temporaryLabel,
         identity: null,
@@ -691,6 +704,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       {
         draft,
         phase: "draft",
+        identityOnly: request.identityOnly,
         label: request.label,
         temporaryLabel: request.temporaryLabel,
         identity: null,
@@ -802,7 +816,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (row.phase === "failed" && !row.failure?.retryable) throw invalid(`registration ${draft} failed for good (${row.failure?.code})`);
       if (row.phase === "done" || active(world, walletId, dp, draft)) return null;
       // F12: a named Shielded payment's check runs again from its evidence alone, with no grant.
-      if (grant === null && row.fromShielded && row.waiting === "paymentUnknown" && !row.failure) {
+      if (grant === null && (onlyLocalCompletionRemains(row) || (row.fromShielded && row.waiting === "paymentUnknown" && !row.failure))) {
         Object.assign(row, { running: true, updatedAt: secs(FIXTURE_NOW) });
         dp.runs = [...dp.runs.filter((x) => x !== draft), draft];
         settleStatus(dp);
@@ -829,11 +843,12 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     registration_resume_grant: ({ walletId, draft }, { world }) => {
       const row = d.dashpay(world, walletId).registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
-      if (!row.invitation && !row.fromPlatform && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity or Platform registration");
+      if (!row.invitation && !row.fromPlatform && !row.fromShielded && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity, Shielded or Platform registration");
       if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
-      let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit : IDENTITY_CREDITS;
-      if (at < PHASE_ORDER.indexOf("nameRegistered")) {
+      let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
+        : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
+      if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
         credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
         if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);
       }
@@ -1018,10 +1033,15 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       Object.assign(row, { phase: "identityRegistered", identity: NEW_IDENTITY, waiting: null });
       // DP5-02 D13: the link is wiped once the claim's identity is recorded.
       if (row.invitation) world.stash = world.stash.filter((s) => s.info.id !== row.invitation!.linkId);
-      dp.identities = [createdIdentity(String(costs(row.label).lockDuffs * 1000))];
+      dp.identities = [createdIdentity(String(BigInt(costs(row.label).lockDuffs * 1000) - (row.identityOnly ? CREATE_CREDITS : 0n)))];
       ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
       break;
     case "identityRegistered":
+      if (row.identityOnly) {
+        end(ctx, walletId, dp, row, d);
+        dp.status = { kind: "ready", main: row.identity! };
+        break;
+      }
       row.phase = "nameRequested";
       break;
     case "nameRequested":

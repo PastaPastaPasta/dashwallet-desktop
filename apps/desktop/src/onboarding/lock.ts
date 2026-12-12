@@ -137,7 +137,9 @@ export class LockModel extends Model {
       if (status) this.#apply(status);
       return true;
     } catch (error) {
-      this.message = t(hasCode(error, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed");
+      if (hasCode(error, "vault.passphrase_stale")) this.message = t("settings.security.deviceStale");
+      else if (hasCode(error, "vault.quick_unlock_unavailable")) this.message = t("settings.security.deviceFailed");
+      else this.message = failureText(error);
       return false;
     } finally {
       this.working = false;

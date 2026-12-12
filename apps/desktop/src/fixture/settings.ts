@@ -9,6 +9,7 @@
 
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
+import { noIdentity } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
@@ -22,6 +23,8 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
+  // dw-app's default is On; the fixture keeps Auto so every scenario's sidebar stays as it was,
+  // and a scenario about masternodes turns it on.
   masternodesItem: "auto",
   masternodesTab: "myMasternodes",
   // dw-app's default is false (the first-run notice); the fixture starts past it so a scenario
@@ -89,6 +92,7 @@ export interface FixtureFile {
 }
 
 export interface SettingsWorld {
+  trezorPairedAt?: number;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -190,7 +194,7 @@ export function withAutomaticBackups(s: SettingsWorld, walletId: string, phrase:
 
 const fail = (code: AppError["code"], message: string, data: AppError["data"] = null): AppError => ({ code, message, data });
 /** The engine's refusal of every way to add a wallet but its recovery phrase while RESTORED is set (Q107 C1). */
-export const restoreOnly = () => fail("restore_only", "the wallet data is a restore not yet synced; add a wallet from its recovery phrase");
+export const restoreOnly = () => fail("restore_only", "the wallet data is a restore not yet synced; reconnect a hardware wallet or restore a software wallet from its recovery phrase");
 
 function backupFile(wallets: NonNullable<FixtureFile["wallets"]>, passphrase: string, createdAt: number, automatic: boolean): FixtureFile {
   return {
@@ -252,8 +256,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
     const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
-    if (phrase === null) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
-    else {
+    if (phrase === null) {
+      w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+      const account = noIdentity();
+      account.status = { kind: "noIdentity", reason: "watchOnly" };
+      account.startup = { ...account.startup, startup: "notRun", readOnly: true, finishedAt: null };
+      (world.dashpayOf ??= {})[walletId] = account;
+    } else {
       world.phrases[walletId] = phrase;
       world.lock = { ...world.lock, walletsWithSecrets: [...new Set([...world.lock.walletsWithSecrets, walletId])].sort() };
     }
@@ -365,7 +374,17 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       ctx.emit({ kind: "walletRemoved", network: network(world), walletId });
       return null;
     },
-    trezor_account: () => ({ xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() }),
+    trezor_account: (_, { world }) => {
+      world.settings.trezorPairedAt = Date.now();
+      return { xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() };
+    },
+    import_trezor_account: ({ xpub }, ctx) => {
+      const paired = ctx.world.settings.trezorPairedAt;
+      delete ctx.world.settings.trezorPairedAt;
+      if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
+      if (xpub !== fakeKey("tpub", "device")) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      return register(ctx, walletIdOf(`xpub ${xpub}`), null, null);
+    },
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
       const x = xpub.trim();

@@ -125,6 +125,7 @@ fn core_max_quote_and_execute_agree() {
     assert_eq!(
         quote,
         ShieldQuote {
+            payment_plan: None,
             duffs: total - fee,
             fee_duffs: fee,
             total_duffs: total,

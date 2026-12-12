@@ -47,7 +47,9 @@ describe("defaultSource", () => {
   it("starts on Shielded for an address that takes a shielded payment", () => {
     const rows = fromRows({ ...address, coreDuffs: 5e8, shielded: 19.4e8, recipientPool: "shielded", dest: "shielded" });
     expect(defaultSource(rows, "shielded", null, true)).toEqual({ source: "shielded", by: "recipient" });
-    // Every source can pay it (the Dash wallet through a move first): a pick stays.
+    const empty = fromRows({ ...address, coreDuffs: 5e8, shielded: 0, recipientPool: "shielded", dest: "shielded" });
+    expect(defaultSource(empty, "shielded", null, true)).toEqual({ source: "core", by: "funded" });
+    expect(defaultSource(empty, "shielded", "shielded", true)).toEqual({ source: "shielded", by: "user" });
     expect(defaultSource(rows, "shielded", "core", true)).toEqual({ source: "core", by: "user" });
   });
 

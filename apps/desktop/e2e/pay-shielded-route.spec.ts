@@ -31,7 +31,7 @@ test.describe("a Shielded address in Pay to", () => {
   test("is paid from Shielded in Pay's own form, with the amount typed and a memo field", async ({ page }) => {
     await payTo(page, "funded", SHIELDED_ADDRESS, "0.2");
     const field = page.getByTestId("pay-address-form").locator(".form-field").first();
-    await expect(field.locator(".field-hint")).toHaveText("This is a Shielded address. It is paid from your Shielded balance.");
+    await expect(field.locator(".field-hint")).toHaveText("This is a Shielded address.");
     await expect(field.locator(".field-error")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveAttribute("aria-invalid", "false");
     await expect(page.getByText(/cannot send to shielded addresses/)).toHaveCount(0);
@@ -128,24 +128,22 @@ test.describe("a Shielded address in Pay to", () => {
 });
 
 test.describe("a Dash address paid from Shielded", () => {
-  test("unshields to that address through the same Review and Confirm, with no memo field", async ({ page }) => {
+  test("pays through a wallet address through the same Review and Confirm, with no memo field", async ({ page }) => {
     await payTo(page, "funded", DASH_ADDRESS, "0.5");
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
     await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-fee-line")).toBeVisible();
-    // The warning leads with the two-step route; the direct send is the second choice.
-    await expect(page.getByTestId("pay-route-warning")).toBeVisible();
-    await expect(page.getByTestId("pay-continue")).toHaveText("Send directly anyway");
+    await expect(page.getByTestId("pay-route-warning")).toHaveCount(0);
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("shielded-sheet")).toBeVisible();
-    await expect(page.getByTestId("shielded-quote-to")).toHaveText(DASH_ADDRESS);
-    await expect(page.getByTestId("shielded-quote-memo")).toHaveCount(0);
-    await page.getByTestId("shielded-go").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(DASH_ADDRESS);
+    await page.getByTestId("pay-route-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
-    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", counterparty: DASH_ADDRESS, memo: null });
+    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-auto", "armed");
+    const withdrawal = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0]);
+    expect(withdrawal.kind).toBe("withdrawal");
+    expect(withdrawal.counterparty).not.toBe(DASH_ADDRESS);
   });
 
   test("pays one recipient: the others stay on the form and hold Review until removed", async ({ page }) => {
@@ -154,7 +152,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
-    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the other recipients to send from Shielded.");
+    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Remove the other recipients to send from your Shielded balance.");
     await page.getByTestId("pay-more-2-remove").click();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });

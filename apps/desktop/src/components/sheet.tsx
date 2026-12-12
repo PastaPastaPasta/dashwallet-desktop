@@ -234,7 +234,6 @@ export function Sheet({
         onFocus={(e) => focusMoved(e.target, panel.current, placed)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
-          <span className="sheet-header-side" />
           <h2 id={`${testId}-title`} className="sheet-title">
             {title}
           </h2>

@@ -49,6 +49,10 @@ pub enum VaultError {
     /// key does not open it (the OS item is from an older enrolment).
     #[error("quick unlock unavailable")]
     QuickUnlockUnavailable,
+    #[error("Windows Hello does not support TPM attestation on this device")]
+    AttestationUnsupported,
+    #[error("Windows Hello could not verify TPM attestation")]
+    AttestationFailed,
     /// A quick-unlock `Spend` grant above the spending limit (IOS-016).
     #[error("quick unlock spending limit {limit_duffs} exceeded")]
     QuickUnlockLimitExceeded { limit_duffs: u64 },
@@ -106,6 +110,8 @@ impl VaultError {
             Self::MixingOnly => "vault.mixing_only",
             Self::NoSecret => "vault.no_secret",
             Self::QuickUnlockUnavailable => "vault.quick_unlock_unavailable",
+            Self::AttestationUnsupported => "vault.attestation_unsupported",
+            Self::AttestationFailed => "vault.attestation_failed",
             Self::QuickUnlockLimitExceeded { .. } => "vault.quick_unlock_limit_exceeded",
             Self::PassphraseStale => "vault.passphrase_stale",
             Self::NotEmpty => "vault.not_empty",

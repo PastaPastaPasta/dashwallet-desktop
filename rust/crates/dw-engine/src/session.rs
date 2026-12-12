@@ -496,6 +496,8 @@ pub struct NetworkSession {
     >,
     /// Wallet registrations and removals, one at a time (DEC-210 (3b)).
     pub(crate) wallet_lifecycle: WalletLifecycle,
+    pub(crate) pending_trezor:
+        Mutex<Option<(key_wallet::bip32::ExtendedPubKey, std::time::Instant)>>,
     live: RwLock<Option<Live>>,
     pump: Mutex<Option<PumpTask>>,
     /// Inputs of prepared, not yet settled transactions (E2 send).
@@ -662,9 +664,14 @@ impl NetworkSession {
 
         let (dir, core_network, tag) =
             (data_dir.clone(), network.core_network(), network.dir_name());
+        let has_device_provider = vault_config.device_auth.is_some();
         let vault =
             tokio::task::spawn_blocking(move || open_vault(&dir, core_network, &tag, vault_config))
                 .await??;
+        if has_device_provider {
+            let vault = vault.clone();
+            tokio::task::spawn_blocking(move || vault.retry_device_removals());
+        }
 
         let dir = data_dir.clone();
         let (appdb, names) = tokio::task::spawn_blocking(move || open_app_db(&dir)).await??;
@@ -1087,6 +1094,7 @@ impl NetworkSession {
             #[cfg(all(debug_assertions, feature = "test-support"))]
             hold_platform_send: Default::default(),
             wallet_lifecycle: WalletLifecycle::default(),
+            pending_trezor: Mutex::default(),
             live: RwLock::new(Some(Live {
                 manager: Arc::clone(&manager),
                 persister,

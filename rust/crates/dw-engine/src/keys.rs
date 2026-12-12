@@ -574,12 +574,12 @@ impl NetworkSession {
         let (out, epoch_changed, unlocked) = self
             .rt
             .spawn_blocking(move || {
-                let before = this.vault.lock_state();
+                let before = this.vault.lock_state_with_origin();
                 let epoch = this.vault.epoch();
                 let out = f(&this.vault);
                 this.emit_lock_state_change(before);
-                let unlocked =
-                    before != LockState::Unlocked && this.vault.lock_state() == LockState::Unlocked;
+                let unlocked = before.0 != LockState::Unlocked
+                    && this.vault.lock_state() == LockState::Unlocked;
                 let after = this.vault.epoch();
                 if after != epoch {
                     this.leases.epoch_changed(after);
@@ -939,13 +939,13 @@ impl NetworkSession {
             .is_some()
     }
 
-    pub(crate) fn emit_lock_state_change(&self, before: LockState) {
-        let state = self.vault.lock_state();
-        if state != before {
-            if state == LockState::Unlocked {
+    pub(crate) fn emit_lock_state_change(&self, before: (LockState, bool)) {
+        let (state, device_unlocked) = self.vault.lock_state_with_origin();
+        if (state, device_unlocked) != before {
+            if state == LockState::Unlocked && !device_unlocked {
                 self.route_note_unlock();
             }
-            self.platform.note_lock_state(before, state);
+            self.platform.note_lock_state(state, device_unlocked);
             self.sink.emit(EngineEvent::VaultLockState {
                 network: self.network.clone(),
                 state,

@@ -7,6 +7,7 @@
 // `dash/src/crypto/key.rs` tests (inherited from rust-bitcoin), which dw-app's masternodes_tests.rs also uses.
 
 import type { AppError } from "../api/generated/commands";
+import type { MnWithdrawal, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
 import type { AttachedKey, AttachedKeyRoleName, CollateralCoin, KeyCheckName, ListFacts, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, KeyPick, MasternodePayout, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, ProTxOperation, ProTxTerms, MasternodeRow, NetworkKind, RegistrarCapabilityName, ThemeName, TxRow, UpdateRegistrarPreview, UpdateRegistrarRequest } from "../api/generated/types";
 import { DUP_KEY, DUP_NODE, DUP_SERVICE as DUP_SERVICE_REASON, PAYEE_REUSE } from "../masternodes/protxReasons";
 import type { Ctx, Handlers } from "./handlers";
@@ -91,6 +92,8 @@ export interface MasternodesWorld {
   expected: Record<string, Partial<Record<AttachedKeyRoleName, string>>>;
   /** An evonode's claimable credits (a decimal string); absent: no identity. */
   credits: Record<string, string>;
+  withdrawals: MnWithdrawal[];
+  rewardAddress: string;
   platformDown: boolean;
   trackedAt: Record<string, number>;
   /** The keychain owner key index of each own masternode with the owner role; other held registrations get their own fake owner address. */
@@ -225,6 +228,8 @@ export function newMasternodesWorld(): MasternodesWorld {
     attached: { [CLUB]: [{ role: "owner", keyId: keyId(KEY_OTHER), check: "unchecked" }] },
     expected: { [CLUB]: { owner: keyId(KEY_OWNER), payout: keyId(KEY_PAYOUT), voting: keyId(KEY_VOTING) } },
     credits: { [CLUB]: "42000000000" },
+    withdrawals: [],
+    rewardAddress: addr("Pay"),
     platformDown: false,
     trackedAt: { [CLUB]: NOW - 12 * DAY },
     ownerKeys: { [HOME]: 0, [OFFICE]: 1 },
@@ -336,7 +341,7 @@ function tracked(m: MasternodesWorld, proTxHash: string): MasternodeRow {
 function checkKey(world: World, r: MasternodeRow, role: AttachedKeyRoleName, key: string): KeyCheckName {
   const m = world.masternodes;
   const want = m.expected[r.proTxHash]?.[role];
-  if (role === "payout") return keyId(key) === want ? "matched" : "unchecked";
+  if (role === "payout") return m.registrations.includes(r.proTxHash) && keyId(key) === want ? "matched" : "unchecked";
   if (role === "voting") {
     if (!m.listState.synced) throw fail("masternodes.list_unavailable", "the masternode list is not synced");
     if (!listedOf(m, r.proTxHash)) return "unchecked";
@@ -882,6 +887,37 @@ function setReleased(ctx: Ctx, wallet: (w: World, walletId: string) => FixtureWa
   return null;
 }
 
+function rewardQuote(world: World, hash: string): MnWithdrawalQuote {
+  const nodes = world.masternodes;
+  if (world.noPlatform || nodes.platformDown) throw fail("masternodes.platform_unavailable", "Platform unavailable");
+  const claimableCredits = nodes.credits[hash];
+  if (claimableCredits === undefined) throw fail("masternodes.no_identity", "No Platform identity");
+  const held = (role: "owner" | "payout") => !locked(world) && nodes.attached[hash]?.some((key) => key.role === role && key.keyId === nodes.expected[hash]?.[role]);
+  const fixed = { kind: "fixed" as const, address: nodes.rewardAddress };
+  return {
+    proTxHash: hash, claimableCredits, minCredits: "1000000", feeCredits: "200000",
+    expectedDuffs: claimableCredits === "0" ? null : Number(BigInt(claimableCredits) / 1000n) - 1000,
+    ownerKey: held("owner") ? { source: { kind: "attached_owner" }, identityKeyId: 0 } : null,
+    payoutKey: held("payout") ? { source: { kind: "attached_payout" }, identityKeyId: 1 } : null,
+    ownerDestination: held("owner") ? fixed : null,
+    payoutDestination: held("payout") ? fixed : null,
+    ownerPayoutUnknown: !!held("owner") && !nodes.registrations.includes(hash),
+    open: nodes.withdrawals.find((record) => record.proTxHash === hash && ["signed", "sent", "refused", "couldnt_confirm"].includes(record.state)) ?? null,
+  };
+}
+
+function reviewReward({ proTxHash, credits, feeCredits, target }: MnWithdrawalRequest) {
+  const address = target.key === "owner" ? target.reviewedAddress : target.destination;
+  checkAddress(address, "Withdrawal address");
+  return { kind: "masternodeWithdraw" as const, proTxHash, maxCredits: String(BigInt(credits) + BigInt(feeCredits)), destinationHash: target.key === "payout" ? address : null };
+}
+
+function rewardRecord(world: World, id: string) {
+  const record = world.masternodes.withdrawals.find((item) => item.id === id);
+  if (!record) throw fail("masternodes.withdrawal_not_found", "Unknown withdrawal");
+  return record;
+}
+
 export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, walletId: string) => FixtureWallet; useGrant: (w: World, id: string) => void }): Handlers {
   /** `begin_lease` then the fee check: a vault grant of the wallet for a masternode operation, covering `debit`. */
   const masternodeGrant = (world: World, walletId: string, grantId: string, debit: number) => {
@@ -893,6 +929,62 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
   };
   return {
     ...protxHandlers(wallet, useGrant),
+    mn_withdrawal_quote: ({ walletId, proTxHash }, { world }) => {
+      wallet(world, walletId);
+      return copy(rewardQuote(world, proTxHash));
+    },
+    mn_review_withdrawal: ({ request }) => ({ purpose: reviewReward(request), expectedDuffs: Number(BigInt(request.credits) / 1000n) - 1000 }),
+    mn_withdrawals: ({ proTxHash }, { world }) => copy(world.masternodes.withdrawals.filter((record) => record.proTxHash === proTxHash)),
+    mn_withdraw_credits: ({ walletId, request, retryId, grant }, ctx) => {
+      const { world } = ctx;
+      const { proTxHash, target, credits } = request;
+      const quote = rewardQuote(world, proTxHash);
+      const held = target.key === "owner" ? quote.ownerKey : quote.payoutKey;
+      if (!held) throw fail("masternodes.withdrawal_key_missing", "Key missing");
+      if (target.key === "payout" && (target.reviewedKey.identityKeyId !== held.identityKeyId || target.reviewedKey.source.kind !== held.source.kind))
+        throw fail("masternodes.withdraw_destination_changed", "Payout key changed");
+      if (retryId !== (quote.open?.id ?? null) || (quote.open && quote.open.state !== "refused")) throw fail("masternodes.withdrawal_pending", "Withdrawal pending");
+      if (target.key === "owner" && (target.reviewedAddress !== world.masternodes.rewardAddress || (quote.ownerPayoutUnknown && !target.confirmedNotP2sh)))
+        throw fail("masternodes.withdraw_destination_changed", "Payout changed");
+      if (BigInt(credits) < BigInt(quote.minCredits) || BigInt(credits) > BigInt(quote.claimableCredits)) throw fail("masternodes.withdrawal_amount_out_of_range", "Invalid amount");
+      const purpose = world.grants.find((item) => !item.used && item.grant.walletId === walletId && item.grant.id === grant)?.grant.purpose;
+      const expected = reviewReward(request);
+      if (purpose?.kind !== expected.kind || purpose.proTxHash !== proTxHash || purpose.destinationHash !== expected.destinationHash || purpose.maxCredits !== expected.maxCredits || request.feeCredits !== quote.feeCredits)
+        throw fail("platform.grant_invalid", "Invalid grant");
+      useGrant(world, grant);
+      if (quote.open) quote.open.state = "superseded";
+      const record: MnWithdrawal = {
+        id: (world.masternodes.withdrawals.length + 1).toString(16).padStart(32, "0"), proTxHash, key: target.key,
+        credits, expectedDuffs: Number(BigInt(credits) / 1000n) - 1000, destination: target.key === "owner" ? target.reviewedAddress : target.destination,
+        paidTo: null, state: "sent", stateReason: null, documentStatus: null, lateProofLink: null,
+      };
+      world.masternodes.withdrawals.push(record);
+      changed(ctx);
+      return copy(record);
+    },
+    mn_recheck_withdrawal: ({ id }, ctx) => {
+      if (ctx.world.masternodes.platformDown) throw fail("masternodes.withdrawal_unverified", "Could not refresh the payment");
+      const record = rewardRecord(ctx.world, id);
+      if (record.state === "sent") {
+        record.state = "done";
+        record.paidTo = record.destination;
+        record.documentStatus = "queued";
+        const balances = ctx.world.masternodes.credits;
+        balances[record.proTxHash] = String(BigInt(balances[record.proTxHash]) - BigInt(record.credits));
+        changed(ctx);
+      } else if (record.state === "done" && (record.documentStatus === "queued" || record.documentStatus === "expired")) {
+        record.documentStatus = "complete";
+        changed(ctx);
+      }
+      return copy(record);
+    },
+    mn_mark_withdrawal: ({ id, mark }, ctx) => {
+      const record = rewardRecord(ctx.world, id);
+      if (record.state !== "couldnt_confirm") throw fail("masternodes.withdrawal_mark_state", "Cannot mark this withdrawal");
+      record.state = mark === "received" ? "marked_received" : "marked_not_received";
+      changed(ctx);
+      return copy(record);
+    },
     mn_list_state: (_, { world }) => copy(world.masternodes.listState),
     mn_list: ({ walletId }, { world }) => {
       wallet(world, walletId);

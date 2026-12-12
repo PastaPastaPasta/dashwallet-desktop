@@ -103,6 +103,8 @@ export class IpcBackend implements Backend {
   shieldedReceiveCheck = () => cmd.shieldedReceiveCheck();
   shieldedReceiveAddress = (...a: Parameters<typeof cmd.shieldedReceiveAddress>) => orUnavailable(cmd.shieldedReceiveAddress(...a));
   shieldQuote = (...a: Parameters<typeof cmd.shieldQuote>) => orUnavailable(cmd.shieldQuote(...a));
+  shieldPaymentQuote = cmd.shieldPaymentQuote;
+  shieldPayment = cmd.shieldPayment;
   shieldFromCore: Backend["shieldFromCore"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.shieldFromCore(walletId, amount, grant, progressId ?? null));
   resumeShield = (...a: Parameters<typeof cmd.resumeShield>) => orUnavailable(cmd.resumeShield(...a));
   unfinishedTransfers = (walletId: string) => orAbsent(cmd.unfinishedTransfers(walletId));
@@ -254,6 +256,7 @@ export class IpcBackend implements Backend {
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   quickUnlockProvider = cmd.quickUnlockProvider;
+  deviceApprovalEligible = cmd.deviceApprovalEligible;
   enrollQuickUnlock = cmd.enrollQuickUnlock;
   removeQuickUnlock = cmd.removeQuickUnlock;
   unlockWithDevice = cmd.unlockWithDevice;
@@ -291,6 +294,8 @@ export class IpcBackend implements Backend {
   removeWallet = cmd.removeWallet;
   importWatchOnly = cmd.importWatchOnly;
   trezorAccount = cmd.trezorAccount;
+  importTrezorAccount = cmd.importTrezorAccount;
+  trezorMessageSupported = cmd.trezorMessageSupported;
   trezorVerifyAddress = cmd.trezorVerifyAddress;
   trezorSignMessage = cmd.trezorSignMessage;
   trezorSignPsbt = cmd.trezorSignPsbt;
@@ -342,6 +347,7 @@ export class IpcBackend implements Backend {
   quorumSource = () => cmd.quorumSource();
   trustedQuorumsOnly = () => cmd.trustedQuorumsOnly();
   searchUsers = cmd.searchUsers;
+  refreshUsernames = cmd.refreshUsernames;
   searchMarketplaceNames = cmd.searchMarketplaceNames;
   marketplaceNameState = cmd.marketplaceNameState;
   marketplaceNameHistory = cmd.marketplaceNameHistory;
@@ -490,6 +496,12 @@ export class IpcBackend implements Backend {
   mnPayouts = cmd.mnPayouts;
   mnFind = cmd.mnFind;
   mnEvonodeCredits = cmd.mnEvonodeCredits;
+  mnWithdrawalQuote = cmd.mnWithdrawalQuote;
+  mnReviewWithdrawal = cmd.mnReviewWithdrawal;
+  mnWithdrawCredits = cmd.mnWithdrawCredits;
+  mnWithdrawals = cmd.mnWithdrawals;
+  mnRecheckWithdrawal = cmd.mnRecheckWithdrawal;
+  mnMarkWithdrawal = cmd.mnMarkWithdrawal;
   mnTrack = cmd.mnTrack;
   mnUntrack = cmd.mnUntrack;
   mnSetLabel = cmd.mnSetLabel;

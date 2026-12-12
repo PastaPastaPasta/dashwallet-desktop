@@ -1939,6 +1939,7 @@ fn register(
     funding: RegistrationFunding,
 ) -> Result<Value, CliError> {
     let req = RegistrationRequest {
+        identity_only: false,
         initial_profile: initial_profile(ctx, dp, &reg)?,
         label: reg.label,
         temporary_label: reg.temporary_label,

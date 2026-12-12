@@ -100,17 +100,15 @@ impl From<RouteState> for SendRouteState {
     }
 }
 
-/// Whether step 2 runs on its own once the funds are ready. `off`: Finish
-/// sends it (the route was not armed since the app started and the vault was
-/// fully unlocked, or the wallet asks for the passphrase for every payment).
-/// `armed`: it sends on its own once the funds arrive while the vault is
-/// fully unlocked. `refused`: the automatic attempt met `error`; Finish may
-/// still send it.
+/// `armed` sends automatically. `awaitingPassphrase` retains prior consent
+/// but device unlock alone cannot send it. Resume is available in that
+/// state, when automatic sending is `off`, or after a `refused` attempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SendRouteAuto {
     Off,
     Armed,
+    AwaitingPassphrase,
     Refused { error: AppError },
 }
 
@@ -119,6 +117,7 @@ impl From<RouteAuto> for SendRouteAuto {
         match a {
             RouteAuto::Off => SendRouteAuto::Off,
             RouteAuto::Armed => SendRouteAuto::Armed,
+            RouteAuto::AwaitingPassphrase => SendRouteAuto::AwaitingPassphrase,
             RouteAuto::Refused(r) => SendRouteAuto::Refused {
                 error: r.error().into(),
             },
@@ -211,7 +210,15 @@ async fn step1_quote(
             }
         }
         SendRouteSource::Shielded => {
-            let q = dashpay.unshield_quote(credits, None).await?;
+            let q = match dashpay.unshield_quote(credits, None).await {
+                Err(engine::ShieldedError::TooManyNotes { notes, max, most }) => {
+                    let available = most / CREDITS_PER_DUFF * CREDITS_PER_DUFF;
+                    let arrives = dashpay.unshield_quote(available, None).await?.expected_duffs.unwrap_or(0);
+                    let most = arrives.saturating_sub(step2_fee()).saturating_mul(CREDITS_PER_DUFF);
+                    return Err(engine::ShieldedError::TooManyNotes { notes, max, most }.into());
+                }
+                result => result?,
+            };
             Step1Quote {
                 input: credits,
                 total: q.total_credits,
@@ -420,8 +427,9 @@ pub(crate) async fn start(
     dashpay: &DashPay,
     wallet: WalletId,
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
-    auto: bool,
+    spend_grant: String,
     grant: String,
+    confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
     let evidence = evidence(session, dashpay, wallet).await?;
@@ -442,7 +450,8 @@ pub(crate) async fn start(
         step1_credits: q.total.to_string(),
         step1_fee_credits: q.fee.to_string(),
         step1_expected_duffs: q.expected,
-        auto,
+        auto: true,
+        spend_grant: Some(spend_grant),
     };
     let (record, running) = session.route_begin(wallet, plan, &evidence).await?;
     let id = record.id.clone();
@@ -462,7 +471,7 @@ pub(crate) async fn start(
             })
             .map_err(AppError::from),
         SendRouteSource::Shielded => dashpay
-            .unshield_to_core(q.input, Some(own), grant, false, None)
+            .unshield_to_core(q.input, Some(own), grant, confirm_unrecorded, None)
             .await
             .map(|o| Some(o.unresolved.map(|u| u.activity_id).unwrap_or_default()))
             .map_err(AppError::from),

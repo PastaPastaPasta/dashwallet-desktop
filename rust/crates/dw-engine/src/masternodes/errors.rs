@@ -184,6 +184,8 @@ pub enum MasternodesError {
     /// before any read, grant or signature; the grant is left unredeemed.
     #[error("the withdrawal is for another masternode")]
     WithdrawTargetMismatch,
+    #[error("the reviewed payout or its verification changed")]
+    WithdrawDestinationChanged,
     /// A mark from a state other than `couldnt_confirm` (MG-13 P9).
     #[error("this withdrawal cannot be marked")]
     WithdrawalMarkState,
@@ -247,6 +249,7 @@ impl MasternodesError {
             Self::WithdrawalUnverified => "masternodes.withdrawal_unverified",
             Self::WithdrawalRetryState => "masternodes.withdrawal_retry_state",
             Self::WithdrawTargetMismatch => "masternodes.withdraw_target_mismatch",
+            Self::WithdrawDestinationChanged => "masternodes.withdraw_destination_changed",
             Self::WithdrawalMarkState => "masternodes.withdrawal_mark_state",
             Self::WithdrawalNotFound => "masternodes.withdrawal_not_found",
             Self::WithdrawalAmountOutOfRange { .. } => "masternodes.withdrawal_amount_out_of_range",

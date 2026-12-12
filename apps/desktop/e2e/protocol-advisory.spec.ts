@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
+import { layout, radius } from "../src/styles/tokens.generated";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
@@ -139,8 +140,8 @@ for (const size of SIZES) {
       await expect(advisory).toBeInViewport({ ratio: 1 });
       await expect(dropped).toBeInViewport({ ratio: 1 });
       await expect(backup.getByRole("heading")).toBeInViewport({ ratio: 1 });
-      await expect(backup).toHaveCSS("border-top-left-radius", "20px");
-      await expect(backup).toHaveCSS("padding-top", "16px");
+      await expect(backup).toHaveCSS("border-top-left-radius", `${radius.card}px`);
+      await expect(backup).toHaveCSS("padding-top", `${layout.cardPadding}px`);
       expect(errors).toEqual([]);
     });
 

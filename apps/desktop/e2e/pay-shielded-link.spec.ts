@@ -101,6 +101,11 @@ test("without a Shielded balance, or with Shielded off, the link lands on the fo
   await openUri(page, LINK);
   await expectFilled(page);
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
+  await page.getByTestId("pay-from-core").getByRole("radio").check();
+  await expect(page.getByTestId("pay-shielded-memo")).toHaveValue(MEMO);
+  await expect.poll(() => reasonOf(page, "pay-continue")).toContain("clear the memo");
+  await page.getByTestId("pay-shielded-memo").fill("");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
 
   await open(page, "shielded-inactive");
   await openUri(page, LINK);

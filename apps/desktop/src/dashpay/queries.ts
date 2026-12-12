@@ -17,7 +17,7 @@ import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
-import { coreRequest, existingIdentityRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
+import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
 
 export const dashpayKeys = {
@@ -136,14 +136,16 @@ export function useNameCredits(walletId: string, identity: string | null, label:
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the
  * Platform balance. */
-export function useLabelQuote(walletId: string, label: string, enabled: boolean, source: PaySource = "core", temporaryLabel: string | null = null, identity: string | null = null) {
+export function useLabelQuote(wiz: RegistrationWizard) {
   const b = useBackend();
-  const request = { core: coreRequest, platform: (l: string, temp: string | null) => platformRequest(l, undefined, temp), shielded: (l: string, temp: string | null) => shieldedRequest(l, undefined, temp) }[source];
-  const pair = identity !== null && temporaryLabel !== null;
+  const { walletId, mode, label, temporaryLabel } = wiz;
+  const source = wiz.source ?? "core";
+  const request = wiz.request();
+  const key = dashpayKeys.labelQuote(walletId, label, source, temporaryLabel);
   return useQuery({
-    queryKey: pair ? [...dashpayKeys.labelQuote(walletId, label, source, temporaryLabel), { identity }] : dashpayKeys.labelQuote(walletId, label, source, temporaryLabel),
-    queryFn: () => b.registrationQuote(walletId, pair ? existingIdentityRequest(label, identity, temporaryLabel) : request(label, temporaryLabel)),
-    enabled,
+    queryKey: wiz.identityOnly ? identityQuoteKey(walletId, source) : mode.kind === "credits" ? [...key, { identity: mode.identity }] : key,
+    queryFn: () => b.registrationQuote(walletId, request),
+    enabled: mode.kind === "core" || request.funding.kind === "existingIdentity",
     retry: false,
   });
 }
@@ -174,11 +176,11 @@ export function useStatusRegistration(walletId: string | undefined, status: Dash
 
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
  * Join page quotes (the denomination covers a plain name; the engine ignores the request's). */
-export function useShieldedReadiness(walletId: string, enabled = true) {
+export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
   const quote = useQuery({
-    queryKey: dashpayKeys.shieldedReadiness(walletId),
-    queryFn: () => b.registrationQuote(walletId, shieldedRequest(QUOTE_REQUEST.label)),
+    queryKey: identityOnly ? identityQuoteKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId),
+    queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)),
     enabled,
     retry: false,
   });
@@ -188,11 +190,11 @@ export function useShieldedReadiness(walletId: string, enabled = true) {
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform
  * balance, or its refusal, which is the row's reason; `undefined` while unread. */
-export function usePlatformSource(walletId: string, enabled = true) {
+export function usePlatformSource(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
   const quote = useQuery({
-    queryKey: dashpayKeys.platformSource(walletId),
-    queryFn: () => b.registrationQuote(walletId, platformRequest(QUOTE_REQUEST.label)),
+    queryKey: identityOnly ? identityQuoteKey(walletId, "platform") : dashpayKeys.platformSource(walletId),
+    queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("platform") : platformRequest(QUOTE_REQUEST.label)),
     enabled,
     retry: false,
   });
@@ -206,16 +208,18 @@ export const platformSourceOf = (q: { data: RegistrationQuote | undefined; isErr
 /** D6: the quote of a non-contested username for this wallet: its total is what one costs, its
  * `availableDuffs` what the funding can spend now (DP1-09 D5); `undefined` while unread or when
  * the quote fails (J7). */
-export function useUsernameQuote(walletId: string, enabled: boolean) {
+export function useUsernameQuote(walletId: string, enabled: boolean, identityOnly = false) {
   const b = useBackend();
   const quote = useQuery({
-    queryKey: dashpayKeys.quote(walletId),
-    queryFn: () => b.registrationQuote(walletId, QUOTE_REQUEST),
+    queryKey: identityOnly ? identityQuoteKey(walletId, "core") : dashpayKeys.quote(walletId),
+    queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("core") : QUOTE_REQUEST),
     enabled,
     retry: false,
   });
   return quote.data;
 }
+
+const identityQuoteKey = (walletId: string, source: PaySource) => [...dashpayKeys.quote(walletId), { identityOnly: true, source }] as const;
 
 /** The names read for `row`'s temporary name: the identities with when the read started, and
  * DPNS's current answer before showing a temporary name or offering a retry. Keyed by the row's second,
@@ -309,7 +313,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, status.data);
   const instant = useInstantInputs(walletId, status.data);
-  const lock = useLockStatus().data?.state;
+  const lock = useLockStatus().data;
   const sync = useSyncStatus().data;
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
@@ -326,7 +330,8 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       statusError: status.isError,
       main: shown,
       registration,
-      lock,
+      lock: lock?.state,
+      deviceUnlocked: lock?.deviceUnlocked,
       syncPercent: sync && isSyncing(sync) ? syncPercent(sync) : null,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,

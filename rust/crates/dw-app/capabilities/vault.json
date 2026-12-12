@@ -25,6 +25,7 @@
     "allow-reveal-mnemonic",
     "allow-enroll-quick-unlock",
     "allow-quick-unlock-provider",
+    "allow-device-approval-eligible",
     "allow-unlock-with-device",
     "allow-remove-quick-unlock",
     "allow-quick-unlock-policy",

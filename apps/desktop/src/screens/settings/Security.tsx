@@ -6,6 +6,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { LockStatus } from "../../api/generated/types";
+import { hasCode } from "../../api/backend";
 import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -172,15 +173,17 @@ function DeviceUnlock({ status }: { status?: LockStatus }) {
       if (grant) await backend.enrollQuickUnlock(grant);
       else await backend.removeQuickUnlock();
       setOpen(false);
-    } catch {
+    } catch (error) {
       if (grant) void backend.revokeGrant(grant).catch(() => {});
-      setError(t(grant ? "settings.security.deviceSetupFailed" : "settings.security.deviceFailed"));
+      setError(t(hasCode(error, "vault.attestation_unsupported") ? "settings.security.helloUnsupported"
+        : hasCode(error, "vault.attestation_failed") ? "settings.security.helloRetry"
+        : grant ? "settings.security.deviceSetupFailed" : "settings.security.deviceFailed"));
     } finally {
       await client.invalidateQueries({ queryKey: keys.lockStatus });
       setSaving(false);
     }
   };
-  const name = provider.data;
+  const name = status?.legacyQuickUnlock ? null : provider.data;
   return (
     <div data-testid="settings-quick-unlock">
       {name || enrolled ? (
@@ -196,7 +199,7 @@ function DeviceUnlock({ status }: { status?: LockStatus }) {
           {name ? t("settings.security.deviceUse", { provider: name }) : t("settings.security.quickUnlock")}
         </label>
       ) : <span className="settings-row-title">{t("settings.security.quickUnlock")}</span>}
-      <Hint>{provider.isPending ? "…" : !name ? SecurityText.quickUnlockUnavailable : !status?.encrypted ? SecurityText.encryptFirst : t("settings.security.deviceHint")}</Hint>
+      <Hint>{status?.legacyQuickUnlock ? t("settings.security.legacyDevice") : provider.isPending ? "…" : !name ? SecurityText.quickUnlockUnavailable : !status?.encrypted ? SecurityText.encryptFirst : t("settings.security.deviceHint")}</Hint>
       {!open && <Problem text={error} testId="settings-device-error" />}
       {open && name && (
         <Sheet title={t("settings.security.deviceEnable", { provider: name })} width="small" testId="settings-device-sheet" closable={!busy} onClose={() => { setOpen(false); setError(null); }}>

@@ -2,8 +2,9 @@
 // that arrives for a request no longer waiting is revoked, never handed on.
 
 import { describe, expect, it, vi } from "vitest";
+import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { GrantModel } from "./grant";
+import { GrantModel, grantPurposes } from "./grant";
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
@@ -14,6 +15,33 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("counts the whole payment against the device limit before offering approval", () => {
+    expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;
+    const purposes = grantPurposes({ ...move, spendDuffs: SPEND.maxDuffs });
+    expect(purposes).toEqual([move, SPEND]);
+    expect(purposes.reduce((total, purpose) => total + quickValue(purpose)!, 0n)).toBe(2235n);
+  });
+
+  it.each([
+    ["vault.passphrase_stale", "Enter your wallet passphrase to use quick unlock again."],
+    ["vault.quick_unlock_unavailable", "Quick unlock didn’t finish. Try again or use your wallet passphrase."],
+    ["vault.quick_unlock_limit_exceeded", "This payment exceeds your quick unlock spending limit. Enter your wallet passphrase."],
+    ["vault.credential_required", "Enter your wallet passphrase."],
+    ["io", "The file could not be read or written."],
+  ] as const)("explains %s on device approval and keeps passphrase fallback", async (code, message) => {
+    const { api } = fakeVault();
+    api.authorize.mockRejectedValueOnce(appError(code, null, "private details"));
+    const grants = new GrantModel(api);
+    const answer = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(await grants.submit(null)).toBe(false);
+    expect(grants.lock.message).toBe(message);
+    expect(grants.lock.failedAttempts).toBe(0);
+    expect(await grants.submit("pw")).toBe(true);
+    expect((await answer)?.id).toBe("grant-1");
+  });
+
   it("revokes a device grant if the wallet changed during confirmation", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
@@ -25,6 +53,21 @@ describe("GrantModel", () => {
     expect(await answer).toBeNull();
     expect(calls.authorize[0].credential).toEqual({ kind: "quickUnlock" });
     expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
+  it("revokes both parts of a payment cancelled during authorization", async () => {
+    const { api, calls } = fakeVault();
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234000" } as const;
+    const authorizeSet = vi.fn(async () => Promise.all([move, SPEND].map((purpose) => api.authorize(purpose, WALLET_A, { kind: "passphrase", passphrase: "pw" }))));
+    const grants = new GrantModel({ ...api, authorizeSet });
+    const answer = grants.obtain({ ...move, spendDuffs: SPEND.maxDuffs }, WALLET_A);
+    await until(() => grants.pending !== null);
+    const submitted = grants.submit("pw");
+    grants.cancel();
+    expect(await submitted).toBe(false);
+    expect(await answer).toBeNull();
+    expect(authorizeSet).toHaveBeenCalledExactlyOnceWith([move, SPEND], WALLET_A, { kind: "passphrase", passphrase: "pw" });
+    expect(calls.revoked.sort()).toEqual(["grant-1", "grant-2"]);
   });
 
   it("asks for a Platform send's grant by its operation, behind the payment passphrase", async () => {

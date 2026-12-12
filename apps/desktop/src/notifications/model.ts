@@ -82,6 +82,22 @@ export function feedOf(pages: DashPayEventPage[], unreadAtOpen: ReadonlySet<numb
   };
 }
 
+export function inbox(feed: Feed) {
+  const pending = new Set(feed.pending.map((contact) => contact.contact));
+  const requests = new Map<string, { event: DashPayEventInfo; fresh: boolean }>();
+  function collect(events: DashPayEventInfo[], fresh: boolean) {
+    for (const event of events) {
+      if (event.kind !== "requestReceived" || !event.contact || !pending.has(event.contact)) continue;
+      const previous = requests.get(event.contact);
+      if (!previous || previous.event.id < event.id) requests.set(event.contact, { event, fresh });
+    }
+  }
+  collect(feed.fresh, true);
+  collect(feed.earlier, false);
+  const separate = (event: DashPayEventInfo) => !event.contact || requests.get(event.contact)?.event.id !== event.id;
+  return { requests, fresh: feed.fresh.filter(separate), earlier: feed.earlier.filter(separate) };
+}
+
 /** The popover's cut (D11): at most POPOVER_ROWS requests and new events, and how many more. */
 export function popoverCut(feed: Feed): { pending: ContactSummaryInfo[]; morePending: number; fresh: DashPayEventInfo[]; moreFresh: number } {
   return {

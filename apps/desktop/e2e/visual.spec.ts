@@ -558,6 +558,7 @@ for (const theme of THEMES) {
 const SHOT = { animations: "disabled", caret: "hide" } as const;
 
 const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
+  joined: { scenario: "dashpay-registered", ready: "join-share" },
   join: { scenario: "dashpay-no-identity", ready: "join-cost" },
   // C-funding F16: neither balance can pay.
   "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },
@@ -839,7 +840,8 @@ for (const theme of THEMES) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
       if (shielded) await setShielded(page, shielded);
-      await page.getByTestId(ready).waitFor();
+      if (name === "joined") await expect(page.getByTestId(ready)).toBeEnabled();
+      else await page.getByTestId(ready).waitFor();
       await shoot(page, `dashpay-${name}`, theme);
     });
   }
@@ -1620,6 +1622,7 @@ for (const theme of THEMES) {
     const card = page.getByTestId("unfinished-card");
     await expect(card).toHaveAttribute("data-kind", "ready");
     await card.getByTestId("unfinished-finish").click();
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await expect(card).toHaveAttribute("data-kind", "done");
     await fontsReady(page);

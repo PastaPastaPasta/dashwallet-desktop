@@ -210,6 +210,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `Vault::status` carries the state",
     ),
     (
+        "Vault::lock_state_with_origin",
+        "internal: the engine separates passphrase and device unlocks for identity discovery",
+    ),
+    (
+        "Vault::retry_device_removals",
+        "internal: network session startup retries removal of retired device credentials",
+    ),
+    (
         "Vault::change_passphrase",
         "internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134)",
     ),
@@ -271,7 +279,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::masternode_withdrawal_signer",
-        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12); the withdrawal calls are deferred (MG-10)",
+        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12)",
     ),
     (
         "Vault::masternode_withdrawal_signer_held",
@@ -354,6 +362,12 @@ const MAX_RELOCK_SECS: u64 = 100_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GrantPurposeSpec {
+    ShieldPayment {
+        max_duffs: u64,
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        plan: [u8; 32],
+    },
     /// `TxDraft::prepare`; the transaction may debit at most `max_duffs`.
     Spend { max_duffs: u64 },
     /// Revealing the recovery phrase.
@@ -379,6 +393,17 @@ pub enum GrantPurposeSpec {
     /// Masternode transactions (ProRegTx, ProUpRegTx): each may take at most
     /// `max_duffs` out of the wallet, fee included.
     MasternodeOp { max_duffs: u64 },
+    MasternodeWithdraw {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        pro_tx_hash: [u8; 32],
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        max_credits: u64,
+        #[ts(type = "string | null")]
+        #[serde(with = "crate::dto::hex_array::option")]
+        destination_hash: Option<[u8; 32]>,
+    },
     /// One App Connect login (`app_connect_approve`): the request and plan
     /// its quote named, credits up to `max_credits`. Needs the passphrase
     /// every time: never quick unlock or a cached unlock.
@@ -423,6 +448,7 @@ impl From<GrantPurposeSpec> for GrantPurpose {
         use GrantPurposeSpec as S;
         match p {
             S::Spend { max_duffs } => GrantPurpose::Spend { max_duffs },
+            S::ShieldPayment { max_duffs, plan } => GrantPurpose::ShieldPayment { max_duffs, plan },
             S::RevealSecret => GrantPurpose::RevealSecret,
             S::SignMessage => GrantPurpose::SignMessage,
             S::ChangeCredential => GrantPurpose::ChangeCredential,
@@ -437,6 +463,13 @@ impl From<GrantPurposeSpec> for GrantPurpose {
             S::IdentityScan => GrantPurpose::IdentityScan,
             S::Governance => GrantPurpose::Governance,
             S::MasternodeOp { max_duffs } => GrantPurpose::MasternodeOp { max_duffs },
+            S::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination_hash } => {
+                pro_tx_hash.reverse();
+                GrantPurpose::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination: destination_hash.map(dw_vault::WithdrawalDestination::from_bytes),
+                }
+            }
             S::AppConnect {
                 max_credits,
                 request,
@@ -470,6 +503,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
         use GrantPurpose as P;
         match p {
             P::Spend { max_duffs } => Self::Spend { max_duffs },
+            P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
             P::ChangeCredential => Self::ChangeCredential,
@@ -508,13 +542,13 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                 confirmed_legacy_keys,
                 prior_conflict,
             },
-            // The host cannot request a masternode withdrawal yet (MG-13 is
-            // engine-only; MG-10 binds it): an engine-issued one shows as the
-            // Platform credits it caps, as dw-ffi shows purposes it lacks.
-            P::MasternodeWithdraw { max_credits, .. } => Self::PlatformOp {
-                max_duffs: 0,
-                max_credits,
-            },
+            P::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination } => {
+                pro_tx_hash.reverse();
+                Self::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination_hash: destination.map(|bound| bound.to_bytes()),
+                }
+            }
         }
     }
 }
@@ -661,6 +695,7 @@ fn pays(purposes: &[GrantPurpose]) -> bool {
             p,
             GrantPurpose::Spend { .. }
                 | GrantPurpose::PlatformOp { .. }
+                | GrantPurpose::ShieldPayment { .. }
                 | GrantPurpose::MasternodeOp { .. }
                 | GrantPurpose::MasternodeWithdraw { .. }
                 | GrantPurpose::Governance
@@ -1172,6 +1207,12 @@ commands! {
         Ok(available.then(|| if cfg!(windows) { "Windows Hello".into() } else { "Touch ID".into() }))
     }
 
+    #[facade("NetworkSession::vault", "Vault::device_approval_eligible")]
+    fn device_approval_eligible(state, purposes: Vec<GrantPurposeSpec>) -> bool {
+        let purposes: Vec<_> = purposes.into_iter().map(GrantPurpose::from).collect();
+        Ok(state.session().await?.vault().device_approval_eligible(&purposes))
+    }
+
     #[facade("NetworkSession::vault_op", "Vault::enroll_device")]
     fn enroll_quick_unlock(state, grant_id: String) -> LockStatus {
         let session = state.session().await?;
@@ -1324,6 +1365,10 @@ mod tests {
             destination: None,
         };
         assert!(pays(&[withdraw]));
+        assert!(pays(&[GrantPurpose::ShieldPayment {
+            max_duffs: 123,
+            plan: [7; 32],
+        }]));
         assert!(pays(&[GrantPurpose::SignMessage, withdraw]));
         assert!(!pays(&[GrantPurpose::SignMessage, GrantPurpose::IdentityScan]));
     }
@@ -1356,6 +1401,10 @@ mod tests {
             GrantPurposeSpec::ChangeCredential,
             GrantPurposeSpec::Wipe,
             platform,
+            GrantPurposeSpec::ShieldPayment {
+                max_duffs: 123,
+                plan: [7; 32],
+            },
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {

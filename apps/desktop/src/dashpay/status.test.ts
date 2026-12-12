@@ -101,6 +101,7 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
   it("S5: Unlock only while mixing-only (fully locked, the lock screen covers the shell)", () => {
     expect(homeCard(inputs(startup("identityUnsettled"), { lock: "unlockedMixingOnly" }))!.action).toMatchObject({ kind: "unlock" });
     expect(homeCard(inputs(startup("identityUnsettled"), { lock: "unlocked" }))!.action).toBeNull();
+    expect(homeCard(inputs(startup("identityUnsettled"), { lock: "unlocked", deviceUnlocked: true }))!.action).toMatchObject({ kind: "unlock", label: "Enter passphrase" });
   });
 
   it("S7–S9: Join, Join held until synced (with the percentage), watch-only", () => {
@@ -147,12 +148,17 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     });
   });
 
-  it("S12: waiting for an unlock; Unlock only while mixing-only", () => {
+  it("S12: waiting for an unlock offers the missing credential", () => {
     const r = row({ phase: "keysPrepared", waiting: "unlock" });
     expect(homeCard(inputs(REGISTERING, { registration: r, lock: "unlockedMixingOnly" }))).toMatchObject({
       state: "creatingUnlock",
       lines: ["Unlock the wallet to continue."],
       action: { kind: "unlock" },
+    });
+    expect(homeCard(inputs(REGISTERING, { registration: r, lock: "unlocked", deviceUnlocked: true }))).toMatchObject({
+      state: "creatingUnlock",
+      lines: ["Enter your wallet passphrase."],
+      action: { kind: "unlock", label: "Enter passphrase" },
     });
     expect(homeCard(inputs(REGISTERING, { registration: r }))!.action).toBeNull();
   });

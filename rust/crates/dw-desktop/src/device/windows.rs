@@ -1,3 +1,4 @@
+use super::{DeviceError, DeviceFailure};
 use std::path::Path;
 use windows::Security::Credentials::{
     KeyCredential, KeyCredentialAttestationStatus, KeyCredentialCreationOption,
@@ -13,12 +14,12 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUnini
 use windows::core::HSTRING;
 use zeroize::Zeroizing;
 
-struct Apartment;
+struct Apartment(std::marker::PhantomData<*mut ()>);
 
 impl Apartment {
     fn enter() -> Option<Self> {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok()?;
-        Some(Self)
+        Some(Self(std::marker::PhantomData))
     }
 }
 
@@ -41,8 +42,12 @@ fn name(label: &str) -> HSTRING {
     HSTRING::from(format!("DashPay Desktop {label}"))
 }
 
-fn attested(status: KeyCredentialAttestationStatus, bytes: u32) -> bool {
-    status == KeyCredentialAttestationStatus::Success && bytes > 0
+fn attested(status: KeyCredentialAttestationStatus, bytes: u32) -> Result<(), DeviceError> {
+    match status {
+        KeyCredentialAttestationStatus::Success if bytes > 0 => Ok(()),
+        KeyCredentialAttestationStatus::NotSupported => Err(DeviceError::AttestationUnsupported),
+        _ => Err(DeviceError::AttestationFailed),
+    }
 }
 
 fn sign(credential: &KeyCredential, label: &str) -> Option<Zeroizing<[u8; 32]>> {
@@ -77,8 +82,12 @@ fn sign(credential: &KeyCredential, label: &str) -> Option<Zeroizing<[u8; 32]>> 
     Some(result)
 }
 
-pub(super) fn derive(dir: &Path, label: &str, enroll: bool) -> Option<Zeroizing<[u8; 32]>> {
-    let _apartment = Apartment::enter()?;
+pub(super) fn derive(
+    _dir: &Path,
+    label: &str,
+    enroll: bool,
+) -> Result<Zeroizing<[u8; 32]>, DeviceFailure> {
+    let _apartment = Apartment::enter().ok_or(DeviceError::Unavailable)?;
     let request = if enroll {
         KeyCredentialManager::RequestCreateAsync(
             &name(label),
@@ -87,50 +96,63 @@ pub(super) fn derive(dir: &Path, label: &str, enroll: bool) -> Option<Zeroizing<
     } else {
         KeyCredentialManager::OpenAsync(&name(label))
     }
-    .ok()?
-    .join()
-    .ok()?;
-    if request.Status().ok()? != KeyCredentialStatus::Success {
-        return None;
+    .and_then(|operation| operation.join())
+    .map_err(|_| DeviceError::Unavailable)?;
+    if request.Status().ok() != Some(KeyCredentialStatus::Success) {
+        return Err(DeviceError::Unavailable.into());
     }
     let result = (|| {
-        let credential = request.Credential().ok()?;
+        let credential = request.Credential().map_err(|_| DeviceError::Unavailable)?;
         if enroll {
-            let proof = credential.GetAttestationAsync().ok()?.join().ok()?;
-            if !attested(
-                proof.Status().ok()?,
-                proof.AttestationBuffer().ok()?.Length().ok()?,
-            ) {
-                return None;
-            }
+            let proof = credential
+                .GetAttestationAsync()
+                .and_then(|op| op.join())
+                .map_err(|_| DeviceError::AttestationFailed)?;
+            let status = proof.Status().map_err(|_| DeviceError::AttestationFailed)?;
+            let bytes = proof
+                .AttestationBuffer()
+                .and_then(|buffer| buffer.Length())
+                .unwrap_or(0);
+            attested(status, bytes)?;
         }
-        let key = sign(&credential, label)?;
-        if enroll && sign(&credential, label)? != key {
-            return None;
+        let key = sign(&credential, label).ok_or(DeviceError::Unavailable)?;
+        if enroll && sign(&credential, label).as_ref() != Some(&key) {
+            return Err(DeviceError::Unavailable);
         }
-        Some(key)
+        Ok(key)
     })();
-    if enroll && result.is_none() {
-        remove(dir, label);
-    }
-    result
+    result.map_err(|error| DeviceFailure {
+        error,
+        created: enroll,
+    })
 }
 
 #[test]
 fn attestation_must_succeed_and_include_evidence() {
     use KeyCredentialAttestationStatus as Status;
-    assert!(!attested(Status::TemporaryFailure, 1));
-    assert!(!attested(Status::NotSupported, 1));
-    assert!(!attested(Status::UnknownError, 1));
-    assert!(!attested(Status::Success, 0));
-    assert!(attested(Status::Success, 1));
+    assert_eq!(
+        attested(Status::TemporaryFailure, 1),
+        Err(DeviceError::AttestationFailed)
+    );
+    assert_eq!(
+        attested(Status::NotSupported, 0),
+        Err(DeviceError::AttestationUnsupported)
+    );
+    assert!(attested(Status::UnknownError, 1).is_err());
+    assert!(attested(Status::Success, 0).is_err());
+    assert!(attested(Status::Success, 1).is_ok());
 }
 
 pub(super) fn remove(_dir: &Path, label: &str) -> bool {
     let Some(_apartment) = Apartment::enter() else {
         return false;
     };
-    KeyCredentialManager::DeleteAsync(&name(label))
+    let name = name(label);
+    KeyCredentialManager::DeleteAsync(&name)
         .and_then(|operation| operation.join())
         .is_ok()
+        || KeyCredentialManager::OpenAsync(&name)
+            .and_then(|operation| operation.join())
+            .and_then(|request| request.Status())
+            .is_ok_and(|status| status == KeyCredentialStatus::NotFound)
 }

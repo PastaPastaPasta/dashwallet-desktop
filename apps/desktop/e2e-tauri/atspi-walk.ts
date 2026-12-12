@@ -343,8 +343,8 @@ async function main() {
     const input = await wd.waitFor(tid("restore-input"));
     await wd.type(input, restorePhrase);
     await step("add wallet: restore phrase, valid", "restore-valid", true);
-    await wd.press(tid("restore-continue"));
-    await step("add wallet: restore options", "onboarding-restoreOptions");
+    await wd.press(tid("restore-advanced"));
+    await step("add wallet: restore options", "restore-options", true);
     while (!(await exists(tid("onboarding-cancel")))) await wd.press(tid("onboarding-back"));
     await wd.press(tid("onboarding-cancel"));
     await wd.waitGone(tid("onboarding-cancel"), "Add Wallet");

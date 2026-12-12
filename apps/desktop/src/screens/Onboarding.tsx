@@ -13,7 +13,7 @@ import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
+import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
@@ -30,7 +30,6 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "showPhrase",
   "verifyPhrase",
   "restorePhrase",
-  "restoreOptions",
   "restoreFile",
 ]);
 
@@ -205,20 +204,19 @@ function Step({
             }}
             coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
+          <RestoreAdvanced model={model} />
           <DashButton
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.canContinueRestore}
-            data-testid="restore-continue"
-            onClick={() => model.continueRestore()}
+            disabled={!model.canContinueRestore || model.busy}
+            data-testid="restore-finish"
+            onClick={() => void model.finishRestore()}
           >
-            {t("onboarding.continue")}
+            {t(model.vaultState === "noVault" ? "onboarding.continue" : "onboarding.options.finish")}
           </DashButton>
         </>
       );
-    case "restoreOptions":
-      return <RestoreOptions model={model} />;
     case "restoreFile":
       return <RestoreFile model={model} network={network.dirName} />;
     case "working":
@@ -300,8 +298,6 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   // A wallet is made on the network this window runs on. Choosing the other one moves the window
   // there (the page boots again), so until then neither action may go on. "Add a wallet" adds to
   // this network and has no picker: switching networks is Settings' (row 74).
-  // While the network's data is a restore not yet synced (RESTORED; a damaged store set up again in a
-  // new folder starts so), a wallet comes only from its recovery phrase: no new wallet, no file.
   const t = useT();
   const restoreOnly = useRestored().data === true;
   const picker = useNetworkPicker();
@@ -337,7 +333,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
             {t("onboarding.welcome.restoreFile")}
           </DashButton>
         )}
-        {model.device && !restoreOnly && (
+        {model.device && (
           <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-trezor" onClick={() => model.startHardware()}>
             {t("onboarding.hardware.start")}
           </DashButton>
@@ -597,6 +593,7 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
         {RecoveryText.warning}
       </p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
+      <PhraseCopy words={model.phraseWords} />
       {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">
         <input type="checkbox" data-testid="onboarding-written-down" checked={written} onChange={(e) => setWritten(e.target.checked)} />
@@ -743,19 +740,35 @@ function VerifyPhrase({ model }: { model: OnboardingModel }) {
   );
 }
 
-function RestoreOptions({ model }: { model: OnboardingModel }) {
+function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   const t = useT();
-  const id = useId();
-  const scan = model.scanStart;
-  const { birthHeight, coreCompat } = model.options;
-  const [dateTouched, setDateTouched] = useState(false);
-  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
+  const [open, setOpen] = useState(model.customRestoreOptions);
   return (
     <>
-      <Title>{t("onboarding.options.title")}</Title>
+      <details className="onboarding-advanced" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary data-testid="restore-advanced">
+          {t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced")}
+        </summary>
+        <RestoreOptions model={model} open={open} />
+      </details>
+      {!open && model.birthDateError && <p className="form-problem" role="alert">{model.birthDateError}</p>}
+    </>
+  );
+}
+
+function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean }) {
+  const t = useT();
+  const id = useId();
+  const [dateTouched, setDateTouched] = useState(false);
+  if (!open) return null;
+
+  const scan = model.scanStart;
+  const { birthHeight, coreCompat } = model.options;
+  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
+  return (
+    <div className="onboarding-body" data-testid="restore-options">
       <Bip39Field
         testId="restore-bip39"
-        autoFocus
         revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}
@@ -834,16 +847,6 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
           </>
         )}
       </div>
-      <DashButton
-        variant="filledBlue"
-        size="large"
-        fill
-        disabled={model.birthDateError !== null || model.busy}
-        data-testid="restore-finish"
-        onClick={() => void model.finishRestore()}
-      >
-        {t("onboarding.options.finish")}
-      </DashButton>
-    </>
+    </div>
   );
 }

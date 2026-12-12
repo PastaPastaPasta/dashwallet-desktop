@@ -218,6 +218,11 @@ test("IOS-065 J1: the intro and the cost; Create username opens the wizard's fir
     "A username costs about 0.031 tDASH. Usernames the network votes on cost more; the exact cost is shown before you pay.",
   );
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
+  const readiness = page.getByTestId("join-shielded-readiness");
+  await expect(readiness.locator("summary")).toBeVisible();
+  await expect(readiness.getByRole("list")).toBeHidden();
+  await readiness.locator("summary").click();
+  await expect(readiness.getByRole("list")).toBeVisible();
   await page.getByTestId("join-create").click();
   await payFromDashWallet(page);
   await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
@@ -258,6 +263,39 @@ test("IOS-065 J4–J6: a registration in flight shows its screen on the Join pag
 
   await openJoin(page, "dashpay-registered");
   await expect(page.getByTestId("join-joined")).toHaveText("You have joined DashPay as @alice.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("DashPay");
+  await expect(page.getByTestId("join-intro")).toHaveCount(0);
+  await page.getByTestId("join-profile").click();
+  await expect(page.getByTestId("profile-header")).toBeVisible();
+});
+
+test("members can share their own username or look up a friend without starting registration", async ({ page }) => {
+  await openJoin(page, "dashpay-registered");
+  await page.getByTestId("join-share").click();
+  await expect(page.getByTestId("join-share-sheet").getByTestId("add-contact-qr-link")).toContainText("alice");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("join-share")).toBeFocused();
+  await page.getByTestId("join-friends").click();
+  await expect(page.getByTestId("add-contact-search")).toBeVisible();
+});
+
+test("members can only share a link matching their current username", async ({ page }) => {
+  await openJoin(page, "dashpay-registered");
+  const share = page.getByTestId("join-share");
+  await expect(share).toBeEnabled();
+  const release = await page.evaluateHandle(() => {
+    const fixture = window.__dwFixture!;
+    const resume = fixture.hold("dashpay_my_user_link");
+    const { dashpay, launch, wallets } = fixture.world;
+    dashpay.identities = dashpay.identities.map((member) => member.isMain ? { ...member, names: [...member.names, "alice2"], mainName: "alice2" } : member);
+    fixture.emit({ kind: "platform", network: launch.network.dirName, walletId: wallets[0].summary.walletId, change: { domain: "names" } });
+    return resume;
+  });
+  await expect(page.getByTestId("join-joined")).toContainText("@alice2");
+  await expect(share).toBeDisabled();
+  await release.evaluate((resume) => resume());
+  await share.click();
+  await expect(page.getByTestId("join-share-sheet").getByTestId("add-contact-qr-link")).toContainText("username=alice2");
 });
 
 test("DP5-03 an invitation link opens its claim screen in place of the Join intro", async ({ page }) => {

@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
 import type { Backend } from "./backend";
+import type { GrantPurposeSpec } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
@@ -333,11 +334,16 @@ export function usePendingPlatformFunds(walletId: string) {
 }
 
 /** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet. */
-export function useSendRouteQuote(walletId: string, source: SendRouteSource | null, recipient: string | null, duffs: number | null) {
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0),
-    queryFn: () => b.sendRouteQuote(walletId, source!, recipient!, duffs!),
+    queryFn: async () => {
+      if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
+      const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!);
+      if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
+      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant } as const;
+    },
     enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
     retry: false,
     gcTime: 0,
@@ -851,14 +857,20 @@ export function useQuickUnlockProvider(enabled = true) {
   return useQuery({ queryKey: keys.quickUnlockProvider, queryFn: () => backend.quickUnlockProvider(), enabled, retry: false, gcTime: 0, staleTime: 0 });
 }
 
-export function useDeviceApproval(amount: number | bigint | null) {
-  const enrolled = useLockStatus().data?.quickUnlockEnrolled === true && amount !== null;
+export function useDeviceApproval(purposes: GrantPurposeSpec[] | null) {
+  const backend = useBackend();
+  const lock = useLockStatus().data;
+  const enrolled = lock?.quickUnlockEnrolled === true && !lock.legacyQuickUnlock && purposes !== null;
   const provider = useQuickUnlockProvider(enrolled);
-  const policy = useQuickUnlockPolicy(enrolled);
-  const limit = policy.data;
-  if (!enrolled || !provider.data || !limit?.enrolled || limit.spendLimitUnreadable || amount > limit.spendLimitDuffs) return null;
-  if (limit.lastPassphraseAt === null || Date.now() / 1000 > limit.lastPassphraseAt + limit.passphraseMaxAgeSecs) return null;
-  return provider.data;
+  const eligible = useQuery({
+    queryKey: ["deviceApprovalEligible", purposes],
+    queryFn: () => backend.deviceApprovalEligible(purposes!),
+    enabled: enrolled,
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  return enrolled && eligible.isSuccess && eligible.data ? provider.data ?? null : null;
 }
 
 /** The network's last lock report (E0-13 D3); `null` until something locks the vault. */

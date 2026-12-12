@@ -14,6 +14,9 @@ use crate::dto::platform::ShieldedCheckName;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistrationRequest {
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub identity_only: bool,
     pub label: String,
     /// A non-contested name registered next to a contested `label`.
     pub temporary_label: Option<String>,
@@ -24,12 +27,14 @@ pub struct RegistrationRequest {
 impl From<RegistrationRequest> for engine::RegistrationRequest {
     fn from(r: RegistrationRequest) -> Self {
         let RegistrationRequest {
+            identity_only,
             label,
             temporary_label,
             funding,
             initial_profile,
         } = r;
         engine::RegistrationRequest {
+            identity_only,
             label,
             temporary_label,
             funding: funding.into(),
@@ -403,6 +408,8 @@ impl From<engine::RegistrationFailure> for RegistrationFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistrationStatus {
+    #[ts(optional, as = "Option<bool>")]
+    pub identity_only: bool,
     pub draft: String,
     pub phase: RegistrationPhaseName,
     pub label: String,
@@ -475,6 +482,7 @@ impl From<engine::RegistrationInvitation> for RegistrationInvitation {
 impl From<engine::RegistrationStatus> for RegistrationStatus {
     fn from(s: engine::RegistrationStatus) -> Self {
         let engine::RegistrationStatus {
+            identity_only,
             draft,
             phase,
             label,
@@ -497,6 +505,7 @@ impl From<engine::RegistrationStatus> for RegistrationStatus {
             updated_at,
         } = s;
         RegistrationStatus {
+            identity_only,
             draft,
             phase: phase.into(),
             label,

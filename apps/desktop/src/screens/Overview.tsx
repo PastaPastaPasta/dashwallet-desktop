@@ -1,8 +1,3 @@
-// Overview (Home), UX-SPEC §4.5: hero band with the balance, its fiat value (MP-01) and breakdown
-// strip, the shortcut card straddling its edge, the DashPay card (DP1-08), the frequent contacts
-// (DP3-07), the recent history in day-group cards, then the notices, the one-time price
-// disclosure and the CoinJoin card (U-06) at the foot of the page.
-
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { mark } from "../app/startup";
@@ -12,11 +7,10 @@ import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
-import type { UsedIcon } from "../components/icons";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
@@ -163,7 +157,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, hero);
   const held = balances ? heldLine(balances, fmt) : "";
   const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) }, discreet) : [];
   const digits = home ? heroDigits(fmt(home.total)) : null;
@@ -173,10 +167,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")} data-no-strip={(!!home && rows.length === 0) || undefined}>
-      {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
-      <span className="hero-caption" role="status" data-testid="hero-sync-line">
-        {heroSyncLine(balances, hero)}
-      </span>
+      <div className="hero-heading">
+        <span>{tr("home.hero.label")}</span>
+        <NetworkCapsule network={network} testId="hero-capsule" />
+        <span className="hero-caption" role="status" data-testid="hero-sync-line">
+          {heroSyncLine(balances, hero)}
+        </span>
+      </div>
       {home && digits ? (
         <button
           type="button"
@@ -186,6 +183,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           onClick={() => ui.set({ discreet: !discreet })}
         >
           <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
+          <EyeIcon hidden={discreet} />
         </button>
       ) : (
         <div className="hero-amount hero-unknown" data-testid="hero-amount" title={tr("home.hero.unavailableTitle")}>
@@ -198,6 +196,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {rows.map((row, i) => {
             const reading = home.pools[row.pool];
+            const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             let subtitle = "";
             let detail = "";
             if (!discreet && row.pool === "core") {
@@ -219,7 +218,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   description={row.subtitle}
                   subtitle={subtitle}
                   detail={detail}
-                  amount={known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
+                  amount={maskedCoinJoin ? shown.masked() : known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
@@ -235,7 +234,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
-          {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {infoPool === "mixing" && home && home.pools.mixing !== "absent" && <ResumeSheetPart r={resume} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
@@ -275,29 +274,20 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
 // U-03 D16: the Home shortcut bar; Back up comes with the recovery phrase (U-02).
 // Transfer opens the sheet at Dash wallet → Shielded, or → Platform when Shielded is not active.
 // Titles are read at render, so a language change shows at once.
-const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string }[] = [
-  { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
-  { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
-  { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
-];
-
 function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
   const tr = useT();
+  const shortcuts = [
+    { id: "receive", path: "M16 4 4 16m10 0H4V6", title: tr("home.shortcuts.receive"), run: () => navigate("receive") },
+    { id: "send", path: "M4 16 16 4M6 4h10v10", title: tr("home.shortcuts.send"), run: () => openPayForm() },
+    { id: "transfer", path: "M3 6h14l-4-4m4 12H3l4 4", title: tr("transfer.shortcut"), run: onTransfer },
+    { id: "backup", path: "M10 2 3 5v4c0 4 3 7 7 9 4-2 7-5 7-9V5L10 2Zm-3 8 2 2 4-5", title: tr("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
+  ];
   return (
     <nav className="shortcut-card" aria-label={tr("home.shortcuts.label")} data-testid="shortcut-card">
-      {SHORTCUTS.map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          className="shortcut-item"
-          data-testid={`shortcut-${s.id}`}
-          aria-disabled={s.run ? undefined : "true"}
-          title={s.why?.()}
-          onClick={() => s.run?.(onTransfer)}
-        >
-          <Icon id={s.icon} size={46} className="shortcut-icon" />
-          <span className="shortcut-title">{s.title()}</span>
+      {shortcuts.map((shortcut) => (
+        <button key={shortcut.id} type="button" className={`shortcut-item shortcut-${shortcut.id}`} data-testid={`shortcut-${shortcut.id}`} onClick={shortcut.run}>
+          <svg className="shortcut-icon" viewBox="0 0 20 20" aria-hidden="true"><path d={shortcut.path} /></svg>
+          <span className="shortcut-title">{shortcut.title}</span>
         </button>
       ))}
     </nav>

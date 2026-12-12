@@ -347,8 +347,7 @@ impl NetworkSession {
                 return Err(PlatformError::GrantInvalid);
             }
             (FlowKind::AcceptAndPay, None | Some(PaymentSource::Core)) => {}
-            (FlowKind::ContactPayFromBalance, Some(PaymentSource::Shielded))
-                if super::shielded_payout::enabled_on(&self.network) => {}
+            (FlowKind::ContactPayFromBalance, Some(PaymentSource::Shielded)) => {}
             (FlowKind::ContactPayFromBalance, Some(PaymentSource::Platform))
                 if super::contact_payout::refuse_on_mainnet(self).is_ok() => {}
             (FlowKind::AcceptAndPay | FlowKind::ContactPayFromBalance, Some(source)) => {

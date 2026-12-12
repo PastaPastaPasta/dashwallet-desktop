@@ -6,14 +6,17 @@
 
 use zeroize::Zeroizing;
 
-use dw_engine::DashNetwork;
+use dw_engine::{DashNetwork, EngineError};
+use dw_engine::platform::WithdrawAmount;
+use crate::api::vault::GrantPurposeSpec;
 
 use crate::dto::governance::MasternodeTypeName;
 use crate::dto::masternodes::{
     AttachedKeyRoleName, DissolvePreview, DissolveRequest, EvonodeCredits, JoinSharedRequest,
     KeyChangeRequest, KeyCheckName, ListedMasternode, MaintenanceSent, MasternodeDetail,
     MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, MasternodeOverview,
-    MasternodePayout, ProTxOperation, RevealedMasternodeKey, SharedCapability, SharedImport,
+    MasternodePayout, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest,
+    MnWithdrawalReview, MnWithdrawalTarget, ProTxOperation, RevealedMasternodeKey, SharedCapability, SharedImport,
     SharedKindName, SharedMessage, SharedOutcome, SharedSession, SharedShares, Standby,
     StandbyVariantName, StartSharedRequest, UnreadableSession, UntrackOutcome,
     UpdateRegistrarPreview, UpdateRegistrarRequest,
@@ -29,18 +32,12 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "NetworkSession::masternodes",
         "internal: every masternodes command obtains it via state.masternodes",
     ),
-    ("Masternodes::mark_withdrawal", "deferred (MG-10 S4)"),
     ("Masternodes::preview_update_share", "deferred (MG-10 S6)"),
-    ("Masternodes::recheck_withdrawal", "deferred (MG-10 S4)"),
     (
         "Masternodes::resolve_collateral",
         "not bound: always refuses collateral_lookup (MG-03 D11)",
     ),
-    ("Masternodes::retry_withdrawal", "deferred (MG-10 S4)"),
     ("Masternodes::update_share", "deferred (MG-10 S6)"),
-    ("Masternodes::withdraw_credits", "deferred (MG-10 S4)"),
-    ("Masternodes::withdrawal_quote", "deferred (MG-10 S4)"),
-    ("Masternodes::withdrawals", "deferred (MG-10 S4)"),
 ];
 
 commands! {
@@ -95,6 +92,51 @@ commands! {
     #[facade("Masternodes::evonode_credits")]
     fn mn_evonode_credits(state, pro_tx_hash: String) -> EvonodeCredits {
         Ok(state.masternodes().await?.evonode_credits(pro_tx_hash).await?.into())
+    }
+
+    #[facade("Masternodes::withdrawal_quote")]
+    fn mn_withdrawal_quote(state, wallet_id: String, pro_tx_hash: String) -> MnWithdrawalQuote {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        Ok(state.masternodes().await?.withdrawal_quote(wallet, pro_tx_hash).await?.into())
+    }
+
+    #[facade("Masternodes::withdrawal_expected_duffs")]
+    fn mn_review_withdrawal(state, request: MnWithdrawalRequest) -> MnWithdrawalReview {
+        let session = state.session().await?;
+        let purpose = withdrawal_purpose(session.network().core_network(), &request)?;
+        request.target.into_signing_args()?;
+        let expected_duffs = session.masternodes().withdrawal_expected_duffs(request.credits).await?;
+        Ok(MnWithdrawalReview { purpose, expected_duffs })
+    }
+
+    #[facade("Masternodes::withdraw_credits", "Masternodes::retry_withdrawal")]
+    fn mn_withdraw_credits(state, wallet_id: String, request: MnWithdrawalRequest, retry_id: Option<String>, grant: String) -> MnWithdrawal {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        withdrawal_purpose(session.network().core_network(), &request)?;
+        let (review, destination) = request.target.into_signing_args()?;
+        let amount = WithdrawAmount::Credits { credits: request.credits };
+        let nodes = session.masternodes();
+        let result = match retry_id {
+            Some(id) => nodes.retry_withdrawal(wallet, request.pro_tx_hash, id, review, amount, destination, grant).await?,
+            None => nodes.withdraw_credits(wallet, request.pro_tx_hash, review, amount, destination, grant).await?,
+        };
+        Ok(result.into())
+    }
+
+    #[facade("Masternodes::withdrawals")]
+    fn mn_withdrawals(state, pro_tx_hash: String) -> Vec<MnWithdrawal> {
+        Ok(state.masternodes().await?.withdrawals(pro_tx_hash).await?.into_iter().map(Into::into).collect())
+    }
+
+    #[facade("Masternodes::recheck_withdrawal")]
+    fn mn_recheck_withdrawal(state, id: String) -> MnWithdrawal {
+        Ok(state.masternodes().await?.recheck_withdrawal(id).await?.into())
+    }
+
+    #[facade("Masternodes::mark_withdrawal")]
+    fn mn_mark_withdrawal(state, id: String, mark: MnWithdrawalMark) -> MnWithdrawal {
+        Ok(state.masternodes().await?.mark_withdrawal(id, mark.into()).await?.into())
     }
 
     /// Tracks a masternode of the synced list, for every wallet.
@@ -816,6 +858,26 @@ commands! {
         maintenance_send_allowed(kind.into())?;
         Ok(masternodes.send_maintenance(wallet, session, grant).await?.into())
     }
+}
+
+fn withdrawal_purpose(network: dashcore::Network, request: &MnWithdrawalRequest) -> Result<GrantPurposeSpec, AppError> {
+    use std::str::FromStr;
+    let invalid = || EngineError::InvalidArgument("invalid withdrawal address, amount or masternode".into());
+    let mut pro_tx_hash = [0; 32];
+    hex::decode_to_slice(&request.pro_tx_hash, &mut pro_tx_hash).map_err(|_| invalid())?;
+    let max_credits = request.credits.checked_add(request.fee_credits).ok_or_else(invalid)?;
+    let address = match &request.target {
+        MnWithdrawalTarget::Owner { reviewed_address, .. } => reviewed_address,
+        MnWithdrawalTarget::Payout { destination, .. } => destination,
+    };
+    let script = dashcore::Address::from_str(address).and_then(|address| address.require_network(network))
+        .map_err(|_| invalid())?.script_pubkey();
+    if !script.is_p2pkh() && !script.is_p2sh() {
+        return Err(invalid().into());
+    }
+    let destination_hash = matches!(request.target, MnWithdrawalTarget::Payout { .. })
+        .then(|| dw_vault::WithdrawalDestination::of_script(script.as_bytes()).to_bytes());
+    Ok(GrantPurposeSpec::MasternodeWithdraw { pro_tx_hash, max_credits, destination_hash })
 }
 
 /// Whether this version sends shared-masternode transactions on `network`:

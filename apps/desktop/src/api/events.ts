@@ -6,7 +6,7 @@
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
-import type { DashPayStatus, HistoryRows, PlatformChangeName, ShieldedStatus, UnfinishedTransfers } from "./generated/types";
+import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers } from "./generated/types";
 import { profileKeys } from "../dashpay/profileQueries";
 import { recordConnectProgress } from "../dashpay/connect";
 import { dashpayKeys } from "../dashpay/queries";
@@ -305,6 +305,16 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       }
       // While a lock drains, the last report is the previous lock's (useLockDrain).
       client.setQueryData(keys.lockDrain, progress.kind === "draining" ? progress : null);
+    }
+    if (event.kind === "masternodes" && !walletGateClosed()) {
+      void client.refetchQueries({
+        queryKey: mnKeys.withdrawalQuotes, type: "active",
+        predicate: (query) => {
+          const quote = query.state.data as MnWithdrawalQuote | undefined;
+          return [quote?.ownerDestination, quote?.payoutDestination].some((destination) =>
+            destination?.kind === "checking" && (destination.reason === "platform_behind" || destination.reason === "unverified"));
+        },
+      }, { cancelRefetch: false });
     }
     const stale = invalidationsFor(event);
     if (stale === "all" || stale.includes(keys.scanHeightAll)) scanHeightsStale(backend);

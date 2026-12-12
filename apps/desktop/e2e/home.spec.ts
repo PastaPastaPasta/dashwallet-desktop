@@ -1,10 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer, platformMoveWhy, THEMES } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, THEMES } from "./helpers";
 
 /** The Home pool sections and their rows that only repeated what the sheets say. */
 const POOL_CARDS = ["shielded-card", "platform-card", "platform-card-dust", "platform-card-waiting", "platform-card-send-held", "shielded-card-pending", "shielded-card-why"];
 
 for (const theme of THEMES) {
+  test(`the balance card keeps all actions reachable when hiding balances (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-avatars", theme));
+    const balance = page.getByTestId("hero-amount");
+    const actions = page.getByTestId("shortcut-card");
+    await expect(page.getByTestId("home-frequent")).toBeVisible();
+    await fontsReady(page);
+    for (const size of Object.values(SHELL_WIDTHS)) {
+      await page.setViewportSize(size);
+      const card = (await page.getByTestId("hero-band").boundingBox())!;
+      const controls = (await actions.boundingBox())!;
+      const pools = (await page.getByTestId("hero-breakdown").boundingBox())!;
+      expect(controls.y).toBeGreaterThan(pools.y + pools.height);
+      expect(controls.y + controls.height).toBeLessThanOrEqual(card.y + card.height);
+      await expect(actions.getByRole("button")).toHaveCount(4);
+      await expect(actions).toBeInViewport({ ratio: 1 });
+      await balance.click();
+      await expect(page.getByTestId("history-hidden")).toBeVisible();
+      await expect(page.getByTestId("home-frequent")).toHaveCount(0);
+      expect(await actions.boundingBox()).toEqual(controls);
+      await balance.click();
+      await expect(page.getByTestId("home-frequent")).toBeVisible();
+    }
+  });
+
   test(`Home has no pool cards in the normal state (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
@@ -149,6 +173,27 @@ const setCore = async (page: Page, over: Record<string, number>) => {
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: w.summary.balances });
   }, over);
 };
+
+test("the balance explanation stays clear of the total and open on pointer crossing", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const core = page.getByTestId("breakdown-core");
+  await core.hover();
+  const tooltip = core.getByRole("tooltip");
+  await expect(tooltip).toBeVisible();
+  const total = (await page.getByTestId("hero-amount").boundingBox())!;
+  const box = (await tooltip.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(total.x + total.width);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await expect(tooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toBeHidden();
+  await core.focus();
+  await expect(tooltip).toBeVisible();
+  expect((await tooltip.boundingBox())!.x).toBeGreaterThanOrEqual(total.x + total.width);
+  await page.getByTestId("shortcut-receive").hover();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+});
 
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
   await page.goto(fixtureUrl("pools-absent", "light"));

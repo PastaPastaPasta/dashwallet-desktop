@@ -283,7 +283,7 @@ describe("fixture masternodes: track and keys", () => {
     install("mn-track");
     await cmd.mnTrack(SPARE, null);
     await cmd.mnTrack(FRIEND, null);
-    expect(await cmd.mnAttachKey(CLUB, "payout", KEY_PAYOUT)).toBe("matched");
+    expect(await cmd.mnAttachKey(CLUB, "payout", KEY_PAYOUT)).toBe("unchecked");
     // An attach never replaces a key (tracking.rs `key_exists`): Remove comes first.
     await expect(cmd.mnAttachKey(CLUB, "payout", KEY_OTHER)).rejects.toMatchObject({ code: "masternodes.key_exists", data: { kind: "masternodeKey", role: "payout" } });
     expect(await cmd.mnDetachKey(CLUB, "payout")).toBe(true);
@@ -385,6 +385,7 @@ describe("fixture masternodes: track and keys", () => {
     expect((await cmd.mnPayouts(W, HOME.toUpperCase(), null)).length).toBe(5);
     expect(await cmd.mnTrack(FRIEND.toUpperCase(), null)).toMatchObject({ proTxHash: FRIEND });
     await expect(cmd.mnTrack(FRIEND, null)).rejects.toMatchObject({ code: "masternodes.already_tracked" });
+    install("mn-track-registration");
     expect(await cmd.mnAttachKey(CLUB.toUpperCase(), "payout", KEY_PAYOUT.toUpperCase())).toBe("matched");
     expect(await cmd.mnDetachKey(CLUB.toUpperCase(), "payout")).toBe(true);
     // A hex key in either case is one key, stored and shown in lower case.

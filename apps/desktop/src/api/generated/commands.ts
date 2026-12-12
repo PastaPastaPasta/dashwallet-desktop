@@ -161,6 +161,11 @@ import type {
   MixedShieldQuote,
   MnRegistrationPreview,
   MnRegistrationRequest,
+  MnWithdrawal,
+  MnWithdrawalMark,
+  MnWithdrawalQuote,
+  MnWithdrawalRequest,
+  MnWithdrawalReview,
   MnemonicCheck,
   MnemonicLanguageName,
   MoveToCoreOutcome,
@@ -217,6 +222,7 @@ import type {
   QuorumSource,
   RatesSettings,
   RatesView,
+  ReceivePool,
   ReceiveRequest,
   RecentNotice,
   Recipient,
@@ -737,6 +743,10 @@ export function quickUnlockProvider(): Promise<string | null> {
   return invoke<string | null>("quick_unlock_provider");
 }
 
+export function deviceApprovalEligible(purposes: Array<GrantPurposeSpec>): Promise<boolean> {
+  return invoke<boolean>("device_approval_eligible", { purposes });
+}
+
 export function enrollQuickUnlock(grantId: string): Promise<LockStatus> {
   return invoke<LockStatus>("enroll_quick_unlock", { grantId });
 }
@@ -876,8 +886,16 @@ export function trezorAccount(): Promise<TrezorAccount> {
   return invoke<TrezorAccount>("trezor_account");
 }
 
+export function importTrezorAccount(xpub: string): Promise<string> {
+  return invoke<string>("import_trezor_account", { xpub });
+}
+
 export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
   return invoke<null>("trezor_verify_address", { walletId, address });
+}
+
+export function trezorMessageSupported(message: string): Promise<boolean> {
+  return invoke<boolean>("trezor_message_supported", { message });
 }
 
 export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
@@ -989,11 +1007,10 @@ export function addresses(walletId: string, filter: AddressFilter): Promise<Arra
 }
 
 /**
- * Stores a payment request on a freshly issued address. An amount of 0
- * means any amount.
+ * Stores a payment request in the selected pool. An amount of 0 means any amount.
  */
-export function createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null): Promise<ReceiveRequest> {
-  return invoke<ReceiveRequest>("create_receive_request", { walletId, amount, label, message, includeUsername });
+export function createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null, pool: ReceivePool): Promise<ReceiveRequest> {
+  return invoke<ReceiveRequest>("create_receive_request", { walletId, amount, label, message, includeUsername, pool });
 }
 
 /**
@@ -2099,6 +2116,10 @@ export function resolveUser(walletId: string, username: string): Promise<UserHit
   return invoke<UserHit | null>("resolve_user", { walletId, username });
 }
 
+export function refreshUsernames(walletId: string, identity: string): Promise<null> {
+  return invoke<null>("refresh_usernames", { walletId, identity });
+}
+
 /**
  * DPNS names with their sale state, ordered by normalized label.
  * An empty prefix browses the marketplace alphabetically. `start_after`
@@ -2354,11 +2375,9 @@ export function sendRouteQuote(walletId: string, source: SendRouteSource, recipi
  * address of the wallet under `grant` (a `platformOp` grant of the
  * quote's caps). Refused when step 1 would now take more than
  * `step1_credits`, or while another two-step payment is unfinished.
- * `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
- * armed only then, and only if the wallet's settings agree.
  */
-export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, auto: boolean, grant: string): Promise<SendRouteView> {
-  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, auto, grant });
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string, confirmUnrecorded: boolean): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant, confirmUnrecorded });
 }
 
 /**
@@ -2636,6 +2655,14 @@ export function shieldedReceiveAddress(walletId: string): Promise<ShieldedAddres
  */
 export function shieldQuote(walletId: string, amount: FundAmount): Promise<ShieldQuote> {
   return invoke<ShieldQuote>("shield_quote", { walletId, amount });
+}
+
+export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
+  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
+}
+
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
 }
 
 /**
@@ -3469,6 +3496,30 @@ export function mnFind(query: string): Promise<Array<ListedMasternode>> {
  */
 export function mnEvonodeCredits(proTxHash: string): Promise<EvonodeCredits> {
   return invoke<EvonodeCredits>("mn_evonode_credits", { proTxHash });
+}
+
+export function mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<MnWithdrawalQuote> {
+  return invoke<MnWithdrawalQuote>("mn_withdrawal_quote", { walletId, proTxHash });
+}
+
+export function mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<MnWithdrawalReview> {
+  return invoke<MnWithdrawalReview>("mn_review_withdrawal", { request });
+}
+
+export function mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_withdraw_credits", { walletId, request, retryId, grant });
+}
+
+export function mnWithdrawals(proTxHash: string): Promise<Array<MnWithdrawal>> {
+  return invoke<Array<MnWithdrawal>>("mn_withdrawals", { proTxHash });
+}
+
+export function mnRecheckWithdrawal(id: string): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_recheck_withdrawal", { id });
+}
+
+export function mnMarkWithdrawal(id: string, mark: MnWithdrawalMark): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_mark_withdrawal", { id, mark });
 }
 
 /**
@@ -4716,6 +4767,7 @@ export type CommandArgs = {
   revoke_grant: { grantId: string };
   reveal_mnemonic: { walletId: string; grantId: string };
   quick_unlock_provider: {  };
+  device_approval_eligible: { purposes: Array<GrantPurposeSpec> };
   enroll_quick_unlock: { grantId: string };
   unlock_with_device: {  };
   remove_quick_unlock: {  };
@@ -4734,7 +4786,9 @@ export type CommandArgs = {
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
   trezor_account: {  };
+  import_trezor_account: { xpub: string };
   trezor_verify_address: { walletId: string; address: string };
+  trezor_message_supported: { message: string };
   trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
@@ -4749,7 +4803,7 @@ export type CommandArgs = {
   current_receive_address: { walletId: string };
   next_receive_address: { walletId: string; label: string | null };
   addresses: { walletId: string; filter: AddressFilter };
-  create_receive_request: { walletId: string; amount: number | null; label: string | null; message: string | null; includeUsername: boolean | null };
+  create_receive_request: { walletId: string; amount: number | null; label: string | null; message: string | null; includeUsername: boolean | null; pool: ReceivePool };
   receive_requests: { walletId: string };
   receive_username: { walletId: string };
   username_in_requests: { walletId: string };
@@ -4885,6 +4939,7 @@ export type CommandArgs = {
   contest_status: { walletId: string; identity: string; label: string };
   search_users: { walletId: string; prefix: string; limit: number };
   resolve_user: { walletId: string; username: string };
+  refresh_usernames: { walletId: string; identity: string };
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
@@ -4918,7 +4973,7 @@ export type CommandArgs = {
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
-  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; auto: boolean; grant: string };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean };
   send_routes: { walletId: string };
   send_route_finish: { walletId: string; id: string; grant: string };
   send_route_cancel: { walletId: string; id: string };
@@ -4954,6 +5009,8 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
+  shield_payment_quote: { walletId: string; to: string; amountDuffs: number };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
@@ -5054,6 +5111,12 @@ export type CommandArgs = {
   mn_payouts: { walletId: string; proTxHash: string; since: number | null };
   mn_find: { query: string };
   mn_evonode_credits: { proTxHash: string };
+  mn_withdrawal_quote: { walletId: string; proTxHash: string };
+  mn_review_withdrawal: { request: MnWithdrawalRequest };
+  mn_withdraw_credits: { walletId: string; request: MnWithdrawalRequest; retryId: string | null; grant: string };
+  mn_withdrawals: { proTxHash: string };
+  mn_recheck_withdrawal: { id: string };
+  mn_mark_withdrawal: { id: string; mark: MnWithdrawalMark };
   mn_track: { proTxHash: string; label: string | null };
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
@@ -5249,6 +5312,7 @@ export type CommandResults = {
   revoke_grant: null;
   reveal_mnemonic: RevealedMnemonic;
   quick_unlock_provider: string | null;
+  device_approval_eligible: boolean;
   enroll_quick_unlock: LockStatus;
   unlock_with_device: LockStatus;
   remove_quick_unlock: LockStatus;
@@ -5267,7 +5331,9 @@ export type CommandResults = {
   create_wallet: CreatedWallet;
   import_wallet: string;
   trezor_account: TrezorAccount;
+  import_trezor_account: string;
   trezor_verify_address: null;
+  trezor_message_supported: boolean;
   trezor_sign_message: string;
   import_watch_only: string;
   remove_wallet: null;
@@ -5418,6 +5484,7 @@ export type CommandResults = {
   contest_status: ContestStatus;
   search_users: Array<UserHit>;
   resolve_user: UserHit | null;
+  refresh_usernames: null;
   search_marketplace_names: Array<MarketplaceName>;
   marketplace_name_state: MarketplaceName | null;
   marketplace_name_history: Array<MarketplaceHistoryEvent>;
@@ -5487,6 +5554,8 @@ export type CommandResults = {
   shielded_sync: ShieldedStatus;
   shielded_receive_address: ShieldedAddress;
   shield_quote: ShieldQuote;
+  shield_payment_quote: ShieldQuote;
+  shield_payment: ShieldOutcome;
   shield_from_core: ShieldOutcome;
   shield_mixed_quote: MixedShieldQuote;
   stuck_shield_fundings: Array<StuckShieldFunding>;
@@ -5587,6 +5656,12 @@ export type CommandResults = {
   mn_payouts: Array<MasternodePayout>;
   mn_find: Array<ListedMasternode>;
   mn_evonode_credits: EvonodeCredits;
+  mn_withdrawal_quote: MnWithdrawalQuote;
+  mn_review_withdrawal: MnWithdrawalReview;
+  mn_withdraw_credits: MnWithdrawal;
+  mn_withdrawals: Array<MnWithdrawal>;
+  mn_recheck_withdrawal: MnWithdrawal;
+  mn_mark_withdrawal: MnWithdrawal;
   mn_track: ListedMasternode;
   mn_untrack: UntrackOutcome;
   mn_set_label: null;
@@ -5784,6 +5859,7 @@ export const COMMANDS: Record<CommandName, string> = {
   revoke_grant: "vault",
   reveal_mnemonic: "vault",
   quick_unlock_provider: "vault",
+  device_approval_eligible: "vault",
   enroll_quick_unlock: "vault",
   unlock_with_device: "vault",
   remove_quick_unlock: "vault",
@@ -5802,7 +5878,9 @@ export const COMMANDS: Record<CommandName, string> = {
   create_wallet: "wallets",
   import_wallet: "wallets",
   trezor_account: "wallets",
+  import_trezor_account: "wallets",
   trezor_verify_address: "wallets",
+  trezor_message_supported: "wallets",
   trezor_sign_message: "wallets",
   import_watch_only: "wallets",
   remove_wallet: "wallets",
@@ -5953,6 +6031,7 @@ export const COMMANDS: Record<CommandName, string> = {
   contest_status: "identity",
   search_users: "identity",
   resolve_user: "identity",
+  refresh_usernames: "identity",
   search_marketplace_names: "identity",
   marketplace_name_state: "identity",
   marketplace_name_history: "identity",
@@ -6022,6 +6101,8 @@ export const COMMANDS: Record<CommandName, string> = {
   shielded_sync: "identity",
   shielded_receive_address: "identity",
   shield_quote: "identity",
+  shield_payment_quote: "identity",
+  shield_payment: "identity",
   shield_from_core: "identity",
   shield_mixed_quote: "identity",
   stuck_shield_fundings: "identity",
@@ -6122,6 +6203,12 @@ export const COMMANDS: Record<CommandName, string> = {
   mn_payouts: "masternodes",
   mn_find: "masternodes",
   mn_evonode_credits: "masternodes",
+  mn_withdrawal_quote: "masternodes",
+  mn_review_withdrawal: "masternodes",
+  mn_withdraw_credits: "masternodes",
+  mn_withdrawals: "masternodes",
+  mn_recheck_withdrawal: "masternodes",
+  mn_mark_withdrawal: "masternodes",
   mn_track: "masternodes",
   mn_untrack: "masternodes",
   mn_set_label: "masternodes",
@@ -6369,6 +6456,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "vault.mixing_only",
   "vault.no_secret",
   "vault.quick_unlock_unavailable",
+  "vault.attestation_unsupported",
+  "vault.attestation_failed",
   "vault.quick_unlock_limit_exceeded",
   "vault.passphrase_stale",
   "vault.not_empty",
@@ -6638,6 +6727,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "masternodes.withdrawal_unverified",
   "masternodes.withdrawal_retry_state",
   "masternodes.withdraw_target_mismatch",
+  "masternodes.withdraw_destination_changed",
   "masternodes.withdrawal_mark_state",
   "masternodes.withdrawal_not_found",
   "masternodes.withdrawal_amount_out_of_range",

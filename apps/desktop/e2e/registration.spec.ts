@@ -62,6 +62,116 @@ async function register(page: Page, label = LABEL) {
   return draftOf(page);
 }
 
+async function identityOnly(page: Page, source: "core" | "shielded" | "platform") {
+  await toJoin(page);
+  const create = page.getByTestId("join-identity-only");
+  await expect(page.getByTestId("join-create")).toBeVisible();
+  await expect(create).toBeHidden();
+  await page.getByTestId("join-advanced").click();
+  await create.click();
+  await expect(page.getByTestId("registration-pay-with")).toContainText("Pay for your identity");
+  if (source === "platform") await page.getByTestId("privacy-advanced").click();
+  await page.getByTestId(`pay-with-${source}`).getByRole("radio").check();
+  await page.getByTestId("registration-next").click();
+  const confirm = page.getByTestId("registration-confirm");
+  const continueCore = page.getByTestId("mix-dash-first-continue");
+  await expect(confirm.or(continueCore)).toBeVisible();
+  if (await continueCore.isVisible()) await continueCore.click();
+  await expect(confirm).toContainText("Confirm identity creation");
+  await expect(page.getByTestId("registration-cost")).not.toContainText("username");
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  await expect(screen(page)).toContainText("Creating your identity");
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => ["check_username", "name_availability", "register_name"].includes(call)))).toEqual([]);
+  return draftOf(page);
+}
+
+test("Advanced: an identity without a username resumes once and receives its first name by transfer", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  const draft = await identityOnly(page, "core");
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toContainText("Creating your identity");
+  await card(page).getByTestId("dashpay-card-action").click();
+  await page.getByTestId("registration-continue").click();
+  await authorize(page);
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+  await complete(page, draft);
+  await expect(screen(page)).toHaveAttribute("data-kind", "identityReady");
+  await expect(page.getByTestId("identity-qr")).toBeVisible();
+  const identity = await page.evaluate(() => window.__dwFixture!.world.dashpay.identities[0]);
+  expect(identity.names).toEqual([]);
+  await expect(page.getByTestId("identity-transfer")).toContainText(identity.identity);
+  expect(await assetLocks(page)).toBe(1);
+  const check = page.getByTestId("identity-check-transfers");
+  await page.evaluate(() => window.__dwFixture!.fail("refresh_usernames", "none"));
+  await check.click();
+  await expect(screen(page)).toContainText("Could not check for transferred usernames");
+  await page.evaluate(() => window.__dwFixture!.fail("refresh_usernames", null));
+  await check.click();
+  await expect(screen(page)).toContainText("No new username is showing yet");
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    const name = world.marketplace!.names.find((name) => name.label === "coffee")!;
+    Object.assign(name, { ownerId: world.dashpay.identities[0].identity, transferredAtMs: Date.now(), price: null });
+  });
+  await check.click();
+  await expect(screen(page)).toContainText("Your username is now @coffee");
+  await expect(page.getByTestId("identity-transfer")).toHaveCount(0);
+  await expect(screen(page)).not.toContainText("transfer it to this identity");
+  await page.getByTestId("registration-profile").click();
+  await expect(page.getByTestId("profile-username")).toHaveText("@coffee");
+  expect(await assetLocks(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("Advanced: Continue finishes a recorded Shielded identity without another grant or debit", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  const draft = await identityOnly(page, "shielded");
+  await advance(page, draft);
+  await advance(page, draft);
+  const recorded = await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.at(-1)!);
+  expect(recorded.phase).toBe("identityRegistered");
+  expect(recorded.identity).not.toBeNull();
+  const balance = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance);
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await card(page).getByTestId("dashpay-card-action").click();
+  await page.getByTestId("registration-continue").click();
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+  await complete(page, draft);
+  await expect(page.getByTestId("identity-transfer")).toContainText(recorded.identity!);
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe(balance);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("registration_resume_grant");
+  expect(errors).toEqual([]);
+});
+
+for (const source of ["shielded", "platform"] as const) {
+  test(`Advanced: ${source} creates just the identity and a later username uses its credits`, async ({ page }) => {
+    const errors = await open(page, "dashpay-no-identity");
+    const draft = await identityOnly(page, source);
+    await complete(page, draft);
+    await expect(screen(page)).toHaveAttribute("data-kind", "identityReady");
+    await page.getByTestId("registration-done").click();
+    await expect(card(page)).toHaveAttribute("data-state", "noUsername");
+    await card(page).getByTestId("dashpay-card-action").click();
+    await page.getByTestId("page-joinDashPay").getByTestId("dashpay-card-action").click();
+    await chooseName(page, LABEL);
+    await expect(page.getByTestId("registration-cost")).toContainText("identity balance");
+    expect(await assetLocks(page)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("Advanced: watch-only wallets never offer identity creation", async ({ page }) => {
+  await open(page, "dashpay-watch-only");
+  await toJoin(page);
+  await expect(page.getByTestId("join-watch-only")).toBeVisible();
+  await expect(page.getByTestId("join-advanced")).toHaveCount(0);
+});
+
 test("IOS-066: the checklist as typed, availability once valid, the contested explanation; taken names stop Continue", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");
   await toJoin(page);

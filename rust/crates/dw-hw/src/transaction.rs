@@ -103,6 +103,114 @@ struct Payment<'tx> {
     keys: Vec<PublicKey>,
 }
 
+pub fn validate_shape(psbt: &Psbt) -> Result<()> {
+    let tx = &psbt.unsigned_tx;
+    if tx.special_transaction_payload.is_some()
+        || !(1..=3).contains(&tx.version)
+        || !(1..=128).contains(&tx.input.len())
+        || !(1..=128).contains(&tx.output.len())
+        || tx.input.len() != psbt.inputs.len()
+        || tx.output.len() != psbt.outputs.len()
+        || tx.output.iter().any(|output| {
+            output.value == 0
+                || !(output.script_pubkey.is_p2pkh() || output.script_pubkey.is_p2sh())
+        })
+    {
+        return Err(Error::Unsupported);
+    }
+    let mut seen = HashSet::new();
+    for (index, source) in tx.input.iter().enumerate() {
+        let data = &psbt.inputs[index];
+        if !source.script_sig.is_empty()
+            || !source.witness.is_empty()
+            || !seen.insert(source.previous_output)
+            || !data.partial_sigs.is_empty()
+            || data.final_script_sig.is_some()
+            || data.final_script_witness.is_some()
+            || data.witness_utxo.is_some()
+            || data.redeem_script.is_some()
+            || data.witness_script.is_some()
+            || data.sighash_type.is_some_and(|ty| ty.to_u32() != 1)
+        {
+            return Err(Error::Unsupported);
+        }
+        let prev = data.non_witness_utxo.as_ref().ok_or(Error::Unsupported)?;
+        if prev.input.iter().any(|item| !item.witness.is_empty()) {
+            return Err(Error::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_payment(
+    key: &ExtendedPubKey,
+    psbt: &Psbt,
+    paths: &KeyPaths,
+    change: Option<(usize, DerivationPath)>,
+) -> Result<()> {
+    checked_inputs(key, psbt, paths)?;
+    checked_change(key, &psbt.unsigned_tx, change)?;
+    Ok(())
+}
+
+struct CheckedInput {
+    address_n: Vec<u32>,
+    public: PublicKey,
+    amount: u64,
+}
+
+fn checked_inputs(
+    key: &ExtendedPubKey,
+    psbt: &Psbt,
+    paths: &KeyPaths,
+) -> Result<Vec<CheckedInput>> {
+    validate_shape(psbt)?;
+    if paths.len() != psbt.inputs.len() {
+        return Err(Error::Unsupported);
+    }
+    let mut inputs = Vec::with_capacity(paths.len());
+    let mut available = 0u64;
+    for index in 0..psbt.inputs.len() {
+        let spent = spent_output(psbt, index).ok_or(Error::Unsupported)?;
+        let (address_n, public) = derive(key, paths.get(&index).ok_or(Error::Unsupported)?)?;
+        if Address::p2pkh(&public, key.network).script_pubkey() != spent.script_pubkey {
+            return Err(Error::Mismatch);
+        }
+        available = available
+            .checked_add(spent.value)
+            .ok_or(Error::Unsupported)?;
+        inputs.push(CheckedInput {
+            address_n,
+            public,
+            amount: spent.value,
+        });
+    }
+    for output in &psbt.unsigned_tx.output {
+        available = available
+            .checked_sub(output.value)
+            .ok_or(Error::Unsupported)?;
+    }
+    Ok(inputs)
+}
+
+fn checked_change(
+    key: &ExtendedPubKey,
+    tx: &Transaction,
+    change: Option<(usize, DerivationPath)>,
+) -> Result<Option<(usize, Vec<u32>)>> {
+    let Some((index, path)) = change.filter(|_| tx.output.len() > 1) else {
+        return Ok(None);
+    };
+    let output = tx.output.get(index).ok_or(Error::Mismatch)?;
+    let (address_n, public) = derive(key, &path)?;
+    if address_n[3] != 1
+        || Address::p2pkh(&public, key.network).script_pubkey() != output.script_pubkey
+    {
+        return Err(Error::Mismatch);
+    }
+    Ok(Some((index, address_n)))
+}
+
 impl<'tx> Payment<'tx> {
     fn new(
         key: &ExtendedPubKey,
@@ -111,49 +219,20 @@ impl<'tx> Payment<'tx> {
         change: Option<(usize, DerivationPath)>,
     ) -> Result<Self> {
         let tx = &psbt.unsigned_tx;
-        if tx.special_transaction_payload.is_some()
-            || !(1..=3).contains(&tx.version)
-            || !(1..=128).contains(&tx.input.len())
-            || !(1..=128).contains(&tx.output.len())
-            || tx.input.len() != psbt.inputs.len()
-            || tx.output.len() != psbt.outputs.len()
-            || paths.len() != tx.input.len()
-            || dw_psbt::analyze(psbt, key.network).fee.is_none()
-        {
-            return Err(Error::Unsupported);
-        }
-        let mut seen = HashSet::new();
+        let checked = checked_inputs(key, psbt, paths)?;
+        let change = checked_change(key, tx, change)?;
         let mut previous = BTreeMap::new();
         let mut inputs = Vec::new();
         let mut keys = Vec::new();
-        for (index, source) in tx.input.iter().enumerate() {
-            let data = &psbt.inputs[index];
-            if !source.script_sig.is_empty()
-                || !source.witness.is_empty()
-                || !seen.insert(source.previous_output)
-                || !data.partial_sigs.is_empty()
-                || data.final_script_sig.is_some()
-                || data.final_script_witness.is_some()
-                || data.witness_utxo.is_some()
-                || data.redeem_script.is_some()
-                || data.witness_script.is_some()
-                || data.sighash_type.is_some_and(|ty| ty.to_u32() != 1)
-            {
-                return Err(Error::Unsupported);
-            }
-            let prev = data.non_witness_utxo.as_ref().ok_or(Error::Unsupported)?;
-            if prev.input.iter().any(|item| !item.witness.is_empty()) {
-                return Err(Error::Unsupported);
-            }
-            let spent = spent_output(psbt, index).ok_or(Error::Unsupported)?;
-            let (address_n, public) = derive(key, paths.get(&index).ok_or(Error::Unsupported)?)?;
-            if Address::p2pkh(&public, key.network).script_pubkey() != spent.script_pubkey {
-                return Err(Error::Mismatch);
-            }
-            keys.push(public);
+        for (index, (source, checked)) in tx.input.iter().zip(checked).enumerate() {
+            let prev = psbt.inputs[index]
+                .non_witness_utxo
+                .as_ref()
+                .ok_or(Error::Unsupported)?;
+            keys.push(checked.public);
             let item = proto::Input {
-                address_n,
-                amount: Some(spent.value),
+                address_n: checked.address_n,
+                amount: Some(checked.amount),
                 ..input(source)
             };
             previous
@@ -164,24 +243,13 @@ impl<'tx> Payment<'tx> {
         let mut outputs = Vec::new();
         for (index, source) in tx.output.iter().enumerate() {
             let script = &source.script_pubkey;
-            if !(script.is_p2pkh() || script.is_p2sh()) || source.value == 0 {
-                return Err(Error::Unsupported);
-            }
             let mut output = proto::Output {
                 amount: source.value,
                 ..Default::default()
             };
-            if let Some((_, path)) = change
-                .as_ref()
-                .filter(|(position, _)| *position == index && tx.output.len() > 1)
+            if let Some((_, address_n)) = change.as_ref().filter(|(position, _)| *position == index)
             {
-                let (address_n, public) = derive(key, path)?;
-                if address_n[3] != 1
-                    || Address::p2pkh(&public, key.network).script_pubkey() != *script
-                {
-                    return Err(Error::Mismatch);
-                }
-                output.address_n = address_n;
+                output.address_n = address_n.clone();
             } else {
                 output.address = Some(
                     Address::from_script(script, key.network)

@@ -148,6 +148,18 @@ impl<LinkType: Link> Wire<LinkType> {
         Ok((kind, data))
     }
 
+    fn reply(&mut self) -> Result<(u16, Vec<u8>)> {
+        let (kind, bytes) = self.read()?;
+        if kind == 3 {
+            let failure = proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
+            return Err(match failure.code {
+                Some(4 | 6) => Error::Cancelled,
+                _ => Error::Refused,
+            });
+        }
+        Ok((kind, bytes))
+    }
+
     pub fn call<Response: Message + Default>(
         &mut self,
         kind: u16,
@@ -156,16 +168,8 @@ impl<LinkType: Link> Wire<LinkType> {
     ) -> Result<Response> {
         self.write(kind, message)?;
         for _ in 0..128 {
-            let (reply, bytes) = self.read()?;
+            let (reply, bytes) = self.reply()?;
             match reply {
-                3 => {
-                    let failure =
-                        proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
-                    return Err(match failure.code {
-                        Some(4 | 6) => Error::Cancelled,
-                        _ => Error::Refused,
-                    });
-                }
                 26 => {
                     self.buttons += 1;
                     self.write(27, proto::Empty {})?;
@@ -184,11 +188,22 @@ impl<LinkType: Link> Wire<LinkType> {
         self.link.begin_cancel();
         self.deadline = Instant::now() + Duration::from_secs(1);
         if self.write(20, proto::Empty {}).is_ok() {
-            while let Ok((kind, _)) = self.read() {
-                if matches!(kind, 2 | 3) {
-                    break;
+            loop {
+                match self.read() {
+                    Ok((2 | 3, _)) => break,
+                    Ok(_) | Err(Error::Protocol) => continue,
+                    Err(_) => break,
                 }
             }
+        }
+    }
+
+    pub fn end_session(&mut self) -> Result<()> {
+        self.deadline = Instant::now() + Duration::from_secs(1);
+        self.write(83, proto::Empty {})?;
+        match self.reply()? {
+            (2, _) => Ok(()),
+            _ => Err(Error::Protocol),
         }
     }
 }
@@ -209,6 +224,123 @@ mod tests {
 
         fn receive(&mut self, _: Duration) -> Result<[u8; 64]> {
             self.0.pop_front().ok_or(Error::Transport)
+        }
+    }
+
+    #[test]
+    fn established_sessions_end_on_success_refusal_and_account_mismatch() {
+        use crate::tests::ACCOUNT;
+        use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
+        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
+        let wrong = account.derive_pub(&[ChildNumber::from(1)]).unwrap();
+        let state = proto::Features {
+            vendor: Some("trezor.io".into()),
+            model: Some("T".into()),
+            internal_model: Some("T2T1".into()),
+            major_version: 2,
+            minor_version: 13,
+            initialized: Some(true),
+            unlocked: Some(true),
+            session_id: Some(vec![1; 32]),
+            capabilities: vec![2],
+            safety_checks: Some(0),
+            ..Default::default()
+        };
+        let key = proto::PublicKey {
+            xpub: ACCOUNT.into(),
+            ..Default::default()
+        };
+        for outcome in [Ok(()), Err(Error::Refused), Err(Error::Mismatch)] {
+            let mut wire = Wire::new(Loopback::default());
+            wire.write(17, state.clone()).unwrap();
+            wire.write(12, key.clone()).unwrap();
+            wire.write(17, state.clone()).unwrap();
+            if outcome.is_ok() {
+                wire.write(17, state.clone()).unwrap();
+                wire.write(12, key.clone()).unwrap();
+            } else {
+                wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+            }
+            wire.write(
+                if outcome == Err(Error::Refused) { 3 } else { 2 },
+                proto::Empty {},
+            )
+            .unwrap();
+            let expected = if outcome == Err(Error::Mismatch) {
+                wrong
+            } else {
+                account
+            };
+            let result = crate::session(
+                &mut wire.link,
+                account.network,
+                Some(&expected),
+                |device, _| {
+                    assert_ne!(outcome, Err(Error::Mismatch));
+                    device.buttons += 1;
+                    if outcome.is_ok() {
+                        Ok(())
+                    } else {
+                        Err(Error::Refused)
+                    }
+                },
+            );
+            assert_eq!(result, outcome);
+            let mut sent = Vec::new();
+            while !wire.link.0.is_empty() {
+                sent.push(wire.read().unwrap().0);
+            }
+            if result.is_ok() {
+                assert_eq!(sent, [0, 11, 0, 0, 11, 83]);
+            } else {
+                assert_eq!(sent, [0, 11, 0, 20, 83]);
+            }
+        }
+    }
+
+    impl Link for &mut Loopback {
+        fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()> {
+            (**self).send(packet, timeout)
+        }
+
+        fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]> {
+            (**self).receive(timeout)
+        }
+    }
+
+    #[test]
+    fn cancelled_mid_frame_drains_continuations_before_the_next_request() {
+        let mut wire = Wire::new(Loopback::default());
+        wire.write(
+            30,
+            proto::Address {
+                address: "a".repeat(256),
+            },
+        )
+        .unwrap();
+        wire.link.0.pop_front();
+        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(2, proto::Empty {}).unwrap();
+        wire.write(17, proto::Empty {}).unwrap();
+        wire.cancel();
+        wire.end_session().unwrap();
+        let _: proto::Empty = wire.call(0, proto::Empty {}, 17).unwrap();
+        for kind in [20, 83, 0] {
+            assert_eq!(wire.read().unwrap(), (kind, vec![]));
+        }
+        assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn end_session_preserves_device_failure_codes() {
+        for (code, expected) in [
+            (4, Error::Cancelled),
+            (6, Error::Cancelled),
+            (1, Error::Refused),
+        ] {
+            let mut wire = Wire::new(Loopback::default());
+            wire.write(3, proto::Failure { code: Some(code) }).unwrap();
+            assert_eq!(wire.end_session(), Err(expected));
         }
     }
 

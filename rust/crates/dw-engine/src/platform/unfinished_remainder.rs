@@ -176,6 +176,19 @@ pub(crate) async fn recover(
             (to, platform_moves::bech32m(&to, lib.network()))
         }
     };
+    if lock.alone()
+        && session
+            .leases
+            .shield_payment_step(wallet, outpoint.txid)?
+            .is_some()
+    {
+        let key = format!("remainder:{txid}");
+        session
+            .appdb_op(move |db| {
+                db.set_setting_durable(&format!("shield-dispatch:{wallet}"), &key, Some("1"))
+            })
+            .await?;
+    }
     let lease = authority(session, wallet, grant, credits).await?;
     let funding = lease.uncounted_funding_signer()?;
     let estimate = credits.saturating_sub(floor);

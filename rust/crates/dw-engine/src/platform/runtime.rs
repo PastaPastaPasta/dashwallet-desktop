@@ -138,7 +138,8 @@ pub(super) struct Supervisor {
 /// count, which two reports racing each other cannot set back.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LockView {
-    pub(super) state: LockState,
+    pub(super) prompt_free: bool,
+    pub(super) scan_ready: bool,
     pub(super) locks: u64,
 }
 
@@ -320,6 +321,8 @@ pub(crate) struct PlatformRuntime {
     /// The shield locks of unknown consumption marked this session, kept
     /// also in `app.sqlite` (`shielded_pool::ShieldedLib::unknown_locks`).
     pub(crate) shield_unknown: std::sync::Mutex<std::collections::HashSet<dashcore::Txid>>,
+    pub(super) payment_scans:
+        std::sync::Mutex<HashMap<WalletId, super::shielded_pool::PaymentScan>>,
     pub(super) key_work: Arc<KeyWork>,
     /// Wallets a restore has begun storing and has not committed or rolled
     /// back (review r2 M4).
@@ -634,7 +637,8 @@ impl PlatformRuntime {
             bring_up_waiters: AtomicUsize::new(0),
             cadence: Mutex::new(PlatformCadence::default()),
             lock: watch::Sender::new(LockView {
-                state: lock,
+                prompt_free: prompt_free(lock),
+                scan_ready: prompt_free(lock),
                 locks: 0,
             }),
             tasks: Mutex::new(HashMap::new()),
@@ -694,6 +698,7 @@ impl PlatformRuntime {
             registration_faults: std::sync::Mutex::default(),
             pool_notes: std::sync::Mutex::default(),
             shield_unknown: std::sync::Mutex::default(),
+            payment_scans: std::sync::Mutex::default(),
             key_work: Arc::default(),
             restoring: Mutex::new(HashMap::new()),
             events: AtomicU64::new(0),
@@ -849,14 +854,21 @@ impl PlatformRuntime {
     }
 
     /// Called by the session whenever it reports a lock-state change.
-    pub(crate) fn note_lock_state(&self, before: LockState, after: LockState) {
-        self.lock.send_modify(|view| {
-            view.state = after;
-            if prompt_free(before) && !prompt_free(after) {
+    pub(crate) fn note_lock_state(&self, state: LockState, device_unlocked: bool) {
+        let ready = prompt_free(state);
+        let scan_ready = ready && !device_unlocked;
+        let changed = self.lock.send_if_modified(|view| {
+            if view.prompt_free == ready && view.scan_ready == scan_ready {
+                return false;
+            }
+            if !ready || (view.scan_ready && !scan_ready) {
                 view.locks += 1;
             }
+            view.prompt_free = ready;
+            view.scan_ready = scan_ready;
+            true
         });
-        if prompt_free(after) && !prompt_free(before) {
+        if changed && ready {
             self.signal(PlatformSignal::Unlocked);
         }
     }

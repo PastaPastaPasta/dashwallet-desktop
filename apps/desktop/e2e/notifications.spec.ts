@@ -195,6 +195,9 @@ test("D12 the page lists the requests, New and Earlier, and marks New read", asy
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "notifications" }));
   await expect(page.getByTestId("page-notifications")).toBeVisible();
   await expect(page.getByTestId("notifications-requests").getByTestId("bell-request")).toHaveCount(2);
+  await expect(page.getByTestId("notifications-requests").locator(".bell-dot")).toHaveCount(2);
+  await expect(page.getByTestId("notifications-requests").locator(".bell-row-open > .bell-row-sub")).toHaveCount(2);
+  await expect(page.locator('[data-testid="bell-event"][data-kind="requestReceived"]')).toHaveCount(0);
   await expect(page.getByTestId("notifications-new").getByTestId("bell-event").filter({ hasText: "Bob Builder sent you a payment" })).toHaveCount(1);
   await expect(page.getByTestId("toolbar-bell-badge")).toHaveCount(0);
   const earlier = page.getByTestId("notifications-earlier");
