@@ -1445,7 +1445,7 @@ export type EligibilityName = "ok" | "noDashPayKeys" | "isSelf" | "alreadyContac
 /**
  * `EngineError::code()`, and the common codes other domains share.
  */
-export type EngineCode = "invalid_config" | "invalid_argument" | "network_not_open" | "storage_in_use" | "storage" | "storage_too_new" | "storage_refused" | "storage_not_private" | "storage_restore" | "storage_retry" | "wallet_not_found" | "invalid_mnemonic" | "wallet_already_exists" | "wallet" | "sdk" | "insufficient_credits" | "spv" | "io" | "not_implemented" | "spv_not_running" | "spv_running" | "rescan_in_progress" | "rescan_interrupted" | "invalid_xpub" | "tx_action_refused" | "no_peers" | "height_out_of_range" | "invalid_query" | "stale_cursor" | "tx_not_found" | "gap_limit" | "request_not_found" | "name_rejected" | "invalid_address" | "address_no_key" | "address_not_mine" | "internal" | "outpoint_not_found" | "stuck_funding" | "shielded_spend_unresolved" | "last_startup_wallet" | "restored" | "restore_only";
+export type EngineCode = "invalid_config" | "invalid_argument" | "network_not_open" | "storage_in_use" | "storage" | "storage_too_new" | "storage_refused" | "storage_not_private" | "storage_restore" | "storage_retry" | "wallet_not_found" | "invalid_mnemonic" | "wallet_already_exists" | "wallet" | "sdk" | "insufficient_credits" | "spv" | "io" | "not_implemented" | "spv_not_running" | "spv_running" | "rescan_in_progress" | "rescan_interrupted" | "invalid_xpub" | "hardware" | "tx_action_refused" | "no_peers" | "height_out_of_range" | "invalid_query" | "stale_cursor" | "tx_not_found" | "gap_limit" | "request_not_found" | "name_rejected" | "invalid_address" | "address_no_key" | "address_not_mine" | "internal" | "outpoint_not_found" | "stuck_funding" | "shielded_spend_unresolved" | "last_startup_wallet" | "restored" | "restore_only";
 
 /**
  * Every code a command can reject with, by domain. Serialised as the bare
@@ -1457,7 +1457,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -1730,6 +1730,8 @@ maxDuffs: number,
  * Identity credits the state transitions may spend.
  */
 maxCredits: string, };
+
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -4930,6 +4932,8 @@ export type TopUpState = { "kind": "applied", creditsAdded: string | null, balan
  * One kind's part of "Finish transfers".
  */
 export type TransfersReport = { kind: LockKind, resumed: number, completed: number, stillPending: number, };
+
+export type TrezorAccount = { xpub: string, firstAddress: string, };
 
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).

@@ -12,7 +12,7 @@ import { hasRefusedNameCharacter } from "../format/walletName";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
-import { BASE58, FIXTURE_NOW, secs } from "./wallet";
+import { BASE58, FIXTURE_NOW, makeIds, prng, secs } from "./wallet";
 
 /** dw-app's `settings.rs` defaults and bounds. */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
@@ -365,6 +365,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       ctx.emit({ kind: "walletRemoved", network: network(world), walletId });
       return null;
     },
+    trezor_account: () => ({ xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() }),
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
       const x = xpub.trim();

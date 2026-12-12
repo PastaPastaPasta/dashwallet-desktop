@@ -37,6 +37,10 @@ struct Fixture {
 }
 
 fn fixture(encrypted: bool) -> Fixture {
+    fixture_on(DashNetwork::Regtest, encrypted)
+}
+
+fn fixture_on(network: DashNetwork, encrypted: bool) -> Fixture {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -53,7 +57,7 @@ fn fixture(encrypted: bool) -> Fixture {
     .unwrap();
     let session = engine
         .block_on(engine.open_network(
-            DashNetwork::Regtest,
+            network,
             crate::SessionOptions {
                 dapi_addresses: vec!["http://127.0.0.1:1".into()],
                 quorum_url: Some("http://127.0.0.1:1".into()),
@@ -7744,6 +7748,66 @@ fn pin_377_a_coin_signed_into_a_psbt_is_offered_before_its_transaction_is_seen()
         chosen.summary().inputs[0].outpoint,
         coin,
         "and so does coin control"
+    );
+}
+
+fn trezor_fixture() -> Fixture {
+    let fixture = fixture_on(DashNetwork::Testnet, false);
+    Fixture {
+        wallet: fixture.import_watch_only(&fixture.first_xpub()).unwrap(),
+        ..fixture
+    }
+}
+
+#[test]
+fn trezor_invalid_messages_leave_the_grant_unused() {
+    let fixture = trezor_fixture();
+    let address = fixture.own_address();
+    let wallet = fixture.wallet;
+    let vault = fixture.session.vault();
+    let grant = vault
+        .authorize(GrantPurpose::SignMessage, Some(&wallet.0), Credential::None)
+        .unwrap();
+    for message in [vec![], vec![b'a'; 1025], b"hidden\0text".to_vec()] {
+        let result = fixture.engine.block_on(fixture.session.trezor_sign_message(
+            wallet,
+            address.clone(),
+            message,
+            grant.id.clone(),
+        ));
+        assert!(
+            matches!(
+                result,
+                Err(EngineError::Hardware(crate::HardwareError::Unsupported))
+            ),
+            "{result:?}"
+        );
+        vault
+            .check_grant(&grant.id, dw_vault::GrantKind::SignMessage, Some(&wallet.0))
+            .unwrap();
+    }
+}
+
+#[test]
+fn trezor_psbt_accepts_a_manual_lock_but_still_checks_the_spend_cap() {
+    let fixture = trezor_fixture();
+    let prev = fixture.credit_with_prev(110, COIN);
+    let coin = OutPoint::new(prev.txid(), 0);
+    let psbt = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    fixture
+        .engine
+        .block_on(fixture.session.lock_outpoints(fixture.wallet, vec![coin]))
+        .unwrap();
+    let result = fixture.engine.block_on(fixture.session.trezor_sign_psbt(
+        fixture.wallet,
+        psbt,
+        fixture.spend_grant(COIN - 1_000),
+    ));
+    assert_eq!(
+        psbt_failure(result),
+        PsbtFailure::GrantExceeded {
+            max_duffs: COIN - 1_000
+        }
     );
 }
 

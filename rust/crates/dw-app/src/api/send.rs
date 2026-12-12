@@ -292,6 +292,14 @@ commands! {
         Ok(dw_psbt::to_base64(&signed))
     }
 
+    #[facade("NetworkSession::trezor_sign_psbt")]
+    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
+        let id = parse_wallet_id(&wallet_id)?;
+        let psbt = parse_psbt(&psbt)?;
+        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id).await?;
+        Ok(dw_psbt::to_base64(&signed))
+    }
+
     /// "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
     /// cap and broadcasts it. Returns the txid.
     #[facade("NetworkSession::broadcast_psbt")]

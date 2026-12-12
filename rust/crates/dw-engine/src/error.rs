@@ -109,6 +109,8 @@ pub enum EngineError {
     /// Not a BIP44 account-level extended public key of this network.
     #[error("invalid xpub: {0}")]
     InvalidXpub(String),
+    #[error(transparent)]
+    Hardware(#[from] dw_hw::Error),
     /// The transaction's state forbids abandon or resend.
     #[error("{}", .0.message())]
     TxActionRefused(crate::TxActionRefusal),
@@ -262,6 +264,7 @@ impl EngineError {
             EngineError::RescanInProgress => "rescan_in_progress",
             EngineError::RescanInterrupted => "rescan_interrupted",
             EngineError::InvalidXpub(_) => "invalid_xpub",
+            EngineError::Hardware(_) => "hardware",
             EngineError::TxActionRefused(_) | EngineError::RescanFirst(_) => "tx_action_refused",
             EngineError::NoPeers => "no_peers",
             EngineError::HeightOutOfRange(_) => "height_out_of_range",

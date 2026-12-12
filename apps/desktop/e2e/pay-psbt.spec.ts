@@ -26,7 +26,7 @@ async function open(page: Page, scenario: string, theme: Theme) {
 const copied = (page: Page) => page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
 const callCount = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.length);
 const callsSince = (page: Page, from: number) => page.evaluate((n) => window.__dwFixture!.calls.slice(n), from);
-const SIGNS_OR_SENDS = ["authorize", "draft_prepare", "draft_broadcast", "sign_psbt", "broadcast_psbt"];
+const SIGNS_OR_SENDS = ["authorize", "draft_prepare", "draft_broadcast", "sign_psbt", "trezor_sign_psbt", "broadcast_psbt"];
 /** A Mainnet address, which the Testnet fixture wallet cannot pay. */
 const MAINNET_PAYEE = "XXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
 
@@ -114,6 +114,13 @@ for (const theme of THEMES) {
     const from = await callCount(page);
     await page.getByTestId("pay-confirm-unsigned").click();
     await landsInPsbt(page, from);
+    await expect(page.getByTestId("psbt-sign")).toHaveText("Sign on Trezor");
+    await page.getByTestId("psbt-sign").click();
+    const password = page.getByTestId("grant-sheet").locator("input[type=password]");
+    await password.fill("demo");
+    await password.press("Enter");
+    await expect(page.getByTestId("psbt-broadcast")).toBeEnabled();
+    expect((await callsSince(page, from)).filter((cmd) => SIGNS_OR_SENDS.includes(cmd))).toEqual(["authorize", "trezor_sign_psbt"]);
     expect(errors).toEqual([]);
   });
 }
