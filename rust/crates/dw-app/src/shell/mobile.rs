@@ -777,6 +777,10 @@ impl NativeDevice for Phone {
         })
     }
 
+    fn open_in_app(&self, url: &str) -> DeviceResult<()> {
+        self.app.dw_device().open_in_app(url).map_err(failed)
+    }
+
     fn launch_done(&self) {
         #[cfg(target_os = "ios")]
         if let Err(e) = self.app.dw_device().launch_done() {

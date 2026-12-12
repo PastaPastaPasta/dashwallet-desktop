@@ -523,6 +523,16 @@ commands! {
     fn explore_open_buy(state, provider: BuyProvider) -> () {
         let url = buy_url(provider, &state.window_network())
             .ok_or_else(|| AppError::invalid_argument("The faucet gives test Dash on testnet only."))?;
+        // A phone keeps the user in the app: the OS's in-app browser over it.
+        if url.starts_with("https://") {
+            let device = state.shell.device();
+            match tauri::async_runtime::spawn_blocking(move || device.open_in_app(url)).await {
+                Ok(Ok(())) => return Ok(()),
+                Ok(Err(crate::shell::device::DeviceError::Unsupported)) => {}
+                Ok(Err(e)) => return Err(e.into()),
+                Err(e) => return Err(open_failed(e)),
+            }
+        }
         open_url(url.to_owned()).await
     }
 }

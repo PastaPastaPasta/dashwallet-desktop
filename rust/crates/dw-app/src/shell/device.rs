@@ -329,6 +329,13 @@ pub trait NativeDevice: Send + Sync {
     fn locate(&self) -> DeviceResult<Located> {
         unsupported()
     }
+    /// Opens an https page the shell itself built (a Buy Dash provider) in
+    /// the OS's in-app browser over the app: Android Custom Tabs, iOS
+    /// `SFSafariViewController`. Unsupported: the caller opens the system
+    /// browser instead.
+    fn open_in_app(&self, _url: &str) -> DeviceResult<()> {
+        unsupported()
+    }
 
     /// Keeps the renderer's words for what the shell shows outside the web
     /// view (notifications, launcher shortcuts).
