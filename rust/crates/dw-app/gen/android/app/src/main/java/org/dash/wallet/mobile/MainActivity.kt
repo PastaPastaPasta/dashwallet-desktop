@@ -4,6 +4,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.View
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +16,8 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var fontScale = 0f
   private var densityDpi = 0
+  private val main = Handler(Looper.getMainLooper())
+  private var resumes = 0L
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -47,6 +53,34 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    watchResume()
+  }
+
+  // A resume must show the page and take input: the web view is asked to draw its current state
+  // and to answer a script. Silent after RESUME_WAIT_MS, it is shown again (a visibility cycle
+  // brings its compositor output back). No reload: the renderer cannot say a payment is going out.
+  private fun watchResume() {
+    val view = webView ?: return
+    val resume = ++resumes
+    var drew = false
+    var answered = false
+    view.postVisualStateCallback(resume, object : WebView.VisualStateCallback() {
+      override fun onComplete(requestId: Long) {
+        if (requestId == resume) drew = true
+      }
+    })
+    view.evaluateJavascript("0") { answered = true }
+    main.postDelayed({
+      if (resume != resumes || (drew && answered)) return@postDelayed
+      Log.w(TAG, "resume: web view silent after $RESUME_WAIT_MS ms (drew=$drew, answered=$answered); showing it again")
+      view.visibility = View.INVISIBLE
+      view.visibility = View.VISIBLE
+      view.invalidate()
+    }, RESUME_WAIT_MS)
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     super.onWebViewCreate(webView)
@@ -75,6 +109,8 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
+    const val TAG = "dw-shell"
+    const val RESUME_WAIT_MS = 2000L
     const val BACK = "history.state && history.state['dw-back'] ? (history.back(), true) : false"
   }
 
