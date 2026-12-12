@@ -457,6 +457,9 @@ export function Pay({
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
   const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
+  // The flow is shared with Transfer, which can take it over while Send is hidden: a send from
+  // Shielded past its confirm keeps Send from being kept (KeptPage), so the clearing above isn't missed.
+  const shieldedSending = sentKind === "send" && sentStep !== "form" && sentStep !== "confirm";
   useEffect(() => {
     if (sentKind !== "send") return;
     if (sentStep === "running" || sentStep === "done") {
@@ -657,7 +660,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
-      <NotKept when={sheets.inFlight} />
+      <NotKept when={sheets.inFlight || shieldedSending} />
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;

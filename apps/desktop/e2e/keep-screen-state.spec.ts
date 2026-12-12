@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/types";
-import { fixtureUrl, selectWallet, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, selectWallet, trackPageErrors } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // Switching screens keeps each one as the user left it (#2165): only the shown page is in the
@@ -122,3 +122,26 @@ for (const answer of ["sent", "unknown"] as const)
     await expect(page.getByTestId("pay-address")).toHaveValue("");
     await expect(page.getByTestId("pay-amount")).toHaveValue("");
   });
+
+test("a send from Shielded that settles while Send is hidden, and Transfer takes the flow, is not offered again", async ({ page }) => {
+  await open(page);
+  const shieldedTo = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(shieldedTo);
+  await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("shielded-go").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shielded_send"));
+  await authorize(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("shielded_send"))).toBe(true);
+  await page.getByTestId("shielded-sheet").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await release.evaluate((resume) => resume());
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-cancel").click();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
