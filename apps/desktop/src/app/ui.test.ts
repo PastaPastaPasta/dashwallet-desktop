@@ -36,6 +36,13 @@ describe("Pay across navigation", () => {
     switchWallet("b");
     expect(ui.get()).toMatchObject({ payPrefill, payCoins: null });
   });
+
+  it("drops the contact picked on Pay on a wallet switch", () => {
+    ui.set({ walletId: "a", payContact: { walletId: "a", identity: "i", contact: "c" } });
+    switchWallet("b");
+    switchWallet("a");
+    expect(ui.get().payContact).toBeNull();
+  });
 });
 
 describe("openActivity", () => {

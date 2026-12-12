@@ -23,9 +23,30 @@ class Box {
   restoreScroll() {
     for (const [at, [top, left]] of this.scrolled) {
       if (!this.el.contains(at)) this.scrolled.delete(at);
-      else at.scrollTo({ top, left, behavior: "instant" });
+      else restoreWhenThere(at, top, left);
     }
   }
+}
+
+/** Scrolls `at` back, and again as its content comes in (a list read again while the page was
+ * hidden), until it reaches the place, the user scrolls, or a few seconds pass. */
+function restoreWhenThere(at: Element, top: number, left: number) {
+  const go = () => at.scrollTo({ top, left, behavior: "instant" });
+  go();
+  if (at.scrollTop >= top - 1 || typeof ResizeObserver === "undefined") return;
+  const grown = new ResizeObserver(() => {
+    go();
+    if (at.scrollTop >= top - 1) stop();
+  });
+  for (const child of at.children) grown.observe(child);
+  const inputs = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+  const timer = setTimeout(() => stop(), 5000);
+  function stop() {
+    grown.disconnect();
+    clearTimeout(timer);
+    for (const e of inputs) at.removeEventListener(e, stop);
+  }
+  for (const e of inputs) at.addEventListener(e, stop, { passive: true, once: true });
 }
 
 interface Placement {

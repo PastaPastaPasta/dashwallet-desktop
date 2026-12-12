@@ -172,3 +172,68 @@ test("a hand-off from Send to a Swap left on Review starts Sell over with the ne
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });
+
+for (const answer of ["done", "pending"] as const)
+test(`a Platform send that settles (${answer}) while Send is hidden is not offered again`, async ({ page }) => {
+  await open(page);
+  await page.evaluate((a) => (window.__dwFixture!.world.pending.platform!.nextSend = a), answer);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
+  await page.getByTestId("platform-send-intro").waitFor();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-continue").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_send"));
+  await page.getByTestId("platform-send-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("platform-send-body")).toHaveAttribute("data-step", "running");
+  await page.getByTestId("platform-send-sheet").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByTestId("sidebar-receive").click();
+  await release.evaluate((resume) => resume());
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send").length)).toBe(1);
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("a send from Shielded still authorizing when Send is left, settled unknown with Transfer opened meanwhile, is not offered again", async ({ page }) => {
+  // No passphrase sheet: the authorization runs behind the Shielded sheet, at its confirm step.
+  await open(page, "funded-signing-window");
+  await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
+  await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-continue").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  await page.getByTestId("shielded-go").click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("authorize"))).toBe(true);
+  await page.getByTestId("shielded-sheet").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await release.evaluate((resume) => resume());
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("shielded_send"))).toBe(true);
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-cancel").click();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("Activity shown again after its history was read anew goes back to where it was scrolled", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await open(page);
+  await page.getByTestId("sidebar-activity").click();
+  await page.getByTestId("tx-list").waitFor();
+  await shownPage(page).evaluate((main) => (main.scrollTop = 300));
+  await expect.poll(() => shownPage(page).evaluate((main) => main.scrollTop)).toBe(300);
+  await page.getByTestId("sidebar-receive").click();
+  // Hidden past the cache's lifetime, Activity's history is read again when it shows.
+  await page.clock.runFor(6 * 60_000);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("history_page"));
+  await page.getByTestId("sidebar-activity").click();
+  await release.evaluate((resume) => resume());
+  await page.getByTestId("tx-list").waitFor();
+  await expect.poll(() => shownPage(page).evaluate((main) => main.scrollTop)).toBe(300);
+});

@@ -458,8 +458,9 @@ export function Pay({
   const shieldedSentTo = useRef<string | null>(null);
   const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
   // The flow is shared with Transfer, which can take it over while Send is hidden: a send from
-  // Shielded past its confirm keeps Send from being kept (KeptPage), so the clearing above isn't missed.
-  const shieldedSending = sentKind === "send" && sentStep !== "form" && sentStep !== "confirm";
+  // Shielded under way (authorizing at its confirm, or past it) keeps Send from being kept (KeptPage),
+  // so the clearing above isn't missed.
+  const shieldedSending = sentKind === "send" && ((sentStep !== "form" && sentStep !== "confirm") || shieldedFlow.running);
   useEffect(() => {
     if (sentKind !== "send") return;
     if (sentStep === "running" || sentStep === "done") {

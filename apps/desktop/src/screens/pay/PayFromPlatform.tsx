@@ -19,6 +19,7 @@ import { canRetry, heldSend, retryAsks, sendAmount, sendCanRetry, sendErrorText,
 import { GrantSheet } from "../tools/common";
 import { FormField, type useAmountField } from "./form";
 import { platformHoldText } from "../../api/platformHold";
+import { NotKept } from "../../app/KeptPage";
 
 /** `seen`: the Platform activity when Confirm opened (what a later read is compared with). */
 type Confirmed = { quote: PlatformSendQuote; amount: WithdrawAmount; seen: readonly PlatformActivity[] | null | undefined };
@@ -344,6 +345,8 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
 
   return (
     <>
+      {/* A send unanswered, or its result not closed, settles Send's form only while it shows. */}
+      <NotKept when={flow.running || flow.step === "done"} />
       <p className="placeholder-note" data-testid="platform-send-intro">
         {C.intro}
       </p>

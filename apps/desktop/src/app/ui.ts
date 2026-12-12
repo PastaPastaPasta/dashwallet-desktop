@@ -248,9 +248,9 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
   };
 }
 
-/** The toolbar's wallet switch: a route filter (a node's payouts) and the coins Coin Selection put in
- * Pay belong to the wallet they came from; a payment link stays (PAY-6). */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null });
+/** The toolbar's wallet switch: a route filter (a node's payouts), the coins Coin Selection put in
+ * Pay and the contact picked on it belong to the wallet they came from; a payment link stays (PAY-6). */
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null });
 
 /** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
  * payee and form unless the caller names a contact or fills the form (openPayForm). */
