@@ -131,7 +131,7 @@ what dashmate's gateway actually serves:
 | U-04 | Settings and Options, Security, Wallets, About, backups, imports and exports | U-01 | L | UI | T0, T1 | N | QT and IOS rows keep their status. |
 | U-05 | Tools (Information, Console, Peers, Repair), PSBT, Sign/Verify, address book, Coin Selection | U-01 | L | UI | T0, T1 | N | as U-04 |
 | U-06 | CoinJoin card, page and settings | U-03 | M | UI | T0, T1 | N | Mixing starts and stops from the UI. |
-| U-08 | Retire Swift after the `swift-final` tag: the Swift targets, UniFFI generation, `Vendor/swift-cross-ui`, `Apps/macOS`; README update | U-02…U-07, PK-02 | S | UI / infra | CI | N | The repo builds without Swift. On macOS, Touch ID quick unlock stays off until B4 verifies it. |
+| U-08 | Retire the Swift UI after the `swift-final` tag: the Swift targets, UniFFI generation, `Vendor/swift-cross-ui`, `Apps/macOS`; README update | U-02…U-07, PK-02 | S | UI / infra | CI | N | Only the macOS Touch ID adapter needs Swift. Verify the notarized app on hardware in B4. |
 
 If **SwiftCrossUI** had been chosen, the U track would have become (**not taken**: G-04 chose Tauri):
 
