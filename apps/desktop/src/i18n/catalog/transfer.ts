@@ -21,7 +21,8 @@ export const transfer = {
   endLabel: "{end}: {pool}, {balance}. {pick}",
   endLabelWithoutAmount: "{end}: {pool}. {pick}",
   balanceNotKnown: "balance not known",
-  mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
+  /** Mixed → Dash is an optional privacy step: a payment spends CoinJoin coins too once mixing stops. */
+  mixedIntro: "Moves your CoinJoin coins into your Dash wallet. Optional: payments spend them too when mixing is stopped.",
   mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",
   mixedUnavailable: "No CoinJoin coins can be moved to this balance right now.",
   amountIn: "Amount ({unit})",
@@ -165,7 +166,7 @@ export const transfer = {
   noCoreAvailable: "No Dash is available to move yet.",
   mixedCore: "Your CoinJoin funds are kept apart from this transfer.",
   /** Under the Mixed source, which shows Home's Mixed figure: what its move takes. */
-  mixedMoves: "The move takes {amount} from CoinJoin, coins still mixing included.",
+  mixedMoves: "{amount} moves to your Dash wallet, coins still mixing included.",
   heldCore: "Your Dash is locked or held for another payment.",
   confirmingCore: "Your Dash is still confirming. You can move it in a moment.",
   loading: "Reading your balances…",
