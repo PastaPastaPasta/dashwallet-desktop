@@ -28,6 +28,7 @@ import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
+import { useStatusBarOver } from "../app/statusBar";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
@@ -92,6 +93,9 @@ export function Onboarding({
   // Each step starts on its first field, else its title, so screen readers hear the step. On a
   // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
+  // A phone's first welcome is a brand screen (compact-core.css): blue under the status bar.
+  const hero = ready && step === "welcome" && onCancel === null;
+  useStatusBarOver("light", compact && hero);
   const focusStep = () => focusStepIn(body.current, compact);
   useEffect(focusStep, [step, ready, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
@@ -103,8 +107,7 @@ export function Onboarding({
     <div
       className="onboarding"
       data-testid="onboarding"
-      // A phone's first welcome is a brand screen (compact-core.css).
-      data-hero={(ready && step === "welcome" && onCancel === null) || undefined}
+      data-hero={hero || undefined}
       inert={inert}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
@@ -144,10 +147,11 @@ export function Onboarding({
 }
 
 /** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
- * vault yet. Welcome, unlocking an existing vault and the end show none. */
-function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolean): OnboardingStep[] {
+ * vault yet, and a new wallet's "Use Face ID?" as a step of its own where the phone offers it.
+ * Welcome, unlocking an existing vault and the end show none. */
+function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolean, biometric = false): OnboardingStep[] {
   const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
-  if (flow === "create") return [...passphrase, "showPhrase", "verifyPhrase"];
+  if (flow === "create") return [...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : []), "showPhrase", "verifyPhrase"];
   if (flow === "restore") return optionsInline ? ["restorePhrase", ...passphrase] : ["restorePhrase", "restoreOptions", ...passphrase];
   if (flow === "file") return ["restoreFile", ...passphrase];
   return [];
@@ -155,9 +159,12 @@ function flowSteps(flow: string | null, newVault: boolean, optionsInline: boolea
 
 function StepProgress({ flow, step, newVault, optionsInline }: { flow: string | null; step: OnboardingStep; newVault: boolean; optionsInline: boolean }) {
   const t = useT();
-  const steps = flowSteps(flow, newVault, optionsInline);
-  // "Use Face ID?" belongs to setting the PIN.
-  const at = steps.indexOf(step === "biometricOffer" ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
+  // As the PIN step offers it (`ChoosePassphrase`).
+  const unlock = useDeviceUnlock();
+  const pinSupported = useBackend().pinSupported === true;
+  const biometric = step === "biometricOffer" || (pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
+  const steps = flowSteps(flow, newVault, optionsInline, biometric);
+  const at = steps.indexOf(step === "biometricOffer" && !steps.includes(step) ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
   if (at === 0 || steps.length < 2) return null;
   const label = t("onboarding.progress", { step: at, count: steps.length });
   return (
@@ -392,7 +399,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     const intent = takeIntent();
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
-  const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" />;
+  const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" assumed={compact ? "mainnet" : undefined} />;
   const fileRestore = model.file && !restoreOnly && (
     <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
       {t("onboarding.welcome.restoreFile")}
@@ -829,6 +836,9 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
         <VectorIcon name="backup" size={40} />
       </span>
       <Title>{t("onboarding.backup.title")}</Title>
+      <p className="onboarding-text" data-testid="onboarding-backup-why">
+        {t("onboarding.backup.why")}
+      </p>
       <div className="onboarding-actions">
         <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-backup-now" onClick={() => model.backUpNow()}>
           {t("onboarding.backup.now")}

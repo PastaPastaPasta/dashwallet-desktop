@@ -187,7 +187,7 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(input).toHaveAttribute("autocomplete", "off");
   // A word being typed is not wrong yet; an earlier unknown word is.
   await input.fill("enjoy congxx lay");
-  await expect(page.getByTestId("restore-problem")).toHaveText("Word 2 is not in the word list.");
+  await expect(page.getByTestId("restore-problem")).toHaveText("“congxx” isn't in the word list.");
   await input.fill("enjoy congress lay");
   await expect(page.getByTestId("restore-problem")).toHaveCount(0);
   await expect(page.getByTestId("restore-suggestion").first()).toHaveText("layer");

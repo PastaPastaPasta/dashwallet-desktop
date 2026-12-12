@@ -19,14 +19,15 @@ export function useStatusBarAppearance() {
   }, [appearance]);
 }
 
-/** While the calling screen shows, the bar's icons are `style`, whatever the appearance. */
-export function useStatusBarOver(style: StatusBarStyle) {
+/** While the calling screen shows (and `on`), the bar's icons are `style`, whatever the appearance. */
+export function useStatusBarOver(style: StatusBarStyle, on = true) {
   useEffect(() => {
+    if (!on) return;
     over.push(style);
     apply();
     return () => {
       over.splice(over.lastIndexOf(style), 1);
       apply();
     };
-  }, [style]);
+  }, [style, on]);
 }

@@ -251,7 +251,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     disabled: !pinWallet || covered || model.working || blocked || pinWait !== null || rechecking,
     active: pinWallet && !covered,
   });
-  const biometricKey = useBiometricKey(() => void promptUnlock());
+  const biometricKey = useBiometricKey(() => {
+    pinEntry.reset();
+    void promptUnlock();
+  });
 
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
@@ -274,8 +277,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   if (pinWallet) {
     // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
     const gone = model.disabled || deviceUnlock?.keyLost === true;
-    // A wait is a countdown; a wrong PIN says only how many attempts are left, and only the last few.
-    const lineError = pinWait !== null || model.code === CANCELLED ? null : model.message;
+    // A wrong PIN says so, and a wait counts down; either with the attempts left once few remain.
+    const lineError = model.code === CANCELLED ? null : model.message;
     return (
       <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
         <div className="pin-lock">
@@ -298,14 +301,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 <h1 id="lock-title" className="pin-title">
                   {t("lock.pin.enter")}
                 </h1>
-                <PinDots entry={pinEntry} testId="lock-pin" verifying />
+                <PinDots entry={pinEntry} testId="lock-pin" />
                 <div className="pin-lock-below">
-                  {pinWait === null && lineError === null && scanned ? (
+                  {pinWait === null && lineError === null && !pinEntry.refused && scanned ? (
                     <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
                       {t(scanned.key)}
                     </p>
                   ) : (
-                    <PinStatus testId="lock-error" status={lineError} waitSecs={pinWait} />
+                    <PinStatus testId="lock-error" status={lineError} waitSecs={pinWait} wrong={pinEntry.refused} />
                   )}
                   {model.canRecover && (
                     <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
@@ -568,7 +571,7 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       </div>
       {address.data ? (
         <DetailRow label={t("lock.quickReceive.address")} testId="quick-receive-address">
-          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} truncate />
+          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} line />
         </DetailRow>
       ) : address.isError ? (
         <p role="alert">{t("lock.quickReceive.failed")}</p>

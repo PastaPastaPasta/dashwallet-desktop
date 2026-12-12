@@ -382,9 +382,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       screenLock: "Protected by your phone's screen lock",
       "screenLock@ios": "Protected by your iPhone passcode",
       passphrase: "Protected by your passphrase",
-      passphraseAnd: "Protected by your passphrase and {method}",
       pin: "Protected by your PIN",
-      pinAnd: "Protected by your PIN and {method}",
       nothing: "Not protected: anyone who can use this phone can spend",
     },
     /** A phone's app PIN (briefs/pin-unlock.md). */

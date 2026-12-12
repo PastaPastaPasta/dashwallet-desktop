@@ -553,9 +553,14 @@ describe("onboarding view model: restore", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(unknown);
-    expect(model.entry.problem).toBe("Word 2 is not in the word list.");
+    expect(model.entry.problem).toBe("“xyzzy” isn't in the word list.");
     // While the last word is typed, only an earlier unknown word is worth saying.
-    expect(model.entry.shownProblem(true)).toBe("Word 2 is not in the word list.");
+    expect(model.entry.shownProblem(true)).toBe("“xyzzy” isn't in the word list.");
+    const two = "abandon xyzzy able about above absent absorb abstract absurd abuse access plugh";
+    world.checks.set(two, { wordCount: 12, unknownWordIndices: [1, 11], language: null, checksum: "invalid" });
+    await model.updateRestoreText(two);
+    expect(model.entry.problem).toBe("2 words aren't in the word list.");
+    expect(model.entry.shownProblem(true)).toBe("“xyzzy” isn't in the word list.");
     await model.updateRestoreText(badSum);
     expect(model.entry.problem).toBe(PhraseText.invalid);
     expect(model.entry.shownProblem(true)).toBeNull();

@@ -7,7 +7,7 @@ export const ja: Record<string, Message> = {
   "shell.status.connecting": "接続中…", "shell.status.upToDate": "最新", "shell.status.offline": "オフライン", "shell.status.synced": "同期済み", "shell.toolbar.wallet": "ウォレット", "shell.toolbar.lockWallet": "ウォレットをロック",
   "app.file.dialog": "ファイルダイアログを表示できませんでした。", "app.file.read": "ファイルを読み込めませんでした。", "app.file.write": "ファイルを保存できませんでした。",
   "app.errorBoundary.checkActivity": "アクティビティを確認", "app.errorBoundary.transferMessage": "この転送の表示中に問題が発生しました。送信されたかどうかはアクティビティで確認してください。", "app.errorBoundary.lockFailed": "ウォレットをロックできませんでした。続行する前にもう一度ロックしてみてください。",
-  "onboarding.phrase.wordCount": "リカバリーフレーズは 12、15、18、21、24 個の単語です。", "onboarding.phrase.unknownWords": { one: "単語 {words} は単語リストにありません。", other: "単語 {words} は単語リストにありません。" }, "onboarding.forgot.title": "パスフレーズをリセット", "onboarding.unfinished.title": "未完了の転送",
+  "onboarding.phrase.wordCount": "リカバリーフレーズは 12、15、18、21、24 個の単語です。", "onboarding.forgot.title": "パスフレーズをリセット", "onboarding.unfinished.title": "未完了の転送",
   "pay.coins.fee": "取引手数料", "pay.coins.recommended": "推奨", "pay.coins.custom": "カスタム", "pay.coins.targetLabel": "確認時間の目標",
   "transfer.outcome.sentToWallet": "Dash ウォレットに送金しました",
   "transfer.outcome.toWallet": "Dash ウォレットに {amount} が入金されます。",

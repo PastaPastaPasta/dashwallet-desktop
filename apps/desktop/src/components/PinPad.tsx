@@ -23,7 +23,7 @@ export interface PinEntry {
   remove(): void;
   /** Shakes the dots and clears them (a refusal the submit did not return). */
   refuse(): void;
-  /** Clears the dots without a shake (a held PIN the caller used or dropped). */
+  /** Clears the dots and a refusal without a shake (a held PIN the caller used or dropped, the biometric asked instead). */
   reset(): void;
 }
 
@@ -67,6 +67,7 @@ export function usePinEntry({
     digits.current = "";
     held.current = false;
     setCount(0);
+    setRefused(false);
   }, []);
 
   const refuse = useCallback(() => {
@@ -145,11 +146,10 @@ export function usePinEntry({
   return { count, shake, refused, busy, press, remove, refuse, reset };
 }
 
-/** The dots; a screen reader hears how many are entered, never which digits. */
-/** `verifying`: the pad checks a PIN (not a new one being set), so a refusal is said as "Wrong PIN". */
-export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string; verifying?: boolean }) {
+/** The dots; a screen reader hears how many are entered, never which digits. After a refusal the
+ * status line under them says why, so they say nothing. */
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string }) {
   const t = useT();
-  const wrong = verifying && entry.refused;
   return (
     <div className="pin-dots-wrap">
       <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
@@ -158,7 +158,7 @@ export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinE
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
-        {wrong ? t("components.pin.wrong") : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+        {entry.refused ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>
   );
@@ -218,8 +218,8 @@ export function PinPad({
   disabled?: boolean;
   active?: boolean;
   biometric?: PinBiometricKey | null;
-  /** One line under the dots (a wrong PIN); its height is kept when empty. */
-  status?: ReactNode;
+  /** One line under the dots (the attempts left after a wrong PIN); its height is kept when empty. */
+  status?: string | null;
   /** A wait's seconds left, shown in that line in place of `status`. */
   waitSecs?: number | null;
 }) {
@@ -238,7 +238,7 @@ export function PinPadView({
   waitSecs,
   verifying = false,
 }: {
-  /** The pad checks a PIN: a refusal is said as "Wrong PIN". */
+  /** The pad checks a PIN: a refusal shows "Wrong PIN". */
   verifying?: boolean;
   /** The pad's own heading; leave it out where the screen's title says it. */
   title?: ReactNode;
@@ -246,15 +246,15 @@ export function PinPadView({
   entry: PinEntry;
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
-  status?: ReactNode;
+  status?: string | null;
   /** A wait's seconds left: in the status line, said at its start and at coarse steps. */
   waitSecs?: number | null;
 }) {
   return (
     <div className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
-      <PinDots entry={entry} testId={testId} verifying={verifying} />
-      <PinStatus testId={`${testId}-status`} status={status} waitSecs={waitSecs} />
+      <PinDots entry={entry} testId={testId} />
+      <PinStatus testId={`${testId}-status`} status={status} waitSecs={waitSecs} wrong={verifying && entry.refused} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -310,18 +310,21 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots: a refusal, announced once, or a wait ("Try again in 5:59"). The wait is
- * a timer a screen reader does not read out each second: the same words are said when it starts
+/** The line under the dots, where the eye is after the dots shake: "Wrong PIN", another refusal, or
+ * a wait ("Try again in 5:59"); either with the attempts left once few remain (`status`). The wait
+ * is a timer a screen reader does not read out each second: the same words are said when it starts
  * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
-export function PinStatus({ testId, status, waitSecs }: { testId: string; status?: ReactNode; waitSecs?: number | null }) {
+export function PinStatus({ testId, status, waitSecs, wrong = false }: { testId: string; status?: string | null; waitSecs?: number | null; wrong?: boolean }) {
   const t = useT();
-  const shown = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
+  const wait = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
+  const shown = wait && status ? t("lock.pin.waitAnd", { wait, left: status }) : wait;
   const said = useRef<{ step: number; text: string } | null>(null);
   if (!waitSecs || !shown) said.current = null;
   else {
     const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
     if (said.current?.step !== step) said.current = { step, text: shown };
   }
+  const line = wrong ? (status ? t("components.pin.wrongLeft", { left: status }) : t("components.pin.wrong")) : status;
   return (
     <>
       {shown ? (
@@ -329,8 +332,8 @@ export function PinStatus({ testId, status, waitSecs }: { testId: string; status
           {shown}
         </p>
       ) : (
-        <p className="pin-status" role="alert" data-testid={testId}>
-          {status}
+        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
+          {line}
         </p>
       )}
       <span className="sr-only" role="status" data-testid={`${testId}-wait-said`}>

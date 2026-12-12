@@ -140,10 +140,13 @@ export function SwitchingCard() {
 
 export type NetworkPickerState = ReturnType<typeof useNetworkPicker>;
 
-export function NetworkPicker({ state, testId }: { state: NetworkPickerState; testId: string }) {
+/** `assumed`: before a first run's choice, the network a phone's Create or Restore opens, shown
+ * pressed; tapping it does nothing more than those do. */
+export function NetworkPicker({ state, testId, assumed }: { state: NetworkPickerState; testId: string; assumed?: ChosenNetwork }) {
   const t = useT();
   const id = useId();
   const { choice, available, loading, switching, confirming } = state;
+  const shown = choice ?? (state.firstRun ? (assumed ?? null) : null);
   return (
     <div className="network-picker" data-testid={testId}>
       <div className="settings-row">
@@ -157,9 +160,9 @@ export function NetworkPicker({ state, testId }: { state: NetworkPickerState; te
               type="button"
               className="segment"
               data-testid={`${testId}-${c.choice}`}
-              aria-pressed={choice === c.choice}
+              aria-pressed={shown === c.choice}
               disabled={!available || switching !== null}
-              onClick={() => state.choose(c.choice)}
+              onClick={() => (choice === null && shown === c.choice ? undefined : state.choose(c.choice))}
             >
               {c.label}
             </button>

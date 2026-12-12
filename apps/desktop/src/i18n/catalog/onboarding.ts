@@ -120,6 +120,8 @@ export const onboarding = {
   },
   backup: {
     title: "Back up your wallet",
+    /** The one reason, under the title: the recovery phrase is irreversibly at stake. */
+    why: "Your recovery phrase is the only way back into this wallet.",
     now: "Back up now",
     later: "Later",
   },
@@ -179,7 +181,9 @@ export const onboarding = {
     coreOnly:
       "A word is probably wrong. This recovery phrase fails the standard check and passes only Dash Core's older, weaker one. Compare every word with your written copy.",
     coreConfirm: "This recovery phrase came from Dash Core (dash-qt). Restore it with Dash Core compatibility.",
-    unknownWords: { one: "Word {words} is not in the word list.", other: "Words {words} are not in the word list." },
+    /** Under the phrase, where the eye is: the one word not in the list, as typed. */
+    unknownWord: "“{word}” isn't in the word list.",
+    unknownCount: { one: "{count} word isn't in the word list.", other: "{count} words aren't in the word list." },
   },
   forgot: {
     title: "Reset passphrase",

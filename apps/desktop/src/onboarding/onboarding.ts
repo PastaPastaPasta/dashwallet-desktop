@@ -575,6 +575,9 @@ export class OnboardingModel extends Model {
     if ((this.flow === "file" ? !this.#fileInputs : !phrase) || this.step === "working") return;
     if (this.vaultState === "noVault" && !this.#vaultPassphrase && !this.#skipEncryption) return this.#go("choosePassphrase");
     this.#go("working");
+    // A restore's biometric is asked once the wallet is added, over Done: a prompt the phone never
+    // shows, or that times out, holds nothing up, and the PIN opens the wallet meanwhile.
+    let enrollWith: string | null = null;
     if (this.vaultState === "noVault") {
       const credential = this.#skipEncryption ? null : this.#vaultPassphrase;
       const enroll = this.#enrollBiometric && isPinCredential(credential);
@@ -582,8 +585,7 @@ export class OnboardingModel extends Model {
         const status = await this.api.createVault(credential);
         if (this.#stale) return;
         this.vaultState = status.state;
-        if (enroll) await this.#enroll(credential!);
-        if (this.#stale) return;
+        if (enroll) enrollWith = credential;
       } catch (e) {
         if (this.#stale) return;
         this.passphraseError = failureText(e);
@@ -610,6 +612,7 @@ export class OnboardingModel extends Model {
       this.walletId = id;
       this.withBip39Passphrase = withBip39Passphrase;
       this.#go("done");
+      if (enrollWith) void this.#enroll(enrollWith);
     } catch (e) {
       if (this.#stale) return;
       if (hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only")) {
@@ -622,8 +625,9 @@ export class OnboardingModel extends Model {
     }
   }
 
-  /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal leaves it
-   * off: the wallet opens with the PIN, and Security turns it on later. */
+  /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal, a cancel or
+   * a timeout leaves it off: the wallet opens with the PIN, and Security turns it on later. Never
+   * asked again by itself. */
   async #enroll(credential: string) {
     try {
       await this.api.setPinBiometric?.(credential, true);
