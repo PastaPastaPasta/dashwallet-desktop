@@ -329,3 +329,17 @@ test("a Platform send that went leaves no trace on a new payment to the same add
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.02");
   await expect(page.getByTestId("pay-address")).toHaveValue("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
 });
+
+test("a pending Platform send whose address was entered again keeps Send out until it lands", async ({ page }) => {
+  await platformSendTo(page, "funded", "pending");
+  await page.getByTestId("platform-send-done").click();
+  await page.getByTestId("pay-address").fill("");
+  await page.getByTestId("pay-address").fill(PLATFORM_TO);
+  await page.getByTestId("platform-send-intro").waitFor();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("sidebar-home").click();
+  await settlePlatformSends(page);
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});

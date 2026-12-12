@@ -275,18 +275,15 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
     void requote();
   }, [activity.data, confirmed, flow.step, flow.running, requote]);
   // The last send that may still land (pending, or failed but may land), from the moment its outcome
-  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it. A
-  // recipient entered anew (another revision) is another payment: the entry is dropped for it.
-  const [landing, setLandingState] = useState<PlatformSendOutcome | null>(() => {
-    const kept = landingSends.get(walletId);
-    if (kept?.revision === recipientRevision) return kept.outcome;
-    landingSends.delete(walletId);
-    return null;
-  });
+  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it, and
+  // Send is not kept meanwhile. Only the recipient entry it was sent from (its revision) is ended by it.
+  const [landingEntry, setLandingState] = useState(() => landingSends.get(walletId) ?? null);
+  const landing = landingEntry?.outcome ?? null;
   const setLanding = (o: PlatformSendOutcome | null) => {
-    if (o) landingSends.set(walletId, { outcome: o, revision: recipientRevision });
+    const entry = o ? { outcome: o, revision: recipientRevision } : null;
+    if (entry) landingSends.set(walletId, entry);
     else landingSends.delete(walletId);
-    setLandingState(o);
+    setLandingState(entry);
   };
   const arrived = flow.step === "done" && flow.outcome?.mayLand ? flow.outcome : null;
   useEffect(() => {
@@ -298,7 +295,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   useEffect(() => {
     if (landing === null || landedAs === null || flow.step === "done" || flow.running || confirmed !== null) return;
     // The engine answers an address in its canonical lower case; bech32m is never mixed case.
-    if (landedAs !== "refused" && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
+    if (landedAs !== "refused" && landingEntry?.revision === recipientRevision && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
       amount.setText("");
       setMax(false);
       onSent();
