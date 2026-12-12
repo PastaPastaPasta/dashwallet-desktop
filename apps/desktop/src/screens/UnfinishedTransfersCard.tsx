@@ -39,7 +39,7 @@ import {
 } from "../recovery/model";
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
-import { LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
+import { inFlightDuffs, LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -120,18 +120,16 @@ export function usePendingAmounts(walletId: string): { amounts: Record<Pool, num
   const { transfers, restored } = usePending(walletId);
   const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
   const present: Record<Pool, boolean> = { shielded: false, platform: false };
-  let inFlight = 0;
   for (const p of transfers) {
     present[p.kind] = true;
     if (p.state === "pending" || p.state === "needsUser") amounts[p.kind] += p.duffs;
-    if (p.proved && p.state !== "checking") inFlight += p.duffs;
   }
-  for (const l of restoredPending(restored)) {
+  const locks = restoredPending(restored);
+  for (const l of locks) {
     present[lockPool(l.kind)] = true;
     amounts[lockPool(l.kind)] += l.duffs;
-    if (l.state === "ready" || l.state === "confirming") inFlight += l.duffs;
   }
-  return { amounts, present, inFlight };
+  return { amounts, present, inFlight: inFlightDuffs(transfers, locks) };
 }
 
 /** Why a Finish the user taps can't run now: the flow runs another call, holds a result not seen yet

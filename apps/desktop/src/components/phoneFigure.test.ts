@@ -23,9 +23,9 @@ describe("phoneFigure", () => {
     expect(phoneFigure(50_012_345, "exact", short, exact, approx, true)).toBe("0.50012345 tDASH");
   });
 
-  it("shortens an estimate only where its exact figure is a tap away", () => {
+  it("shortens an estimate only where its exact parts are a tap away, and always says it is one", () => {
     expect(phoneFigure(275_191, "about", short, exact, approx, true)).toBe("≈ 0.0027 tDASH");
-    expect(phoneFigure(275_191, "about", short, exact, approx)).toBe("0.00275191 tDASH");
+    expect(phoneFigure(275_191, "about", short, exact, approx)).toBe("≈ 0.00275191 tDASH");
   });
 
   it("says a limit exactly", () => {

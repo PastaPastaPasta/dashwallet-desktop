@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome } from "../api/generated/types";
 import type { QuietFinish } from "../shielded/flow";
-import { LATE_MS, MAX_TRIES, NEEDS_USER_RECHECK_MS, PendingFinisher, RETRY_MS, type PendingInputs, type QuietFinisher, type SeenStore } from "./pendingFinish";
+import { inFlightDuffs, LATE_MS, MAX_TRIES, NEEDS_USER_RECHECK_MS, PendingFinisher, RETRY_MS, type PendingInputs, type QuietFinisher, type SeenStore } from "./pendingFinish";
 
 const appError = (code: string) => Object.assign(new Error(code), { code, data: null, __appError: true });
 
@@ -271,5 +271,19 @@ describe("safety", () => {
     await update({ funds: [fund({ state: "tooSmall" }), fund({ txid: "u", state: "unsupported" }), fund({ txid: "r", state: "recoverable" }), fund({ txid: "n", state: "notActive" })] });
     expect(finisher.transfers).toEqual([]);
     expect(platform.calls).toEqual([]);
+  });
+});
+
+describe("what Home's total keeps in flight", () => {
+  const t = (state: "pending" | "needsUser" | "checking" | "failed" | "late", proved = true) => ({ duffs: 100, proved, state });
+  it("keeps this device's proved locks in every state but checking", () => {
+    expect(inFlightDuffs([t("pending"), t("needsUser"), t("late"), t("failed")], [])).toBe(400);
+    expect(inFlightDuffs([t("checking")], [])).toBe(0);
+  });
+  it("leaves out a lock not proved yet: the Dash wallet still holds its coins", () => {
+    expect(inFlightDuffs([t("pending", false), t("late", false)], [])).toBe(0);
+  });
+  it("keeps a restore's locks the chain shows ready or confirming, never one still being checked", () => {
+    expect(inFlightDuffs([], [{ duffs: 7, state: "ready" }, { duffs: 5, state: "confirming" }, { duffs: 1_000, state: "checking" }])).toBe(12);
   });
 });
