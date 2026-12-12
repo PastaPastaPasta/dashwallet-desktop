@@ -13,8 +13,8 @@ use crate::device_unlock::fake::{FakeStore, Outcome};
 use crate::device_unlock::{DeviceSecret, DeviceStoreError, DeviceUnavailableReason};
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
-    self, AttemptRecord, BootClock, BootInstant, OpenError, PIN_MAX_ATTEMPTS, PinItems, PinRefusal,
-    SEALED_LEN,
+    self, AttemptRecord, BootClock, BootInstant, MARK_LEN, OpenError, PIN_MAX_ATTEMPTS, PinItems,
+    PinRefusal, RECORD_LEN, SEALED_LEN,
 };
 use crate::state::AppState;
 
@@ -189,6 +189,29 @@ fn the_record_round_trips_and_refuses_what_it_did_not_write() {
     let mut version = record.encode().to_vec();
     version[0] = 2;
     assert_eq!(AttemptRecord::decode(&version), None);
+}
+
+#[test]
+fn the_record_is_bound_to_the_install_mark() {
+    let record = AttemptRecord {
+        failures: 2,
+        last: None,
+    }
+    .encode();
+    let (mark, other) = ([5u8; MARK_LEN], [6u8; MARK_LEN]);
+    let stored = pin_unlock::bind_record(&record, &mark);
+    assert_eq!(stored.len(), RECORD_LEN + MARK_LEN);
+    assert_eq!(pin_unlock::unbind_record(&stored, &mark), Some(&record[..]));
+    assert_eq!(pin_unlock::unbind_record(&stored, &other), None);
+    // Written before the mark existed: taken as it is.
+    assert_eq!(pin_unlock::unbind_record(&record, &mark), Some(&record[..]));
+    for len in [0, RECORD_LEN - 1, RECORD_LEN + 1, RECORD_LEN + MARK_LEN + 1] {
+        assert_eq!(
+            pin_unlock::unbind_record(&vec![1u8; len], &mark),
+            None,
+            "{len}"
+        );
+    }
 }
 
 #[test]
@@ -762,6 +785,155 @@ fn the_pin_commands_are_granted_and_redact_the_pin() {
     }
     let e = crate::device_unlock::pin_error(PinRefusal::Wrong { attempts_left: 2 });
     assert!(!format!("{e:?}").contains(PIN));
+}
+
+fn record_entry(store: &FakeStore) -> (String, Vec<u8>) {
+    let entries = store.entries.lock().unwrap();
+    let (label, bytes) = entries
+        .iter()
+        .find(|(l, _)| l.starts_with("dw-pinstate-"))
+        .expect("an attempt record");
+    (label.clone(), bytes.to_vec())
+}
+
+fn install_mark(demo: &Demo) -> Vec<u8> {
+    std::fs::read(session_dir(demo).join("pin-install-mark")).expect("an install mark")
+}
+
+/// A same-device restore of a backup (docs/design/MOBILE-UNLOCK.md, "App PIN
+/// items (iOS)" 7a): the record comes back as it was, the mark file does not.
+#[test]
+fn a_record_restored_without_its_install_mark_reads_as_tampering() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    let mark = install_mark(&demo);
+    assert_eq!(mark.len(), MARK_LEN);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(session_dir(&demo).join("pin-install-mark"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
+    }
+    let (label, backed_up) = record_entry(&store);
+    assert_eq!(backed_up.len(), RECORD_LEN + MARK_LEN);
+    assert_eq!(backed_up[RECORD_LEN..], mark[..]);
+    for _ in 0..3 {
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong"
+        );
+    }
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+
+    // With the mark kept, the old record would hand back three free tries.
+    let restore = || {
+        store
+            .entries
+            .lock()
+            .unwrap()
+            .insert(label.clone(), Zeroizing::new(backed_up.clone()));
+        std::fs::remove_file(session_dir(&demo).join("pin-install-mark")).unwrap();
+    };
+    restore();
+    let tampered = dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3);
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["pinWaitSecs"],
+        tampered
+    );
+    let e = unlock_pin(&demo, PIN).unwrap_err();
+    assert_eq!(code(&e), "app.pin_wait");
+    // Bound to the new mark: the wait runs from the first read.
+    let (_, now) = record_entry(&store);
+    assert_eq!(now[RECORD_LEN..], install_mark(&demo)[..]);
+    assert_ne!(install_mark(&demo), mark);
+    clock.advance_secs(tampered);
+    assert_eq!(
+        unlock_pin(&demo, OTHER).unwrap_err()["data"]["attemptsLeft"],
+        2
+    );
+    // Each restore again lands on the tampered record, never on a free try.
+    restore();
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+    clock.advance_secs(tampered);
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A record written before the install mark keeps its count; the next
+/// attempt writes it bound. A read alone writes nothing, so a status read
+/// never races an attempt.
+#[test]
+fn a_record_from_before_the_install_mark_is_kept_and_bound() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_wrong"
+    );
+    let (label, stored) = record_entry(&store);
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .insert(label, Zeroizing::new(stored[..RECORD_LEN].to_vec()));
+    std::fs::remove_file(session_dir(&demo).join("pin-install-mark")).unwrap();
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["pinWaitSecs"],
+        Value::Null
+    );
+    assert_eq!(record_entry(&store).1.len(), RECORD_LEN);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_wrong"
+    );
+    let (_, bound) = record_entry(&store);
+    assert_eq!(bound[RECORD_LEN..], install_mark(&demo)[..]);
+    assert_eq!(
+        AttemptRecord::decode(&bound[..RECORD_LEN])
+            .unwrap()
+            .failures,
+        2
+    );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A damaged mark file is replaced, so the record reads as tampering.
+#[test]
+fn a_damaged_install_mark_reads_as_tampering() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    let path = session_dir(&demo).join("pin-install-mark");
+    std::fs::write(&path, [9u8; MARK_LEN - 1]).unwrap();
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["pinWaitSecs"],
+        dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3)
+    );
+    assert_eq!(std::fs::read(&path).unwrap().len(), MARK_LEN);
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+}
+
+/// A mark that can't be read refuses the attempt, counts nothing and
+/// replaces nothing.
+#[test]
+fn an_unreadable_install_mark_counts_nothing() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = pin_wallet(&store, &clock);
+    let path = session_dir(&demo).join("pin-install-mark");
+    let mark = std::fs::read(&path).unwrap();
+    let (_, before) = record_entry(&store);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let e = unlock_pin(&demo, PIN).unwrap_err();
+    assert!(
+        !["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"].contains(&code(&e)),
+        "{e}"
+    );
+    assert_eq!(record_entry(&store).1, before);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, &mark).unwrap();
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
 fn session_dir(demo: &Demo) -> std::path::PathBuf {
