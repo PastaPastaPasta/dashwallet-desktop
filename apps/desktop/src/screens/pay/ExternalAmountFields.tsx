@@ -55,6 +55,23 @@ export interface ExternalPayAmount extends ExternalAmountEntry {
   waitingForPrice: boolean;
 }
 
+type Spend = { duffs: number; mode: "round" | "floor" };
+
+export function useDenominationSwitch() {
+  const [original, setOriginal] = useState<Spend | { target: string } | null>(null);
+  return {
+    reset: () => setOriginal(null),
+    toAsset(spend: Spend | null, estimate: string) {
+      setOriginal(spend);
+      return original && "target" in original ? original.target : estimate;
+    },
+    toSpend(target: string) {
+      setOriginal(target ? { target } : null);
+      return original && "duffs" in original ? original : null;
+    },
+  };
+}
+
 export function useExternalUnits({
   unit, shown, pricing, assetReady, available, pending, discreet, catalogPending, isMainnet,
 }: {
@@ -156,7 +173,8 @@ export function useExternalPayAmount({
   const [prevFiatCurrency, setPrevFiatCurrency] = useState<string>(pricing.fiatCurrency);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
-  const [pinned, setPinned] = useState<{ duffs: number; mode: "round" | "floor" } | null>(null);
+  const [pinned, setPinned] = useState<Spend | null>(null);
+  const switcher = useDenominationSwitch();
   const [maxError, setMaxError] = useState<string | null>(null);
 
   const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet, maxBudget }), [walletId, externalKey, assetKey, isMainnet, maxBudget]);
@@ -166,6 +184,7 @@ export function useExternalPayAmount({
   const lastValidDuffsRef = useRef<number | null>(null);
 
   if (prevKey !== externalKey) {
+    switcher.reset();
     setPrevKey(externalKey);
     setPrevAssetKey(assetKey);
     setPrevFiatCurrency(pricing.fiatCurrency);
@@ -186,6 +205,7 @@ export function useExternalPayAmount({
       setMaxError(null);
     }
   } else if (prevAssetKey !== assetKey) {
+    switcher.reset();
     setPrevAssetKey(assetKey);
     setMaxError(null);
     if (pinned?.mode === "floor" || (unit === "asset" && pinned === null)) {
@@ -293,27 +313,23 @@ export function useExternalPayAmount({
     if (next === "asset" && !assetReady) return;
     maxSeqRef.current += 1;
     setMaxError(null);
-    if (duffs !== null && duffs > 0) {
-      const mode = pinned?.mode ?? "round";
-      const nextText = duffsToUnitInput(duffs, next, shown, pricing, mode);
-      if (next === "asset") {
-        setPinned(null);
-        setText(nextText);
-      } else if (nextText !== "") {
-        setPinned({ duffs, mode });
-      } else {
-        setPinned(null);
-        setText("");
-      }
-    } else {
+    const spend: Spend | null = duffs === null ? null : { duffs, mode: pinned?.mode ?? "round" };
+    if (next === "asset") {
+      const estimate = spend ? duffsToUnitInput(spend.duffs, next, shown, pricing, spend.mode) : "";
+      setText(switcher.toAsset(spend, estimate));
       setPinned(null);
-      setText("");
+    } else {
+      const nextSpend = unit === "asset" ? switcher.toSpend(normalizedAssetAmount ?? "") ?? spend : spend;
+      const visible = nextSpend && duffsToUnitInput(nextSpend.duffs, next, shown, pricing, nextSpend.mode);
+      setPinned(visible ? nextSpend : null);
+      if (!visible) setText("");
     }
     setUnit(next);
   };
 
   const onChange = (next: string) => {
     maxSeqRef.current += 1;
+    switcher.reset();
     setMaxError(null);
     setPinned(null);
     setText(next);
@@ -328,6 +344,7 @@ export function useExternalPayAmount({
       if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
       const usable = quote ? dashStringToDuffs(quote.fromAmount) : null;
       if (usable !== null) {
+        switcher.reset();
         const formatted = duffsToUnitInput(usable, unit, shown, pricing, "floor");
         if (unit === "asset" || formatted === "") setUnit("dash");
         setPinned({ duffs: usable, mode: "floor" });

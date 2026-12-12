@@ -301,7 +301,14 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-amount-other")).toContainText("1.02615695 DASH");
     await expect(page.getByTestId("pay-amount-other")).toContainText("USDC");
 
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("32.5");
+    await page.getByTestId("pay-unit-fiat").click();
     await page.getByTestId("pay-amount").fill("32.50");
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+    await page.getByTestId("pay-unit-dash").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.00000000");
     await page.getByTestId("pay-continue-dex").click();
     await expect(page.getByTestId("dex-sell-review")).toBeVisible();
     await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
@@ -806,8 +813,17 @@ test("Switching the fixed side requotes, and changing tokens drops a receive tar
   await expect(amount).toHaveValue("1");
   await token.click();
   await expect(amount).toHaveValue("32.305");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("1.02 DASH");
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("1");
+  await token.click();
   await amount.fill("10");
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("0.3157406 DASH");
+  await page.getByTestId("dex-sell-unit-dash").click();
+  await expect(amount).toHaveValue("0.3157406");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
+  await token.click();
+  await expect(amount).toHaveValue("10");
   await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   await amount.fill("1000");
   await expect(page.getByTestId("dex-sell-flow")).toContainText("Amount exceeds your available balance.");

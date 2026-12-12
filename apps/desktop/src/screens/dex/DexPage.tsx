@@ -13,7 +13,7 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
-import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
+import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput, receiveInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
@@ -28,7 +28,7 @@ import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
-import { ExternalAmountFields, useExternalUnits } from "../pay/ExternalAmountFields";
+import { ExternalAmountFields, useDenominationSwitch, useExternalUnits } from "../pay/ExternalAmountFields";
 import { buildExternalPricing, duffsToUnitInput, fiatAmountToDuffs, formatExternalSecondary, type ExternalUnit } from "../pay/externalAmount";
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
@@ -831,6 +831,7 @@ export function SellFlow({
   const pending = pendingCoreDuffs(useBalance(walletId).data);
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
+  const switcher = useDenominationSwitch();
   const [maxInput, setMaxInput] = useState(prefillBanner?.max ? { text: amountText, budget: prefillBanner.maxBudget ?? null } : null);
 
   const asset = useMemo(() => resolveCatalogAsset(assets, assetId), [assets, assetId]);
@@ -988,6 +989,7 @@ export function SellFlow({
   const selectAsset = (id: string) => {
     resetMax();
     if (!sameAssetId(asset?.id ?? assetId, id)) {
+      switcher.reset();
       setMaxInput(null);
       if (exactOutput) {
         setUnit("dash");
@@ -999,6 +1001,7 @@ export function SellFlow({
 
   const editAmount = (text: string) => {
     resetMax();
+    switcher.reset();
     setMaxInput(null);
     if (unit !== "fiat" || !pricing.fiatPrice) {
       setAmountText(text);
@@ -1019,13 +1022,15 @@ export function SellFlow({
     resetMax();
     setUnit(next);
     if (next === "asset") {
-      setMaxInput(null);
-      setAmountText(dryEstimate?.expectedToAmount ?? "");
+      const target = receiveInput(dryEstimate?.expectedToAmount ?? "", pricing.assetDecimals);
+      setAmountText(switcher.toAsset(duffs === null ? null : { duffs, mode: isMaxInput ? "floor" : "round" }, target));
       return;
     }
-    const deposit = estimatedDuffs === null ? "" : duffsToDashString(estimatedDuffs);
+    const spend = exactOutput ? switcher.toSpend(normalizedSellAmount ?? "") : null;
+    const nextDuffs = spend?.duffs ?? estimatedDuffs;
+    const deposit = nextDuffs === null ? "" : duffsToDashString(nextDuffs);
     if (next === "fiat") {
-      const text = estimatedDuffs === null ? "" : duffsToUnitInput(estimatedDuffs, next, dash, pricing, isMaxInput ? "floor" : "round");
+      const text = nextDuffs === null ? "" : duffsToUnitInput(nextDuffs, next, dash, pricing, spend?.mode ?? (isMaxInput ? "floor" : "round"));
       setFiatInput({ text, currency: pricing.fiatCurrency, error: null });
       if (!text) setMaxInput(null);
       setAmountText(text ? deposit : "");
@@ -1043,6 +1048,7 @@ export function SellFlow({
         const amount = normalizeDecimalInput(quote.fromAmount);
         if (!amount) return;
         client.setQueryData(keys.sellEstimate(walletId, asset.id, amount, dryAddress, false), quote);
+        switcher.reset();
         setUnit("dash");
         setMaxInput({ text: amount, budget: null });
         setAmountText(amount);
