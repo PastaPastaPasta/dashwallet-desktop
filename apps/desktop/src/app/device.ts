@@ -275,6 +275,13 @@ export async function installNativeDevice(inApp: boolean): Promise<void> {
   } catch (e) {
     console.warn("device_info failed; using the web view's facts", e);
   }
+  window.addEventListener("dw-text-scale", (event) => setTextScale((event as CustomEvent<unknown>).detail));
+}
+
+/** Android's shell keeps its activity when the OS text size changes and sends the new size here. */
+export function setTextScale(scale: unknown) {
+  if (typeof scale !== "number" || !(scale > 0)) return;
+  installDeviceBridge({ ...bridge, info: { ...bridge.info, textScale: scale } });
 }
 
 export const device = {

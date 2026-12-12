@@ -181,9 +181,7 @@ impl Explore {
     fn client(&self) -> Result<&Client, AppError> {
         self.client
             .get_or_init(|| {
-                #[allow(deprecated)]
-                let _ = rustls::crypto::ring::default_provider().install_default();
-                Client::builder()
+                crate::https::client_builder()
                     .user_agent("DashPayDesktop/1.0")
                     .redirect(reqwest::redirect::Policy::none())
                     .retry(reqwest::retry::never())

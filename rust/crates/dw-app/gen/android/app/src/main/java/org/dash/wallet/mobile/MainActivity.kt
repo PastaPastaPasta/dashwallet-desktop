@@ -2,28 +2,80 @@ package org.dash.wallet.mobile
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private var webView: WebView? = null
+  private var fontScale = 0f
+  private var densityDpi = 0
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
-    // A phone stays in portrait (the compact layout is built for it); a tablet turns freely.
-    if (resources.configuration.smallestScreenWidthDp < 600) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-    }
-    // Back with nothing left to go back to sends the app to the background, as Android 12+ does
-    // for a launcher's root activity, instead of finishing it (which ends the process): the
-    // wallet keeps syncing and the next open is warm. Added before super.onCreate, where Tauri's
-    // AppPlugin adds its own: the last one added runs first, so the renderer's history (AppPlugin,
-    // enabled while the web view can go back) is asked before this one.
+    lockPhoneToPortrait(resources.configuration)
+    fontScale = resources.configuration.fontScale
+    densityDpi = resources.configuration.densityDpi
+    // Back goes back in the renderer while it has somewhere to go (its history guard,
+    // navigation.ts's installSystemBack); with nothing left, it sends the app to the background, as
+    // Android 12+ does for a launcher's root activity, instead of finishing it (which ends the
+    // process): the wallet keeps syncing and the next open is warm. The page's own history.back()
+    // is asked, not the web view's: Chromium skips a history entry the page added without a tap
+    // (the guard put back after a back), so canGoBack() would say no with pages still to go back
+    // to. Tauri's AppPlugin, which goes back while canGoBack(), runs before this when it can.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        moveTaskToBack(true)
+        val view = webView
+        if (view == null) {
+          moveTaskToBack(true)
+          return
+        }
+        view.evaluateJavascript(BACK) { went -> if (went != "true") moveTaskToBack(true) }
       }
     })
     super.onCreate(savedInstanceState)
+  }
+
+  // A phone stays in portrait (the compact layout is built for it); a tablet turns freely.
+  private fun lockPhoneToPortrait(config: Configuration) {
+    requestedOrientation = if (config.smallestScreenWidthDp < 600) {
+      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+      ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    this.webView = webView
+    super.onWebViewCreate(webView)
+  }
+
+  // The activity keeps running through text and display size changes (AndroidManifest's
+  // configChanges): a new activity would get a second web view, and the plugins would stay with
+  // the first. The renderer reads the OS text size at start, so a change is handed to it; the web
+  // view takes a new display size only with a new view size, so it is resized for a frame.
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    lockPhoneToPortrait(newConfig)
+    if (newConfig.fontScale != fontScale) {
+      fontScale = newConfig.fontScale
+      webView?.evaluateJavascript("dispatchEvent(new CustomEvent('dw-text-scale', { detail: $fontScale }))", null)
+    }
+    if (newConfig.densityDpi != densityDpi) {
+      densityDpi = newConfig.densityDpi
+      webView?.let { view ->
+        view.post {
+          view.layout(view.left, view.top, view.right, view.bottom - 1)
+          view.requestLayout()
+        }
+      }
+    }
+  }
+
+  private companion object {
+    const val BACK = "history.state && history.state['dw-back'] ? (history.back(), true) : false"
   }
 
   // The latest intent is the activity's: a notification tapped after the process died restores the

@@ -193,9 +193,7 @@ impl Piggy {
     }
 
     pub(super) fn at(base: Url) -> Result<Self, AppError> {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = Client::builder()
+        let client = crate::https::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(15))

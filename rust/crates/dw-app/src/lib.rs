@@ -18,6 +18,7 @@ pub mod error;
 mod governance_vectors_tests;
 #[cfg(test)]
 mod history_vectors_tests;
+mod https;
 pub mod instance;
 mod ipc;
 #[cfg(test)]

@@ -85,7 +85,7 @@ impl Transport {
             }),
             None => redirect::Policy::none(),
         };
-        Client::builder()
+        crate::https::client_builder()
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
             // One request each: a Payment is never posted twice by the client.
