@@ -329,8 +329,10 @@ const card = (state: CardState, tone: CardTone, title: string, lines: string[] =
 
 const action = (kind: CardActionKind, label: string, disabled = false): CardAction => ({ kind, label, disabled });
 
-/** Unlock, only while unlocked for mixing only: fully locked, the lock screen replaces the shell. */
-const unlockAction = (lock: LockStateName | undefined): CardAction | null => (lock === "unlockedMixingOnly" ? action("unlock", COPY.unlock) : null);
+function unlockAction(lock: LockStateName | undefined, deviceUnlocked?: boolean): CardAction | null {
+  if (deviceUnlocked) return action("unlock", t("dashpay.card.enterPassphrase"));
+  return lock === "unlockedMixingOnly" ? action("unlock", COPY.unlock) : null;
+}
 
 /** S3–S6: DashPay has not said whether the wallet has an identity (BL-153 D2, D16). */
 function startupCard(startup: StartupStatus, lock: LockStateName | undefined, deviceUnlocked = false): CardModel {
@@ -338,9 +340,9 @@ function startupCard(startup: StartupStatus, lock: LockStateName | undefined, de
     case "notRun":
       return card("notStarted", "quiet", COPY.notStarted.title, [COPY.notStarted.message]);
     case "identityUnsettled":
-      if (deviceUnlocked) return card("unlockToLook", "quiet", COPY.unlockToLook.title, [t("dashpay.card.scanPassphrase")], { action: action("unlock", t("dashpay.card.enterPassphrase")) });
-      // Fully unlocked, the bring-up runs again at once.
-      return card("unlockToLook", "quiet", COPY.unlockToLook.title, [COPY.unlockToLook.message], { action: unlockAction(lock) });
+      return card("unlockToLook", "quiet", COPY.unlockToLook.title, [deviceUnlocked ? t("dashpay.card.scanPassphrase") : COPY.unlockToLook.message], {
+        action: unlockAction(lock, deviceUnlocked),
+      });
     // The identity's keys do not check against the seed: a restart does not change that.
     case "seedBindingUnverified":
       return card("lookFailed", "problem", COPY.unverified.title, [COPY.unverified.message]);
@@ -380,7 +382,10 @@ function registeringCard(r: RegistrationStatus | undefined, i: StatusInputs): Ca
     const why = r.failure ? failureText(r.failure, i.amount, i.discreet, r.fromPlatform, r.fromShielded, r.identityOnly) : WAITS.authorize;
     return card("creatingPaused", "problem", title, [COPY.paused, why], { step, action: action("continue", COPY.continue) });
   }
-  if (r.waiting === "unlock") return card("creatingUnlock", "problem", title, [WAITS.unlock], { step, action: unlockAction(i.lock) });
+  if (r.waiting === "unlock") {
+    const message = i.deviceUnlocked ? t("lock.passphraseRequired") : WAITS.unlock;
+    return card("creatingUnlock", "problem", title, [message], { step, action: unlockAction(i.lock, i.deviceUnlocked) });
+  }
   const wait = waitLine(r);
   return card("creating", "pending", title, wait ? [wait] : [], { step, busy: true });
 }
