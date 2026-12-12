@@ -152,7 +152,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("request-label").fill("Draft rent");
     await page.getByTestId("platform-receive-toggle").filter({ visible: true }).click();
     await expect(page.getByTestId("platform-receive-qr")).toBeVisible();
-    await expect(page.getByTestId("request-form")).toBeHidden();
+    await expect(page.getByTestId("request-form")).toBeVisible();
     await expect(page.locator("svg.qr:visible")).toHaveCount(1);
     await page.getByTestId("shielded-receive-open").filter({ visible: true }).click();
     await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();

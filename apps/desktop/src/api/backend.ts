@@ -180,7 +180,7 @@ export interface Backend {
   // Receive (U-03 D11).
   currentReceiveAddress(walletId: string): Promise<AddressInfo>;
   nextReceiveAddress(walletId: string, label: string | null): Promise<AddressInfo>;
-  createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null): Promise<ReceiveRequest>;
+  createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null, pool: ReceiveRequest["pool"]): Promise<ReceiveRequest>;
   receiveRequests(walletId: string): Promise<ReceiveRequest[]>;
   deleteReceiveRequest(walletId: string, requestId: number): Promise<null>;
   /** The wallet's DashPay username for the Receive QR (DP3-03); `null` without one. */
@@ -364,6 +364,8 @@ export interface Backend {
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
   trezorAccount(): Promise<TrezorAccount>;
+  importTrezorAccount(xpub: string): Promise<string>;
+  trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;
   trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
   trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;

@@ -26,6 +26,10 @@ for (const theme of THEMES) {
     await page.getByTestId("onboarding-passphrase-submit").click();
     await expect(page.getByTestId("onboarding-done")).toContainText("watch-only");
     expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].summary)).toMatchObject({ watchOnly: true, hasMnemonic: false });
+    await page.getByTestId("onboarding-open").click();
+    await page.getByTestId("sidebar-joinDashPay").click();
+    await expect(page.getByTestId("join-readiness")).toContainText("Use a separate software wallet to join.");
+    await expect(page.getByTestId("join-readiness")).toContainText("Never enter your hardware wallet");
     expect(errors).toEqual([]);
   });
 
@@ -38,8 +42,24 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("receive-verify")).toHaveText("Address verified on Trezor");
     await page.getByTestId("receive-new-address").click();
     await expect(page.getByTestId("receive-verify")).toHaveText("Verify on Trezor");
+    await page.getByTestId("request-label").fill("Device request");
+    await page.getByTestId("request-create").click();
+    const verify = page.getByTestId("request-sheet").getByTestId("receive-verify");
+    await expect(page.getByTestId("request-address")).not.toContainText(address);
+    await verify.click();
+    await expect(verify).toHaveText("Address verified on Trezor");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("requests-table").getByRole("row").filter({ hasText: "Device request" }).getByRole("button", { name: "Show" }).click();
+    await expect(verify).toHaveText("Verify on Trezor");
+    await verify.click();
+    await expect(verify).toHaveText("Address verified on Trezor");
+    await page.keyboard.press("Escape");
     await openToolsTab(page, "signVerify");
     await page.getByTestId("sign-address").fill(address);
+    await expect(page.getByTestId("sign-sign")).toBeDisabled();
+    await page.getByTestId("sign-message").fill("café");
+    await page.getByTestId("sign-sign").click();
+    await expect(page.getByText(/Use printable ASCII/)).toBeVisible();
     await page.getByTestId("sign-message").fill("Fixture message");
     await expect(page.getByTestId("sign-sign")).toHaveText("Sign on Trezor");
     await page.getByTestId("sign-sign").click();

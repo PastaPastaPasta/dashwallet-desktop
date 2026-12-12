@@ -2150,9 +2150,38 @@ fn watch_only_xpub() -> key_wallet::bip32::ExtendedPubKey {
     ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap())
 }
 
-/// While the mark holds, a wallet is added only from its phrase: a
-/// watch-only add is refused with `RestoreOnly`, the mark stays, and
-/// nothing of the wallet is written (no restore hold, no Platform row).
+#[test]
+fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
+    let (_dir, engine, session) = engine_without_wallet();
+    let session = restored_with(&engine, session, "");
+    let key = watch_only_xpub();
+    let pair = || *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    let import = |text| engine.block_on(session.import_trezor_account(text));
+    let mismatch = |result| {
+        assert!(matches!(
+            result,
+            Err(EngineError::Hardware(crate::HardwareError::Mismatch))
+        ))
+    };
+    mismatch(import(key.to_string()));
+    pair();
+    mismatch(import("different".into()));
+    mismatch(import(key.to_string()));
+    pair();
+    let id = import(key.to_string()).unwrap();
+    mismatch(import(key.to_string()));
+    assert!(session.wallet_info(&id).unwrap().watch_only);
+    assert!(mark_present(&session));
+    assert!(session.refuse_while_restored().is_err());
+    cleared(&session);
+    assert!(
+        session
+            .hub
+            .history
+            .read_wallet(&id, |history| history.restore_holds_built)
+    );
+}
+
 #[test]
 fn a_watch_only_wallet_is_refused_while_the_mark_holds() {
     let (_dir, engine, session) = engine_without_wallet();

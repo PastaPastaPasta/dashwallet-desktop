@@ -1072,11 +1072,7 @@ fn contains(cmd: &str, want: &Value, got: &Value, path: &str, diffs: &mut Vec<St
                     continue;
                 }
                 if cmd == "ui_settings" && key == "showMasternodes" {
-                    let want = json!(if *wv == Value::Bool(true) {
-                        "on"
-                    } else {
-                        "auto"
-                    });
+                    let want = json!("on");
                     match g.get("masternodesItem") {
                         None => diffs.push(format!("{path}.{key}: missing (release: {wv})")),
                         Some(gv) => contains(cmd, &want, gv, &format!("{path}.{key}"), diffs),
@@ -1566,7 +1562,7 @@ fn a_recorded_show_masternodes_compares_as_masternodes_item() {
         answer_diffs(
             "ui_settings",
             &want(json!(false)),
-            &got(json!("auto")),
+            &got(json!("on")),
             "calls[0]"
         )
         .is_empty()
@@ -1574,7 +1570,7 @@ fn a_recorded_show_masternodes_compares_as_masternodes_item() {
     assert_eq!(
         answer_diffs(
             "ui_settings",
-            &want(json!(true)),
+            &want(json!(false)),
             &got(json!("auto")),
             "calls[0]"
         )

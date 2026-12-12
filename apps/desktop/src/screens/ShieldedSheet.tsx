@@ -448,6 +448,7 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
     retry: false,
   });
   return {
+    ready: !!shown,
     text: <p className="sheet-text">{C.receive.text}</p>,
     before,
     after: shown ? (

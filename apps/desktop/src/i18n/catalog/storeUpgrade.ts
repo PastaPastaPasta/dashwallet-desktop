@@ -15,9 +15,10 @@ import type { Tree } from "../core";
  * change, and `reason` says why. */
 export const storeUpgrade = {
   recover: {
+    hardware: "For a hardware wallet, choose Set up from recovery phrase, then Use a hardware wallet after restart. Never type your device’s recovery words here.",
     confirm: {
-      title: "Set up from a recovery phrase?",
-      text: "DashPay Desktop restarts with a new, empty data folder, and you enter a wallet's recovery phrase. It doesn't change or delete anything in {folder}.",
+      title: "Set up your wallets again?",
+      text: "DashPay Desktop restarts with a new, empty data folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never type your device’s recovery words here. Nothing in {folder} will change.",
       confirm: "Restart and set up",
       cancel: "Cancel",
     },

@@ -1,18 +1,12 @@
-// Receive (U-03 D11, UX-SPEC §4.8): the receiving address as a QR code and text, copy and new
-// address; Request payment stores a request on a fresh address and shows it; the requested
-// payments list keeps them (dash-qt's Receive tab, QT-081…085). The Dash, Platform and Shielded
-// tabs above both columns switch the address; payment requests are for Dash addresses only, so on
-// the other tabs the request column says what the address is for instead.
-
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
-import type { AddressInfo, NetworkInfo, ReceiveRequest } from "../api/generated/types";
+import type { AddressInfo, NetworkInfo, ReceivePool, ReceiveRequest } from "../api/generated/types";
 import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed, useWallets } from "../api/queries";
 import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
-import { AmountText, DashButton } from "../components/basics";
+import { AmountText, DashButton, Glyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
@@ -28,7 +22,6 @@ import { useLookupPending, useReceived } from "../payments/received";
 import { receivedText } from "./notifications/Received";
 import { shortAddress } from "../format/tx";
 import { Page } from "./Routes";
-import { SHIELDED_COPY } from "../shielded/flow";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
 
 const QR_SIDE = 200;
@@ -56,11 +49,13 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
   return username.data ?? last;
 }
 
-function VerifyAddress({ walletId, address }: { walletId: string; address: string }) {
+function VerifyAddress({ walletId, address, network }: { walletId: string; address: string; network: NetworkInfo }) {
   const backend = useBackend();
+  const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
   const t = useT();
   const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
   const [error, setError] = useState<string | null>(null);
+  if (!watchOnly || (network.kind !== "mainnet" && network.kind !== "testnet")) return null;
   const verify = async () => {
     setState("waiting");
     setError(null);
@@ -86,7 +81,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const t = useT();
   const b = useBackend();
   const current = useReceiveAddress(walletId);
-  const watchOnly = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
   // "New address" issues one (dash-qt getNewDestination); it is shown until the page closes.
   const [fresh, setFresh] = useState<AddressInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -126,6 +120,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     }
   };
   return {
+    ready: true,
     before: <>
       <h2 id="receive-address-title" className="card-title">
         {t("receive.dash.title")}
@@ -167,9 +162,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
-            {watchOnly && (network.kind === "mainnet" || network.kind === "testnet") && (
-              <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} />
-            )}
+            <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           </div>
         </>
       )}
@@ -182,7 +175,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
 }
 
-/** The selected Platform address uses a bare QR; Dash payment URIs cannot carry it. `off`: the build
+/** The selected Platform address uses a bare QR. `off`: the build
  * keeps the address off on this network (the balance's `sendsOff`), so the line takes its place and
  * nothing is read. */
 function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
@@ -202,6 +195,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
   }, [b, client, walletId, enabled, off]);
   if (off)
     return {
+      ready: false,
       before: <>
         <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
         <p className="field-hint" role="status" data-testid="platform-receive-mainnet-off">
@@ -211,6 +205,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       after: null,
     };
   return {
+    ready: !address.isError && !!address.data,
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
       {address.isError ? (
@@ -240,34 +235,27 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
               {t("receive.copyAddress")}
             </CopyDashButton>
           </div>
+          <p className="receive-note field-hint" data-testid="platform-receive-warning">{t("receive.platform.warning")}</p>
         </>
       )}
     </>,
   };
 }
 
-/** The request column on Platform and Shielded: no payment URI carries those addresses (`build_payment_uri`
- * is Core's), so it says what the address is for and who can pay it. */
-function RequestUnavailable({ pool }: { pool: "platform" | "shielded" }) {
-  const t = useT();
+function PoolIcon({ pool }: { pool: ReceivePool }) {
+  if (pool === "dash") return <Glyph />;
   return (
-    <section className="receive-card card-l1 request-unavailable" aria-labelledby="request-unavailable-title" data-testid="receive-request-unavailable" data-pool={pool}>
-      <h2 id="request-unavailable-title" className="card-title">
-        {t("receive.about.title")}
-      </h2>
-      <p>{pool === "platform" ? t("receive.platform.about") : SHIELDED_COPY.receive.text}</p>
-      {pool === "platform" && (
-        <p className="field-hint" data-testid="platform-receive-warning">
-          {t("receive.platform.warning")}
-        </p>
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      {pool === "platform" ? (
+        <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
+      ) : (
+        <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM9 12l2 2 4-5" />
       )}
-      <p className="placeholder-note">{t("receive.about.dashOnly")}</p>
-    </section>
+    </svg>
   );
 }
 
-/** `inactive`: another tab is shown; the form keeps what was typed and its place, out of sight and reach. */
-function RequestForm({ walletId, network, onCreated, inactive }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; inactive: boolean }) {
+function RequestForm({ walletId, network, onCreated, pool, available }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; pool: ReceivePool; available: boolean }) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -296,7 +284,8 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
   // Fiat that is not an amount, or too large, leaves the DASH text empty: never an "any amount"
   // request from a fiat field holding text.
   const fiatLeftEmpty = fiat.active && fiat.value.trim() !== "" && amt === "";
-  const ready = allowed !== undefined && !busy && !fiat.error && !fiatLeftEmpty && checked === amt && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
+  const waitingUsername = pool !== "shielded" && allowed === undefined;
+  const ready = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty && checked === amt && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
 
   const clear = () => {
     setLabel("");
@@ -311,7 +300,8 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
     setProblem(null);
     try {
       const amount = amt === "" ? null : parsed.data || null;
-      const r = await b.createReceiveRequest(walletId, amount, label.trim() || null, message.trim() || null, includeUsername ?? allowed === true);
+      const named = pool !== "shielded" && (includeUsername ?? allowed === true);
+      const r = await b.createReceiveRequest(walletId, amount, label.trim() || null, message.trim() || null, named, pool);
       void client.invalidateQueries({ queryKey: keys.receiveAll(walletId) });
       clear();
       onCreated(r);
@@ -323,7 +313,6 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
   };
   return (
     <form
-      inert={inactive}
       className="receive-card card-l1 request-form"
       aria-labelledby={`${id}-title`}
       data-testid="request-form"
@@ -367,10 +356,14 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
         <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
         <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
       </div>
-      <label className="checkbox-row">
-        <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
-        {t("receive.request.includeUsername")}
-      </label>
+      {pool === "shielded" ? (
+        <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
+      ) : (
+        <label className="checkbox-row">
+          <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+          {t("receive.request.includeUsername")}
+        </label>
+      )}
       {problem && (
         <p className="form-problem" role="alert">
           {problem}
@@ -380,7 +373,7 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
         <DashButton variant="tintedGray" onClick={clear}>
           {t("receive.request.clear")}
         </DashButton>
-        <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={allowed === undefined ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
+        <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
       </div>
@@ -400,11 +393,12 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
+      <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
           <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />
         </DetailRow>
-        <DetailRow label={t("receive.sheet.address")} testId="request-address">
+        <DetailRow label={t(`receive.sheet.address.${request.pool}`)} testId="request-address">
           <CopyValue value={request.address} action={t("receive.copyAddress")} />
         </DetailRow>
         {request.amount !== null && (
@@ -482,7 +476,10 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
               {rows.map((r) => (
                 <tr key={r.id} data-testid={`request-row-${r.id}`}>
                   <td>{new Date(r.createdAt * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" })}</td>
-                  <td>{r.label ? <bdi>{r.label}</bdi> : <span className="text-secondary">{t("receive.list.noLabel")}</span>}</td>
+                  <td>
+                    {r.label ? <bdi>{r.label}</bdi> : <span className="text-secondary">{t("receive.list.noLabel")}</span>}
+                    <div className="field-hint">{t(`receive.selector.${r.pool}`)}</div>
+                  </td>
                   <td>{r.message ? <bdi>{r.message}</bdi> : <span className="text-secondary">{t("receive.list.noMessage")}</span>}</td>
                   <td className="num">
                     {r.amount === null ? (
@@ -520,22 +517,22 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
-  const [pool, setPool] = useState<"dash" | "platform" | "shielded">("dash");
+  const [pool, setPool] = useState<ReceivePool>("dash");
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
   const selector = (
-    <div className="segmented receive-selector" role="group" aria-label={t("receive.selector.label")}>
-      {(["dash", "platform", "shielded"] as const).map((p) => (
+    <div className="receive-selector card-l1" role="group" aria-label={t("receive.selector.label")}>
+      {(["dash", "platform", "shielded"] as const).map((option) => (
         <button
           type="button"
-          key={p}
-          className="segment"
-          aria-pressed={pool === p}
-          data-testid={p === "dash" ? "receive-select-dash" : p === "platform" ? "platform-receive-toggle" : "shielded-receive-open"}
-          disabled={p === "platform" ? !platform.data : p === "shielded" ? !shielded.data?.active : false}
-          onClick={() => setPool(p)}
+          key={option}
+          aria-pressed={pool === option}
+          data-testid={option === "dash" ? "receive-select-dash" : option === "platform" ? "platform-receive-toggle" : "shielded-receive-open"}
+          disabled={option === "platform" ? !platform.data : option === "shielded" ? !shielded.data?.active : false}
+          onClick={() => setPool(option)}
         >
-          {t(`receive.selector.${p}`)}
+          <PoolIcon pool={option} />
+          {t(`receive.selector.${option}`)}
         </button>
       ))}
     </div>
@@ -545,11 +542,15 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
+    ready: shieldedContent.ready,
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.shielded.title")}</h2>
       {shieldedContent.before}
     </>,
-    after: shieldedContent.after,
+    after: <>
+      {shieldedContent.after}
+      {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+    </>,
   };
   return (
     <Page route="receive">
@@ -560,8 +561,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
-          <RequestForm walletId={walletId} network={network} onCreated={setShown} inactive={pool !== "dash"} />
-          {pool !== "dash" && !(pool === "platform" && platformOff) && <RequestUnavailable pool={pool} />}
+          <RequestForm walletId={walletId} network={network} onCreated={setShown} pool={pool} available={content.ready} />
         </div>
       </div>
       <RequestList walletId={walletId} network={network} onShow={setShown} />

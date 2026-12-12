@@ -1186,7 +1186,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
   const recoverButton = `store-refused-button-${RECOVER}`;
   const RC = en.storeUpgrade.recover;
   const buttonKeys = (html: string) => [...html.matchAll(/data-testid="store-refused-button-([^"]+)"/g)].map((m) => m[1]);
-  const CONFIRM_TEXT = "DashPay Desktop restarts with a new, empty data folder, and you enter a wallet's recovery phrase. It doesn't change or delete anything in {folder}.";
+  const CONFIRM_TEXT = "DashPay Desktop restarts with a new, empty data folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never type your device’s recovery words here. Nothing in {folder} will change.";
 
   it("shows recovery on the damaged and retired-backup screens when the engine offers it", () => {
     for (const [name, refusal] of FIXTURES) expect(button(renderRefusal(refusal), recoverButton) !== null, name).toBe(refusal.screen.buttons.some((b) => b.key === RECOVER));
@@ -1231,7 +1231,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
       expect(html).toContain(`leaves ${escaped(folder)} as it is and doesn&#x27;t delete anything`);
       expect(html).toContain(`they stay in ${escaped(folder)}.`);
       const confirm = renderToStaticMarkup(createElement(RecoverConfirmView, { folder, busy: false, problem: null, onConfirm: noop, onClose: noop }));
-      expect(confirm).toContain(`delete anything in ${escaped(folder)}.</p>`);
+      expect(confirm).toContain(`Nothing in ${escaped(folder)} will change.</p>`);
       for (const out of [html, confirm]) expect(out).not.toContain("{folder}");
     }
   });
@@ -1248,7 +1248,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
   });
 
   it("the confirm carries MG's copy, word for word", () => {
-    expect(RC.confirm).toEqual({ title: "Set up from a recovery phrase?", text: CONFIRM_TEXT, confirm: "Restart and set up", cancel: "Cancel" });
+    expect(RC.confirm).toEqual({ title: "Set up your wallets again?", text: CONFIRM_TEXT, confirm: "Restart and set up", cancel: "Cancel" });
   });
 
   const renderConfirm = (busy = false, problem: string | null = null) => renderToStaticMarkup(createElement(RecoverConfirmView, { folder: FOLDER, busy, problem, onConfirm: noop, onClose: noop }));

@@ -217,6 +217,7 @@ import type {
   QuorumSource,
   RatesSettings,
   RatesView,
+  ReceivePool,
   ReceiveRequest,
   RecentNotice,
   Recipient,
@@ -876,8 +877,16 @@ export function trezorAccount(): Promise<TrezorAccount> {
   return invoke<TrezorAccount>("trezor_account");
 }
 
+export function importTrezorAccount(xpub: string): Promise<string> {
+  return invoke<string>("import_trezor_account", { xpub });
+}
+
 export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
   return invoke<null>("trezor_verify_address", { walletId, address });
+}
+
+export function trezorMessageSupported(message: string): Promise<boolean> {
+  return invoke<boolean>("trezor_message_supported", { message });
 }
 
 export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
@@ -989,11 +998,10 @@ export function addresses(walletId: string, filter: AddressFilter): Promise<Arra
 }
 
 /**
- * Stores a payment request on a freshly issued address. An amount of 0
- * means any amount.
+ * Stores a payment request in the selected pool. An amount of 0 means any amount.
  */
-export function createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null): Promise<ReceiveRequest> {
-  return invoke<ReceiveRequest>("create_receive_request", { walletId, amount, label, message, includeUsername });
+export function createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null, pool: ReceivePool): Promise<ReceiveRequest> {
+  return invoke<ReceiveRequest>("create_receive_request", { walletId, amount, label, message, includeUsername, pool });
 }
 
 /**
@@ -4734,7 +4742,9 @@ export type CommandArgs = {
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
   trezor_account: {  };
+  import_trezor_account: { xpub: string };
   trezor_verify_address: { walletId: string; address: string };
+  trezor_message_supported: { message: string };
   trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
@@ -4749,7 +4759,7 @@ export type CommandArgs = {
   current_receive_address: { walletId: string };
   next_receive_address: { walletId: string; label: string | null };
   addresses: { walletId: string; filter: AddressFilter };
-  create_receive_request: { walletId: string; amount: number | null; label: string | null; message: string | null; includeUsername: boolean | null };
+  create_receive_request: { walletId: string; amount: number | null; label: string | null; message: string | null; includeUsername: boolean | null; pool: ReceivePool };
   receive_requests: { walletId: string };
   receive_username: { walletId: string };
   username_in_requests: { walletId: string };
@@ -5267,7 +5277,9 @@ export type CommandResults = {
   create_wallet: CreatedWallet;
   import_wallet: string;
   trezor_account: TrezorAccount;
+  import_trezor_account: string;
   trezor_verify_address: null;
+  trezor_message_supported: boolean;
   trezor_sign_message: string;
   import_watch_only: string;
   remove_wallet: null;
@@ -5802,7 +5814,9 @@ export const COMMANDS: Record<CommandName, string> = {
   create_wallet: "wallets",
   import_wallet: "wallets",
   trezor_account: "wallets",
+  import_trezor_account: "wallets",
   trezor_verify_address: "wallets",
+  trezor_message_supported: "wallets",
   trezor_sign_message: "wallets",
   import_watch_only: "wallets",
   remove_wallet: "wallets",
