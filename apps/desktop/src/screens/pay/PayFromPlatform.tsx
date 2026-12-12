@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
-import type { NetworkInfo, PlatformActivity, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
+import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
 import { openActivity, useUi } from "../../app/ui";
@@ -239,6 +239,12 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   const activity = usePlatformActivity(walletId);
   // Only an unanswered one waits here: a send that may still land is quoted (its exact retry passes; anything else is refused on the form).
   const waiting = hasUnansweredOp(activity.data);
+  // The last result closed while it may still land (pending, or failed but may land), until Activity settles it.
+  const [landing, setLanding] = useState<PlatformSendOutcome | null>(null);
+  const landed = landing !== null && settledBy(landing, activity.data) !== null;
+  useEffect(() => {
+    if (landed) setLanding(null);
+  }, [landed]);
   const [notice, setNotice] = useState<string | null>(null);
   const asked = sendAmount(max, amount.settled ? amount.duffs : undefined);
   // Nothing is quoted behind a result: the send's own events would check its amount against what it left.
@@ -271,6 +277,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   }, [activity.data, confirmed, flow.step, flow.running, requote]);
   const close = (sent: boolean) => {
     setConfirmed(null);
+    if (!sent && flow.step === "done" && flow.outcome?.mayLand) setLanding(flow.outcome);
     flow.reset();
     if (sent) {
       amount.setText("");
@@ -322,9 +329,13 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
       )}
     </div>
   );
+  // A send unanswered, its result not closed, or closed on a result that may still land, settles Send's
+  // form only while Send shows: Send is not kept until it settles.
+  const notKept = <NotKept when={flow.running || flow.step === "done" || landing !== null} />;
   if (off)
     return (
       <>
+        {notKept}
         <p className="field-hint" role="status" data-testid="platform-send-mainnet-off">
           {MAINNET_OFF_COPY.moveAndSend}
         </p>
@@ -336,6 +347,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   if (empty)
     return (
       <>
+        {notKept}
         <p className="form-problem" role="alert" data-testid="platform-send-empty">
           {C.empty}
         </p>
@@ -345,8 +357,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
 
   return (
     <>
-      {/* A send unanswered, or its result not closed, settles Send's form only while it shows. */}
-      <NotKept when={flow.running || flow.step === "done"} />
+      {notKept}
       <p className="placeholder-note" data-testid="platform-send-intro">
         {C.intro}
       </p>

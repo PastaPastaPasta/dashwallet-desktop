@@ -237,3 +237,28 @@ test("Activity shown again after its history was read anew goes back to where it
   await page.getByTestId("tx-list").waitFor();
   await expect.poll(() => shownPage(page).evaluate((main) => main.scrollTop)).toBe(300);
 });
+
+test("a pending Platform send whose result was closed, settled while Send is hidden, is not offered again", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextSend = "pending"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
+  await page.getByTestId("platform-send-intro").waitFor();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("platform-send-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("platform-send-body")).toHaveAttribute("data-step", "done");
+  await page.getByTestId("platform-send-done").click();
+  await expect(page.getByTestId("platform-send-sheet")).toHaveCount(0);
+  await page.getByTestId("sidebar-receive").click();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const p = f.world.pending.platform!;
+    p.activity = p.activity.map((a) => (a.state === "pending" ? { ...a, state: "done", mayLand: false } : a));
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "addresses" } } as never);
+  });
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
