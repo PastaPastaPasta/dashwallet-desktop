@@ -241,6 +241,7 @@ fn a_quorum_unknown_below_spvs_list_is_the_nodes_fault() {
     use dash_sdk::dapi_client::CanRetry;
     let r = rig_with(TrustMode::Enforcing, |t| {
         t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+            .with_lookup_timeout(Duration::from_millis(100))
     });
     r.trust.note_masternodes_synced();
     r.trust.note_masternode_list_height(2000);
@@ -268,6 +269,35 @@ fn a_quorum_unknown_below_spvs_list_is_the_nodes_fault() {
             ContextProviderError::QuorumSourceUnavailable(_)
         ));
     }
+    // A lookup SPV did not answer is not the node's fault, nor is a miss
+    // while SPV is stopped, or after a restart before its lists synced.
+    r.spv.hung.store(true, Ordering::SeqCst);
+    let missed = r.trust.quorum_public_key(B.0, B.1, 1500).unwrap_err();
+    assert!(matches!(
+        missed,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    r.spv.hung.store(false, Ordering::SeqCst);
+    r.trust.note_spv_running(false);
+    let stopped = r
+        .trust
+        .quorum_public_key(A.0, [0x11; 32], 1500)
+        .unwrap_err();
+    assert!(matches!(
+        stopped,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    r.trust.note_spv_running(true);
+    let started = Instant::now();
+    let restarted = r
+        .trust
+        .quorum_public_key(A.0, [0x12; 32], 1500)
+        .unwrap_err();
+    assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
+    assert!(matches!(
+        restarted,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
     assert_eq!(r.trusted.calls(), 0);
     assert!(!r.latched());
 }

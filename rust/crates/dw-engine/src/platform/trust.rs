@@ -60,7 +60,7 @@ pub(crate) const UNKNOWN_QUORUM_WAIT: Duration = Duration::from_secs(120);
 /// a failed proof on other nodes, which cite the same quorum.
 const FAILED_CLOSED_FOR: Duration = Duration::from_secs(30);
 const SPV_POLL: Duration = Duration::from_secs(1);
-/// One SPV lookup; a lookup that takes longer counts as `Absent`.
+/// One SPV lookup; a lookup that takes longer counts as `Unanswered`.
 const SPV_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Cached `Verified` keys; the cache is cleared when it reaches this size.
 /// A cached key is not re-checked within the session: a mined quorum's key
@@ -105,8 +105,11 @@ pub(crate) enum SpvAnswer {
     Held([u8; 48]),
     /// dash-spv judged the quorum invalid.
     Invalid,
-    /// Not found, or SPV not started.
+    /// SPV's lists hold no such quorum at that height.
     Absent,
+    /// SPV gave no answer: not started, the lookup failed, or it took too
+    /// long.
+    Unanswered,
 }
 
 impl SpvAnswer {
@@ -136,16 +139,18 @@ impl SpvQuorums for RuntimeQuorums {
         let spv = self.0.upgrade();
         Box::pin(async move {
             let Some(spv) = spv else {
-                return SpvAnswer::Absent;
+                return SpvAnswer::Unanswered;
             };
             match spv
                 .get_quorum_public_key_with_status(quorum_type, quorum_hash, height)
                 .await
             {
                 Ok(q) => SpvAnswer::of(q.public_key, &q.status),
+                // platform-wallet carries dash-spv's error as text only.
+                Err(e) if e.to_string().contains("Quorum not found") => SpvAnswer::Absent,
                 Err(e) => {
                     tracing::debug!(error = %e, "SPV quorum lookup missed");
-                    SpvAnswer::Absent
+                    SpvAnswer::Unanswered
                 }
             }
         })
@@ -222,7 +227,7 @@ pub(crate) struct TrustProvider {
     synced: watch::Sender<bool>,
     /// SPV runs now: a quorum it has not verified may still be verified.
     spv_running: Arc<AtomicBool>,
-    /// The height SPV's synced masternode list reached; 0 before.
+    /// The height this SPV run's synced masternode list reached; 0 before.
     list_height: AtomicU32,
     unknown_quorum_wait: Duration,
     spv_poll: Duration,
@@ -323,8 +328,9 @@ impl TrustProvider {
             .send_if_modified(|s| !std::mem::replace(s, true));
     }
 
-    /// SPV started or stopped.
+    /// SPV started or stopped. A run's synced list height is its own.
     pub(crate) fn note_spv_running(&self, running: bool) {
+        self.list_height.store(0, Ordering::SeqCst);
         self.spv_running.store(running, Ordering::SeqCst);
     }
 
@@ -461,7 +467,7 @@ impl TrustProvider {
             // quorum: the node is behind or on another chain (trust-spike
             // §2's stale evonodes). Another node may answer; waiting won't.
             (TrustMode::Enforcing, SpvAnswer::Absent)
-                if self.masternodes_synced()
+                if self.spv_running.load(Ordering::SeqCst)
                     && height <= self.list_height.load(Ordering::SeqCst) =>
             {
                 Err(ContextProviderError::InvalidQuorum(format!(
@@ -488,7 +494,7 @@ impl TrustProvider {
         }
         let lookup = attached.spv.lookup(quorum.0, quorum.1, height);
         let answer =
-            block_on(bounded(lookup, self.spv_lookup_timeout)).unwrap_or(SpvAnswer::Absent);
+            block_on(bounded(lookup, self.spv_lookup_timeout)).unwrap_or(SpvAnswer::Unanswered);
         if let SpvAnswer::Verified(key) = answer {
             self.remember(quorum, key);
         }
@@ -660,11 +666,11 @@ fn tally(verified: bool) {
     });
 }
 
-/// `fut`, or `Absent` once `limit` passes.
+/// `fut`, or `Unanswered` once `limit` passes.
 async fn bounded(fut: BoxFuture<SpvAnswer>, limit: Duration) -> SpvAnswer {
     tokio::time::timeout(limit, fut)
         .await
-        .unwrap_or(SpvAnswer::Absent)
+        .unwrap_or(SpvAnswer::Unanswered)
 }
 
 /// Drives `fut` to completion from synchronous code on a tokio worker (the

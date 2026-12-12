@@ -2541,6 +2541,39 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// Strict trust: a bring-up that began before masternode sync and ended
+/// after it, unanswered, is run again too.
+#[test]
+fn a_bring_up_begun_before_sync_and_ended_after_it_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let hold = Arc::new(Notify::new());
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        hold_bring_up: Some(Arc::clone(&hold)),
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    engine.block_on(s.start_spv()).unwrap();
+    wait_until("the bring-up", || {
+        guard(&s.platform.looked_unverifiable).contains(&id)
+    });
+    s.trust.note_masternodes_synced();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while startup(&s, id) != StartupStatus::Ready {
+        assert!(
+            Instant::now() < deadline,
+            "not run again: {:?}",
+            startup(&s, id)
+        );
+        hold.notify_one();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// Strict trust: a rerun at masternode sync that Platform still leaves
 /// unanswered runs again later, by itself, on the held-flow backoff (30 s
 /// first).

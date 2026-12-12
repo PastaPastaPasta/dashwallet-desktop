@@ -50,6 +50,9 @@ use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 /// and are on file. Restored and imported wallets get the library's
 /// `DEFAULT_STARTUP_BUDGET` (20 s).
 pub const CREATED_HERE_BUDGET: Duration = Duration::from_secs(3);
+/// How often masternode sync runs an unanswered bring-up again (strict
+/// trust), on the held-flow backoff: about half an hour in all.
+const LOOKS_AFTER_SYNC: u32 = 6;
 /// How long past the budget the engine waits before it stops waiting: the
 /// library bounds its awaits by the budget, not its synchronous work (the
 /// vault's derivations, a few milliseconds each).
@@ -326,6 +329,7 @@ impl NetworkSession {
         let mut look_again = self.trust.requires_spv();
         // A rerun that still found Platform unanswered runs again later.
         let (mut looks, mut look_at) = (0u32, tokio::time::Instant::now());
+        let mut looking = std::collections::HashSet::new();
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         drop(self);
@@ -379,16 +383,19 @@ impl NetworkSession {
                     let rerun = |s: StartupStatus| {
                         if looks == 0 { s.is_incomplete() } else { s.awaits_rerun() && s != StartupStatus::NotRun }
                     };
-                    let before_sync = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
+                    if looks == 0 {
+                        looking = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
+                    }
                     let mut ids = Vec::new();
                     for id in manager.wallet_ids().await.into_iter().map(WalletId) {
                         let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(s.startup));
-                        if unanswered && (looks > 0 || before_sync.contains(&id)) {
+                        if unanswered && looking.contains(&id) {
                             ids.push(id);
                         }
                     }
+                    looking = ids.iter().copied().collect();
                     looks += 1;
-                    if ids.is_empty() {
+                    if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
                         look_again = false;
                         continue;
                     }
@@ -740,6 +747,11 @@ impl NetworkSession {
             }
             Some(true) => {}
         }
+        // Begun before SPV could verify Platform (strict trust): masternode
+        // sync runs it again if it ends unanswered, whenever it ends.
+        if self.trust.awaits_spv() {
+            guard(&self.platform.looked_unverifiable).insert(id);
+        }
         // A rerun repeats no notice of an outcome it only confirms.
         let last = rerun
             .then(|| self.platform.startup_of(&id).map(|s| s.startup))
@@ -916,13 +928,9 @@ impl NetworkSession {
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
         }
-        let mut before_sync = guard(&self.platform.looked_unverifiable);
         if self.trust.awaits_spv() {
-            before_sync.insert(id);
-        } else {
-            before_sync.remove(&id);
+            guard(&self.platform.looked_unverifiable).insert(id);
         }
-        drop(before_sync);
         self.platform.record(id, startup);
     }
 
