@@ -182,8 +182,9 @@ test.describe("Home shortcuts", () => {
 });
 
 test.describe("Report a problem", () => {
-  test("the report lists the app's facts and nothing of the wallet", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("the report lists the app's facts and nothing of the wallet", async ({ page, context, browserName }) => {
+    // WebKit grants no clipboard permissions, so the clipboard is read back on Chromium only.
+    if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const errors = trackPageErrors(page);
     await showSettingsView(page, "about", "light");
     await page.getByTestId("settings-contact-support").click();
@@ -196,7 +197,7 @@ test.describe("Report a problem", () => {
     for (const word of words) expect(report).not.toContain(word);
     await page.getByTestId("contact-support-copy").click();
     await expect(page.getByTestId("contact-support-copy").getByTestId("copied")).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(report);
+    if (browserName === "chromium") expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(report);
     expect(errors).toEqual([]);
   });
 });

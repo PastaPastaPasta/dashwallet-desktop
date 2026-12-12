@@ -118,8 +118,9 @@ test("ATMs filter by what they do and show their details", async ({ page }) => {
   expect(await calls(page)).toContain("explore_open");
 });
 
-test("Buy Dash copies the receiving address before opening a provider in the browser", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("Buy Dash copies the receiving address before opening a provider in the browser", async ({ page, context, browserName }) => {
+  // WebKit grants no clipboard permissions; its copy runs inside the click.
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openExplore(page);
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Buy Dash" }).click();
   await expect(page.getByTestId("explore-buy-faucet")).toHaveCount(0);
