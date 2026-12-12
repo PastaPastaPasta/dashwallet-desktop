@@ -1,3 +1,4 @@
+// dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 // Money between the wallet's own balances that has left its source and not yet reached its destination, as
 // dw-engine's `incoming_transfers` reports it for Platform → Dash, Platform → Shielded, Shielded → Platform and
 // Shielded → Dash. The fixture lands such a move at once unless a test holds the arrivals back
