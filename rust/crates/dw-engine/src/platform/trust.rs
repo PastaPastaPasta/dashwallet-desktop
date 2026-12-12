@@ -418,6 +418,14 @@ impl TrustProvider {
         quorum_hash: [u8; 32],
         height: u32,
     ) -> Result<Served, ContextProviderError> {
+        // Only the Platform type signs Platform proofs: SPV verifies the
+        // other types too, whose quorums a smaller share can sign for.
+        if !dash_context_provider::is_platform_quorum_type(self.network.core_network(), quorum_type)
+        {
+            return Err(ContextProviderError::InvalidQuorum(format!(
+                "quorum type {quorum_type} is not this network's Platform quorum type"
+            )));
+        }
         let quorum = (quorum_type, quorum_hash);
         let trusted = || self.trusted.quorum_key(quorum_type, quorum_hash, height);
         let Some(attached) = self.attached.get() else {
@@ -478,7 +486,9 @@ impl TrustProvider {
     /// Rule 3 from the start: a quorum SPV has not verified never falls
     /// back. While SPV runs, waits for SPV to verify it, then fails closed.
     /// With SPV not running (the bring-up runs before SPV starts) it fails at
-    /// once: nothing would verify it meanwhile.
+    /// once: nothing would verify it meanwhile. Each refusal is
+    /// `QuorumSourceUnavailable`: our side has no answer, so the SDK neither
+    /// retries nor bans the node, and the read is `context_unavailable`.
     fn wait_for_verified(
         &self,
         attached: &Attached,
@@ -486,7 +496,7 @@ impl TrustProvider {
         height: u32,
     ) -> Result<Served, ContextProviderError> {
         let unknown = || {
-            ContextProviderError::InvalidQuorum(format!(
+            ContextProviderError::QuorumSourceUnavailable(format!(
                 "quorum {} is not verified by SPV",
                 hex::encode(quorum.1)
             ))
@@ -494,7 +504,7 @@ impl TrustProvider {
         let running = Arc::clone(&self.spv_running);
         let waits = move || running.load(Ordering::SeqCst);
         if !waits() {
-            return Err(ContextProviderError::InvalidQuorum(format!(
+            return Err(ContextProviderError::QuorumSourceUnavailable(format!(
                 "quorum {} is not verified by SPV: SPV is not running",
                 hex::encode(quorum.1)
             )));

@@ -1431,7 +1431,7 @@ fn an_unverified_scan_waits_for_masternode_sync() {
     enforcing.set_trusted_only(false);
     enforcing.note_masternodes_synced();
     assert_eq!(waits(Some(&unverified), &enforcing), None);
-    // The session's own mode until H-09: nothing waits yet.
+    // A unit-test session opens past masternode sync: nothing waits.
     assert!(!f.s.trust.writes_wait());
 }
 

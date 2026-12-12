@@ -68,6 +68,11 @@ pub(super) struct Fixture {
 
 /// An engine with a regtest session (no network) and one wallet.
 pub(super) fn fixture(encrypted: bool) -> Fixture {
+    fixture_with(encrypted, options())
+}
+
+/// [`fixture`] with the session opened with `opts`.
+pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -83,7 +88,7 @@ pub(super) fn fixture(encrypted: bool) -> Fixture {
     )
     .unwrap();
     let session = engine
-        .block_on(engine.open_network(DashNetwork::Regtest, options()))
+        .block_on(engine.open_network(DashNetwork::Regtest, opts))
         .unwrap();
     let pass: Option<&'static [u8]> = encrypted.then_some(PASS);
     engine
@@ -2161,13 +2166,20 @@ fn the_degraded_mode_tops_up_an_unverified_identity() {
 }
 
 /// §3: a registration's or top-up's funding is held while Platform writes
-/// wait for masternode sync (`Enforcing`), even when SPV's own reading is
-/// caught up; masternode sync releases it.
+/// wait for masternode sync (`Enforcing`, the default), even when SPV's own
+/// reading is caught up; masternode sync releases it. The degraded mode did
+/// not hold it.
 #[test]
 fn the_funding_hold_waits_for_platform_writes() {
     use dash_spv::{BlockHeadersProgress, SyncProgress, SyncState};
 
-    let f = fixture(false);
+    let f = fixture_with(
+        false,
+        crate::SessionOptions {
+            before_masternode_sync: true,
+            ..options()
+        },
+    );
     let session = Arc::clone(&f.session);
     let mut headers = BlockHeadersProgress::default();
     headers.update_target_height(1000);
@@ -2183,6 +2195,8 @@ fn the_funding_hold_waits_for_platform_writes() {
     }
     let (_, lib) = f.engine.block_on(PwLib::open(&session, f.wallet)).unwrap();
     let hold = || TopUpLib::funding_hold(&lib);
+    assert_eq!(hold(), Some(RegistrationWait::Sync), "the default");
+    session.trust.set_mode(TrustMode::Degraded);
     assert_ne!(hold(), Some(RegistrationWait::Sync), "degraded");
     session.trust.set_mode(TrustMode::Enforcing);
     assert_eq!(hold(), Some(RegistrationWait::Sync));

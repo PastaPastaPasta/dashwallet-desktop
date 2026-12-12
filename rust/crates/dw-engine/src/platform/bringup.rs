@@ -208,6 +208,9 @@ impl NetworkSession {
     /// which seals it: draining twice would wait twice for a pass stuck on
     /// the network.
     async fn stop_platform(&self, manager: &Manager) -> Result<(), EngineError> {
+        // A lookup waiting for SPV ends now, not at its deadline: the drain
+        // below waits for the work blocked in it.
+        self.trust.note_spv_running(false);
         self.platform.deactivate(false).await;
         let keys_idle = self.platform.key_work.wait_idle().await;
         let mut stuck = undrained_loops(manager).await;
@@ -321,6 +324,8 @@ impl NetworkSession {
         // unanswered.
         let mut synced = self.trust.subscribe_synced();
         let mut look_again = self.trust.requires_spv();
+        // A rerun that still found Platform unanswered runs again later.
+        let (mut looks, mut look_at) = (0u32, tokio::time::Instant::now());
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         drop(self);
@@ -361,17 +366,30 @@ impl NetworkSession {
                     shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
                     continue;
                 }
-                () = until(&mut synced, |s| *s), if look_again => {
-                    look_again = false;
+                () = async {
+                    until(&mut synced, |s| *s).await;
+                    tokio::time::sleep_until(look_at).await;
+                }, if look_again => {
                     let Some(this) = session.upgrade() else { return };
-                    this.kick_protocol_refresh();
+                    if looks == 0 {
+                        this.kick_protocol_refresh();
+                    }
+                    // The first look reruns what a bring-up before sync left
+                    // unanswered; later ones only what still awaits a rerun.
+                    let rerun = |s: StartupStatus| {
+                        if looks == 0 { s.is_incomplete() } else { s.awaits_rerun() && s != StartupStatus::NotRun }
+                    };
+                    let before_sync = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
                     let mut ids = Vec::new();
                     for id in manager.wallet_ids().await.into_iter().map(WalletId) {
-                        if this.platform.startup_of(&id).is_none_or(|s| s.startup.is_incomplete()) {
+                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(s.startup));
+                        if unanswered && (looks > 0 || before_sync.contains(&id)) {
                             ids.push(id);
                         }
                     }
+                    looks += 1;
                     if ids.is_empty() {
+                        look_again = false;
                         continue;
                     }
                     let stamp = this.platform.stamp();
@@ -379,10 +397,17 @@ impl NetworkSession {
                     if !this
                         .for_wallets(&manager, ids.clone(), Job::BringUp, Instant::now(), &mut cancel)
                         .await
-                        || !this.names_passes(&manager, ids, epoch, &mut cancel).await
                     {
                         return;
                     }
+                    // Contacts it found after SPV's first filter scan.
+                    for id in &ids {
+                        this.reconcile_rescan(&manager, *id).await;
+                    }
+                    if !this.names_passes(&manager, ids, epoch, &mut cancel).await {
+                        return;
+                    }
+                    look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
                     continue;
                 }
                 // The balance pass (DP1-06, `balances.rs`), in the
@@ -797,6 +822,9 @@ impl NetworkSession {
             }
             Ended::Done(Err(e)) => {
                 tracing::warn!(wallet_id = %id, error = %e, "DashPay bring-up refused");
+                if self.trust.awaits_spv() {
+                    guard(&self.platform.looked_unverifiable).insert(id);
+                }
                 self.platform.write_startup().remove(&id);
                 return;
             }
@@ -888,6 +916,13 @@ impl NetworkSession {
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
         }
+        let mut before_sync = guard(&self.platform.looked_unverifiable);
+        if self.trust.awaits_spv() {
+            before_sync.insert(id);
+        } else {
+            before_sync.remove(&id);
+        }
+        drop(before_sync);
         self.platform.record(id, startup);
     }
 

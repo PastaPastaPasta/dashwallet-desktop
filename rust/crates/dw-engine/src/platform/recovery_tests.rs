@@ -659,6 +659,11 @@ fn session_with(
 
 /// The network opened, offline.
 fn open_offline(engine: &Engine) -> Arc<NetworkSession> {
+    open_offline_with(engine, false)
+}
+
+/// [`open_offline`], before masternode sync when `before_sync`.
+fn open_offline_with(engine: &Engine, before_sync: bool) -> Arc<NetworkSession> {
     engine
         .block_on(engine.open_network(
             DashNetwork::Regtest,
@@ -666,10 +671,24 @@ fn open_offline(engine: &Engine) -> Arc<NetworkSession> {
                 dapi_addresses: vec!["http://127.0.0.1:1".into()],
                 quorum_url: Some("http://127.0.0.1:1".into()),
                 spv_peers: vec!["127.0.0.1:1".into()],
+                before_masternode_sync: before_sync,
                 ..Default::default()
             },
         ))
         .unwrap()
+}
+
+/// [`session`] opened before masternode sync, as every session is.
+fn session_before_sync(
+    dir: &std::path::Path,
+    platform: Arc<Platform>,
+) -> (Engine, Arc<NetworkSession>) {
+    let engine = engine(dir);
+    let s = open_offline_with(&engine, true);
+    engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
+    engine.block_on(s.adopt_signing_window_default()).unwrap();
+    *guard(&s.platform.recovery.mock) = Some(platform);
+    (engine, s)
 }
 
 /// The network of an engine opened again on `dir` (after a shutdown), its
@@ -2425,8 +2444,9 @@ fn a_held_flow_has_a_partial_bring_up_run_again() {
 
 /// A new install opens in strict mode in a release build: quorum keys from
 /// SPV only and the trusted service never asked, so no Platform read sets
-/// the fallback latch, before or after masternode sync, in this session or
-/// the next, and nothing it fetches reads unverified.
+/// the fallback latch, in this session or the next, and nothing it fetches
+/// reads unverified. (SPV is not started here; the provider's own tests
+/// cover the lookups while SPV runs.)
 #[test]
 fn a_new_install_never_latches_the_fallback() {
     use super::startup::QuorumSource;
@@ -2443,6 +2463,7 @@ fn a_new_install_never_latches_the_fallback() {
                     quorum_url: Some("http://127.0.0.1:1".into()),
                     spv_peers: vec!["127.0.0.1:1".into()],
                     as_release_build: true,
+                    before_masternode_sync: true,
                     ..Default::default()
                 },
             ))
@@ -2453,7 +2474,7 @@ fn a_new_install_never_latches_the_fallback() {
     assert_eq!(s.trust.rule_5(), Rule5::Enforce);
     assert!(!s.trust.trusted_only_allowed());
     for _ in 0..2 {
-        assert!(s.trust.quorum_public_key(6, [0xaa; 32], 1000).is_err());
+        assert!(s.trust.quorum_public_key(106, [0xaa; 32], 1000).is_err());
         s.trust.note_masternodes_synced();
     }
     assert!(!s.live().unwrap().provenance.fallback_used());
@@ -2482,7 +2503,7 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
         partial_bring_ups: 1,
         ..Platform::default()
     });
-    let (engine, s) = session(dir.path(), Arc::clone(&platform));
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
     assert!(s.trust.requires_spv(), "sessions open in strict mode");
     let id = restore(&engine, &s);
     start(&engine, &s);
@@ -2517,6 +2538,37 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
     s.trust.note_masternodes_synced();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2, "once");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: a rerun at masternode sync that Platform still leaves
+/// unanswered runs again later, by itself, on the held-flow backoff (30 s
+/// first).
+#[test]
+fn an_unanswered_rerun_after_sync_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 2,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+    });
+    s.trust.note_masternodes_synced();
+    wait_until("the rerun at sync", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 2
+            && startup(&s, id) == StartupStatus::PartialNoIdentity
+    });
+    let deadline = Instant::now() + Duration::from_secs(45);
+    while startup(&s, id) != StartupStatus::Ready {
+        assert!(Instant::now() < deadline, "no rerun after the backoff");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 3);
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -29,9 +29,11 @@ use super::trust::{
 };
 use crate::{DashNetwork, EngineEvent, EventSink, NoticeCode};
 
-const A: (u32, [u8; 32]) = (6, [0xaa; 32]);
-const B: (u32, [u8; 32]) = (6, [0xbb; 32]);
-const C: (u32, [u8; 32]) = (6, [0xcc; 32]);
+/// LLMQ_TEST_PLATFORM, regtest's Platform quorum type.
+const PT: u32 = 106;
+const A: (u32, [u8; 32]) = (PT, [0xaa; 32]);
+const B: (u32, [u8; 32]) = (PT, [0xbb; 32]);
+const C: (u32, [u8; 32]) = (PT, [0xcc; 32]);
 const REAL: [u8; 48] = [1; 48];
 const FORGED: [u8; 48] = [2; 48];
 
@@ -204,6 +206,60 @@ fn a_verified_spv_key_is_served_and_cached() {
     assert_eq!(r.spv.calls(), 1, "the second lookup is a cache hit");
     assert_eq!(r.trusted.calls(), 0, "rule 2: no fallback needed");
     assert!(!r.latched());
+}
+
+/// Only the network's Platform quorum type verifies a Platform proof: SPV
+/// verifies the other types too (LLMQ_50_60 needs a smaller share of the
+/// masternodes to sign), and in no mode is such a key served.
+#[test]
+fn only_the_platform_quorum_type_is_served() {
+    use dashcore::sml::llmq_type::network::NetworkLLMQExt;
+    assert_eq!(
+        PT,
+        u32::from(u8::from(dashcore::Network::Regtest.platform_type()))
+    );
+    let other = (100, [0xaa; 32]);
+    for mode in [TrustMode::Enforcing, TrustMode::Degraded] {
+        let r = rig(mode);
+        r.spv.set(other, SpvAnswer::Verified(REAL));
+        r.trusted.set(other, REAL);
+        assert!(r.lookup(other).is_err(), "{mode:?}");
+        r.trust.set_trusted_only(true);
+        assert!(r.lookup(other).is_err(), "{mode:?}: the toggle too");
+        assert_eq!((r.spv.calls(), r.trusted.calls()), (0, 0));
+    }
+}
+
+/// A strict refusal is our side having no answer, not the node's fault: the
+/// SDK neither retries it on other nodes nor bans the node, and it reads as
+/// `platform.context_unavailable`, the "verifying with the network" wait the
+/// app shows, not as a proof that failed to verify.
+#[test]
+fn a_strict_refusal_is_unavailable_and_bans_no_node() {
+    use dash_sdk::dapi_client::CanRetry;
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(60), Duration::from_millis(20))
+    });
+    r.spv.set(B, SpvAnswer::Held(REAL));
+    let not_running = {
+        r.trust.note_spv_running(false);
+        r.lookup(A).unwrap_err()
+    };
+    r.trust.note_spv_running(true);
+    for refused in [
+        not_running,
+        r.lookup(B).unwrap_err(),
+        r.lookup(B).unwrap_err(),
+    ] {
+        let sdk = dash_sdk::Error::from(dash_sdk::ProofVerifierError::QuorumKeyUnavailable {
+            quorum_type: PT,
+            quorum_hash: [0xaa; 32],
+            core_chain_locked_height: 1000,
+            error: refused,
+        });
+        assert!(!sdk.can_retry(), "{sdk:?}");
+        assert_eq!(PlatformError::from(sdk), PlatformError::ContextUnavailable);
+    }
 }
 
 /// Rule 2 as ruled for strict mode: no fallback before masternode sync
@@ -399,7 +455,7 @@ fn sync_marked_inside_the_trusted_lookup_waits_and_fails_closed() {
     let started = Instant::now();
     let refused = r.lookup(A).unwrap_err();
     assert!(
-        matches!(&refused, ContextProviderError::InvalidQuorum(m) if m.contains("not verified by SPV")),
+        matches!(&refused, ContextProviderError::QuorumSourceUnavailable(m) if m.contains("not verified by SPV")),
         "failed closed, not served: {refused:?}"
     );
     assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
@@ -1163,6 +1219,42 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
         .await
         .expect("the re-fetch task is woken")
         .unwrap();
+}
+
+/// SPV starting and stopping reaches the provider through the session hub:
+/// while SPV runs a lookup waits for its quorum to verify, once SPV stops it
+/// fails at once.
+#[test]
+fn the_hub_tells_the_provider_whether_spv_runs() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(5), Duration::from_millis(20))
+    });
+    r.trust.note_spv_running(false);
+    let hub = crate::events::SessionHub::new(DashNetwork::Regtest, Arc::new(Notices::default()));
+    assert!(hub.trust.set(Arc::clone(&r.trust)).is_ok());
+    let started = Instant::now();
+    assert!(r.lookup(A).is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "not running: at once"
+    );
+
+    hub.set_spv_running(true);
+    let spv = Arc::clone(&r.spv);
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        spv.set(B, SpvAnswer::Verified(REAL));
+    });
+    assert_eq!(r.lookup(B).unwrap(), REAL, "running: it waited");
+    later.join().unwrap();
+
+    hub.set_spv_running(false);
+    let started = Instant::now();
+    assert!(r.lookup(C).is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "stopped: at once"
+    );
 }
 
 /// One re-fetch of `h` through `fetch`, recording it if it verified (the
