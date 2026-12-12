@@ -489,6 +489,8 @@ pub struct NetworkSession {
     >,
     /// Wallet registrations and removals, one at a time (DEC-210 (3b)).
     pub(crate) wallet_lifecycle: WalletLifecycle,
+    pub(crate) pending_trezor:
+        Mutex<Option<(key_wallet::bip32::ExtendedPubKey, std::time::Instant)>>,
     live: RwLock<Option<Live>>,
     pump: Mutex<Option<PumpTask>>,
     /// Inputs of prepared, not yet settled transactions (E2 send).
@@ -1076,6 +1078,7 @@ impl NetworkSession {
             #[cfg(all(debug_assertions, feature = "test-support"))]
             hold_platform_send: Default::default(),
             wallet_lifecycle: WalletLifecycle::default(),
+            pending_trezor: Mutex::default(),
             live: RwLock::new(Some(Live {
                 manager: Arc::clone(&manager),
                 persister,

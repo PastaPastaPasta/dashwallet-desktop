@@ -103,6 +103,54 @@ struct Payment<'tx> {
     keys: Vec<PublicKey>,
 }
 
+pub fn validate_shape(psbt: &Psbt) -> Result<()> {
+    let tx = &psbt.unsigned_tx;
+    if tx.special_transaction_payload.is_some()
+        || !(1..=3).contains(&tx.version)
+        || !(1..=128).contains(&tx.input.len())
+        || !(1..=128).contains(&tx.output.len())
+        || tx.input.len() != psbt.inputs.len()
+        || tx.output.len() != psbt.outputs.len()
+        || tx.output.iter().any(|output| {
+            output.value == 0
+                || !(output.script_pubkey.is_p2pkh() || output.script_pubkey.is_p2sh())
+        })
+    {
+        return Err(Error::Unsupported);
+    }
+    let mut seen = HashSet::new();
+    for (index, source) in tx.input.iter().enumerate() {
+        let data = &psbt.inputs[index];
+        if !source.script_sig.is_empty()
+            || !source.witness.is_empty()
+            || !seen.insert(source.previous_output)
+            || !data.partial_sigs.is_empty()
+            || data.final_script_sig.is_some()
+            || data.final_script_witness.is_some()
+            || data.witness_utxo.is_some()
+            || data.redeem_script.is_some()
+            || data.witness_script.is_some()
+            || data.sighash_type.is_some_and(|ty| ty.to_u32() != 1)
+        {
+            return Err(Error::Unsupported);
+        }
+        let prev = data.non_witness_utxo.as_ref().ok_or(Error::Unsupported)?;
+        if prev.input.iter().any(|item| !item.witness.is_empty()) {
+            return Err(Error::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_payment(
+    key: &ExtendedPubKey,
+    psbt: &Psbt,
+    paths: &KeyPaths,
+    change: Option<(usize, DerivationPath)>,
+) -> Result<()> {
+    Payment::new(key, psbt, paths, change).map(|_| ())
+}
+
 impl<'tx> Payment<'tx> {
     fn new(
         key: &ExtendedPubKey,
@@ -110,41 +158,19 @@ impl<'tx> Payment<'tx> {
         paths: &KeyPaths,
         change: Option<(usize, DerivationPath)>,
     ) -> Result<Self> {
+        validate_shape(psbt)?;
         let tx = &psbt.unsigned_tx;
-        if tx.special_transaction_payload.is_some()
-            || !(1..=3).contains(&tx.version)
-            || !(1..=128).contains(&tx.input.len())
-            || !(1..=128).contains(&tx.output.len())
-            || tx.input.len() != psbt.inputs.len()
-            || tx.output.len() != psbt.outputs.len()
-            || paths.len() != tx.input.len()
-            || dw_psbt::analyze(psbt, key.network).fee.is_none()
-        {
+        if paths.len() != tx.input.len() || dw_psbt::analyze(psbt, key.network).fee.is_none() {
             return Err(Error::Unsupported);
         }
-        let mut seen = HashSet::new();
         let mut previous = BTreeMap::new();
         let mut inputs = Vec::new();
         let mut keys = Vec::new();
         for (index, source) in tx.input.iter().enumerate() {
-            let data = &psbt.inputs[index];
-            if !source.script_sig.is_empty()
-                || !source.witness.is_empty()
-                || !seen.insert(source.previous_output)
-                || !data.partial_sigs.is_empty()
-                || data.final_script_sig.is_some()
-                || data.final_script_witness.is_some()
-                || data.witness_utxo.is_some()
-                || data.redeem_script.is_some()
-                || data.witness_script.is_some()
-                || data.sighash_type.is_some_and(|ty| ty.to_u32() != 1)
-            {
-                return Err(Error::Unsupported);
-            }
-            let prev = data.non_witness_utxo.as_ref().ok_or(Error::Unsupported)?;
-            if prev.input.iter().any(|item| !item.witness.is_empty()) {
-                return Err(Error::Unsupported);
-            }
+            let prev = psbt.inputs[index]
+                .non_witness_utxo
+                .as_ref()
+                .ok_or(Error::Unsupported)?;
             let spent = spent_output(psbt, index).ok_or(Error::Unsupported)?;
             let (address_n, public) = derive(key, paths.get(&index).ok_or(Error::Unsupported)?)?;
             if Address::p2pkh(&public, key.network).script_pubkey() != spent.script_pubkey {
@@ -164,9 +190,6 @@ impl<'tx> Payment<'tx> {
         let mut outputs = Vec::new();
         for (index, source) in tx.output.iter().enumerate() {
             let script = &source.script_pubkey;
-            if !(script.is_p2pkh() || script.is_p2sh()) || source.value == 0 {
-                return Err(Error::Unsupported);
-            }
             let mut output = proto::Output {
                 amount: source.value,
                 ..Default::default()

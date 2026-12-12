@@ -781,6 +781,36 @@ impl NetworkSession {
         crate::store_upgrade::refuse_while_restored(self.data_dir())?;
         let network = self.network.core_network();
         let (key, account) = parse_account_xpub(&xpub, network)?;
+        self.register_watch_only(key, account, options).await
+    }
+
+    pub async fn import_trezor_account(
+        self: &Arc<Self>,
+        xpub: String,
+    ) -> Result<WalletId, EngineError> {
+        let (key, _) = self
+            .pending_trezor
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|(key, paired)| {
+                paired.elapsed() < std::time::Duration::from_secs(600)
+                    && key.network == self.network.core_network()
+                    && key.child_number == (ChildNumber::Hardened { index: 0 })
+                    && key.to_string() == xpub
+            })
+            .ok_or(crate::HardwareError::Mismatch)?;
+        self.register_watch_only(key, 0, WatchOnlyOptions::default())
+            .await
+    }
+
+    async fn register_watch_only(
+        self: &Arc<Self>,
+        key: ExtendedPubKey,
+        account: u32,
+        options: WatchOnlyOptions,
+    ) -> Result<WalletId, EngineError> {
+        let network = self.network.core_network();
         let name = options.name.as_deref().map(validate_name).transpose()?;
         let lookahead = options.lookahead.unwrap_or(WATCH_ONLY_DEFAULT_LOOKAHEAD);
         if !(1..=MAX_LOOKAHEAD).contains(&lookahead) {

@@ -70,7 +70,7 @@ a readiness block by status, then the links. Wizard and invitation entries end a
 |---|---|---|---|---|
 | J1 | `noIdentity{null}` | cost "A username costs about N Dash. Usernames the network votes on cost more; the exact cost is shown before you pay." (quote, D6); "You need at least N Dash to create a username." when the wallet's whole balance is below it (D18) | Create username → wizard placeholder | `dashpay-no-identity` |
 | J2 | `noIdentity{waitingForSync}` | as J1 + "Available after sync finishes" | disabled | `dashpay-waiting-for-sync` |
-| J3 | `noIdentity{watchOnly}` | "A watch-only wallet cannot join DashPay. Restore the wallet from its recovery phrase to join." | none | `dashpay-watch-only` |
+| J3 | `noIdentity{watchOnly}` | "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer." | none | `dashpay-watch-only` |
 | J4 | `startupIncomplete{…}` | S3–S6's card | no Create username (BL-153 D13: Join could start a second registration); the card's own button | `dashpay-starting` |
 | J5 | `registering`, `contestPending`, `ready` | the Home card for that state (S10–S17) | the card's | as S10–S17 |
 | J6 | read failed | S2 | Try again | `dashpay-no-identity` + `fail=dashpay_status:none` |

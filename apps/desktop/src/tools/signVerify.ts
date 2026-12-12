@@ -11,6 +11,7 @@ import { failureText, Model } from "../onboarding/model";
 import type { GrantModel } from "./grant";
 
 export const SignVerifyText = messageTable("tools.signVerify", [
+  "deviceFormat",
   "invalidAddress",
   "addressNoKey",
   "privateKeyUnavailable",
@@ -43,7 +44,7 @@ export function signErrorText(e: unknown): string {
 
 export type SignResult = { ok: true; text: string } | { ok: false; text: string };
 
-type Api = Pick<Backend, "classifyAddress" | "signMessage" | "trezorSignMessage" | "verifyMessage">;
+type Api = Pick<Backend, "classifyAddress" | "signMessage" | "trezorMessageSupported" | "trezorSignMessage" | "verifyMessage">;
 
 export class SignVerifyModel extends Model {
   signature = "";
@@ -83,6 +84,8 @@ export class SignVerifyModel extends Model {
       if (kind.scriptHash) return this.#signed(inputs, { ok: false, text: SignVerifyText.addressNoKey });
       let grant;
       try {
+        if (device && !(await this.api.trezorMessageSupported(message))) return this.#signed(inputs, { ok: false, text: SignVerifyText.deviceFormat });
+        if (inputs !== this.#signInputs) return;
         grant = await this.grants.obtain({ kind: "signMessage" }, this.walletId, since);
       } catch (e) {
         return this.#signed(inputs, { ok: false, text: failureText(e) });

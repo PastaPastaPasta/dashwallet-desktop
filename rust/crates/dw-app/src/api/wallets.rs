@@ -480,10 +480,21 @@ commands! {
         Ok(TrezorAccount { xpub, first_address })
     }
 
+    #[facade("NetworkSession::import_trezor_account")]
+    fn import_trezor_account(state, xpub: String) -> String {
+        Ok(state.session().await?.import_trezor_account(xpub).await?.to_string())
+    }
+
     #[facade("NetworkSession::trezor_verify_address")]
     fn trezor_verify_address(state, wallet_id: String, address: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;
         Ok(state.session().await?.trezor_verify_address(id, address).await?)
+    }
+
+    #[facade()]
+    fn trezor_message_supported(state, message: String) -> bool {
+        let _ = state;
+        Ok(dw_engine::validate_trezor_message(message.as_bytes()).is_ok())
     }
 
     #[facade("NetworkSession::trezor_sign_message")]

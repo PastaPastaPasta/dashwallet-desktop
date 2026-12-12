@@ -3455,7 +3455,7 @@ isMine: boolean, };
 /**
  * The suffix of "needs signature(s)" for the selected wallet.
  */
-export type PsbtSignability = "noWallet" | "watchOnly" | "noMatchingKeys" | "canSign";
+export type PsbtSignability = "noWallet" | "watchOnly" | "trezor" | "noMatchingKeys" | "canSign";
 
 /**
  * dash-qt's status line.

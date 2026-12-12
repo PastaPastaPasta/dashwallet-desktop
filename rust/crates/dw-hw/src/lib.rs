@@ -148,8 +148,8 @@ fn session<Value, Transport: Link>(
     action: impl FnOnce(&mut Wire<Transport>, &ExtendedPubKey) -> Result<Value>,
 ) -> Result<Value> {
     let mut device = Wire::new(link);
+    let session = initialize(&mut device, None).inspect_err(|_| device.cancel())?;
     let result = (|| {
-        let session = initialize(&mut device, None)?;
         let key = account(&mut device, network)?;
         initialize(&mut device, Some(&session))?;
         if expected.is_some_and(|stored| *stored != key) {
@@ -168,10 +168,9 @@ fn session<Value, Transport: Link>(
     })();
     if result.is_err() {
         device.cancel();
-    } else {
-        let _: proto::Empty = device.call(83, proto::Empty {}, 2)?;
     }
-    result
+    let cleanup = device.end_session();
+    result.and_then(|value| cleanup.map(|()| value))
 }
 
 fn usb<'scope, Value>(
@@ -294,4 +293,4 @@ pub fn sign_message(
     })
 }
 
-pub use transaction::sign;
+pub use transaction::{sign, validate_payment, validate_shape};
