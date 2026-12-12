@@ -84,6 +84,7 @@ pub enum Credential<'a> {
     /// [`PASSPHRASE_MAX_AGE_SECS`]. Like `Passphrase`, it does not change the
     /// lock state.
     QuickUnlock(&'a [u8]),
+    Device,
     /// No credential: accepted when the vault is unencrypted, or unlocked
     /// with scope Full for purposes other than
     /// [`GrantPurpose::requires_credential`] ones. Whether the app allows
@@ -98,6 +99,7 @@ impl std::fmt::Debug for Credential<'_> {
         f.write_str(match self {
             Credential::Passphrase(_) => "Passphrase(<redacted>)",
             Credential::QuickUnlock(_) => "QuickUnlock(<redacted>)",
+            Credential::Device => "Device",
             Credential::None => "None",
         })
     }
@@ -588,6 +590,17 @@ impl Clock for SystemClock {
     }
 }
 
+pub trait DeviceAuth: Send + Sync {
+    fn available(&self) -> bool;
+    fn derive(
+        &self,
+        dir: &std::path::Path,
+        label: &str,
+        enroll: bool,
+    ) -> Result<Zeroizing<[u8; 32]>, VaultError>;
+    fn remove(&self, dir: &std::path::Path, label: &str) -> Result<(), VaultError>;
+}
+
 /// Vault construction options.
 #[derive(Clone)]
 pub struct VaultConfig {
@@ -595,6 +608,7 @@ pub struct VaultConfig {
     pub kdf: KdfPolicy,
     /// Slot O backend.
     pub os_store: Arc<dyn OsSecretStore>,
+    pub device_auth: Option<Arc<dyn DeviceAuth>>,
     pub clock: Arc<dyn Clock>,
     /// Lifetime of issued grants.
     pub grant_ttl_secs: u64,
@@ -605,6 +619,7 @@ impl Default for VaultConfig {
         Self {
             kdf: KdfPolicy::Calibrated,
             os_store: Arc::new(KeyringOsStore::new()),
+            device_auth: None,
             clock: Arc::new(SystemClock),
             grant_ttl_secs: DEFAULT_GRANT_TTL_SECS,
         }

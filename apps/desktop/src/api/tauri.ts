@@ -253,6 +253,10 @@ export class IpcBackend implements Backend {
     cmd.coinSelectionSummary(walletId, outpoints, payAmounts, fee, false);
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
+  quickUnlockProvider = cmd.quickUnlockProvider;
+  enrollQuickUnlock = cmd.enrollQuickUnlock;
+  removeQuickUnlock = cmd.removeQuickUnlock;
+  unlockWithDevice = cmd.unlockWithDevice;
   setQuickUnlockSpendLimit = cmd.setQuickUnlockSpendLimit;
   uiSettings = () => cmd.uiSettings();
   setUiSettings = cmd.setUiSettings;

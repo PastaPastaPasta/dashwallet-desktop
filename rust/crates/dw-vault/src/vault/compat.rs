@@ -147,9 +147,9 @@ pub struct CoreMnemonicCheck {
 /// reveal.
 #[derive(Clone)]
 pub(crate) struct BackupKek {
-    kdf: KdfParams,
-    salt: Vec<u8>,
-    key: Key32,
+    pub(super) kdf: KdfParams,
+    pub(super) salt: Vec<u8>,
+    pub(super) key: Key32,
 }
 
 impl BackupKek {

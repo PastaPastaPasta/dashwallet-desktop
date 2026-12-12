@@ -69,6 +69,7 @@ fn vault_with_store(
         os_store,
         clock: Arc::new(SystemClock),
         grant_ttl_secs: 120,
+        device_auth: None,
     };
     let v = Vault::open(
         dir.path().join("vault"),

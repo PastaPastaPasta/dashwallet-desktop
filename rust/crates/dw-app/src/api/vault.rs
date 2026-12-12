@@ -7,11 +7,10 @@
 //! the ones that end the vault's epoch on purpose go through
 //! `revoking_vault_op` or `change_passphrase`, as dw-ffi's `Vault` does.
 //!
-//! Secrets the renderer sends (passphrases, the quick-unlock wrap key,
+//! Secrets the renderer sends (passphrases,
 //! phrases) are moved into `Zeroizing` buffers as soon as the command body
 //! starts; the renderer's own copies (DOM values, JS strings) cannot be
-//! zeroed (G-01 H-01). Secrets returned to the renderer (a revealed phrase,
-//! a fresh quick-unlock key) are plain strings for the same reason.
+//! zeroed (G-01 H-01). Quick-unlock key material never crosses IPC.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -32,6 +31,7 @@ use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    ("Vault::enroll_quick_unlock", "internal: the desktop enrolls a device key, never a renderer-held key"),
     (
         "Vault::signing_window_open",
         "internal: `quick_unlock_policy` reports it; the host does not call it",
@@ -525,12 +525,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
 pub enum CredentialSpec {
     /// The vault passphrase.
     Passphrase { passphrase: String },
-    /// The 32-byte key the OS biometric store released, base64.
-    QuickUnlock {
-        #[ts(type = "string")]
-        #[serde(with = "crate::dto::base64")]
-        wrap_key: Vec<u8>,
-    },
+    QuickUnlock,
     /// No credential: an unencrypted vault, or a full-scope unlocked one for
     /// purposes that do not need the passphrase.
     Unencrypted,
@@ -540,7 +535,7 @@ impl std::fmt::Debug for CredentialSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             CredentialSpec::Passphrase { .. } => "Passphrase(<redacted>)",
-            CredentialSpec::QuickUnlock { .. } => "QuickUnlock(<redacted>)",
+            CredentialSpec::QuickUnlock => "QuickUnlock",
             CredentialSpec::Unencrypted => "Unencrypted",
         })
     }
@@ -549,7 +544,7 @@ impl std::fmt::Debug for CredentialSpec {
 /// The credential with its bytes in a zeroing buffer.
 enum OwnedCredential {
     Passphrase(Zeroizing<Vec<u8>>),
-    QuickUnlock(Zeroizing<Vec<u8>>),
+    QuickUnlock,
     None,
 }
 
@@ -559,7 +554,7 @@ impl From<CredentialSpec> for OwnedCredential {
             CredentialSpec::Passphrase { passphrase } => {
                 Self::Passphrase(Zeroizing::new(passphrase.into_bytes()))
             }
-            CredentialSpec::QuickUnlock { wrap_key } => Self::QuickUnlock(Zeroizing::new(wrap_key)),
+            CredentialSpec::QuickUnlock => Self::QuickUnlock,
             CredentialSpec::Unencrypted => Self::None,
         }
     }
@@ -677,7 +672,7 @@ impl OwnedCredential {
     fn as_credential(&self) -> Credential<'_> {
         match self {
             Self::Passphrase(p) => Credential::Passphrase(p),
-            Self::QuickUnlock(k) => Credential::QuickUnlock(k),
+            Self::QuickUnlock => Credential::Device,
             Self::None => Credential::None,
         }
     }
@@ -1170,25 +1165,26 @@ commands! {
         RevealedMnemonic::from_vault(revealed)
     }
 
-    /// Enrols the biometric slot (IOS-011) and returns the 32-byte wrap key,
-    /// base64, for the host to keep in the OS biometric store. Needs an
-    /// encrypted vault and a `changeCredential` grant. Only macOS has such
-    /// a store today; elsewhere `vault.quick_unlock_unavailable`.
-    #[facade("NetworkSession::vault_op", "Vault::enroll_quick_unlock")]
-    fn enroll_quick_unlock(state, grant_id: String) -> String {
-        use ::base64::Engine as _;
+    #[facade("NetworkSession::vault_op", "Vault::device_available")]
+    fn quick_unlock_provider(state) -> Option<String> {
         let session = state.session().await?;
-        if !cfg!(target_os = "macos") {
-            return Err(dw_vault::VaultError::QuickUnlockUnavailable.into());
-        }
-        let key = session
-            .vault_op(move |v| v.enroll_quick_unlock(&grant_id))
-            .await?;
-        Ok(::base64::engine::general_purpose::STANDARD.encode(&key[..]))
+        let available = session.vault_op(|vault| Ok(vault.device_available())).await?;
+        Ok(available.then(|| if cfg!(windows) { "Windows Hello".into() } else { "Touch ID".into() }))
+    }
+
+    #[facade("NetworkSession::vault_op", "Vault::enroll_device")]
+    fn enroll_quick_unlock(state, grant_id: String) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(move |vault| vault.enroll_device(&grant_id)).await?.into())
+    }
+
+    #[facade("NetworkSession::vault_op", "Vault::unlock_device")]
+    fn unlock_with_device(state) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(dw_vault::Vault::unlock_device).await?.into())
     }
 
     /// Deletes the biometric slot. Idempotent; the spending limit is kept.
-    /// The host deletes its OS item.
     #[facade("NetworkSession::vault_op", "Vault::remove_quick_unlock")]
     fn remove_quick_unlock(state) -> LockStatus {
         let session = state.session().await?;
@@ -1376,11 +1372,10 @@ mod tests {
             OwnedCredential::from(c).as_credential(),
             Credential::Passphrase(p) if p == b"hunter2"
         ));
-        let c: CredentialSpec =
-            serde_json::from_str(r#"{"kind":"quickUnlock","wrapKey":"AQID"}"#).unwrap();
+        let c: CredentialSpec = serde_json::from_str(r#"{"kind":"quickUnlock"}"#).unwrap();
         assert!(matches!(
             OwnedCredential::from(c).as_credential(),
-            Credential::QuickUnlock(k) if k == [1, 2, 3]
+            Credential::Device
         ));
         let c: CredentialSpec = serde_json::from_str(r#"{"kind":"unencrypted"}"#).unwrap();
         assert!(matches!(

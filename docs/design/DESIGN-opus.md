@@ -255,9 +255,8 @@ DEK (256-bit random, per network vault)
  │    identity-key/<id>/<path> (imported only), tracked-mn/<proTx>/<role>, integration/<svc>/token
  └─ wrap slots (any one unwraps DEK):
       slot P  "passphrase":  KEK = Argon2id(passphrase, salt, calibrated ≥0.5 s, m ≥ 256 MiB, t ≥ 3)
-      slot B  "quick unlock": KEK held by the OS behind biometrics (macOS: data-protection keychain item,
-                              SecAccessControl .biometryCurrentSet; Windows: Hello KeyCredential signature
-                              over a fixed challenge → HKDF; Linux: not offered)
+      slot B  "quick unlock": KEK derived on demand (Touch ID: Secure Enclave ECDH → HKDF;
+                              Windows Hello: KeyCredential signature → HKDF; Linux: not offered)
       slot O  "os-store":    DEK itself in the OS secret store — ONLY in unencrypted mode
                               (macOS keychain, Windows DPAPI-protected file, Linux Secret Service via
                               platform-wallet-storage keyring backends)
@@ -291,7 +290,11 @@ GUI unlock has no timeout, as in dash-qt. Auto-lock (IOS-015) drops to `Locked`,
 | `Wipe` | wallet removal |
 
 - Biometric grants carry the iOS spend allowance (default 0.5 DASH; options 0 / 0.1 / 0.5 / 1 / 5) and the 7-day passphrase freshness rule. Rust enforces both, so a buggy view cannot bypass them.
-- Setting "Ask for my passphrase for every payment": on, or the signing window below. A vault this build creates starts on the window; a vault from before the window (no stored choice) asks every time.
+- Setting "Ask for authentication for every payment": on, or the signing window below. A vault this build creates starts on the window; a vault from before the window (no stored choice) asks every time.
+
+**Desktop device enrollment.** Rust generates a fresh label bound to network, vault ID and a random generation. On macOS the owner-only sidecar holds the Secure Enclave key's opaque representation and an ephemeral peer's public key. A fresh LocalAuthentication context and `biometryCurrentSet` gate key agreement. On Windows, setup requires successful, nonempty Hello attestation (the app does not independently verify the certificate chain) and two matching, verified RSA PKCS#1 SHA-256 signatures of a domain-separated challenge. A Hello PIN is an allowed gesture. There is no software fallback. The webview sends an intent, never a wrapping key.
+
+`unlock_with_device` restores the wallet view but neither opens a signing window nor permits credential-free grants. Each device approval checks the sealed policy on the combined debit. Reveal, wipe, App Connect and credential changes still require the passphrase. The domain-separated backup key is sealed separately with the device key and bound to slot P so automatic backups remain readable with the wallet passphrase. Passphrase rotation retires the device slot in the same write. Failed setup keeps the prior slot; disable, recovery and destruction retire native material after publishing the vault change. Native cleanup is best effort. A missing device does not prevent disabling enrollment.
 
 **Signing window ("unlock once").** For five minutes after a passphrase unlock, payments (`Spend`, `PlatformOp`, `MasternodeWithdraw`) need no passphrase while they add up to no more than the sealed spending limit. Votes, masternode owner operations, reveal, wipe and credential changes always ask.
 - The user's choice is stored by the engine per vault id (`app.sqlite`). The vault holds it too: the engine tells it at session open and at every change (`Vault::set_signing_window_allowed`), and the vault admits a credential-free payment only for the vault id it was told uses the window. A caller that skips the app's own check, or a vault the engine has not told (a recovery's new vault, another opening of the file), gets no window grant. Turning "ask every payment" on ends the open window and drops its grants.
@@ -421,7 +424,7 @@ public final class SendViewModel {
 | Autostart with `--min` (QT-009) | hidden (dash-qt parity); `SMAppService` available but off | MSIX `windows.startupTask` | XDG autostart `.desktop` (Flatpak: Background portal) |
 | Tray / menu bar | `MenuBarExtra` | `dw-desktop` Shell_NotifyIcon thread | `dw-desktop` `ksni` (StatusNotifierItem; GNOME needs the AppIndicator extension, disclosed) |
 | Notifications (QT-031/032, IOS-116) | UserNotifications | `notify-rust` (WinRT toast) | `notify-rust` (D-Bus) / Flatpak portal |
-| Quick unlock | Touch ID (keychain ACL) | Windows Hello | — (hidden) |
+| Quick unlock | Touch ID (Secure Enclave) | Windows Hello (attestation required) | Unavailable |
 | OS secret store (unencrypted mode) | data-protection keychain (needs signed app + keychain-access-groups) | DPAPI file | Secret Service (libsecret over D-Bus) |
 | QR capture (IOS-043) | image file, clipboard, ScreenCaptureKit region, AVFoundation camera | file, clipboard, screen region (Graphics Capture), camera at M6 | file, clipboard, screenshot portal, camera at M6 (UNVERIFIED portal camera) |
 | Maps (IOS-097) | MapKit | list + "open in OpenStreetMap" | list + OSM link |

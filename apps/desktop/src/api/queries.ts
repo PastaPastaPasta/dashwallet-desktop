@@ -40,6 +40,7 @@ export const keys = {
    * once dismissed. */
   upgradeNotice: ["upgradeNotice"] as const,
   lockStatus: ["lockStatus"] as const,
+  quickUnlockProvider: ["quickUnlockProvider"] as const,
   lastLockReport: ["lastLockReport"] as const,
   /** Reads `leases`, `dispatchStatus` and `lockStatus` (lockReport.ts). */
   lockReconcile: ["lockReconcile"] as const,
@@ -841,6 +842,21 @@ export function useQuickUnlockPolicy(enabled = true) {
     gcTime: 0,
     retry: false,
   });
+}
+
+export function useQuickUnlockProvider(enabled = true) {
+  const backend = useBackend();
+  return useQuery({ queryKey: keys.quickUnlockProvider, queryFn: () => backend.quickUnlockProvider(), enabled, retry: false, gcTime: 0, staleTime: 0 });
+}
+
+export function useDeviceApproval(amount: number | bigint | null) {
+  const enrolled = useLockStatus().data?.quickUnlockEnrolled === true && amount !== null;
+  const provider = useQuickUnlockProvider(enrolled);
+  const policy = useQuickUnlockPolicy(enrolled);
+  const limit = policy.data;
+  if (!enrolled || !provider.data || !limit?.enrolled || limit.spendLimitUnreadable || amount > limit.spendLimitDuffs) return null;
+  if (limit.lastPassphraseAt === null || Date.now() / 1000 > limit.lastPassphraseAt + limit.passphraseMaxAgeSecs) return null;
+  return provider.data;
 }
 
 /** The network's last lock report (E0-13 D3); `null` until something locks the vault. */

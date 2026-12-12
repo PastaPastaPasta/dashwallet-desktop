@@ -1141,7 +1141,7 @@ mnemonic: string, };
 /**
  * The credential presented to `authorize`.
  */
-export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock", wrapKey: string, } | { "kind": "unencrypted" };
+export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock" } | { "kind": "unencrypted" };
 
 /**
  * Where an identity's credit balance stands against the cost table.

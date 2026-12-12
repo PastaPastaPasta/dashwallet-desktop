@@ -116,6 +116,7 @@ use crate::vote::VoteSigner;
 use crate::{SignerError, VaultError};
 
 mod compat;
+mod device;
 mod links;
 pub(crate) mod masternode;
 mod wallet_data;
@@ -631,8 +632,9 @@ struct Inner {
     last_passphrase_at: Option<u64>,
     /// The key that wraps a backup's own key for slot P's passphrase
     /// (`.dwbackup` bundle v2), derived from slot P's KEK whenever the
-    /// passphrase is checked or set. Held only while `dek` is; never stored.
+    /// passphrase is checked or set. Device unlock restores its sealed copy.
     backup_kek: Option<BackupKek>,
+    device_unlocked: bool,
     /// When the post-unlock signing window ends, on the vault clock's
     /// monotonic timeline. Memory only: not written, so a quit ends it.
     /// A wall-clock change does not move it. Once cleared, only a new
@@ -668,6 +670,7 @@ impl Inner {
         self.dek = None;
         self.mixing_dek = None;
         self.backup_kek = None;
+        self.device_unlocked = false;
         self.scope = UnlockScope::Full;
         clear_signing_window(self);
         self.revoke(ops);
@@ -704,6 +707,7 @@ impl Inner {
 
     /// Installs a data key with `scope`; bumps the epoch when the state changes.
     fn install_key(&mut self, dek: Key32, scope: UnlockScope, ops: &EpochGuard<'_>) {
+        self.device_unlocked = false;
         let changed = self.dek.is_none() || self.scope != scope;
         self.mixing_dek = None;
         self.dek = Some(dek);
@@ -726,6 +730,7 @@ pub(crate) struct Shared {
     config: VaultConfig,
     /// Serializes file changes and passphrase checks (see the module doc).
     writer: Mutex<()>,
+    device_prompt: Mutex<()>,
     /// The operation gate (see the module doc).
     ops: RwLock<()>,
     inner: Mutex<Inner>,
@@ -796,6 +801,7 @@ impl Vault {
                 tag: network_tag.to_owned(),
                 config,
                 writer: Mutex::new(()),
+                device_prompt: Mutex::new(()),
                 ops: RwLock::new(()),
                 inner: Mutex::new(Inner {
                     file,
@@ -807,6 +813,7 @@ impl Vault {
                     grants: HashMap::new(),
                     last_passphrase_at: None,
                     backup_kek: None,
+                    device_unlocked: false,
                     signing_deadline: None,
                     window_charged: 0,
                     sleep_sample: None,
@@ -1504,6 +1511,10 @@ impl Vault {
             salt: salt.to_vec(),
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
         });
+        let retired = device::label(&next);
+        if retired.is_some() {
+            next.slot_b = None;
+        }
         self.persist(&writer, next)?;
         {
             let ops = self.epoch_guard();
@@ -1516,6 +1527,7 @@ impl Vault {
             }
         }
         drop(writer);
+        self.retire_device(retired);
         self.try_retire_slot_o();
         // One snapshot after the OS-store call (see `encrypt`).
         Ok(self.status())
@@ -1742,8 +1754,9 @@ impl Vault {
             )));
         }
         match credential {
+            Credential::Device => self.authorize_quick_unlock(purposes, wallet, None),
             Credential::QuickUnlock(wrap_key) => {
-                self.authorize_quick_unlock(purposes, wallet, wrap_key)
+                self.authorize_quick_unlock(purposes, wallet, Some(wrap_key))
             }
             Credential::Passphrase(pw) => {
                 let writer = self.writer();
@@ -1783,6 +1796,9 @@ impl Vault {
                     // Fails when the OS store cannot produce the data key.
                     self.full_dek()?;
                 };
+                if inner.device_unlocked {
+                    return Err(VaultError::CredentialRequired);
+                }
                 match Self::state_of(&inner) {
                     LockState::NoVault => return Err(VaultError::NoVault),
                     LockState::Locked | LockState::UnlockedMixingOnly | LockState::Unlocked
@@ -1857,7 +1873,7 @@ impl Vault {
         &self,
         purposes: &[GrantPurpose],
         wallet: Option<&WalletId>,
-        wrap_key: &[u8],
+        wrap_key: Option<&[u8]>,
     ) -> Result<Vec<AuthGrant>, VaultError> {
         // The sum saturates at `u64::MAX`, above every spending limit.
         let mut total = 0u64;
@@ -1867,43 +1883,16 @@ impl Vault {
                 .ok_or(VaultError::CredentialRequired)?;
             total = total.saturating_add(value);
         }
-        let now = self.now();
+        let device;
+        let (key, epoch) = match wrap_key {
+            Some(bytes) => (bytes, None),
+            None => {
+                device = self.prompt_device(false)?;
+                (&device.0[..], Some(device.1))
+            }
+        };
         let mut inner = self.inner();
-        let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
-        let slot = f
-            .slot_b
-            .as_ref()
-            .ok_or(VaultError::QuickUnlockUnavailable)?;
-        let key: Key32 = Zeroizing::new(wrap_key.try_into().map_err(|_| {
-            VaultError::InvalidArgument("the quick-unlock key must be 32 bytes".into())
-        })?);
-        let opened = crypto::open(
-            &key,
-            &slot.wrapped_dek,
-            &file::slot_b_aad(&f.vault_id, &f.network),
-        )
-        .ok_or(VaultError::QuickUnlockUnavailable)?;
-        let dek: Key32 = Zeroizing::new(
-            opened[..]
-                .try_into()
-                .map_err(|_| VaultError::Corrupt("data key length".into()))?,
-        );
-        let manifest = verify_manifest(f, &dek, inner.high_water)?;
-        let policy = open_policy(f, &dek, inner.policy_floor)?.unwrap_or_default();
-        inner.high_water = inner.high_water.max(manifest.generation);
-
-        // A clock set back gives age 0 (fresh); one set forward only stales.
-        let fresh = policy
-            .last_passphrase_at
-            .is_some_and(|at| now.saturating_sub(at) <= PASSPHRASE_MAX_AGE_SECS);
-        if !fresh {
-            return Err(VaultError::PassphraseStale);
-        }
-        if total > policy.spend_limit_duffs {
-            return Err(VaultError::QuickUnlockLimitExceeded {
-                limit_duffs: policy.spend_limit_duffs,
-            });
-        }
+        let dek = self.open_quick_key(&mut inner, key, epoch, total)?;
         let full_in_memory = inner.dek.is_some() && inner.scope == UnlockScope::Full;
         self.issue(
             &mut inner,
@@ -3252,6 +3241,17 @@ impl Vault {
     /// earlier enrolment is kept; a first enrolment gets
     /// [`DEFAULT_QUICK_UNLOCK_SPEND_LIMIT`].
     pub fn enroll_quick_unlock(&self, grant_id: &str) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        let wrap_key = crypto::random_key()?;
+        self.publish_quick_key(grant_id, &wrap_key, None)?;
+        Ok(Zeroizing::new(wrap_key.to_vec()))
+    }
+
+    fn publish_quick_key(
+        &self,
+        grant_id: &str,
+        wrap_key: &Key32,
+        generation: Option<[u8; 16]>,
+    ) -> Result<(), VaultError> {
         let writer = self.writer();
         let mut next = self.file_copy(&writer)?;
         if next.slot_p.is_none() {
@@ -3260,10 +3260,10 @@ impl Vault {
         let token = self.redeem_grant(grant_id, GrantKind::ChangeCredential, None)?;
         #[cfg(test)]
         crate::signer::test_hook::checked();
-        let wrap_key = crypto::random_key()?;
         let enrolled_at = self.now();
         // The new slot B key is a credential for the data key: it is made
         // and released in one gated operation.
+        let retired = device::label(&next);
         self.gated(VaultError::Locked, |op| {
             let dek = self.key_for(op, &token)?;
             let floor = self.inner().policy_floor;
@@ -3272,10 +3272,13 @@ impl Vault {
                 .last_passphrase_at
                 .max(self.inner().last_passphrase_at);
             next.slot_b = Some(QuickUnlockSlot {
+                device: generation
+                    .map(|id| self.seal_device_backup(&next, wrap_key, id))
+                    .transpose()?,
                 wrapped_dek: crypto::seal(
-                    &wrap_key,
+                    wrap_key,
                     &dek[..],
-                    &file::slot_b_aad(&next.vault_id, &next.network),
+                    &device::wrap_aad(&next, generation.as_ref())?,
                 )?,
                 enrolled_at,
             });
@@ -3290,20 +3293,25 @@ impl Vault {
                     ..policy
                 },
             )?;
-            self.persist_at(&writer, next, generation, false)?;
-            Ok(Zeroizing::new(wrap_key.to_vec()))
-        })
+            self.persist_at(&writer, next, generation, false)
+        })?;
+        drop(writer);
+        self.retire_device(retired);
+        Ok(())
     }
 
     /// Deletes slot B. Idempotent; the spending limit is kept for a later
     /// enrolment. Needs no grant: it only removes a way in.
     pub fn remove_quick_unlock(&self) -> Result<VaultStatus, VaultError> {
+        let _prompt = self.device_prompt()?;
         let writer = self.writer();
         let mut next = self.file_copy(&writer)?;
+        let retired = device::label(&next);
         if next.slot_b.take().is_some() {
             self.persist(&writer, next)?;
         }
         drop(writer);
+        self.retire_device(retired);
         Ok(self.status())
     }
 
@@ -3682,6 +3690,7 @@ impl Vault {
         // What is left unsealed shows in `status()` (D26).
         self.sync_links_after_key(&dek, &vault_id);
         drop(writer);
+        self.retire_device(device::label(&old));
         self.try_retire_slot_o();
         Ok(lost)
     }
@@ -3728,7 +3737,7 @@ impl Vault {
                 Credential::Passphrase(pw) => {
                     self.check_passphrase(&writer, pw)?;
                 }
-                Credential::QuickUnlock(_) | Credential::None => {
+                Credential::QuickUnlock(_) | Credential::Device | Credential::None => {
                     return Err(VaultError::CredentialRequired);
                 }
             }
@@ -3755,6 +3764,7 @@ impl Vault {
         }
         drop(links);
         drop(writer);
+        self.retire_device(device::label(&current));
         if let Some(o) = current.slot_o
             && let Ok(service) = <[u8; 32]>::try_from(o.service.as_slice())
             && let Err(e) = self.shared.config.os_store.delete(&service, &o.label)
@@ -3883,6 +3893,7 @@ mod tests {
             os_store: Arc::new(crate::MemoryOsStore::new()),
             clock,
             grant_ttl_secs: 120,
+            device_auth: None,
         }
     }
 
@@ -4127,6 +4138,7 @@ mod tests {
                 os_store: Arc::new(crate::MemoryOsStore::new()),
                 clock: clock.clone(),
                 grant_ttl_secs: 120,
+                device_auth: None,
             },
         )
         .unwrap();

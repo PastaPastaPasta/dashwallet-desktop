@@ -295,6 +295,10 @@ export interface Backend {
   paymentAuthentication(): Promise<boolean>;
   /** The spend limit and whether the post-unlock signing window is open. */
   quickUnlockPolicy(): Promise<QuickUnlockPolicy>;
+  quickUnlockProvider(): Promise<string | null>;
+  enrollQuickUnlock(grantId: string): Promise<LockStatus>;
+  removeQuickUnlock(): Promise<LockStatus>;
+  unlockWithDevice(): Promise<LockStatus>;
   /** Sets the spend limit the signing window and quick unlock share. Needs a `changeCredential` grant. */
   setQuickUnlockSpendLimit(grantId: string, spendLimitDuffs: number): Promise<QuickUnlockPolicy>;
   // Settings (U-04). Passphrases and key material are secret, as in onboarding.

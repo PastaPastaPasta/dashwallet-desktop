@@ -95,6 +95,7 @@ fn vault_signer() -> (tempfile::TempDir, dw_vault::VaultSigner) {
         os_store: Arc::new(MemoryOsStore::new()),
         clock: Arc::new(SystemClock),
         grant_ttl_secs: 120,
+        device_auth: None,
     };
     let v = Vault::open(dir.path().join("vault"), NETWORK, "dp5-02", config).unwrap();
     v.create(None).unwrap();

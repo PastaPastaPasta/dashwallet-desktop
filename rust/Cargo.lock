@@ -2854,15 +2854,20 @@ dependencies = [
 name = "dw-desktop"
 version = "1.0.0"
 dependencies = [
+ "dw-fs",
+ "hkdf",
  "image",
  "libc",
  "qrcode",
  "rqrr",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "windows",
  "windows-sys 0.59.0",
  "zbus",
+ "zeroize",
  "zip",
 ]
 

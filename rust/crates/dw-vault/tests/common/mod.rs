@@ -90,6 +90,7 @@ impl Fixture {
             os_store: self.os.clone(),
             clock: self.clock.clone(),
             grant_ttl_secs: TTL,
+            device_auth: None,
         }
     }
 

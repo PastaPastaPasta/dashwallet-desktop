@@ -528,6 +528,7 @@ fn open_with_flaky_os(fx: &Fixture, os: &Arc<FlakyDeleteOsStore>) -> Vault {
             os_store: os.clone(),
             clock: fx.clock.clone(),
             grant_ttl_secs: TTL,
+            device_auth: None,
         },
     )
     .expect("open")
