@@ -9,10 +9,11 @@
 //! [`RETRY_INTERVAL`]. Until it exists every lookup returns a
 //! `ContextProviderError`: proofs fail verification, they are never skipped.
 //!
-//! Quorum keys reach the SDK through the layered provider
-//! (`platform/trust.rs`, DASHPAY §2.2), which consults this service;
-//! contracts, token configurations and the activation height come from it
-//! directly (rule 6).
+//! Only the developer's trusted-only toggle and the degraded mode (tests)
+//! ask it for quorum keys, through the layered provider (`platform/trust.rs`,
+//! DASHPAY §2.2); a strict session never builds it. Contracts, token
+//! configurations and the activation height come from the build itself
+//! (`trust::SharedContext`, rule 6).
 //!
 //! The SDK calls the `ContextProvider` methods synchronously from tokio
 //! workers. Those calls never build the provider themselves: when it is

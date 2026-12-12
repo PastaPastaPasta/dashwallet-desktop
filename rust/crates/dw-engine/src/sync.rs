@@ -237,6 +237,11 @@ fn unix_now() -> u64 {
 }
 
 impl SyncTracker {
+    /// SPV runs, as the session last said.
+    pub(crate) fn running(&self) -> bool {
+        self.running
+    }
+
     /// SPV started or stopped. Returns whether the snapshot changed.
     pub(crate) fn set_running(&mut self, running: bool) -> bool {
         if self.running == running {

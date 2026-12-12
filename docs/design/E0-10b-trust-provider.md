@@ -20,10 +20,10 @@ fail verification (`drive_proof_verifier::Error::ContextProviderError`). The fet
 SdkBuilder::with_context_provider(SharedContext)
   SharedContext ── quorum keys ──▶ TrustProvider (trust.rs)
                 │                    ├─ SpvQuorums: SpvRuntime::get_quorum_public_key_with_status (+ cache)
-                │                    ├─ TrustedQuorums: LazyTrustedContext (context.rs, unchanged)
+                │                    ├─ TrustedQuorums: LazyTrustedContext (context.rs; trusted-only and degraded only)
                 │                    ├─ Provenance (E0-06): fallback latch, dp_trust_verified
                 │                    └─ masternode sync flag (SessionHub progress)
-                └─ contracts, token configs, activation height ──▶ LazyTrustedContext (rule 6)
+                └─ contracts, token configs, activation height ──▶ LocalContextResolver, a constant (rule 6)
 ```
 
 The SDK is built before the wallet manager, so `SpvRuntime` and `Provenance` are attached right after the manager
@@ -72,7 +72,9 @@ verified.
    minutes), polling SPV once a second for `Verified`; serve it if it comes, otherwise fail closed. A quorum that
    failed closed fails at once for `FAILED_CLOSED_FOR` (30 s), so the SDK's retries on other DAPI nodes (which cite
    the same quorum) do not each wait another 2 minutes. Each waiting lookup polls on its own; a poll is a local
-   storage read. A wait ends early when SPV stops.
+   storage read. A wait ends early when SPV stops, or when SPV's run loop has ended on its own
+   (`SpvRuntime::is_running` false at two polls in a row; one reading can fall on a start or stop holding the
+   client).
 3. Anything else while SPV does not run: fail at once. The DashPay bring-up runs before SPV starts (DASHPAY §3.2), so
    its reads fail there; the supervisor runs it again at masternode sync for each wallet it left unanswered
    (`bringup.rs` `supervise`), and until then `dashpay_startup` reports an unanswered outcome as `Starting`, so the
@@ -87,20 +89,24 @@ Every SPV lookup is bounded (5 s, or what is left of the rule-3 wait); one that 
 In every mode a proof citing a quorum type other than the network's Platform type is refused before either source is
 asked: SPV verifies the other LLMQ types too, and a smaller share of masternodes signs for some of them (LLMQ_50_60).
 A strict refusal (not verified, SPV not running, the wait ended) is `ContextProviderError::QuorumSourceUnavailable`:
-the SDK does not retry it on other nodes or ban the node, and it maps to `platform.context_unavailable`. A refusal
-that is the node's fault stays `InvalidQuorum`, which the SDK tries on another node: `Invalid`, a mismatch, and, after
-masternode sync, a quorum SPV does not hold at all although its synced list reaches the proof's height. That last one
-is an evonode behind the chain or on another one (the stale evonodes of `docs/research/dashpay/trust-spike.md` §2;
-the re-run in §9 met one 8 434 blocks behind on mainnet): it refuses at once instead of waiting, since another node
-answers and waiting would not. Stopping SPV or closing the session clears
-the running flag before draining, so a waiting lookup ends instead of holding the drain.
+the SDK bans no node for it and does not count it as retryable, but its retry loop briefly steps over it to ask
+another node, which may cite a quorum SPV holds (`rs-sdk` `sync.rs` `attempt_has_quorum_source_failure`); it maps
+to `platform.context_unavailable`. A refusal that is the node's fault stays `InvalidQuorum`, which the SDK retries on
+another node and bans: `Invalid` and a mismatch. After masternode sync, a quorum SPV does not hold at all although its
+synced list reaches the proof's height is refused at once as unavailable, not waited for: an evonode behind the chain
+or on another one cites one (the stale evonodes of `docs/research/dashpay/trust-spike.md` §2; the re-run in §9 met one
+8 434 blocks behind on mainnet), and waiting would not help. It is not blamed on the node: dash-spv at our pin also
+misses a quorum mined between the masternode lists it kept (rust-dashcore#1557, fixed upstream after our pin; #1558
+would type the coverage), so the engine cannot tell an honest node from a stale one there. Stopping SPV or closing
+the session clears the running flag before draining, so a waiting lookup ends instead of holding the drain.
 
 **Trusted-only**: serve `t` behind the latch, unverified.
 
 "Masternode sync" is the headers and masternode phases of `SyncTracker` both done (`Synced`, or `WaitForEvents` with
 the target reached), fed by `SessionHub::on_progress`. Headers too: after time offline the masternode phase can report
-done against a stale tip. It is sticky for the session: once SPV has synced, a later restart of SPV
-does not reopen the window where writes wait.
+done against a stale tip. It counts for one SPV run: starting or stopping SPV clears it (the sync tracker's
+readings reset at a start too), so after a restart in the session (Repair's reset, Change peers) writes wait and the
+supervisor's post-sync rerun waits for the new run's sync.
 
 **Behind the latch** means `Provenance::fallback_in_use()` returned `Ok` first: the latch is committed and a full WAL
 checkpoint made it power-loss durable (DEC-135, DEC-139, DEC-143). On `Err` (a writer holds app.sqlite, a reader
@@ -236,6 +242,10 @@ the same value without a wallet.
 | default | a release-profile provider in the default mode serves no trusted key before SPV runs, while it syncs, after sync or once it stopped, with the toggle stored on; a new install's session is never latched, after a reopen too |
 | §5 | a latched install converges: the re-fetch records nothing while SPV holds the quorum unverified, then records it once SPV verifies |
 | §3.2 | the bring-up left unanswered before SPV runs reads `Starting`, and masternode sync runs it again, once |
+| §3.2 per run | a stop and start of SPV in the session (Repair's reset) reopens the window: the second run's bring-up reads `Starting`, and the second run's sync runs it again and finds the identity; a rerun that left the identity scan incomplete behind `PartialAccountsPending` runs again |
+| rule 6 | a default session makes no request to the quorum service (a counting fixture: at open, with SPV running, after it stopped) and reports no `platformContextUnavailable`; the developer toggle does reach it |
+| 3 run loop | a wait ends once SPV's run loop has ended (two readings), not on one reading |
+| sync per run | masternode sync counts for one SPV run; `wait_synced` (`platform_status`) fails at once without SPV, waits for the run's sync, ends at its bound or when SPV stops |
 | 3 | after sync an unknown quorum waits, then fails closed; a retry within the window fails at once; a key that turns `Verified` during the wait is served; the same on a runtime worker |
 | 4 | a mismatch refuses in both modes, maps to `platform.trust_mismatch`, and emits one notice per quorum |
 | 4 | a forged trusted key with SPV holding the real one refuses every lookup, so every DashPay read refuses |
