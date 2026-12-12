@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, pickDate, settle } from "./phone";
 
 // The expert screens as phone screens: Governance's rows and stacked sheets, Repair by date with
 // Reset behind Advanced, PSBT without files, Coin Selection's pills, CoinJoin's keypad, Swap's coin
@@ -86,7 +86,7 @@ test("Repair rescans from a plain choice and shows the block it starts at", asyn
   await expect(page.getByTestId("repair-rescan-start")).toContainText(/Starts at block [\d,]+/);
   await page.getByTestId("repair-from-date").tap();
   await expect(page.getByTestId("repair-rescan-start-button")).toBeDisabled();
-  await page.getByTestId("repair-rescan-day").fill("2026-09-01");
+  await pickDate(page, "repair-rescan-day", "2026-09-01");
   await expect(page.getByTestId("repair-rescan-start")).toContainText(/Starts at block [\d,]+, around/);
   await page.getByTestId("repair-rescan-start-button").tap();
   await expect(page.getByTestId("repair-progress")).toBeVisible();
@@ -115,7 +115,7 @@ test("Repair sets the wallet's start from the day it was made", async ({ page })
   const save = page.getByTestId("repair-birth-save");
   await save.scrollIntoViewIfNeeded();
   await expect(save).toBeDisabled();
-  await page.getByTestId("repair-birth-day").fill("2026-01-15");
+  await pickDate(page, "repair-birth-day", "2026-01-15");
   await expect(page.getByTestId("repair-birth-start")).toContainText(/Starts at block [\d,]+/);
   await save.tap();
   await expect(page.getByTestId("repair-outcome")).toContainText("birth height is now");

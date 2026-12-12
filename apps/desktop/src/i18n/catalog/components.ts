@@ -28,6 +28,12 @@ export const components = {
   overflow: {
     more: "More actions",
   },
+  /** A phone's date picker (components/DateField.tsx): its header's buttons. */
+  datePicker: {
+    choose: "Choose the month and year",
+    prev: { days: "Previous month", months: "Previous year", years: "Earlier years" },
+    next: { days: "Next month", months: "Next year", years: "Later years" },
+  },
   /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
   stepper: {
     less: "Decrease {name}",
