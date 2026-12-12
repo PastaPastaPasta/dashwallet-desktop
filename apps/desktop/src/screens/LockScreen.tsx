@@ -140,8 +140,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const deviceUnlock = useDeviceUnlock();
   const unlockPending = useDeviceUnlockPending();
   const deviceLock = deviceUnlock?.protected === true;
-  // A phone draws no form until it knows which one: a field for a device-protected wallet would
-  // only be refused.
+  // A phone draws no form, prompt or recovery link until it knows the wallet's kind: a field for a
+  // device-protected wallet would only be refused, and its words would be the wrong ones.
   const statusUnknown = device.info.mobile && unlockPending;
   const keyLost = deviceLock && deviceUnlock?.keyLost === true;
   const offered = useRef(false);
@@ -265,7 +265,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
         <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
-          {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+          {scanned ? t(scanned.key) : statusUnknown ? null : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
         </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
@@ -362,7 +362,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         </form>
         )}
         <div className="lock-links">
-          {(model.canRecover || keyLost) && (
+          {!statusUnknown && (model.canRecover || keyLost) && (
             <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
               {deviceLock ? t("lock.device.restore") : t("lock.forgot")}
             </DashButton>

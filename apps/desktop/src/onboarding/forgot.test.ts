@@ -73,6 +73,17 @@ describe("forgot passphrase view model", () => {
     expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([DEVICE_CREDENTIAL, DEVICE_CREDENTIAL]);
   });
 
+  it("a phone-lock recovery that needs a restart says so, not back to the phrase", async () => {
+    const w = world([WALLET_A]);
+    const model = await loaded(w);
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    w.recoverErrors.push(appError("app.device_unlock_restart"));
+    await model.useDeviceLock();
+    expect(model.step).toBe("failed");
+    expect(model.entry.phrase).toBeFalsy();
+  });
+
   it("IOS014_aPhraseOfAnotherWalletIsAMismatch", async () => {
     const w = world([WALLET_A]);
     const model = await loaded(w);

@@ -924,7 +924,8 @@ impl DeviceUnlock {
 
     /// A typed passphrase just opened the vault `vault_id`: an index that
     /// still names its slot as marked superseding, with the slot's key gone,
-    /// is an "Add a passphrase" that landed, so the index and its slots go.
+    /// is an "Add a passphrase" that landed, so the index and that slot go. A
+    /// `previous` slot it names is left in the store, where it opens nothing.
     /// Whether they went. The caller holds [`Self::changes`].
     pub(crate) async fn forget_keyless_mark(
         &self,
@@ -939,11 +940,7 @@ impl DeviceUnlock {
             let dir = dir.to_owned();
             move || read_index(&dir, SlotKind::Device)
         };
-        // "Add a passphrase" marks an index with no `previous`; any other is left alone, with the
-        // slots it names.
-        let marked = |i: &Index, id: &str| {
-            i.superseding && i.previous.is_none() && i.slot_of(id) == Some(&*i.slot)
-        };
+        let marked = |i: &Index, id: &str| i.superseding && i.slot_of(id) == Some(&*i.slot);
         let Some(label) = blocking(read)
             .await?
             .filter(|i| marked(i, &id))
@@ -960,10 +957,9 @@ impl DeviceUnlock {
         ) {
             return Ok(false);
         }
-        self.forget_where(dir, SlotKind::Device, move |index| {
-            index.is_some_and(|i| marked(i, &id) && i.slot == label)
-        })
-        .await
+        let which =
+            move |index: Option<&Index>| index.is_some_and(|i| marked(i, &id) && i.slot == label);
+        self.forget_index(dir, SlotKind::Device, which, false).await
     }
 
     async fn forget_where(
@@ -971,6 +967,18 @@ impl DeviceUnlock {
         dir: &Path,
         kind: SlotKind,
         which: impl FnOnce(Option<&Index>) -> bool + Send + 'static,
+    ) -> Result<bool, AppError> {
+        self.forget_index(dir, kind, which, true).await
+    }
+
+    /// Removes the index when `which` holds, then its slot, and its
+    /// `previous` slot too when `with_previous`.
+    async fn forget_index(
+        &self,
+        dir: &Path,
+        kind: SlotKind,
+        which: impl FnOnce(Option<&Index>) -> bool + Send + 'static,
+        with_previous: bool,
     ) -> Result<bool, AppError> {
         let store = self.store();
         let dir = dir.to_owned();
@@ -985,7 +993,10 @@ impl DeviceUnlock {
             }
             remove_index(&dir, kind)
                 .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
-            for label in index.iter().flat_map(Index::labels) {
+            let labels = index
+                .iter()
+                .flat_map(|i| i.labels().take(if with_previous { 2 } else { 1 }));
+            for label in labels {
                 if let Err(e) = store.delete(label) {
                     tracing::warn!(error = %e, "a device-unlock slot was not deleted");
                 }

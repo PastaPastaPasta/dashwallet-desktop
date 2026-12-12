@@ -297,3 +297,45 @@ async function protectWalletAndVerify(page: Page) {
     await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${words[n - 1].trim()}$`) }).first().tap();
   }
 }
+
+test("a lock screen that has not heard what the wallet is shows no field, words or recovery link", async ({ page }) => {
+  // A cold start behind the lock screen, with the first device-status read held.
+  await openPhone(page, "locked", "light", "&prompt=cancel&hold=device_unlock_status");
+  await page.getByTestId("lock-screen").waitFor();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("lock-field")).toHaveCount(0);
+  await expect(page.getByTestId("lock-device")).toHaveCount(0);
+  await expect(page.getByTestId("lock-forgot")).toHaveCount(0);
+  await expect(page.locator(".lock-prompt[data-generic]")).toHaveText("");
+  await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
+  await expect(page.getByTestId("lock-device")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("lock-field")).toHaveCount(0);
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+});
+
+test("a typed passphrase the engine refuses as device-protected turns the lock screen to the phone's prompt", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&prompt=cancel");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeVisible();
+  // The vault became device-protected after the screen read it (another device-unlock flow).
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.protected = true));
+  await field.tap();
+  await field.fill("anything");
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("lock-device")).toBeVisible({ timeout: 15_000 });
+  await expect(field).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.lock.failedAttempts)).toBe(0);
+});
+
+test("after Add a passphrase on a phone, Security says the passphrase protects it at once", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-passphrase")).toHaveText("Add a passphrase");
+  await page.getByTestId("settings-change-passphrase").tap();
+  await page.getByTestId("settings-change-new").fill("orbit-lantern-quartz-meadow-71");
+  await page.getByTestId("settings-change-repeat").fill("orbit-lantern-quartz-meadow-71");
+  await page.getByTestId("settings-change-submit").tap();
+  await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your passphrase", { timeout: 15_000 });
+  await expect(page.getByTestId("settings-change-passphrase")).not.toHaveText("Add a passphrase");
+});

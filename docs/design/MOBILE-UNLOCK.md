@@ -253,8 +253,9 @@ shared `open_slot_b`, so there is one implementation.
   index and its slot are removed (in a settled session), so a later
   key-state error can't make the slot answer for the vault again. Other typed
   credentials (`unlock_for`, a grant, the console) leave it for the next
-  unlock. A marked index that also names a `previous` slot is never one "Add
-  a passphrase" wrote, and is left alone with the slots it names. Disclosed
+  unlock. A `previous` slot such an index names (a recovery whose index was
+  never committed) stays in the store as an orphan; the cleanup deletes only
+  the slot it found keyless. Disclosed
   limit: a recovery onto the device lock that is refused at its prompt, or
   whose phrase does not match, restores the previous slot unmarked. That
   matters only for a marked slot whose key is still present (a marked
@@ -496,8 +497,8 @@ The biometric-unlock items are listed first:
   rejection did not reach Rust before its 120 s timeout. Find out why
   (the `evaluatePolicy` completion, or the `SecItemCopyMatching` that
   follows it). The lock screen says "still locked" for a cancelled device
-  prompt and nothing for a cancelled biometric one, but a timeout is still
-  reported as one, so this bug shows a false timeout message until fixed.
+  prompt, and nothing for a cancelled or unanswered biometric prompt, so the
+  user sees no false message meanwhile.
 - `keyState` cannot see that a `.biometryCurrentSet` item was invalidated, so
   the Security switch reads "on" until the next read fails and turns it off.
 - `availability` puts `reason as Any` with `nil` into the result. Check it
