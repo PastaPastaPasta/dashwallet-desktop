@@ -73,13 +73,20 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
         let Some(payments) = self.session.leases.shield_payment_txids(self.wallet) else {
             return Vec::new();
         };
+        let remaining = if self.deposits_only || payments.is_empty() {
+            HashSet::new()
+        } else {
+            self.marks(Mark::Remaining).await
+        };
         let own = self.lib.own_locks();
         rows.retain(|row| {
-            !payments.contains(&row.info.outpoint.txid)
-                && (!self.deposits_only
-                    || own
-                        .as_ref()
-                        .is_some_and(|signed| locks::origin(row, signed) == LockOrigin::ThisDevice))
+            if payments.contains(&row.info.outpoint.txid) {
+                return remaining.contains(&row.info.outpoint);
+            }
+            !self.deposits_only
+                || own
+                    .as_ref()
+                    .is_some_and(|signed| locks::origin(row, signed) == LockOrigin::ThisDevice)
         });
         rows
     }

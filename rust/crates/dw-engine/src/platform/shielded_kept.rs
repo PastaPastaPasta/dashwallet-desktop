@@ -606,6 +606,28 @@ pub(crate) async fn kept_withdrawals(
     kept
 }
 
+pub(super) fn write_payment(
+    db: &dw_appdb::AppDb,
+    wallet: WalletId,
+    txid: dashcore::Txid,
+    row: &ShieldedActivityEntry,
+) -> Result<(), dw_appdb::AppDbError> {
+    let value = serde_json::to_string(&Stored::of(row))
+        .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
+    db.set_scoped_settings_durable(&[
+        (
+            &dw_appdb::local_scope(&wallet.to_string()),
+            &key(&row.id),
+            Some(&value),
+        ),
+        (
+            &format!("shield-dispatch:{wallet}"),
+            &format!("activity:{txid}"),
+            Some(&hex::encode(row.id)),
+        ),
+    ])
+}
+
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.
 pub(crate) fn write(
     db: &dw_appdb::AppDb,
@@ -619,16 +641,27 @@ pub(crate) fn write(
     let mut values = Vec::with_capacity(rows.len());
     for row in rows {
         let name = key(&row.id);
-        if row.kind == Kind::ShieldFromAssetLock
-            && let Some(stored) = db.setting(&scope, &name)?
-            && let Ok(previous) = serde_json::from_str::<Stored>(&stored)
-            && previous.kind == Kind::Sent.tag()
-        {
-            continue;
-        }
-        if let Ok(value) = serde_json::to_string(&Stored::of(row)) {
+        let value = serde_json::to_string(&Stored::of(row))
+            .map_err(|error| dw_appdb::AppDbError::Corrupt(error.to_string()))?;
+        if row.kind == Kind::ShieldFromAssetLock {
+            let stored = db.setting(&scope, &name)?;
+            if let Some(previous) = stored
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<Stored>(text).ok())
+                && previous.kind == Kind::Sent.tag()
+            {
+                continue;
+            }
+            db.set_scoped_settings_if_durable(
+                Some((&scope, &name, stored.as_deref())),
+                &[(&scope, &name, Some(&value))],
+            )?;
+        } else {
             values.push((name, value));
         }
+    }
+    if values.is_empty() {
+        return Ok(());
     }
     let writes: Vec<(&str, Option<&str>)> = (values.iter())
         .map(|(k, v)| (k.as_str(), Some(v.as_str())))

@@ -2073,15 +2073,17 @@ impl NetworkSession {
                             settled_rows.into_iter().map(|o| o.txid).collect();
                         let remaining: HashSet<_> =
                             remaining_rows.into_iter().map(|o| o.txid).collect();
+                        let dispatch = format!("shield-dispatch:{wallet}");
                         for txid in locks {
                             if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
                                 && !remaining.contains(&txid)
                             {
-                                let label = if payments.contains(&txid) {
-                                    let activity_id = appdb.setting(
-                                        &format!("shield-dispatch:{wallet}"),
-                                        &format!("activity:{txid}"),
-                                    )?;
+                                let label = if payments.contains(&txid)
+                                    && appdb.setting(&dispatch, &format!("own:{txid}"))?.as_deref()
+                                        != Some("1")
+                                {
+                                    let activity_id =
+                                        appdb.setting(&dispatch, &format!("activity:{txid}"))?;
                                     crate::history::TxPurpose::ShieldPayment { activity_id }
                                 } else {
                                     crate::history::TxPurpose::Shield

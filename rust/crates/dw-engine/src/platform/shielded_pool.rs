@@ -347,6 +347,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn bind(&self) -> impl Future<Output = Result<ShieldedAccount, PlatformError>> + Send;
     /// The account's default payment address, once bound.
     fn address(&self) -> impl Future<Output = Option<[u8; 43]>> + Send;
+    fn owns_address(&self, address: [u8; 43]) -> impl Future<Output = Option<bool>> + Send;
     /// `None` until the ledger is established (bound and restored or
     /// scanned).
     fn ledger(&self) -> impl Future<Output = Result<Option<Ledger>, PlatformError>> + Send;
@@ -551,7 +552,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn apply<S>(
         &self,
         outpoint: OutPoint,
-        recipient: Option<OrchardAddress>,
+        recipient: Option<ShieldRecipient>,
         signer: &S,
     ) -> impl Future<Output = Result<Applied, PlatformError>> + Send
     where
@@ -1039,12 +1040,23 @@ pub(crate) async fn observe_rest(
     now: u64,
 ) -> Result<Option<Option<u64>>, PlatformError> {
     let mut clock = lib.rest_clock().await?;
+    let sent: HashSet<_> = lib
+        .kept_rows()
+        .await
+        .0
+        .into_iter()
+        .filter(|row| row.kind == Kind::Sent && row.direction == Direction::Out)
+        .map(|row| row.id)
+        .collect();
     let mut keys: HashSet<[u8; 32]> = (lib.unspent().await?.iter()).map(|n| n.cmx).collect();
     let mut created: HashMap<[u8; 32], u64> = HashMap::new();
     let mut offset = 0;
     loop {
         let page = lib.activity(offset, MAX_HISTORY).await?;
         for row in &page {
+            if row.kind == Kind::ShieldFromAssetLock && sent.contains(&row.id) {
+                continue;
+            }
             let cmxs = if row.note_cmxs.is_empty() {
                 vec![row.id]
             } else {
@@ -2497,6 +2509,17 @@ pub(super) fn next_step(
     unreachable!("the steps are unbounded")
 }
 
+pub(crate) struct ShieldRecipient {
+    pub(super) address: OrchardAddress,
+    own: bool,
+}
+
+#[derive(PartialEq)]
+pub(super) struct PaymentScan {
+    missing: HashSet<Txid>,
+    note_index: u64,
+}
+
 fn payment_step(value: &str) -> String {
     use dashcore::hashes::sha256;
     format!(
@@ -2804,7 +2827,28 @@ pub(super) async fn apply(
             {
                 return Err(PlatformError::Unavailable);
             }
-            let recipient = payment_recipient(session, wallet, outpoint.txid).await?;
+            let txid = outpoint.txid;
+            let recipient = if let Some(address) = payment_recipient(session, wallet, txid).await? {
+                let own = lib
+                    .owns_address(address.to_raw_bytes())
+                    .await
+                    .ok_or(PlatformError::Unavailable)?;
+                if own {
+                    session
+                        .appdb_op(move |db| {
+                            db.set_setting_durable(
+                                &format!("shield-dispatch:{wallet}"),
+                                &format!("own:{txid}"),
+                                Some("1"),
+                            )
+                        })
+                        .await
+                        .map_err(PlatformError::from)?;
+                }
+                Some(ShieldRecipient { address, own })
+            } else {
+                None
+            };
             let applied = lib.apply(outpoint, recipient, signer).await;
             permit.finish(applied.is_ok());
             applied
@@ -3048,7 +3092,7 @@ impl PwShielded {
         before: BTreeSet<[u8; 32]>,
     ) -> Result<(), PlatformError> {
         let account = self.subwallet();
-        let mut added = Vec::new();
+        let mut added = None;
         {
             let store = self.coordinator.store().read().await;
             let ids = store.get_activity_ids(account).map_err(store_error)?;
@@ -3058,30 +3102,25 @@ impl PwShielded {
                     .map_err(store_error)?
                     && row.kind == Kind::ShieldFromAssetLock
                 {
-                    added.push(row);
+                    if added.is_some() {
+                        return Ok(());
+                    }
+                    added = Some(row);
                 }
             }
         }
-        let [row] = added.as_mut_slice() else {
+        let Some(mut row) = added else {
             return Ok(());
         };
         row.kind = Kind::Sent;
         row.direction = Direction::Out;
         row.counterparty = Some(to.to_vec());
-        let id = hex::encode(row.id);
         let wallet = self.pw.wallet_id;
-        self.on_appdb(move |db| {
-            super::shielded_kept::write(db, wallet, &added)?;
-            db.set_setting_durable(
-                &format!("shield-dispatch:{wallet}"),
-                &format!("activity:{txid}"),
-                Some(&id),
-            )
-        })
-        .await
+        self.on_appdb(move |db| super::shielded_kept::write_payment(db, wallet, txid, &row))
+            .await
     }
 
-    async fn recover_payment_rows(&self) -> Result<(), PlatformError> {
+    pub(super) async fn recover_payment_rows(&self) -> Result<(), PlatformError> {
         let wallet = self.pw.wallet_id;
         let Some(payments) = self.pw.session.leases.shield_payment_txids(wallet) else {
             return Ok(());
@@ -3089,28 +3128,65 @@ impl PwShielded {
         if payments.is_empty() {
             return Ok(());
         }
+        let mut settled = self.settled_locks().await;
         let missing = self
             .on_appdb(move |db| {
-                for txid in payments {
-                    if db
-                        .setting(
-                            &format!("shield-dispatch:{wallet}"),
-                            &format!("activity:{txid}"),
-                        )?
-                        .is_none()
+                use super::unfinished_locks::{LockKindId, Mark, read_marks};
+                settled.extend(
+                    read_marks(db, wallet, LockKindId::Shielded, Mark::Settled)?
+                        .into_iter()
+                        .map(|outpoint| outpoint.txid),
+                );
+                let scope = format!("shield-dispatch:{wallet}");
+                let mut missing = HashSet::new();
+                for txid in payments.intersection(&settled) {
+                    if db.setting(&scope, &format!("activity:{txid}"))?.is_none()
+                        && db.setting(&scope, &format!("own:{txid}"))?.as_deref() != Some("1")
                     {
-                        return Ok(true);
+                        missing.insert(*txid);
                     }
                 }
-                Ok(false)
+                Ok(missing)
             })
             .await?;
-        if !missing {
+        if missing.is_empty() {
             return Ok(());
         }
-        let (kept, executed) = self.kept_rows().await;
+        let note_index = self
+            .coordinator
+            .store()
+            .read()
+            .await
+            .last_synced_note_index(self.subwallet())
+            .map_err(store_error)?;
+        let scan = PaymentScan {
+            missing,
+            note_index,
+        };
+        let scans = &self.pw.session.platform.payment_scans;
+        if scans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&wallet)
+            == Some(&scan)
+        {
+            return Ok(());
+        }
+        self.recover_unlinked_rows().await?;
+        scans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(wallet, scan);
+        Ok(())
+    }
+
+    async fn recover_unlinked_rows(&self) -> Result<(), PlatformError> {
+        let wallet = self.pw.wallet_id;
+        let kept = self
+            .on_appdb(move |db| super::shielded_kept::read(db, wallet))
+            .await?;
         let live = self.activity(0, u32::MAX).await?;
-        let mut rows: Vec<_> = super::shielded_kept::merge(live, kept, &executed)
+        let mut rows: Vec<_> = super::shielded_kept::merge(live, kept, &HashSet::new())
             .into_iter()
             .filter(|row| row.kind == Kind::ShieldFromAssetLock)
             .collect();
@@ -3128,10 +3204,8 @@ impl PwShielded {
             mark_shield_payments(&mut rows, &own, outgoing);
         }
         rows.retain(|row| row.kind == Kind::Sent);
-        if !rows.is_empty() {
-            self.keep_rows(rows).await;
-        }
-        Ok(())
+        self.on_appdb(move |db| super::shielded_kept::write(db, wallet, &rows))
+            .await
     }
 
     /// The tip account of each of the wallet's identities with an index,
@@ -4763,6 +4837,24 @@ impl ShieldedLib for PwShielded {
             .await
     }
 
+    async fn owns_address(&self, address: [u8; 43]) -> Option<bool> {
+        let wallet = &self.pw.wallet;
+        if wallet
+            .is_own_shielded_address(SHIELDED_ACCOUNT, &address)
+            .await?
+        {
+            return Some(true);
+        }
+        for account in wallet.shielded_default_addresses().await.into_keys() {
+            if account != SHIELDED_ACCOUNT
+                && wallet.is_own_shielded_address(account, &address).await?
+            {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
     async fn ledger(&self) -> Result<Option<Ledger>, PlatformError> {
         let state = (self.coordinator)
             .local_balance_snapshot(self.pw.wallet_id.0)
@@ -5369,7 +5461,7 @@ impl ShieldedLib for PwShielded {
     async fn apply<S>(
         &self,
         outpoint: OutPoint,
-        recipient: Option<OrchardAddress>,
+        recipient: Option<ShieldRecipient>,
         signer: &S,
     ) -> Result<Applied, PlatformError>
     where
@@ -5378,7 +5470,7 @@ impl ShieldedLib for PwShielded {
             + Send
             + Sync,
     {
-        let before = if recipient.is_some() {
+        let before = if recipient.as_ref().is_some_and(|to| !to.own) {
             self.coordinator
                 .store()
                 .read()
@@ -5389,7 +5481,7 @@ impl ShieldedLib for PwShielded {
             None
         };
         let to = match recipient {
-            Some(to) => to,
+            Some(to) => to.address,
             None => {
                 let raw = self.address().await.ok_or(PlatformError::Unavailable)?;
                 OrchardAddress::from_raw_bytes(&raw).map_err(|error| PlatformError::Internal {
