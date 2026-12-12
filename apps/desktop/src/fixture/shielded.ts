@@ -536,8 +536,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     ctx.moveStage?.("coreAssetLock");
     if (s.next === "refused") raise("platform.unavailable", "the fixture refuses the shield");
     const outcome = shieldEnd(s, `lock${(s.activity.length + 1).toString(16).padStart(8, "0")}`, duffs);
-    // A proved lock has spent its Dash coins (one still waiting for its proof has not).
-    if (outcome.state.kind !== "proofWaiting") moveCoreBalance(ctx, walletId, -q.totalDuffs);
+    // A broadcast lock has spent its Dash coins, proved or not, as the engine debits them.
+    moveCoreBalance(ctx, walletId, -q.totalDuffs);
     if (outcome.state.kind !== "proofWaiting") ctx.moveStage?.("shieldedProof");
     if (outcome.state.kind === "applied" || outcome.state.kind === "consumptionUnknown") ctx.moveStage?.("platformSubmission");
     if (outcome.state.kind !== "applied") return outcome;

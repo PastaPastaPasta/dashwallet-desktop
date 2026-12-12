@@ -1028,8 +1028,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     const credits = BigInt(q.credits);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: pending ? "pending" : "done", credits: q.credits, address: q.to, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
     if (p.nextFund !== "proofWaiting") ctx.moveStage?.("platformSubmission");
-    // A proved lock has spent its Dash coins (one still waiting for its proof has not).
-    if (p.nextFund !== "proofWaiting") moveCoreBalance(ctx, walletId, -q.totalDuffs);
+    // A broadcast lock has spent its Dash coins, proved or not, as the engine debits them.
+    moveCoreBalance(ctx, walletId, -q.totalDuffs);
     switch (p.nextFund) {
       case "done":
         ctx.moveStage?.("creditPlatform");
