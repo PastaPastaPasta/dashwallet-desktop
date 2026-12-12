@@ -156,7 +156,7 @@ export const DEFAULT_PREFS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
-  masternodesItem: "auto",
+  masternodesItem: "on",
   masternodesTab: "myMasternodes",
   preReleaseNoticeDismissed: false,
   language: null,
