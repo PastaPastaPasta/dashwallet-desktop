@@ -7803,6 +7803,19 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
             .signability
     };
     assert_eq!(eligibility(payment.clone()), PsbtSignability::Trezor);
+    let mut unavailable = prev.clone();
+    unavailable.lock_time += 1;
+    assert_eq!(
+        eligibility(psbt_spending(&unavailable, &[(FOREIGN, COIN - 1_000)])),
+        PsbtSignability::WatchOnly
+    );
+    fixture.see_spent(OutPoint::new(prev.txid(), 0));
+    assert_eq!(eligibility(payment.clone()), PsbtSignability::WatchOnly);
+    payment = psbt_spending(
+        &fixture.credit_with_prev(111, COIN),
+        &[(FOREIGN, COIN - 1_000)],
+    );
+    assert_eq!(eligibility(payment.clone()), PsbtSignability::Trezor);
     let grant = fixture.spend_grant(COIN);
     payment.inputs[0].sighash_type = Some(dw_psbt::PsbtSighashType::from_u32(2));
     assert_eq!(eligibility(payment.clone()), PsbtSignability::WatchOnly);
@@ -7820,6 +7833,35 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
         .vault()
         .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&id.0))
         .unwrap();
+}
+
+#[test]
+fn trezor_signing_discards_an_over_limit_signed_payment() {
+    let mut fixture = fixture_on(DashNetwork::Testnet, false);
+    let software = fixture.wallet;
+    let device = fixture.import_watch_only(&fixture.first_xpub()).unwrap();
+    fixture.wallet = device;
+    let prev = fixture.credit_with_prev(110, COIN);
+    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_920_000)]);
+    fixture.wallet = software;
+    let mut signed = fixture
+        .sign_psbt(&payment, fixture.spend_grant(COIN))
+        .unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    fixture.wallet = device;
+    let result = fixture.engine.block_on(fixture.session.sign_device_payment(
+        device,
+        payment,
+        fixture.spend_grant(COIN),
+        move |_, original, _, _, _| {
+            assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+            Ok(signed)
+        },
+    ));
+    assert!(matches!(
+        psbt_failure(result),
+        PsbtFailure::FeeRateTooHigh { .. }
+    ));
 }
 
 #[test]

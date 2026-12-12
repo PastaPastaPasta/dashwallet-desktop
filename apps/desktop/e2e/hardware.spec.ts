@@ -3,6 +3,21 @@ import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
 
 for (const theme of THEMES) {
+  test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("no-wallet", theme));
+    await page.getByTestId("onboarding-trezor").click();
+    await page.getByTestId("hardware-connect").click();
+    await page.getByTestId("hardware-confirm").click();
+    await page.evaluate(() => { window.__dwFixture!.world.settings.trezorPairedAt = Date.now() - 600_000; });
+    await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
+    await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
+    await page.getByTestId("onboarding-passphrase-submit").click();
+    await expect(page.getByTestId("onboarding-failure")).toContainText("Pairing expired. Reconnect your Trezor");
+    await page.getByTestId("onboarding-retry").click();
+    await expect(page.getByTestId("onboarding-trezor")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.world.wallets.length)).toBe(0);
+  });
+
   test(`Trezor first wallet without a recovery phrase (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("no-wallet", theme));

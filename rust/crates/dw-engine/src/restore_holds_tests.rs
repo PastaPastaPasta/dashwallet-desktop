@@ -2152,36 +2152,126 @@ fn watch_only_xpub() -> key_wallet::bip32::ExtendedPubKey {
     ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap())
 }
 
+fn trezor_recovery() -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    key_wallet::bip32::ExtendedPubKey,
+) {
+    let (dir, engine) = engine_without_network();
+    let open = || {
+        engine
+            .block_on(engine.open_network(crate::DashNetwork::Testnet, super::offline()))
+            .unwrap()
+    };
+    let session = open();
+    engine
+        .block_on(session.vault_op(|vault| vault.create(None)))
+        .unwrap();
+    let folder = mark_dir(&session);
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Testnet))
+            .unwrap()
+    );
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("RESTORED"), "restored\nformat 1\n").unwrap();
+    let session = open();
+    assert!(session.restored() && session.platform.enabled());
+    let manager = session.manager().unwrap();
+    engine
+        .block_on(
+            manager.configure_shielded(
+                session
+                    .data_dir()
+                    .join(crate::platform::shielded_pool::SHIELDED_DB_FILE),
+            ),
+        )
+        .unwrap();
+    let mut key = watch_only_xpub();
+    key.network = dashcore::Network::Testnet;
+    (dir, engine, session, key)
+}
+
 #[test]
 fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
-    let (_dir, engine, session) = engine_without_wallet();
-    let session = restored_with(&engine, session, "");
-    let key = watch_only_xpub();
+    let (_dir, engine, session, key) = trezor_recovery();
     let pair = || *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
     let import = |text| engine.block_on(session.import_trezor_account(text));
-    let mismatch = |result| {
+    let expired = |result| {
         assert!(matches!(
             result,
-            Err(EngineError::Hardware(crate::HardwareError::Mismatch))
+            Err(EngineError::Hardware(crate::HardwareError::PairingExpired))
         ))
     };
-    mismatch(import(key.to_string()));
+    expired(import(key.to_string()));
+    *session.pending_trezor.lock().unwrap() = Some((
+        key,
+        std::time::Instant::now() - std::time::Duration::from_secs(600),
+    ));
+    expired(import(key.to_string()));
     pair();
-    mismatch(import("different".into()));
-    mismatch(import(key.to_string()));
+    assert!(matches!(
+        import("different".into()),
+        Err(EngineError::Hardware(crate::HardwareError::Mismatch))
+    ));
+    expired(import(key.to_string()));
     pair();
     let id = import(key.to_string()).unwrap();
-    mismatch(import(key.to_string()));
+    expired(import(key.to_string()));
     assert!(session.wallet_info(&id).unwrap().watch_only);
+    assert_eq!(session.wallet_info(&id).unwrap().name, "Wallet 1");
     assert!(mark_present(&session));
     assert!(session.refuse_while_restored().is_err());
-    cleared(&session);
+    assert_eq!(
+        engine.block_on(session.device_account_key(id)).unwrap(),
+        key
+    );
+    let gate = &session.hub.restore;
+    *gate.core_synced.lock().unwrap() = Some(true);
+    assert_eq!(
+        waiting(&engine, &session),
+        Some(vec![crate::RestoreWait::PlatformPass])
+    );
+    gate.note_wallet_platform_pass([id]);
+    gate.note_platform_pass();
+    eventually("Core-only recovery clears without a Shielded pass", || {
+        !session.restored()
+    });
+    assert!(!mark_present(&session) && !platform_row(&session, id));
     assert!(
         session
             .hub
             .history
             .read_wallet(&id, |history| history.restore_holds_built)
     );
+}
+
+#[test]
+fn trezor_mixed_recovery_still_waits_for_shielded_sync() {
+    let (_dir, engine, session, key) = trezor_recovery();
+    let seed = import(&engine, &session);
+    *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    let id = engine
+        .block_on(session.import_trezor_account(key.to_string()))
+        .unwrap();
+    assert_eq!(session.wallet_info(&id).unwrap().name, "Wallet 2");
+    let gate = &session.hub.restore;
+    *gate.core_synced.lock().unwrap() = Some(true);
+    gate.note_wallet_platform_pass([seed, id]);
+    gate.note_platform_pass();
+    assert_eq!(
+        waiting(&engine, &session),
+        Some(vec![crate::RestoreWait::PlatformPass])
+    );
+    assert!(session.refuse_while_restored().is_err());
+    gate.note_wallet_shielded_pass([seed]);
+    gate.note_shielded_pass();
+    eventually("mixed recovery clears after the Shielded pass", || {
+        !session.restored()
+    });
+    assert!(!platform_row(&session, id) && !platform_row(&session, seed));
 }
 
 #[test]

@@ -36,6 +36,8 @@ pub enum Error {
     Protocol,
     #[error("The device account does not match. Check your Trezor and hidden wallet.")]
     Mismatch,
+    #[error("Pairing expired. Reconnect your Trezor and confirm the account again.")]
+    PairingExpired,
     #[error(
         "Only Dash and Dash Testnet account 1, standard addresses and unsigned Core payments are supported."
     )]
