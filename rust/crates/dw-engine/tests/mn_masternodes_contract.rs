@@ -94,6 +94,7 @@ const IMPLEMENTED: &[&str] = &[
     "Masternodes.send_maintenance",
     "Masternodes.start_key_change",
     "Masternodes.withdrawal_quote",
+    "Masternodes.withdrawal_expected_duffs",
     "Masternodes.withdraw_credits",
     "Masternodes.retry_withdrawal",
     "Masternodes.withdrawals",
@@ -1064,9 +1065,11 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
             mn.withdraw_credits(
                 wallet,
                 "zz".into(),
-                WithdrawalKeyChoice::Owner,
+                WithdrawalReview::Owner {
+                    address: String::new(),
+                    confirmed_not_p2sh: false,
+                },
                 WithdrawAmount::All,
-                None,
                 None,
                 "g".into(),
             )
@@ -1076,9 +1079,11 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 wallet,
                 "zz".into(),
                 "zz".into(),
-                WithdrawalKeyChoice::Owner,
+                WithdrawalReview::Owner {
+                    address: String::new(),
+                    confirmed_not_p2sh: false,
+                },
                 WithdrawAmount::All,
-                None,
                 None,
                 "g".into(),
             )
@@ -1414,9 +1419,11 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 wallet,
                 hash.clone(),
                 id(),
-                WithdrawalKeyChoice::Payout,
+                WithdrawalReview::Payout {
+                    identity_key_id: 0,
+                    source: WithdrawalKeySource::AttachedPayout,
+                },
                 WithdrawAmount::Credits { credits: 1 },
-                None,
                 None,
                 "g".into(),
             )
@@ -1791,10 +1798,12 @@ fn errors_never_quote_a_secret_shaped_argument() {
                 mn.withdraw_credits(
                     as_wallet,
                     secret(),
-                    WithdrawalKeyChoice::Payout,
+                    WithdrawalReview::Payout {
+                        identity_key_id: 0,
+                        source: WithdrawalKeySource::AttachedPayout,
+                    },
                     WithdrawAmount::All,
                     Some(secret()),
-                    None,
                     secret(),
                 )
                 .await
@@ -1806,10 +1815,12 @@ fn errors_never_quote_a_secret_shaped_argument() {
                     as_wallet,
                     secret(),
                     secret(),
-                    WithdrawalKeyChoice::Payout,
+                    WithdrawalReview::Payout {
+                        identity_key_id: 0,
+                        source: WithdrawalKeySource::AttachedPayout,
+                    },
                     WithdrawAmount::All,
                     Some(secret()),
-                    None,
                     secret(),
                 )
                 .await

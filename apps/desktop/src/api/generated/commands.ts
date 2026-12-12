@@ -165,6 +165,7 @@ import type {
   MnWithdrawalMark,
   MnWithdrawalQuote,
   MnWithdrawalRequest,
+  MnWithdrawalReview,
   MnemonicCheck,
   MnemonicLanguageName,
   MoveToCoreOutcome,
@@ -3487,8 +3488,8 @@ export function mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<
   return invoke<MnWithdrawalQuote>("mn_withdrawal_quote", { walletId, proTxHash });
 }
 
-export function mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<GrantPurposeSpec> {
-  return invoke<GrantPurposeSpec>("mn_review_withdrawal", { request });
+export function mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<MnWithdrawalReview> {
+  return invoke<MnWithdrawalReview>("mn_review_withdrawal", { request });
 }
 
 export function mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal> {
@@ -5634,7 +5635,7 @@ export type CommandResults = {
   mn_find: Array<ListedMasternode>;
   mn_evonode_credits: EvonodeCredits;
   mn_withdrawal_quote: MnWithdrawalQuote;
-  mn_review_withdrawal: GrantPurposeSpec;
+  mn_review_withdrawal: MnWithdrawalReview;
   mn_withdraw_credits: MnWithdrawal;
   mn_withdrawals: Array<MnWithdrawal>;
   mn_recheck_withdrawal: MnWithdrawal;

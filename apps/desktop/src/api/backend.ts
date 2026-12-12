@@ -8,7 +8,7 @@ import type { Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRout
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { TrezorAccount } from "./generated/types";
-import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest } from "./generated/types";
+import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -682,7 +682,7 @@ export interface Backend {
   mnFind(query: string): Promise<ListedMasternode[]>;
   mnEvonodeCredits(proTxHash: string): Promise<EvonodeCredits>;
   mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<MnWithdrawalQuote>;
-  mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<GrantPurposeSpec>;
+  mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<MnWithdrawalReview>;
   mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal>;
   mnWithdrawals(proTxHash: string): Promise<MnWithdrawal[]>;
   mnRecheckWithdrawal(id: string): Promise<MnWithdrawal>;

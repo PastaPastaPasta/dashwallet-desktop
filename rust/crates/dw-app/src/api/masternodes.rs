@@ -16,7 +16,7 @@ use crate::dto::masternodes::{
     KeyChangeRequest, KeyCheckName, ListedMasternode, MaintenanceSent, MasternodeDetail,
     MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, MasternodeOverview,
     MasternodePayout, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest,
-    MnWithdrawalTarget, ProTxOperation, RevealedMasternodeKey, SharedCapability, SharedImport,
+    MnWithdrawalReview, MnWithdrawalTarget, ProTxOperation, RevealedMasternodeKey, SharedCapability, SharedImport,
     SharedKindName, SharedMessage, SharedOutcome, SharedSession, SharedShares, Standby,
     StandbyVariantName, StartSharedRequest, UnreadableSession, UntrackOutcome,
     UpdateRegistrarPreview, UpdateRegistrarRequest,
@@ -100,9 +100,13 @@ commands! {
         Ok(state.masternodes().await?.withdrawal_quote(wallet, pro_tx_hash).await?.into())
     }
 
-    #[facade()]
-    fn mn_review_withdrawal(state, request: MnWithdrawalRequest) -> GrantPurposeSpec {
-        withdrawal_purpose(state.session().await?.network().core_network(), &request)
+    #[facade("Masternodes::withdrawal_expected_duffs")]
+    fn mn_review_withdrawal(state, request: MnWithdrawalRequest) -> MnWithdrawalReview {
+        let session = state.session().await?;
+        let purpose = withdrawal_purpose(session.network().core_network(), &request)?;
+        request.target.into_signing_args()?;
+        let expected_duffs = session.masternodes().withdrawal_expected_duffs(request.credits).await?;
+        Ok(MnWithdrawalReview { purpose, expected_duffs })
     }
 
     #[facade("Masternodes::withdraw_credits", "Masternodes::retry_withdrawal")]
@@ -110,12 +114,12 @@ commands! {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         withdrawal_purpose(session.network().core_network(), &request)?;
-        let (key, destination, review) = request.target.into_signing_args();
+        let (review, destination) = request.target.into_signing_args()?;
         let amount = WithdrawAmount::Credits { credits: request.credits };
         let nodes = session.masternodes();
         let result = match retry_id {
-            Some(id) => nodes.retry_withdrawal(wallet, request.pro_tx_hash, id, key, amount, destination, review, grant).await?,
-            None => nodes.withdraw_credits(wallet, request.pro_tx_hash, key, amount, destination, review, grant).await?,
+            Some(id) => nodes.retry_withdrawal(wallet, request.pro_tx_hash, id, review, amount, destination, grant).await?,
+            None => nodes.withdraw_credits(wallet, request.pro_tx_hash, review, amount, destination, grant).await?,
         };
         Ok(result.into())
     }
@@ -864,7 +868,7 @@ fn withdrawal_purpose(network: dashcore::Network, request: &MnWithdrawalRequest)
     let max_credits = request.credits.checked_add(request.fee_credits).ok_or_else(invalid)?;
     let address = match &request.target {
         MnWithdrawalTarget::Owner { reviewed_address, .. } => reviewed_address,
-        MnWithdrawalTarget::Payout { destination } => destination,
+        MnWithdrawalTarget::Payout { destination, .. } => destination,
     };
     let script = dashcore::Address::from_str(address).and_then(|address| address.require_network(network))
         .map_err(|_| invalid())?.script_pubkey();

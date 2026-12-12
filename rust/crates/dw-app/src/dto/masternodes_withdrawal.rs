@@ -122,8 +122,8 @@ impl From<engine::WithdrawalDestinationCheck> for MnDestination {
     }
 }
 
-#[derive(Debug, Serialize, TS)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MnKeySource {
     KeychainOwner { index: u32 },
     AttachedOwner,
@@ -143,8 +143,8 @@ impl From<engine::WithdrawalKeySource> for MnKeySource {
     }
 }
 
-#[derive(Debug, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MnHeldKey {
     pub source: MnKeySource,
     pub identity_key_id: u32,
@@ -213,34 +213,58 @@ pub enum MnWithdrawalTarget {
     },
     Payout {
         destination: String,
+        reviewed_key: MnHeldKey,
     },
 }
 
 impl MnWithdrawalTarget {
     pub(crate) fn into_signing_args(
         self,
-    ) -> (
-        engine::WithdrawalKeyChoice,
-        Option<String>,
-        Option<engine::ReviewedPayout>,
-    ) {
+    ) -> Result<(engine::WithdrawalReview, Option<String>), crate::error::AppError> {
         match self {
             Self::Owner {
                 reviewed_address,
                 confirmed_not_p2sh,
-            } => (
-                engine::WithdrawalKeyChoice::Owner,
-                None,
-                Some(engine::ReviewedPayout {
+            } => Ok((
+                engine::WithdrawalReview::Owner {
                     address: reviewed_address,
                     confirmed_not_p2sh,
-                }),
-            ),
-            Self::Payout { destination } => {
-                (engine::WithdrawalKeyChoice::Payout, Some(destination), None)
+                },
+                None,
+            )),
+            Self::Payout {
+                destination,
+                reviewed_key,
+            } => {
+                let source = match reviewed_key.source {
+                    MnKeySource::WalletPayout { path } => {
+                        engine::WithdrawalKeySource::WalletPayout { path }
+                    }
+                    MnKeySource::AttachedPayout => engine::WithdrawalKeySource::AttachedPayout,
+                    _ => {
+                        return Err(dw_engine::EngineError::InvalidArgument(
+                            "expected a payout key".into(),
+                        )
+                        .into());
+                    }
+                };
+                Ok((
+                    engine::WithdrawalReview::Payout {
+                        identity_key_id: reviewed_key.identity_key_id,
+                        source,
+                    },
+                    Some(destination),
+                ))
             }
         }
     }
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MnWithdrawalReview {
+    pub purpose: crate::api::vault::GrantPurposeSpec,
+    pub expected_duffs: u64,
 }
 
 #[derive(Deserialize, TS)]

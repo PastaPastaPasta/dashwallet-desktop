@@ -1428,7 +1428,7 @@ fn finished_without_platform(engine: &Engine, session: Arc<NetworkSession>) -> A
 #[test]
 fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
     use crate::RestoreWait::PlatformPass;
-    use crate::masternodes::WithdrawalKeyChoice;
+    use crate::masternodes::WithdrawalReview;
     use crate::platform::lease::resume::{Resumed, Resumer};
     use crate::platform::{FlowKind, LeaseError, WithdrawAmount};
     use dw_vault::{Credential, GrantKind, GrantPurpose};
@@ -1513,9 +1513,11 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
             .block_on(session.masternodes().withdraw_credits(
                 id,
                 "22".repeat(32),
-                WithdrawalKeyChoice::Owner,
+                WithdrawalReview::Owner {
+                    address: String::new(),
+                    confirmed_not_p2sh: false,
+                },
                 WithdrawAmount::Credits { credits: 100_000 },
-                None,
                 None,
                 g3.clone(),
             ))
@@ -1732,7 +1734,7 @@ fn table_rows(session: &NetworkSession) -> BTreeMap<String, i64> {
 /// refused for Platform.
 #[test]
 fn without_platform_every_platform_funds_flow_is_refused_up_front() {
-    use crate::masternodes::WithdrawalKeyChoice;
+    use crate::masternodes::WithdrawalReview;
     use crate::platform::{
         FlowKind, FundAmount, LeaseError, LockKindId, PaymentSource, RegistrationFunding,
         RegistrationRequest, WithdrawAmount,
@@ -1937,9 +1939,11 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
     let mn = engine.block_on(session.masternodes().withdraw_credits(
         id,
         "22".repeat(32),
-        WithdrawalKeyChoice::Owner,
+        WithdrawalReview::Owner {
+            address: String::new(),
+            confirmed_not_p2sh: false,
+        },
         amount(),
-        None,
         None,
         g.clone(),
     ));
