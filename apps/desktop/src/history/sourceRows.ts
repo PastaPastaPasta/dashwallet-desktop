@@ -55,6 +55,8 @@ export const SourceRowText = {
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
+  /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
+  shieldedChange: "Shielded change",
   /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
   unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
@@ -239,6 +241,9 @@ export function sourceRowTitle(row: TxRow): string {
       return row.txType === "sendToSelf" ? TxTitle.sentToYourself : SourceRowText.shieldedSent;
     case "identityTopUp":
       return SourceRowText.toIdentity;
+    case "spend":
+      if (row.category === "platform" && ("notBefore" in row || "notAfter" in row)) return SourceRowText.shieldedChange;
+      return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
     default:
       // A spend a scan found reads by its direction: what came in is received, never "paid".
       return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;

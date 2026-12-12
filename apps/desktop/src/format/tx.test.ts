@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, purposeTitle, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -324,5 +324,16 @@ describe("a notification row's one value", () => {
     expect(rowWhen(new Date(2026, 9, 5, 23, 59), now, "en-US")).toBe("Oct 5");
     expect(rowWhen(new Date(2026, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20");
     expect(rowWhen(new Date(2025, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20, 2025");
+  });
+});
+
+describe("purposeTitle of the engine's own moves", () => {
+  it("names each in a few words", () => {
+    expect(purposeTitle({ kind: "platformTopUp" })).toBe("Moved to Platform");
+    expect(purposeTitle({ kind: "identityRegistration" })).toBe("Identity created");
+    expect(purposeTitle({ kind: "identityTopUp", identityIndex: 0 })).toBe("Identity balance top-up");
+    expect(purposeTitle({ kind: "invitation" })).toBe("Invitation");
+    expect(purposeTitle({ kind: "fromPlatform" })).toBe("From Platform");
+    expect(purposeTitle({ kind: "fromShielded" })).toBe("From Shielded");
   });
 });

@@ -195,3 +195,11 @@ describe("exporting", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("own moves (TxRow.ownMove)", () => {
+  it("are internal whatever their type or sign", () => {
+    expect(defaultTaxClass({ txType: "assetLock", amount: -100, ownMove: true })).toBe("internal");
+    expect(defaultTaxClass({ txType: "platformTransfer", amount: 100, ownMove: true })).toBe("internal");
+    expect(defaultTaxClass({ txType: "assetLock", amount: -100, ownMove: false })).toBe("transferOut");
+  });
+});
