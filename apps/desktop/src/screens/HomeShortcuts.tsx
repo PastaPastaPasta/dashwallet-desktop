@@ -202,6 +202,7 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
   const press = useLongPress(setEditing);
   return (
     <>
+      <div className="shortcut-anchor">
       <nav
         className="shortcut-card is-editable"
         aria-label={t("home.shortcuts.label")}
@@ -230,6 +231,7 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
           <EditGlyph />
         </button>
       </nav>
+      </div>
       {editing !== null && <ShortcutEditor walletId={walletId} ctx={ctx} bar={bar} initialSlot={editing} onClose={() => setEditing(null)} />}
     </>
   );

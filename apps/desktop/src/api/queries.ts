@@ -12,7 +12,7 @@ import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
-import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival } from "../components/emptyStates";
@@ -699,11 +699,39 @@ export function useWalletCatchUp(walletId: string) {
 
 /** What Home's balance line needs of this wallet's sync: its catch-up, read errors whatever is
  * still cached, and the first-read and new-block quiet, which end on a timer of their own. */
+/** The device is offline, or SPV has run with no peer for `NO_PEERS_MS`. */
+export function useNoConnection(sync: SyncStatus | null | undefined): boolean {
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  const since = useRef<number | null>(null);
+  const now = Date.now();
+  since.current = noPeersSince(sync, since.current, now);
+  const ends = since.current === null ? null : since.current + NO_PEERS_MS;
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (ends === null || ends <= Date.now()) return;
+    const timer = setTimeout(() => wake((n) => n + 1), ends - Date.now() + 1);
+    return () => clearTimeout(timer);
+  }, [ends]);
+  return !online || (ends !== null && now >= ends);
+}
+
 export function useHeroSync(walletId: string): HeroSync {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
   const { arrival } = useWalletCatchUp(walletId);
+  const offline = useNoConnection(sync.raw);
   const reading: HeroReading = {
+    offline,
     walletId,
     arrival,
     running: !!sync.raw?.running,

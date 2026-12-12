@@ -198,11 +198,12 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
   const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
+  const settling = !!home && (shielded === "loading" || platform === "loading");
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
@@ -226,7 +227,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         {syncLine}
       </span>
       <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
-      {home && digits ? (
+      {settling ? (
+        <div className="hero-amount hero-settling" data-testid="hero-amount" data-settling="" role="img" aria-label={tr("common.loading")}>
+          <span className="hero-skeleton" />
+        </div>
+      ) : home && digits ? (
         <button
           type="button"
           className="hero-amount"
@@ -262,7 +267,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           <span className="hero-unknown-caption">{tr("home.hero.unavailable")}</span>
         </div>
       )}
-      {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
+      {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} settling={settling} />}
       {singlePending && (
         <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
           {singlePending}
@@ -341,13 +346,13 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
 
 /** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or
  * with prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
-function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: boolean }) {
+function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number; hidden: boolean; settling: boolean }) {
   const note = ratesNote(fiat.view);
   const text = hidden ? null : fiat.text(duffs);
   if (text === null && note === null) return null;
   return (
     <p className="hero-fiat" data-testid="hero-fiat-row">
-      {text !== null && <FiatLine fiat={fiat} duffs={duffs} testId="hero-fiat" />}
+      {text !== null && (settling ? <span className="hero-skeleton hero-skeleton-fiat" /> : <FiatLine fiat={fiat} duffs={duffs} testId="hero-fiat" />)}
       {note && (
         <span className={`hero-fiat-note is-${note.tone}`} data-testid="hero-rates-note" title={note.title}>
           {note.text}
@@ -520,11 +525,16 @@ function HomeFrequent({ walletId }: { walletId: string }) {
   return owner.kind === "identity" && <HomeFrequentOf key={owner.identity} walletId={walletId} identity={owner.identity} />;
 }
 
+/** A phone's Home shows the strip from this many contacts: fewer is a card with a lone avatar. */
+const PHONE_FREQUENT_MIN = 3;
+
 function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: string }) {
   const frequent = useFrequentContacts(walletId, identity);
+  const compact = useCompact();
+  const contacts = frequent.data ?? [];
   return (
     <FrequentStrip
-      contacts={frequent.data ?? []}
+      contacts={compact && contacts.length < PHONE_FREQUENT_MIN ? [] : contacts}
       testId="home-frequent"
       className="home-frequent card-l1"
       onPick={(p) => navigate("pay", { payContact: { walletId, identity, contact: p.contact } })}
@@ -703,7 +713,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <div className="history-header" data-testid="history-header">
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
-              {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
+              {syncing && !hero.offline && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
               <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => navigate("activity")}>
                 {tr("home.history.filter")}
               </DashButton>
