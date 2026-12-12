@@ -68,6 +68,11 @@ pub(super) struct Fixture {
 
 /// An engine with a regtest session (no network) and one wallet.
 pub(super) fn fixture(encrypted: bool) -> Fixture {
+    fixture_with(encrypted, options())
+}
+
+/// [`fixture`] with the session opened with `opts`.
+pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -83,7 +88,7 @@ pub(super) fn fixture(encrypted: bool) -> Fixture {
     )
     .unwrap();
     let session = engine
-        .block_on(engine.open_network(DashNetwork::Regtest, options()))
+        .block_on(engine.open_network(DashNetwork::Regtest, opts))
         .unwrap();
     let pass: Option<&'static [u8]> = encrypted.then_some(PASS);
     engine
@@ -162,7 +167,14 @@ impl Fixture {
         self.new_fake(Arc::new(Mutex::new(world)), true)
     }
 
+    /// The library holds the identity topped up, as it does for a wallet's
+    /// own identity: strict rule 5 refuses one it does not hold.
     fn new_fake(&self, world: Arc<Mutex<World>>, stored: bool) -> Arc<Fake> {
+        self.hold_identity();
+        self.new_fake_unheld(world, stored)
+    }
+
+    fn new_fake_unheld(&self, world: Arc<Mutex<World>>, stored: bool) -> Arc<Fake> {
         let fake = Arc::new(Fake {
             session: Arc::downgrade(&self.session),
             wallet: self.wallet,
@@ -2089,7 +2101,15 @@ impl Fixture {
         self.engine
             .block_on(session.on_runtime(async move {
                 let w = inner.wallet(&wallet).await?;
-                (w.state_mut().await.identity_manager)
+                let mut state = w.state_mut().await;
+                if state
+                    .identity_manager
+                    .managed_identity(&identity())
+                    .is_some()
+                {
+                    return Ok(());
+                }
+                (state.identity_manager)
                     .add_identity(
                         dpp::identity::Identity::V0(dpp::identity::v0::IdentityV0 {
                             id: identity(),
@@ -2114,7 +2134,7 @@ impl Fixture {
 #[test]
 fn an_unverified_identity_is_not_topped_up() {
     let f = fixture(false);
-    let lib = f.fake();
+    let lib = f.new_fake_unheld(Arc::new(Mutex::new(World::new())), false);
     let platform = FakePlatform::new(Proof::Verified);
     gate_session(&f.session, TrustMode::Enforcing, Arc::clone(&platform));
     let grant = f.grant(DUFFS + f.fee_bound());
@@ -2161,13 +2181,20 @@ fn the_degraded_mode_tops_up_an_unverified_identity() {
 }
 
 /// §3: a registration's or top-up's funding is held while Platform writes
-/// wait for masternode sync (`Enforcing`), even when SPV's own reading is
-/// caught up; masternode sync releases it.
+/// wait for masternode sync (`Enforcing`, the default), even when SPV's own
+/// reading is caught up; masternode sync releases it. The degraded mode did
+/// not hold it.
 #[test]
 fn the_funding_hold_waits_for_platform_writes() {
     use dash_spv::{BlockHeadersProgress, SyncProgress, SyncState};
 
-    let f = fixture(false);
+    let f = fixture_with(
+        false,
+        crate::SessionOptions {
+            before_masternode_sync: true,
+            ..options()
+        },
+    );
     let session = Arc::clone(&f.session);
     let mut headers = BlockHeadersProgress::default();
     headers.update_target_height(1000);
@@ -2183,6 +2210,8 @@ fn the_funding_hold_waits_for_platform_writes() {
     }
     let (_, lib) = f.engine.block_on(PwLib::open(&session, f.wallet)).unwrap();
     let hold = || TopUpLib::funding_hold(&lib);
+    assert_eq!(hold(), Some(RegistrationWait::Sync), "the default");
+    session.trust.set_mode(TrustMode::Degraded);
     assert_ne!(hold(), Some(RegistrationWait::Sync), "degraded");
     session.trust.set_mode(TrustMode::Enforcing);
     assert_eq!(hold(), Some(RegistrationWait::Sync));
