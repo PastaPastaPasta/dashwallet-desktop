@@ -61,6 +61,11 @@ step() {
     return 1
   done
   unset IFS
+  if [[ -n "${DW_QA_ONLY:-}" && ! "$name" =~ ^(${DW_QA_ONLY})$ ]]; then
+    echo SKIP >"$out/.result/$name"
+    printf '%s\tSKIP\t0\tnot in this run\t\n' "$name" >>"$out/steps.tsv"
+    return 1
+  fi
   local t0=$SECONDS log="$out/step-$name.log" r=PASS
   echo "::group::$name"
   if "$@" >"$log" 2>&1 && alive >>"$log"; then :; else r=FAIL; fi
@@ -192,6 +197,33 @@ updates() {
   [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
   echo "update check with release candidates on: $r"
 }
+# Opt-in (DW_QA_UPDATE_INSTALL=1, on an older release): download the update the check found,
+# install it and restart into it; the relaunched app must be the newer build.
+update_install() {
+  local want="${DW_QA_UPDATE_TO:?}"
+  "$ax" wait "$pid" "^DashPay Desktop ${want//./\\.} is available\\.\$" 30 || return 1
+  "$ax" press "$pid" '^Download and install$' 30 AXButton || return 1
+  local r
+  r=$("$ax" wait "$pid" '^(DashPay Desktop .* is downloaded and ready to install\.|DashPay Desktop .* is installed\.|The update (could not|did not))' 600) || return 1
+  echo "after download: $r"
+  [[ "$r" == DashPay* ]] || return 1
+  shot update-downloaded >/dev/null
+  local old=$pid
+  "$ax" press "$pid" '^(Install and restart|Restart now)$' 30 AXButton || return 1
+  for _ in $(seq 60); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
+  kill -0 "$old" 2>/dev/null && { echo "the app did not close to install"; return 1; }
+  local new=""
+  for _ in $(seq 120); do new=$(pgrep -n -f "^$exe" || true); [[ -n "$new" ]] && break; sleep 1; done
+  [[ -n "$new" ]] || { echo "the app did not open again within 120 s"; return 1; }
+  pid=$new
+  echo "relaunched as pid $pid: $(ps -o args= -p "$pid" | cut -c1-200)"
+  grep -a -q -F "$want" "$exe" || { echo "the installed binary does not carry $want"; return 1; }
+  codesign --verify --deep --strict "$app" 2>&1 || return 1
+  spctl --assess --type execute -vv "$app" 2>&1 | head -n 3
+  for _ in $(seq 120); do [[ -n "$("$bin/window-id" "$pid" 2>/dev/null)" ]] && break; sleep 1; done
+  "$ax" wait "$pid" '^(Unlock wallet|Receive|Welcome to DashPay Desktop|DashPay Desktop is an early release)$' 120 || return 1
+  echo "updated in place to $want and relaunched"
+}
 restore_wallet() {
   home || true
   settings_tab Wallets || return 1
@@ -320,6 +352,7 @@ step created-home create-wallet open_created
 step quick-unlock created-home quick_unlock
 step auto-lock created-home auto_lock
 step updates created-home updates
+[[ "${DW_QA_UPDATE_INSTALL:-}" == 1 ]] && step update-install updates update_install
 step restore-wallet created-home restore_wallet
 step synced-balance restore-wallet synced_balance
 step receive restore-wallet receive

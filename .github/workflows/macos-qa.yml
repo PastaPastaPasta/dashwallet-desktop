@@ -22,6 +22,19 @@ on:
         description: Commit the tag must point at
         type: string
         required: true
+      theme:
+        description: App theme for the run
+        type: choice
+        options: [light, dark]
+        default: light
+      only:
+        description: Steps to run, a regex of step names (empty runs every step)
+        type: string
+        default: ""
+      update_to:
+        description: After the update check, download and install this newer version in the app (empty skips)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -114,6 +127,11 @@ jobs:
           (caffeinate -dimsu -t 7200 &) || true
       - name: Testnet flow on the installed app (Accessibility API)
         timeout-minutes: 100
+        env:
+          DW_QA_THEME: ${{ inputs.theme || 'light' }}
+          DW_QA_ONLY: ${{ inputs.only }}
+          DW_QA_UPDATE_TO: ${{ inputs.update_to }}
+          DW_QA_UPDATE_INSTALL: ${{ inputs.update_to != '' && '1' || '' }}
         run: ci/macos-qa/flow.sh "$APP" "$OUT/flow"
       - name: Summary
         if: always()
@@ -123,6 +141,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: macos-qa
+          name: macos-qa-${{ inputs.tag || 'v1.0.0-rc.39' }}-${{ inputs.theme || 'light' }}
           path: ${{ runner.temp }}/macos-qa/
           if-no-files-found: warn
