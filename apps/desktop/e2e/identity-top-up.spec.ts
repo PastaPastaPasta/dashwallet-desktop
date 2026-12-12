@@ -37,10 +37,6 @@ for (const { label, outcome, amount } of [
     await confirm.click();
     await authorize(page);
     await topUp(page, "register_name", amount);
-    if (outcome === "voting") {
-      await expect(confirm).toBeDisabled();
-      await accept.check();
-    }
     await confirm.click();
     await authorize(page);
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", outcome);

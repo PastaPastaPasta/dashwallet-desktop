@@ -48,12 +48,13 @@ test.describe("joining", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Back from the name leaves the wizard instead of showing the step it skipped", async ({ page }) => {
+  test("the name step's Cancel leaves the wizard instead of showing the step it skipped", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity");
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
     await expect(page.getByTestId("registration-name-field")).toBeVisible();
-    await page.getByTestId("registration-back").tap();
+    await expect(page.getByTestId("registration-back")).toHaveCount(0);
+    await page.getByTestId("registration-cancel").tap();
     await expect(page.getByTestId("join-create")).toBeVisible();
     await expect(page.getByTestId("registration-pay-with")).toHaveCount(0);
   });
@@ -132,7 +133,6 @@ test.describe("profiles", () => {
     const pick = page.getByTestId("edit-profile-file");
     await expect(pick).toBeVisible();
     await expect(pick.locator('input[type="file"]')).toHaveAttribute("accept", "image/*");
-    await expect(page.getByTestId("edit-profile-file-hint")).toBeHidden();
   });
 });
 

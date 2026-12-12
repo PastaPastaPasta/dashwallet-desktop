@@ -328,8 +328,8 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   const ctx = useRowContext(pane.network);
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
   const compact = useCompact();
-  // A phone shows a contact's payments once there are some: Pay above is the next step without them.
-  if (compact && filter === "all" && (activity.isPending || (activity.isSuccess && items.length === 0 && !activity.hasNextPage))) return null;
+  // A phone shows no payment history that has none: Pay above is the next step without one.
+  if (compact && filter === "all" && activity.isSuccess && items.length === 0 && !activity.hasNextPage) return null;
   return (
     <section className="contact-pane-section" aria-labelledby={`${id}-title`} data-testid="contact-activity">
       <h3 id={`${id}-title`} className="contact-pane-heading">

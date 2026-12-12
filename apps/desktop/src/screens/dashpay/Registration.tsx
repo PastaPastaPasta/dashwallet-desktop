@@ -264,7 +264,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           </p>
         )}
         <ActionBar className="registration-actions">
-          {wiz.picked ? (
+          {wiz.picked && !autoPicked.has(wiz.mode) ? (
             <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
               {REG_COPY.confirm.back}
             </DashButton>
@@ -563,6 +563,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   useT();
   const id = useId();
   const [requestedTopUp, setRequestedTopUp] = useState<bigint | null>(null);
+  const compact = useCompact();
   const identity = wiz.mode.kind === "credits" ? wiz.mode.identity : null;
   const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true;
   const pair = identity !== null && wiz.temporaryLabel !== null;
@@ -606,7 +607,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       <div className="registration-cost" data-testid="registration-cost">
         <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
       </div>
-      {wiz.mode.kind === "core" && <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
+      {compact && wiz.mode.kind === "core" && <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       {waitingForSync && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
           {REG_COPY.confirm.syncWait}
@@ -754,7 +755,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const waitingForSync = isWaitingForSync(inputs.status);
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
-  const auto = skips && !leaving ? autoSource(step, rows[0], coreState) : null;
+  // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
+  const auto = skips && !leaving && wiz.source === null ? autoSource(step, rows[0], coreState) : null;
   useEffect(() => {
     if (leaving) return void wiz.close();
     if (auto === null || auto === "wait") return;
@@ -769,6 +771,11 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           <span className="spinner" aria-hidden="true" />
           <span className="sr-only">{t("transfer.loading")}</span>
         </p>
+        <ActionBar className="registration-actions">
+          <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={() => wiz.close()}>
+            {REG_COPY.name.cancel}
+          </DashButton>
+        </ActionBar>
       </section>
     );
   const preselect = step.kind === "sources" ? step.preselect : null;
@@ -864,19 +871,28 @@ function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizar
   const chosen = offered.find((r) => r.source === (wiz.source ?? "core"));
   if (offered.length < 2) return null;
   return (
-    <CompactOnly>
-      <InsetGroup className="registration-pay-with-row">
-        <FoldOnPhone title={PAY_WITH_COPY.title} value={chosen?.label} testId="registration-source" disabled={wiz.running !== null}>
-          {(close) => (
-            <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
-              {offered.map((r) => (
-                <SourceChoice key={r.source} id={id} row={r} note={SOURCE_NOTE[r.source]?.() ?? null} selected={chosen === r} wiz={wiz} onPick={close} />
-              ))}
-            </fieldset>
-          )}
-        </FoldOnPhone>
-      </InsetGroup>
-    </CompactOnly>
+    <InsetGroup className="registration-pay-with-row">
+      <FoldOnPhone title={PAY_WITH_COPY.title} value={chosen?.label} testId="registration-source" disabled={wiz.running !== null}>
+        {(close) => (
+          <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
+            {offered.map((r) => (
+              <SourceChoice
+                key={r.source}
+                id={id}
+                row={r}
+                note={SOURCE_NOTE[r.source]?.() ?? null}
+                selected={chosen === r}
+                wiz={wiz}
+                onPick={() => {
+                  wiz.clearError();
+                  close();
+                }}
+              />
+            ))}
+          </fieldset>
+        )}
+      </FoldOnPhone>
+    </InsetGroup>
   );
 }
 

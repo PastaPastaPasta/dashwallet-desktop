@@ -1638,11 +1638,6 @@
   display: none;
 }
 
-[data-layout="compact"] .edit-profile-file-pick[data-disabled] {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
 /* A field's count shows once it nears its limit; its line stays, so nothing moves as it appears. */
 [data-layout="compact"] .edit-profile-count:not([data-near], .is-over) {
   visibility: hidden;
@@ -1816,6 +1811,12 @@
 
 [data-layout="compact"] .edit-profile-picture-side:empty {
   display: none;
+}
+
+/* The photo row is a label over a hidden file input: the input's focus shows on the row. */
+[data-layout="compact"] .overflow-row:has(> input:focus-visible) {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: -2px;
 }
 
 [data-layout="compact"] .overflow-row.is-danger {
