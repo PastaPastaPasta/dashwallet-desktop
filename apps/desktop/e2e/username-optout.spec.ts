@@ -4,7 +4,7 @@ import type { ShellCommand } from "../src/api/generated/types";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// DP3-03b: Settings ▸ General ▸ Privacy, "Username in Receive codes and requests" (default off),
+// DP3-03b: Settings ▸ General ▸ Privacy, "Username in requests" (default off),
 // and the Receive QR and requests with and without `user=`, on the fixture backend
 // (src/fixture/send.ts). The engine's rules are dw-engine's tests (users_tests, e1_offline).
 
@@ -61,7 +61,7 @@ for (const theme of THEMES)
 
     await generalSettings(page);
     await expect(box(page)).toBeChecked();
-    await expect(box(page)).toHaveAccessibleName("Username in Receive codes and requests");
+    await expect(box(page)).toHaveAccessibleName("Username in requests");
     await box(page).uncheck();
     await expect(box(page)).not.toBeChecked();
     await expect(box(page)).toBeEnabled();

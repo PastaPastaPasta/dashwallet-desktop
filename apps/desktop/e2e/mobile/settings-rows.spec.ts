@@ -45,6 +45,7 @@ test("Security: rows with a glyph and a chevron, auto-lock a value, Wipe a red r
 test("auto-lock's values open over the page: nothing on it moves, and a pick saves", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").waitFor();
   await settle(page);
   const cards = page.locator(".page-settings .settings-card");
   const before = await boxes(cards);

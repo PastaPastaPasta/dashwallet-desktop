@@ -72,7 +72,7 @@ export const settings = {
   privacy: {
     title: "Privacy",
     contactPictures: "Load contact pictures",
-    usernameInRequests: "Username in Receive codes and requests",
+    usernameInRequests: "Username in requests",
   },
   updates: {
     title: "Updates",

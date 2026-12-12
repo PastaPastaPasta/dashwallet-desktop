@@ -1516,3 +1516,141 @@
 [data-layout="compact"] .page-contacts .tx-filter-bar .filter-select .select-trigger > * {
   visibility: hidden;
 }
+
+/* ------------------------------------------------------------------ the switch */
+
+/* Every on/off setting on a phone is one switch, drawn to the platform: a .checkbox-row's box, a
+   role="switch" box, .settings-switch, and the few on/off boxes in a .check-row. A box that
+   acknowledges something (I wrote it down, I accept) stays a checkbox. It resets everything the
+   regular checkbox draws (app.css: its 1.5 px border, the tick's margin, border and rotation), so
+   nothing of that box shows through the track or shifts the knob. */
+[data-layout="compact"] {
+  --ph-switch-on: var(--dw-role-switch-on);
+  --ph-switch-off: rgb(120 120 128 / 0.16);
+  --ph-switch-knob: #fff;
+  --ph-switch-outline: #79797f;
+  --ph-switch-off-android: #e3e4e8;
+}
+
+[data-layout="compact"][data-theme="dark"] {
+  --ph-switch-off: rgb(120 120 128 / 0.32);
+  --ph-switch-outline: #8e9097;
+  --ph-switch-off-android: #36373c;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --ph-switch-off: rgb(120 120 128 / 0.32);
+    --ph-switch-outline: #8e9097;
+    --ph-switch-off-android: #36373c;
+  }
+}
+
+/* The row: its words, then the switch at the end. */
+[data-layout="compact"] .checkbox-row:has(> input[type="checkbox"]),
+[data-layout="compact"] .check-row:has(> input:is([data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])) {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+}
+
+/* iOS: a 51 × 31 track, a 27 pt knob inset 2 pt all round with a soft shadow, the brand blue on. */
+[data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])) {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ph-switch-off);
+  box-shadow: none;
+  accent-color: auto;
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+
+[data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"]))::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 27px;
+  height: 27px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ph-switch-knob);
+  /* Below the knob only: a wider blur would darken the 2 pt rim beside it. */
+  box-shadow: 0 1.5px 2px rgb(0 0 0 / 0.16), 0 0.5px 0.5px rgb(0 0 0 / 0.08);
+  transform: none;
+  transition: transform 200ms var(--compact-ease);
+}
+
+[data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked {
+  border: 0;
+  background: var(--ph-switch-on);
+}
+
+[data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked::before {
+  transform: translateX(20px);
+}
+
+[data-layout="compact"][dir="rtl"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked::before {
+  transform: translateX(-20px);
+}
+
+[data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Android (Material 3): a 52 × 32 track; off, a 2 dp outline round it and a 16 dp knob in the
+   outline's colour; on, the brand blue and a 24 dp white knob. */
+[data-layout="compact"][data-os="android"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])) {
+  width: 52px;
+  height: 32px;
+  background: var(--ph-switch-off-android);
+  box-shadow: inset 0 0 0 2px var(--ph-switch-outline);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+[data-layout="compact"][data-os="android"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"]))::before {
+  top: 8px;
+  inset-inline-start: 8px;
+  width: 16px;
+  height: 16px;
+  background: var(--ph-switch-outline);
+  box-shadow: none;
+  transition: transform 200ms var(--compact-ease), width 200ms var(--compact-ease), height 200ms var(--compact-ease), top 200ms var(--compact-ease), inset-inline-start 200ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-os="android"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked {
+  background: var(--ph-switch-on);
+  box-shadow: none;
+}
+
+[data-layout="compact"][data-os="android"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):checked::before {
+  top: 4px;
+  inset-inline-start: 24px;
+  width: 24px;
+  height: 24px;
+  background: var(--ph-switch-knob);
+  transform: none;
+}
+
+[data-layout="compact"][data-os="android"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])):disabled {
+  opacity: 0.38;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])),
+  [data-layout="compact"] :is(.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is(.settings-switch, [role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"]))::before {
+    transition: none;
+  }
+}
