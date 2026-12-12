@@ -13,8 +13,9 @@ Who uses this file:
 - the **feature agents** for CoinJoin (sections 3, 4.21 and 5) and for masternodes and governance (MG-09,
   MG-10, MG-10b: sections 3, 4.25 and 5).
 
-Reference images: `docs/design/ux/home-light.png`, `docs/design/ux/home-dark.png` (a rendered mock of §4.5,
-drawn with the real tokens and the exported icons; sample data). They show the target. The current app's
+The Tauri renderer uses `Resources/Tokens` for the current desktop colours, typography, control sizes and
+elevation. These values and the desktop rules in §§4.1 and 4.5 supersede the original Swift component
+measurements and sketches below. `docs/design/ux/home-{light,dark}.png` are historical mockups. The current app's
 screens are the Tauri app's committed visual baselines, `apps/desktop/e2e/visual.spec.ts-snapshots/`. The earlier
 Swift app screenshots (`docs/screenshots/m1`, `m2` and their `linux/` folders) are in git history before #1914.
 
@@ -208,7 +209,7 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 | `rowMinHeight` | 56 | menu rows (iOS `SecurityMenuScreen` `.frame(minHeight: 56)`) |
 | `txRowMinHeight` | 62 | transaction rows (30 icon + 12+12 padding + text) |
 | `sidebarWidth` | min 200 / ideal 220 / max 280 | sidebar column |
-| `heroHeight` | 236 (with breakdown) / 180 (hidden balance) | Home hero band incl. the half of the shortcut card that overlaps |
+| `heroHeight` | 236 minimum | Balance card including its actions. Allow room for fiat, held funds, mixing and wrapped text. |
 | `sheetWidth` | 480 / 640 / 760 | small (confirm, alerts with fields) / medium (details) / wizard |
 | `windowMin` | 920 × 600 | main window (already) |
 | `statusBarHeight` | 28 | |
@@ -218,8 +219,9 @@ collapsed to its icon rail; over onboarding and the lock screen, which have no s
 Every page uses one shared outer content column centred in the pane with a single max-width (`960 px`,
 `pageMaxWidth`), header included, across Home, Pay, Receive, Activity, Contacts, CoinJoin,
 Masternodes, Tools, Explore, Marketplace, Swap, Profile, Notifications, Settings and Join DashPay. Inside that
-column, focused forms and wizards keep a tighter inner measure centred on the same centre — Pay's form card
-and Shielded send bar cap at `contentMaxWidth` (`760 px`), Join DashPay's registration and claim cards cap at
+column, focused forms and wizards keep a tighter inner measure centred on the same centre — Pay's form card,
+Shielded send bar and the DashPay landing panel cap at `contentMaxWidth` (`760 px`). The DashPay landing
+heading aligns with that panel. Join DashPay's registration and claim cards cap at
 `formMaxWidth` (`640 px`), and Settings keeps its cards at `960 px` while capping horizontal label-and-control
 rows at `formMaxWidth` (`640 px`, aligned with the hints) so controls stay near their labels. When the
 sidebar collapses the pane widens and every page's column re-centres at the same width and centre. Sheets,
@@ -232,15 +234,15 @@ card's full width, as Pay's footer does, and keeps its label and rows on the edg
 
 | Token | Value | Use |
 |---|---|---|
-| `card` | 20 (continuous) | menu cards, shortcut card, cards on pages, toasts |
+| `card` | 16 | menu cards, shortcut card, cards on pages, toasts |
 | `standard` | 12 | hero breakdown strip, toasts' inner pill, input wells, QR well |
-| `textField` | 16 | AddressField / large inputs (iOS `AddressFieldView`) |
-| `searchField` | 14 | SearchBar |
+| `textField` | 10 | AddressField / large inputs |
+| `searchField` | 10 | SearchBar |
 | `transactionIcon` | 12 | non-circular tx icon tiles (merchant logos) |
-| day-group card | 10 | `TransactionGroupCard` (iOS `RoundedShape(…radii: 10)`) — add `DashRadius.group = 10` |
+| `group` | 14 | `TransactionGroupCard` |
 | `switcher` 7 / `small` 6 | badges and chips (detail chip radius 7) |
-| sheets | 16 on macOS sheets is system-drawn; Cross dialogs use `card` 20 | |
-| `DashButtonMetrics` | 16 / 14 / 11 / 9 | large / medium / small / extraSmall buttons |
+| sheets | 16 | `card` |
+| `DashButtonMetrics` | 12 / 10 / 8 / 7 | large / medium / small / extraSmall buttons |
 
 SwiftCrossUI draws plain circular corners (no continuous style). Accept the difference.
 
@@ -405,8 +407,14 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 
 ### 4.1 Shell: main window, sidebar, toolbar, status bar, title, menus
 
+On all desktop platforms, the 56 px toolbar starts with the Dash wordmark and wallet picker (QT-014)
+and ends with notifications, discreet mode and lock. The sidebar separates money movement
+from contacts and activity. `⌘B` / `Ctrl+B` toggles the compact icon rail. Selection
+uses a leading accent and tinted fill. The sync dot supplements, never replaces, the status text.
+
 ```
-┌● ● ●  DashPay Desktop - Main - [testnet]                       [wallet ▾] [👁] [🔒]┐
+┌● ● ●  DashPay Desktop - Main - [testnet]                                       ┐
+│ Dash  [wallet ▾]                             [Notifications] [Discreet] [Lock] │
 ├────────────┬───────────────────────────────────────────────────────────────────┤
 │ ⌂ Overview │                                                                   │
 │ ↗ Send     │                     page (canvas, centred column)                 │
@@ -434,9 +442,8 @@ element comes from iOS; new strings only where neither has one (mark them in L10
   a second section "More" with Address Book, Sign / Verify, Tools, PSBT, Wallets, Options, Security,
   About as normal rows (same style, PNG `settings-*` icons), replacing today's bold blue link buttons
   (`CrossUI/WalletRootView.swift` `toolButton`).
-- **Toolbar** (macOS): wallet picker (QT-014), discreet toggle (`eye`/`eye.slash`), lock button. Nothing
-  else. The lock button and the menu's "Lock wallet" stay enabled in the "key held" state: they run Lock, which
-  revokes the flow's lease although the vault is already locked.
+- **Lock controls**: the toolbar button and the menu's "Lock wallet" stay enabled in the "key held" state.
+  Both revoke the flow's lease even though the vault is already locked.
 - **Status bar**: §C3. Left: sync text (dash-qt strings) + thin `accent` progress bar while syncing
   (click → sync overlay). Right, in dash-qt order: unit selector, HD (green `checkmark.shield` /
   hidden), lock (`lock.fill` green = locked, `lock.open.fill` red = unlocked/unencrypted, orange =
@@ -515,27 +522,24 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
 - `UnlockSheet` (operation-triggered unlock while the window is open) = `SheetScaffold` small on `card`
   with the same fields; title from the operation ("Unlock wallet for mixing only" for CoinJoin).
 
-### 4.5 Overview (Home) — reference: `docs/design/ux/home-{light,dark}.png`
+### 4.5 Overview (Home)
 
 ```
-┌──────────────────────── hero (blue band, full width of detail column) ───────────────────────┐
-│                                   TESTNET                                                   │
-│                              Syncing balance  (only while syncing)                          │
-│                             30.39698287 Ð      (largeTitle white, glyph ×0.7)               │
-│                                US$ 912.31      (subhead white, only with a rate source)     │
-│          ┌ Available  Spendable now      30.19698287 Ð │ Pending  Awaiting conf.   0.20 Ð ┐ │
-│          └──────────────────────── breakdown strip (white 12 %) ──────────────────────────┘ │
-│                    ┌────────── shortcut card (white, r20, straddles the edge) ──────────┐    │
-└────────────────────│   (↓)Receive     (↑)Send     (⇅)Transfer    (⟳)Back up              │────┘
-                     └─────────────────────────────────────────────────────────────────────┘
-          [backup reminder SystemMessage, if any]     [CoinJoin card, when enabled §4.21]
+          ┌ Balance  [TESTNET]                          Sync status, when needed ┐
+          │ 32.04698287 Ð  [eye]                                                  │
+          │ Core 30.39698287 Ð    │ Shielded 1.25 Ð       │ Platform 0.40 Ð       │
+          ├───────────────────────────────────────────────────────────────────────┤
+          │ [Receive]          [Send]          [Transfer]          [Back up]       │
+          └───────────────────────────────────────────────────────────────────────┘
+          Frequent contacts     [Bob Builder] [Dave]
           History                                         Syncing 47.0%   Filter ⚲
           ┌ Today                                                         Tuesday ┐
           │ (↓) Received            01:40 [Pending]                       +0.20 Ð │
           │ (↓) Coffee refund       01:10 [InstantSend]                   +1.25 Ð │
           └───────────────────────────────────────────────────────────────────────┘
           ┌ Yesterday                                                      Monday ┐ …
-          (Loading more transactions…)
+          [See all transactions]
+          [Pinned notices, backup reminder and CoinJoin when applicable]
 ```
 - **Hero** (C4): one total (dash-qt Total), floored to the Decimal digits setting (QT-036). Breakdown cells
   = dash-qt rows Available, Pending, Immature (only when non-zero) (QT-034), each with a one-line
@@ -550,8 +554,9 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
   rendered. Click on the hero amount toggles (iOS tap-to-hide); one-time hint "Click to hide balance"
   (`caption1` white 50 %, iOS "Tap to hide balance" adapted). Right-click hero: "Hide balance",
   "Display unit ▸" (QT-020), "Copy balance".
-- **Shortcut card** (C6): the VM's 4 slots (`ShortcutBarViewModel`: Receive, Send, Transfer, Back up); icons from `shortcut-bar-*`;
-  right-click a slot → "Replace with ▸ …" (iOS long-press customise). Payment QR scanning lives in Pay ▸ To an address; contact QR scanning lives in Add Contact ▸ Scan.
+- **Shortcuts** (C6): four equal buttons in the balance card footer. Send is primary; Receive,
+  Transfer and Back up use the quieter fill. Keep controls below the balance breakdown in flow.
+  Payment QR scanning lives in Send; contact QR scanning lives in Add Contact ▸ Scan.
 - **History**: `HistoryHeader` + `TransactionGroupCard`s (C8) from the VM's recent list grouped by day
   ("Today", "Yesterday", "October 4, 2026" + weekday). Overview shows the last N (dash-qt recent count) and a
   "See all transactions" plainBlue button under the last card → Transactions page. Click a row →
@@ -564,8 +569,8 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
   under the hero.
 - Errors / stalled: `SystemMessage` above History ("No connection to the Dash network" + [Change peers]
   after 45 s stall, IOS-023 strings).
-- Width: one centred column of at most `contentMaxWidth`: the hero, its breakdown strip, the shortcut card and
-  History share both edges; the hero band spans the pane; at window widths
+- Width: one centred column of at most `pageMaxWidth`: the balance card, frequent contacts and
+  History share both edges. At window widths
   < 980 the breakdown strip stacks its cells vertically (iOS layout).
 
 ### 4.6 Sync overlay and sync details

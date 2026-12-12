@@ -17,8 +17,6 @@ import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pag
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
 import { profileAvatarKey, useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
 import { useStatusInputs } from "../../dashpay/queries";
-import { myQr } from "../../contacts/add";
-import { useMyUserLink } from "../../contacts/queries";
 import type { CardActionKind, CardModel, StatusInputs } from "../../dashpay/status";
 import { outcomeText, topUpErrorText, topUpFor, type TopUpFlow } from "../../dashpay/topup";
 import { withdrawFor } from "../../dashpay/withdraw";
@@ -36,7 +34,7 @@ import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard"
 import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
-import { ShareSheet } from "./ShareSheet";
+import { ShareSheet, useCanShareUsername } from "./ShareSheet";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 import { TokensCard } from "./TokensCard";
@@ -108,8 +106,7 @@ export function ProfileHeader({
   const share = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const connect = useRef<HTMLButtonElement>(null);
-  const link = useMyUserLink(walletId, main.identity, h.shareable);
-  const canShare = h.shareable && myQr(link, main.mainName).kind === "link";
+  const canShare = useCanShareUsername(walletId, main, h.shareable);
   useEffect(() => {
     if (!h.shareable) setSharing(false);
   }, [h.shareable]);

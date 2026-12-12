@@ -3,28 +3,28 @@
 
 export const roles = {
   "canvas": {
-    "light": "#F7F7F7",
-    "dark": "#141519"
+    "light": "#F3F6FB",
+    "dark": "#0E1521"
   },
   "card": {
     "light": "#FFFFFF",
-    "dark": "#1E1F24"
+    "dark": "#182231"
   },
   "cardRaised": {
-    "light": "#FAFAFA",
-    "dark": "#1D2023"
+    "light": "#FAFBFE",
+    "dark": "#202D40"
   },
   "hero": {
-    "light": "#0063B7",
-    "dark": "#0063B7"
+    "light": "#084EAE",
+    "dark": "#113B82"
   },
   "heroCard": {
     "light": "#FFFFFF",
     "dark": "#FFFFFF"
   },
   "accent": {
-    "light": "#006FC3",
-    "dark": "#006FC3"
+    "light": "#0665CD",
+    "dark": "#136AD3"
   },
   "accentTint": {
     "light": "rgb(0 141 228 / 0.1)",
@@ -35,36 +35,36 @@ export const roles = {
     "dark": "rgb(0 141 228 / 0.2)"
   },
   "textPrimary": {
-    "light": "#0A0A0D",
-    "dark": "rgb(255 255 255 / 0.9)"
+    "light": "#13233E",
+    "dark": "#F0F5FF"
   },
   "textSecondary": {
-    "light": "#525C66",
-    "dark": "rgb(255 255 255 / 0.8)"
+    "light": "#485C75",
+    "dark": "#BECCE0"
   },
   "textTertiary": {
-    "light": "#68737D",
-    "dark": "rgb(255 255 255 / 0.6)"
+    "light": "#566A83",
+    "dark": "#A2B5CD"
   },
   "textOnHero": {
     "light": "#FFFFFF",
     "dark": "#FFFFFF"
   },
   "textLink": {
-    "light": "#006FC3",
-    "dark": "#1594EC"
+    "light": "#045BB9",
+    "dark": "#78C4FF"
   },
   "separator": {
-    "light": "#D5D5D5",
-    "dark": "#4A4A4A"
+    "light": "#DAE2ED",
+    "dark": "#334257"
   },
   "fieldFill": {
-    "light": "rgb(176 182 188 / 0.1)",
-    "dark": "rgb(176 182 188 / 0.1)"
+    "light": "#F6F9FD",
+    "dark": "#111B29"
   },
   "fieldStroke": {
-    "light": "rgb(117 128 138 / 0.25)",
-    "dark": "rgb(117 128 138 / 0.25)"
+    "light": "#BECDE0",
+    "dark": "#465B75"
   },
   "success": {
     "light": "#3DB58A",
@@ -103,8 +103,8 @@ export const roles = {
     "dark": "rgb(176 181 189 / 0.2)"
   },
   "overlay": {
-    "light": "rgb(4 4 15 / 0.4)",
-    "dark": "rgb(4 4 15 / 0.4)"
+    "light": "rgb(8 20 41 / 0.46)",
+    "dark": "rgb(3 8 15 / 0.68)"
   },
   "toastFill": {
     "light": "rgb(10 11 13 / 0.9)",
@@ -135,8 +135,12 @@ export const roles = {
     "dark": "rgb(255 255 255 / 0.6)"
   },
   "shadow": {
-    "light": "rgb(184 194 204 / 0.1)",
-    "dark": "rgb(0 0 0 / 0)"
+    "light": "rgb(31 54 92 / 0.07)",
+    "dark": "rgb(0 5 15 / 0.22)"
+  },
+  "heroEdge": {
+    "light": "#073574",
+    "dark": "#102851"
   },
   "networkCapsule": {
     "light": "#B6542C",
@@ -170,16 +174,16 @@ export const spacing = {
 } as const;
 export const radius = {
   "standard": 12,
-  "card": 20,
-  "textField": 16,
-  "searchField": 14,
+  "card": 16,
+  "textField": 10,
+  "searchField": 10,
   "transactionIcon": 12,
   "badge": 10,
   "switcher": 7,
   "small": 6,
   "grabber": 5,
   "capsule": 1000,
-  "group": 10
+  "group": 14
 } as const;
 export const layout = {
   "pagePaddingH": 24,
@@ -205,7 +209,7 @@ export const layout = {
   "heroStripMaxWidth": 600,
   "heroStackBelowWidth": 980,
   "shortcutCardMaxWidth": 520,
-  "shortcutIconSize": 46,
+  "shortcutIconSize": 20,
   "rowIconSize": 30,
   "sheetWidthSmall": 480,
   "sheetWidthMedium": 640,
@@ -244,9 +248,9 @@ export const motion = {
 } as const;
 export const elevation = {
   "card": {
-    "radius": 10,
-    "y": 5,
-    "borderInDark": false
+    "radius": 5,
+    "y": 2,
+    "borderInDark": true
   },
   "menuCard": {
     "radius": 20,
@@ -363,28 +367,28 @@ export const buttons = {
     "horizontalPadding": 20,
     "verticalPadding": 14,
     "gap": 10,
-    "cornerRadius": 16,
+    "cornerRadius": 12,
     "fontSize": 16
   },
   "medium": {
     "horizontalPadding": 16,
     "verticalPadding": 10,
     "gap": 8,
-    "cornerRadius": 14,
+    "cornerRadius": 10,
     "fontSize": 14
   },
   "small": {
     "horizontalPadding": 12,
     "verticalPadding": 6,
     "gap": 6,
-    "cornerRadius": 11,
+    "cornerRadius": 8,
     "fontSize": 13
   },
   "extraSmall": {
     "horizontalPadding": 8,
     "verticalPadding": 4,
     "gap": 6,
-    "cornerRadius": 9,
+    "cornerRadius": 7,
     "fontSize": 12
   }
 } as const;
