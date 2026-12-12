@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
-import { navigate, useUi } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
@@ -327,7 +327,7 @@ export function BalancePaySheet({
                   <div className="transfer-outcome-details">
                     <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
                       close();
-                      navigate("activity");
+                      openActivity();
                     }}>
                       {t("pay.result.show")}
                     </DashButton>
@@ -338,7 +338,7 @@ export function BalancePaySheet({
                 {state === "pending" && (
                   <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
                     close();
-                    navigate("activity");
+                    openActivity();
                   }}>
                     {t("pay.result.show")}
                   </DashButton>

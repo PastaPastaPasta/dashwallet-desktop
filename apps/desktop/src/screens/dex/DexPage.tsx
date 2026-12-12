@@ -5,7 +5,7 @@ import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from ".
 import { lockGeneration } from "../../api/lockGate";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpendable } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
-import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
+import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -279,6 +279,11 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
   const unsettled = useSyncExternalStore(subscribeSellDeposits, () => unsettledSell(walletId));
   const depositPending = useSyncExternalStore(subscribeSellDeposits, () => sellDepositPending(walletId));
+  // Swap left while a deposit is being sent opens on the swap list when shown again, never on the
+  // Review that sent it (App.tsx keeps the page while it is hidden).
+  useLayoutEffect(() => () => {
+    if (sellDepositPending(walletId)) setMode({ kind: "portal" });
+  }, [walletId]);
   // A deposit's page may have gone before its order was saved: the list re-reads when it settles.
   useEffect(() => {
     void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
@@ -287,6 +292,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
   const [prefillBanner, setPrefillBanner] = useState<DexPrefill | null>(null);
+  // Each hand-off from Pay starts Sell over: a kept Review must not pay the quote it pinned before.
+  const [handoffs, setHandoffs] = useState(0);
 
   const [buyAssetId, setBuyAssetId] = useState("BTC.BTC");
   const [buyAmount, setBuyAmount] = useState("");
@@ -323,6 +330,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
     setSellAddress(dexPrefill.address);
     setPrefillBanner(dexPrefill);
+    setHandoffs((n) => n + 1);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
   }, [dexPrefill, catalog.isLoading, assets, mode.kind, depositPending, unsettled, t]);
@@ -442,6 +450,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   if (mode.kind === "sell") {
     return (
       <SellFlow
+        key={handoffs}
         wallet={wallet}
         network={network}
         assets={assets}
@@ -1887,7 +1896,7 @@ function SentUnrecordedView({ txid, known, inFlight = false, onBack }: { txid: s
       )}
       <div className="dex-actions">
         <DashButton variant="tintedGray" data-testid="dex-sell-sent-back" disabled={inFlight} onClick={onBack}>{t("dex.sent.back")}</DashButton>
-        <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity", { detail: txid })}>
+        <DashButton variant="tintedBlue" size="small" onClick={() => openActivity({ detail: txid })}>
           {t("dex.sent.showTransaction")}
         </DashButton>
       </div>

@@ -9,7 +9,7 @@ import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
-import { navigate, useUi } from "../app/ui";
+import { openActivity, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
@@ -513,7 +513,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
             data-testid="platform-move-view"
             onClick={() => {
               t.close();
-              navigate("activity");
+              openActivity();
             }}
           >
             {MOVE_COPY.waiting.action}
@@ -787,7 +787,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           testId: "sheet-error-activity",
           onClick: () => {
             t.hideAfterError();
-            navigate("activity");
+            openActivity();
           },
         }}
         onReload={null}

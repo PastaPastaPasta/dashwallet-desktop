@@ -130,9 +130,12 @@ test("flagged payouts heading → See in Activity, per node and Generated", asyn
   const types = await page.evaluate(() => Object.fromEntries(window.__dwFixture!.world.wallets[0].rows.map((r) => [r.txid, r.txType])));
   expect(shown.every((t) => types[t] === "generated")).toBe(true);
   expect(Object.values(types).some((t) => t !== "generated")).toBe(true);
-  // Leaving Activity drops the filter.
+  // Leaving Activity keeps the filter; an entry that opens the whole history drops it.
   await page.getByTestId("sidebar-home").click();
   await page.getByTestId("sidebar-activity").click();
+  await expect(page.getByTestId("tx-route-filter")).toContainText("Coinbase income");
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("history-header").getByRole("button").click();
   await expect(page.getByTestId("tx-route-filter")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { NetworkInfo, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { navigate } from "../../app/ui";
+import { openActivity } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -124,7 +124,7 @@ export function InProgressGroup({
                     variant="tintedBlue"
                     size="small"
                     data-testid={`mn-op-activity-${o.id}`}
-                    onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: t(`${I}.activityChip`, { title: v.title }), txids: [v.activityTxid!] } })}
+                    onClick={() => openActivity({ activityFilter: { kind: "txids", title: t(`${I}.activityChip`, { title: v.title }), txids: [v.activityTxid!] } })}
                   >
                     {t(`${I}.openInActivity`)}
                   </DashButton>
