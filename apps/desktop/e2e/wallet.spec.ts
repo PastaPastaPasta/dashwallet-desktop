@@ -471,6 +471,7 @@ test.describe("Pay", () => {
     await rows.nth(2).locator("input").check();
     await expect(page.getByTestId("coin-summary")).toContainText("2.69698287");
     await expect(page.getByTestId("pay-fee-line")).toContainText("0.00000374");
+    await page.getByTestId("coins-done").click();
 
     await page.getByTestId("fee-custom").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Enter a custom fee rate.");

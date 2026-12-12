@@ -21,6 +21,8 @@ import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
 import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
+import { VectorIcon } from "../components/icons/vector";
+import { POOL_ICON } from "../components/poolIcon";
 import { InfoTip } from "../components/InfoTip";
 import { corePools, known } from "../format/homeBalance";
 import { isSyncing } from "../format/sync";
@@ -192,6 +194,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
       value: p,
       text: T.pools[p],
       testId: `transfer-picker-${p}`,
+      icon: <VectorIcon name={POOL_ICON[p]} size={20} />,
       disabled: end === "from" && !offeredAsSource(p, pools),
       content: (
         <>

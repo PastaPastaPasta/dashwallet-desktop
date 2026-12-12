@@ -54,18 +54,21 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
   );
 }
 
-/** `value` with a copy button; `display` is shown in its place when given (a shortened id). The
+/** `value` with a copy button; `display` is shown in its place when given (a shortened id), and
+ * `line` keeps it to one line with its middle elided (an address, a link: AddressLine). The
  * button's name is `action`, a whole sentence ("Copy data directory"), else the catalog's copy
- * sentence around the noun `label`. `line`: a truncated value is one line on a phone, whole when it
- * fits and elided in its middle when not (AddressLine), instead of a tap that wraps it. */
+ * sentence around the noun `label`. `line`: the value is one line, whole when it fits and elided
+ * in its middle when not (AddressLine); a `truncate` value keeps its tap-to-reveal identifier in a
+ * window and is one line on a phone. */
 export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
   const t = useT();
   const compact = useCompact();
   const copied = suffix ? `${value}${suffix}` : value;
   const shown = display ?? copied;
+  const asLine = line && (compact || !truncate);
   return (
-    <span className={line && compact ? "copy-value copy-value-line" : "copy-value"}>
-      {truncate && line && compact ? <AddressLine address={copied} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
+    <span className={asLine ? "copy-value copy-value-line" : "copy-value"}>
+      {asLine ? <AddressLine address={truncate ? copied : shown} mono={mono} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
       <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} />
     </span>
   );

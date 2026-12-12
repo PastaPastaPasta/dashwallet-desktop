@@ -19,6 +19,7 @@ import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePendi
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
+import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -30,7 +31,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -75,9 +76,6 @@ const POOL_INFO = {
   platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
 } as const;
 
-
-/** Each pool's glyph on a phone's balance rows. */
-const POOL_ICON: Record<Pool, VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
 function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean }) {

@@ -244,6 +244,6 @@ describe("gift card provider offers", () => {
       },
     );
     const payTo = html.slice(html.indexOf('data-testid="pay-confirm-address"'));
-    expect(payTo).toMatch(/^[^]*?<span class="confirm-label verbatim">CTX<\/span><span class="address-full">yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c<\/span>/);
+    expect(payTo).toMatch(/^[^]*?<span class="confirm-label verbatim">CTX<\/span><span class="address-full"><span class="address-line verbatim"[^>]*title="yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c"/);
   });
 });

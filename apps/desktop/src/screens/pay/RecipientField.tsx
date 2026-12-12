@@ -1,3 +1,4 @@
+import { AddressLine } from "../../components/AddressLine";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
@@ -141,7 +142,7 @@ export function RecipientField({
   const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
-  const optionRows = [
+  const optionRows: { key: string; payee: Payee; unverified: boolean; reason: string | null; group: string; pick: () => void; address?: string }[] = [
     ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), unverified: c.unverified, reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c), unverified: c.unverified }) })),
     ...options.map((o) => {
       if (o.kind === "contact") {
@@ -155,6 +156,7 @@ export function RecipientField({
     ...(browsing ? [] : saved).map((e) => ({
       key: `saved-${e.address}`,
       payee: { contact: "", letters: initials(e.label), name: e.label, sub: shortAddress(e.address) },
+      address: e.address,
       unverified: false,
       reason: null,
       group: "saved",
@@ -431,10 +433,18 @@ export function RecipientField({
                         onClick={() => select(row)}
                       >
                         <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
-                        <span>
-                          <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
-                          {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
-                        </span>
+                        {row.address ? (
+                          // A saved address: its name, then the address on one line (AddressLine).
+                          <span className="pay-saved-text">
+                            <span className="contact-row-name">{row.payee.name}</span>{" "}
+                            <AddressLine address={row.address} />
+                          </span>
+                        ) : (
+                          <span>
+                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
+                            {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
+                          </span>
+                        )}
                         {row.unverified && <Chip tone="warning">{t("pay.contact.unverified")}</Chip>}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}
                       </div>

@@ -27,7 +27,7 @@ export function RegularOnly({ children }: { children: ReactNode }) {
   return useCompact() ? null : children;
 }
 
-const Chevron = ({ className }: { className: string }) => (
+export const Chevron = ({ className }: { className: string }) => (
   <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
     <path d="m7.5 4 6 6-6 6" />
   </svg>

@@ -40,6 +40,7 @@ test.describe("A withheld coin", () => {
       expect(await seriousAxeViolations(page)).toEqual([]);
       await coin.scrollIntoViewIfNeeded();
       await shot(page, "coin-selection", theme);
+      await page.getByTestId("coins-done").click();
 
       await page.getByTestId("sidebar-activity").click();
       await page.getByTestId("tx-list").waitFor();

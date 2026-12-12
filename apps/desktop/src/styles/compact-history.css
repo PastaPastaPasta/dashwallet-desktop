@@ -44,18 +44,11 @@
 }
 
 /* Tax category: a row like Label and Private note, the choice at the row's end. */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field .tx-tax-select {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field .tx-tax-menu {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
-  width: auto;
   max-width: 100%;
-  min-height: var(--compact-tap);
-  padding: var(--dw-space-s) 0;
-  border: 0;
-  background: transparent;
-  color: var(--dw-role-text-secondary);
-  text-align: end;
 }
 
 [data-layout="compact"] .export-format {
