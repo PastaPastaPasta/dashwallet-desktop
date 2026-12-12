@@ -13,7 +13,6 @@ import { useCompact } from "../../app/layout";
 import { shieldedSpendsKnownOn } from "../../shielded/spends";
 import { unreadText } from "../../dashpay/registration";
 import { DashButton } from "../../components/basics";
-import { PhoneDisclosure } from "../../components/PhoneDisclosure";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
 import { formatLocale, useT } from "../../i18n";
@@ -150,11 +149,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           <DashButton variant="tintedBlue" size="small" data-testid="repair-drop-unconfirmed" disabled={model.busy} onClick={() => model.ask("dropUnconfirmed")}>
             {t("tools.repair.dropUnconfirmedButton")}
           </DashButton>
-          <PhoneDisclosure label={t("tools.repair.advanced")} testId="repair-advanced">
-            <DashButton variant="plainRed" size="small" data-testid="repair-reset-chain" disabled={model.busy} onClick={() => model.ask("resetChainData")}>
-              {RepairText.resetChainDataButton}
-            </DashButton>
-          </PhoneDisclosure>
+          <ResetChainButton busy={model.busy} onReset={() => model.ask("resetChainData")} />
         </div>
       </ToolCard>
       {model.stuck.length > 0 && (
@@ -374,12 +369,47 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
   );
 }
 
+/** Reset chain data: beside the everyday repair in a window; on a phone behind Advanced, in a sheet. */
+function ResetChainButton({ busy, onReset }: { busy: boolean; onReset: () => void }) {
+  const t = useT();
+  const compact = useCompact();
+  const [open, setOpen] = useState(false);
+  const reset = (
+    <DashButton
+      variant="plainRed"
+      size={compact ? "large" : "small"}
+      data-testid="repair-reset-chain"
+      disabled={busy}
+      onClick={() => {
+        setOpen(false);
+        onReset();
+      }}
+    >
+      {RepairText.resetChainDataButton}
+    </DashButton>
+  );
+  if (!compact) return reset;
+  return (
+    <>
+      <DashButton variant="tintedGray" size="large" data-testid="repair-advanced" onClick={() => setOpen(true)}>
+        {t("tools.repair.advanced")}
+      </DashButton>
+      {open && (
+        <Sheet title={t("tools.repair.advanced")} width="small" testId="repair-advanced-sheet" onClose={() => setOpen(false)}>
+          <div className="sheet-actions">{reset}</div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 /** Phone: the wallet's start as the day it was made, the block that day maps to shown before
- * saving; a block height behind More options for the expert. */
+ * saving; or, in the same place, a block height for the expert. */
 function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairModel; wallet: WalletSummary; network: NetworkInfo; tip: TipClock; onSaved: () => void }) {
   const t = useT();
   const [day, setDay] = useState("");
   const [height, setHeight] = useState("");
+  const [byHeight, setByHeight] = useState(false);
   const blockLine = useBlockLine(network, tip);
   // The field shows the day the wallet looks from now, not an empty field the system fills with today.
   const birthDate = wallet.birthHeight !== null ? dateForHeight(wallet.birthHeight, network.kind, tip) : null;
@@ -395,35 +425,29 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
   };
   return (
     <div className="repair-choices" data-testid="repair-birth-choice">
-      <label className="form-field">
-        <span className="form-label">{t("tools.repair.phone.madeOn")}</span>
-        <input
-          type="date"
-          data-testid="repair-birth-day"
-          max={today()}
-          value={day || shownBirth}
-          onChange={(e) => {
-            setDay(e.target.value);
-            setHeight("");
-          }}
-        />
-      </label>
-      <PhoneDisclosure label={t("tools.repair.phone.byHeight")} testId="repair-birth-by-height">
+      {byHeight ? (
         <label className="form-field">
           <span className="form-label">{t("tools.repair.phone.height")}</span>
-          <input
-            data-testid="repair-birth-height"
-            inputMode="numeric"
-            enterKeyHint="done"
-            autoComplete="off"
-            value={height}
-            onChange={(e) => {
-              setHeight(e.target.value);
-              setDay("");
-            }}
-          />
+          <input data-testid="repair-birth-height" inputMode="numeric" enterKeyHint="done" autoComplete="off" value={height} onChange={(e) => setHeight(e.target.value)} />
         </label>
-      </PhoneDisclosure>
+      ) : (
+        <label className="form-field">
+          <span className="form-label">{t("tools.repair.phone.madeOn")}</span>
+          <input type="date" data-testid="repair-birth-day" max={today()} value={day || shownBirth} onChange={(e) => setDay(e.target.value)} />
+        </label>
+      )}
+      <DashButton
+        variant="tintedGray"
+        size="small"
+        data-testid="repair-birth-by-height"
+        onClick={() => {
+          setByHeight(!byHeight);
+          setDay("");
+          setHeight("");
+        }}
+      >
+        {byHeight ? t("tools.repair.phone.byDay") : t("tools.repair.phone.byHeight")}
+      </DashButton>
       <p className="placeholder-note" data-testid="repair-birth-start">
         {chosen !== null ? t("tools.repair.phone.startsAt", { block: blockLine(chosen) }) : "\u00a0"}
       </p>

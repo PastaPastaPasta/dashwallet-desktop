@@ -24,6 +24,7 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
   const errors = trackPageErrors(page);
   await open(page, "light");
   const sheet = page.getByTestId("mn-keys");
+  const keySheet = page.getByTestId("mn-key-sheet");
   await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(20);
   await expect(sheet.getByTestId("mn-key-0")).toContainText("Keypair 1");
   await expect(sheet.getByTestId("mn-key-1-match")).toHaveText("Matched to Office node · 203.0.113.9:19999");
@@ -37,19 +38,19 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
 
   await sheet.getByTestId("mn-keys-role-owner").click();
   await sheet.getByTestId("mn-key-0-show").click();
-  await expect(sheet.getByTestId("mn-key-0-address")).toBeVisible();
-  await expect(sheet.getByTestId("mn-key-0-hidden")).toBeVisible();
-  await sheet.getByTestId("mn-key-0-reveal").click();
-  const field = sheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
+  await expect(keySheet.getByTestId("mn-key-0-address")).toBeVisible();
+  await expect(keySheet.getByTestId("mn-key-0-hidden")).toBeVisible();
+  await keySheet.getByTestId("mn-key-0-reveal").click();
+  const field = keySheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
   await field.fill("demo");
   await field.press("Enter");
-  await expect(sheet.getByTestId("mn-key-secret-wif")).toContainText(TEST_VECTOR_WIF);
+  await expect(keySheet.getByTestId("mn-key-secret-wif")).toContainText(TEST_VECTOR_WIF);
   // An owner secret refuses copying; an operator secret, which goes to the server, copies.
-  await expect(sheet.getByTestId("mn-key-secret-wif").getByRole("button")).toHaveCount(0);
-  await expect(sheet.getByTestId("mn-key-no-copy")).toContainText("This key can't be copied");
-  await expect(sheet.getByTestId("mn-key-copy-warning")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-secret-wif").getByRole("button")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-no-copy")).toContainText("This key can't be copied");
+  await expect(keySheet.getByTestId("mn-key-copy-warning")).toHaveCount(0);
   // A copy or cut on the revealed owner key is refused, in every engine.
-  const wif = sheet.getByTestId("mn-key-secret-wif").locator(".mg-key-no-copy");
+  const wif = keySheet.getByTestId("mn-key-secret-wif").locator(".mg-key-no-copy");
   for (const type of ["copy", "cut"])
     expect(await wif.evaluate((el, type) => el.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true })), type)).toBe(false);
   // Ctrl/Cmd-C on the selected key leaves the clipboard as it was. WebKit grants no clipboard-read
@@ -67,26 +68,28 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
     await page.keyboard.press("ControlOrMeta+C");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("before");
   }
-  await sheet.getByTestId("mn-key-0-hide-secret").click();
-  await expect(sheet.getByTestId("mn-key-secret-wif")).toHaveCount(0);
-  await expect(sheet.getByTestId("mn-key-0-hidden")).toBeVisible();
+  await keySheet.getByTestId("mn-key-0-hide-secret").click();
+  await expect(keySheet.getByTestId("mn-key-secret-wif")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-0-hidden")).toBeVisible();
   // Shown again, then the window loses focus: the secret hides.
-  await sheet.getByTestId("mn-key-0-reveal").click();
-  const again = sheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
+  await keySheet.getByTestId("mn-key-0-reveal").click();
+  const again = keySheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
   await again.fill("demo");
   await again.press("Enter");
-  await expect(sheet.getByTestId("mn-key-secret-wif")).toBeVisible();
+  await expect(keySheet.getByTestId("mn-key-secret-wif")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(sheet.getByTestId("mn-key-secret-wif")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-secret-wif")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(keySheet).toHaveCount(0);
   await sheet.getByTestId("mn-keys-role-operator").click();
   await sheet.getByTestId("mn-key-0-show").click();
-  await sheet.getByTestId("mn-key-0-reveal").click();
-  const op = sheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
+  await keySheet.getByTestId("mn-key-0-reveal").click();
+  const op = keySheet.getByTestId("mn-key-0-passphrase-form").getByLabel("Passphrase");
   await op.fill("demo");
   await op.press("Enter");
-  await expect(sheet.getByTestId("mn-key-secret-hex").getByRole("button")).toHaveCount(1);
-  await expect(sheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration, and clear your clipboard after.");
-  await expect(sheet.getByTestId("mn-key-no-copy")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-secret-hex").getByRole("button")).toHaveCount(1);
+  await expect(keySheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration, and clear your clipboard after.");
+  await expect(keySheet.getByTestId("mn-key-no-copy")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -205,20 +208,22 @@ test("a wallet without its seed lists public keys and offers no Reveal", async (
     page.evaluate((id) => (window.__dwFixture!.world.masternodes.keysWithoutSeed = [id]), FIXTURE_WALLET_ID),
   );
   const sheet = page.getByTestId("mn-keys");
+  const keySheet = page.getByTestId("mn-key-sheet");
   await expect(sheet.getByTestId("mn-keys-no-seed")).toContainText("This wallet has only the public keys");
   await sheet.getByTestId("mn-key-0-show").click();
-  await expect(sheet.getByTestId("mn-key-0-address")).toBeVisible();
-  await expect(sheet.getByTestId("mn-key-0-no-seed")).toBeVisible();
-  await expect(sheet.getByTestId("mn-key-0-reveal")).toHaveCount(0);
+  await expect(keySheet.getByTestId("mn-key-0-address")).toBeVisible();
+  await expect(keySheet.getByTestId("mn-key-0-no-seed")).toBeVisible();
+  await expect(keySheet.getByTestId("mn-key-0-reveal")).toHaveCount(0);
 });
 
 for (const theme of THEMES) {
   test(`Masternode keys, ${theme}`, async ({ page }, info) => {
     await open(page, theme);
     const sheet = page.getByTestId("mn-keys");
+    const keySheet = page.getByTestId("mn-key-sheet");
     await sheet.getByTestId("mn-keys-role-operator").click();
     await sheet.getByTestId("mn-key-0-show").click();
-    await expect(sheet.getByTestId("mn-key-0-public-key")).toBeVisible();
+    await expect(keySheet.getByTestId("mn-key-0-public-key")).toBeVisible();
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `mn-keys-operator-${theme}.png`) });
   });

@@ -15,6 +15,7 @@ import { useBackend } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
+import { SelectMenu } from "../../components/SelectMenu";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
 import {
@@ -342,29 +343,35 @@ export function CreateProposalSheet({
           </p>
         ) : (
           <div className="mg-form">
-            <label className="mg-field">
-              {t("masternodes.governance.createSheet.firstPayment")}
-              <select data-testid="create-first" value={first ?? ""} onChange={(e) => setFirst(Number(e.target.value))} {...fieldProps("first_payment")}>
-                {sb.map((s) => (
-                  <option key={s.height} value={s.height}>
-                    {superblockOption(s)}
-                  </option>
-                ))}
-              </select>
+            <div className="mg-field">
+              <span id={`${id}-first-label`}>{t("masternodes.governance.createSheet.firstPayment")}</span>
+              <SelectMenu
+                testId="create-first"
+                label={t("masternodes.governance.createSheet.firstPayment")}
+                labelledBy={`${id}-first-label`}
+                value={first ?? 0}
+                options={sb.map((s) => ({ value: s.height, label: superblockOption(s) }))}
+                onChange={setFirst}
+                invalid={!!errors.first_payment}
+                describedBy={fieldProps("first_payment")["aria-describedby"]}
+              />
               {fieldError("first_payment")}
-            </label>
-            <label className="mg-field">
-              {t("masternodes.governance.createSheet.count")}
-              <select data-testid="create-count" value={count} onChange={(e) => setCount(Number(e.target.value))} {...fieldProps("payment_count")}>
-                {Array.from({ length: MAX_PAYMENTS }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+            </div>
+            <div className="mg-field">
+              <span id={`${id}-count-label`}>{t("masternodes.governance.createSheet.count")}</span>
+              <SelectMenu
+                testId="create-count"
+                label={t("masternodes.governance.createSheet.count")}
+                labelledBy={`${id}-count-label`}
+                value={count}
+                options={Array.from({ length: MAX_PAYMENTS }, (_, i) => ({ value: i + 1, label: String(i + 1) }))}
+                onChange={setCount}
+                invalid={!!errors.payment_count}
+                describedBy={fieldProps("payment_count")["aria-describedby"]}
+              />
               <span className="mg-field-help">{lastPaymentText(sb, first, count)}</span>
               {fieldError("payment_count")}
-            </label>
+            </div>
             <label className={`mg-field ${errors.payment_amount ? "has-error" : ""}`}>
               {t("masternodes.governance.createSheet.amount")}
               <span className="mg-field-row">
@@ -386,12 +393,19 @@ export function CreateProposalSheet({
                 {total !== null ? shown.withUnit(total) : "—"}
               </span>
             </div>
-            <label className={`mg-field mg-span ${errors.payment_address ? "has-error" : ""}`}>
-              {t("masternodes.governance.createSheet.payTo")}
-              <select data-testid="create-pay-to" value={payTo} onChange={(e) => setPayTo(e.target.value as "new" | "other")}>
-                <option value="new">{t("masternodes.governance.createSheet.newAddress")}</option>
-                <option value="other">{t("masternodes.governance.createSheet.otherAddress")}</option>
-              </select>
+            <div className={`mg-field mg-span ${errors.payment_address ? "has-error" : ""}`}>
+              <span id={`${id}-pay-to-label`}>{t("masternodes.governance.createSheet.payTo")}</span>
+              <SelectMenu
+                testId="create-pay-to"
+                label={t("masternodes.governance.createSheet.payTo")}
+                labelledBy={`${id}-pay-to-label`}
+                value={payTo}
+                options={[
+                  { value: "new" as const, label: t("masternodes.governance.createSheet.newAddress") },
+                  { value: "other" as const, label: t("masternodes.governance.createSheet.otherAddress") },
+                ]}
+                onChange={setPayTo}
+              />
               {payTo === "other" && (
                 <input
                   data-testid="create-address"
@@ -404,7 +418,7 @@ export function CreateProposalSheet({
                 />
               )}
               {fieldError("payment_address")}
-            </label>
+            </div>
           </div>
         )}
         {choice.notice && first === choice.height && (
@@ -472,12 +486,6 @@ export function CreateProposalSheet({
                 {t("masternodes.governance.createSheet.feeChanged", { networkFee: shown.withUnit(figures.networkFee), total: shown.withUnit(feeTotal(figures)) })}
               </p>
             )}
-            <details className="disclosure card-l1">
-              <summary>{t("masternodes.governance.createSheet.json")}</summary>
-              <pre className="mono mg-json" data-testid="create-json">
-                {figures.dataJson}
-              </pre>
-            </details>
             <p className="mg-notice mg-notice-warning" data-testid="create-fee-warning">
               <strong>{t("masternodes.governance.feeWarning", { fee: PROPOSAL_FEE })}</strong> {GovText.feeAfter}
             </p>

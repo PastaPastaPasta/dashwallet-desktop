@@ -251,12 +251,13 @@ export const tools = {
       height: "Block height",
       /** `block` is the block line below. */
       startsAt: "Starts at {block}.",
-      startsAtGenesis: "Reads every block since Dash began. This is the slowest.",
+      startsAtGenesis: "Reads every block. This is the slowest.",
       block: "block {height}",
       /** `date` is a short month and year. */
       blockAround: "block {height}, around {date}",
       madeOn: "Wallet made on",
       byHeight: "Use a block height instead",
+      byDay: "Use a date instead",
     },
     dropped: { one: "{count} transaction was removed; a rescan was scheduled.", other: "{count} transactions were removed; a rescan was scheduled." },
     rescanUnavailable: "Rescan unavailable: Wallet is currently rescanning. Abort existing rescan or wait.",

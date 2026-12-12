@@ -189,7 +189,8 @@ select.verbatim,
 .tool-field.verbatim,
 .search-field input.verbatim,
 .mg-field input.verbatim,
-.mg-field select.verbatim {
+.mg-field select.verbatim,
+.select-menu.verbatim :is(.select-trigger-value, .dropdown-option) {
   font-variant-ligatures: no-contextual;
 }
 
@@ -7249,30 +7250,20 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-/* Session details: a folded section of the card, hairlines across the card's width above and below
-   it (as Pay's are), its label, rows and table on the edge of the card's other rows. */
-.coinjoin-more > .coinjoin-details {
-  align-self: stretch;
-  margin-inline: calc(-1 * var(--dw-layout-card-padding));
-  padding-inline: var(--dw-layout-card-padding);
-  border-block: 1px solid var(--dw-role-separator);
-  border-radius: 0;
+.coinjoin-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
 }
 
-.coinjoin-more > .coinjoin-details > summary {
+/* Session details' sheet: its rows and table on the sheet's own edges; the table's cells wrap
+   rather than scroll. */
+.coinjoin-details .coinjoin-details-list,
+.coinjoin-details .coinjoin-sessions {
   padding-inline: 0;
 }
 
-.coinjoin-more .coinjoin-details-list {
-  padding-inline: 0;
-}
-
-/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
-.coinjoin-more .coinjoin-sessions {
-  padding-inline: 0;
-}
-
-.coinjoin-more .coinjoin-sessions :is(th, td) {
+.coinjoin-details .coinjoin-sessions :is(th, td) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -7323,10 +7314,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-}
-
-.coinjoin-details {
-  margin-bottom: var(--dw-space-l);
 }
 
 .coinjoin-details-list {
@@ -8546,7 +8533,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-field input,
-.mg-field select {
+.mg-field select,
+.mg-field .select-trigger {
   padding: var(--dw-space-s) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-text-field);
@@ -8830,6 +8818,48 @@ details[open]:not(.row-menu) > summary::before,
 
 .dropdown-chevron-pair {
   display: none;
+}
+
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field with the chosen value and the
+   dropdown's mark. */
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-xs);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: start;
+  cursor: default;
+}
+
+.select-trigger:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+.select-trigger[aria-invalid="true"] {
+  border-color: var(--dw-role-danger);
+}
+
+.select-trigger-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select .select-trigger {
+  width: auto;
 }
 
 /* A "More" button's menu (mg-00.css's .mg-menu, with real menu items). */
@@ -9367,12 +9397,6 @@ details[open]:not(.row-menu) > summary::before,
 .mg-total {
   padding: var(--dw-space-s) 0;
   font-weight: var(--dw-type-footnote-weight);
-}
-
-.mg-json {
-  margin: var(--dw-space-s) 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .mg-create-credential {

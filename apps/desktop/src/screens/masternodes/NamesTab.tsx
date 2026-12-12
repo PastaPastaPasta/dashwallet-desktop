@@ -8,6 +8,7 @@ import { errorMessage } from "../../api/backend";
 import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
+import { SelectMenu } from "../../components/SelectMenu";
 import { CopyIconButton } from "../../components/copy";
 import { DetailPane } from "../../components/DetailPane";
 import { nodeName, type NodeNames } from "../../governance/model";
@@ -119,16 +120,10 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                   }}
                 />
               </label>
-              <label className="filter-select">
-                <span>{t("masternodes.names.sortBy")}</span>
-                <select data-testid="names-sort" value={sort} onChange={(e) => setSort(e.target.value as NameSort)}>
-                  {NAME_SORTS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="filter-select">
+                <span id="names-sort-label">{t("masternodes.names.sortBy")}</span>
+                <SelectMenu testId="names-sort" label={t("masternodes.names.sortBy")} labelledBy="names-sort-label" align="end" value={sort} options={NAME_SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+              </div>
             </div>
             {listed.length === 0 ? (
               <EmptyState testId="names-no-match" title={t("masternodes.names.noMatch", { search: search.trim() })} message={NameText.normalized} />

@@ -1442,7 +1442,8 @@ for (const theme of THEMES) {
     await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
     await shoot(page, "governance-create-details", theme);
     await page.getByTestId("create-continue").click();
-    await page.getByTestId("create-count").selectOption("3");
+    await page.getByTestId("create-count").click();
+    await page.getByTestId("create-count-3").click();
     await page.getByTestId("create-amount").fill("12.5");
     await expect(page.getByTestId("create-total")).toContainText("37.5");
     await page.mouse.move(0, 0);

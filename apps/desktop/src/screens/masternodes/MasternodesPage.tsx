@@ -15,6 +15,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
+import { SelectMenu } from "../../components/SelectMenu";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import {
@@ -441,16 +442,10 @@ function ProposalsView({
             ))}
           </div>
           {filter !== "mine" && (
-            <label className="filter-select">
-              <span>{GovText.sortBy}</span>
-              <select data-testid="governance-sort" value={sort} onChange={(e) => setSort(e.target.value as SortOrder)}>
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="filter-select">
+              <span id="governance-sort-label">{GovText.sortBy}</span>
+              <SelectMenu testId="governance-sort" label={GovText.sortBy} labelledBy="governance-sort-label" align="end" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+            </div>
           )}
         </div>
       </div>

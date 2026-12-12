@@ -100,32 +100,17 @@
   min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select > select {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger {
   min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-s) var(--dw-space-l);
+  padding-inline: var(--dw-space-s) var(--dw-space-xxs);
   border-color: transparent;
   background: transparent;
   color: var(--dw-role-accent);
   font-size: var(--dw-type-body-size);
-  text-align: end;
-  appearance: none;
 }
 
-/* The choice's chevron, drawn in the accent colour on every engine. */
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: var(--dw-space-xxs);
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-inline-end: 2px solid var(--dw-role-accent);
-  border-bottom: 2px solid var(--dw-role-accent);
-  pointer-events: none;
-  transform: translateY(-70%) rotate(45deg);
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .dropdown-chevron {
+  color: var(--dw-role-accent);
 }
 
 /* In a details sheet, each of your masternodes is a two-line row: its name, then how it voted. */
@@ -163,14 +148,13 @@
   margin: 0;
 }
 
-/* The everyday repair is a full-width button; Reset chain data waits behind Advanced. */
+/* The everyday repair is a full-width button; Reset chain data waits behind Advanced, in a sheet. */
 [data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions {
   flex-direction: column;
   align-items: stretch;
 }
 
-[data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions > .dash-button,
-[data-layout="compact"] .page-tools [data-testid="repair-actions"] .phone-disclosure-body > .dash-button {
+[data-layout="compact"] .page-tools [data-testid="repair-actions"] .tool-actions > .dash-button {
   width: 100%;
   min-height: var(--compact-tap);
 }
@@ -390,4 +374,10 @@
 
 [data-layout="compact"] .page-tools .address-line {
   justify-content: flex-start;
+}
+
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field's height and type on a phone. */
+[data-layout="compact"] .select-trigger {
+  min-height: var(--compact-tap);
+  font-size: max(16px, var(--dw-type-callout-size));
 }

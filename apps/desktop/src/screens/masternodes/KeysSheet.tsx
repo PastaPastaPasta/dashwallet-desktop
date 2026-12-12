@@ -63,6 +63,7 @@ export function MasternodeKeysSheet({
     setOpen(null);
   };
   const rows = keys.keys.map((k) => ({ key: k, matches: keyMatches(k, details, (d) => rowName(d.row)) }));
+  const opened = open === null ? undefined : keys.keys.find((k) => k.index === open);
   return (
     <Sheet title={t(`${P}.title`)} width="large" testId="mn-keys" onClose={onClose}>
       {keys.watchOnly ? (
@@ -135,17 +136,10 @@ export function MasternodeKeysSheet({
                         </>
                       )}
                     </span>
-                    <DashButton
-                      variant="tintedBlue"
-                      size="small"
-                      aria-expanded={open === key.index}
-                      data-testid={`mn-key-${key.index}-show`}
-                      onClick={() => setOpen(open === key.index ? null : key.index)}
-                    >
-                      {open === key.index ? t(`${P}.hide`) : t(`${P}.show`)}
+                    <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                      {t(`${P}.show`)}
                     </DashButton>
                   </div>
-                  {open === key.index && <KeyPanel key={`${walletId}-${key.role}-${key.index}`} walletId={walletId} k={key} noSeed={noSeed} />}
                 </li>
               ))}
             </ul>
@@ -156,6 +150,11 @@ export function MasternodeKeysSheet({
             </DashButton>
           )}
         </>
+      )}
+      {opened && (
+        <Sheet title={t(`${P}.keypair`, { n: opened.index + 1 })} width="large" testId="mn-key-sheet" onClose={() => setOpen(null)}>
+          <KeyPanel key={`${walletId}-${opened.role}-${opened.index}`} walletId={walletId} k={opened} noSeed={noSeed} />
+        </Sheet>
       )}
     </Sheet>
   );

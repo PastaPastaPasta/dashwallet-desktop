@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { SelectMenu } from "../../components/SelectMenu";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -59,17 +60,17 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
     <div className="tool-stack console" data-testid="tools-console">
       <div className="console-bar">
         {model.showsWalletSelector && (
-          <label className="inline-field">
-            {t("tools.console.wallet")}
-            <select data-testid="console-wallet" value={model.walletId ?? ""} onChange={(e) => model.selectWallet(e.target.value || null)}>
-              <option value="">{t("tools.console.noWallet")}</option>
-              {model.wallets.map((w) => (
-                <option key={w.walletId} value={w.walletId}>
-                  {walletDisplayName(w)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="inline-field">
+            <span id="console-wallet-label">{t("tools.console.wallet")}</span>
+            <SelectMenu
+              testId="console-wallet"
+              label={t("tools.console.wallet")}
+              labelledBy="console-wallet-label"
+              value={model.walletId ?? ""}
+              options={[{ value: "", label: t("tools.console.noWallet"), testId: "console-wallet-none" }, ...model.wallets.map((w) => ({ value: w.walletId, label: walletDisplayName(w) }))]}
+              onChange={(v) => model.selectWallet(v || null)}
+            />
+          </div>
         )}
         <span className="console-font" role="group" aria-label={t("tools.console.fontSize")}>
           <DashButton variant="tintedGray" size="small" data-testid="console-font-smaller" aria-label={t("tools.console.fontSmaller")} disabled={model.fontSize <= FONT_SIZES.min} onClick={() => model.setFontSize(model.fontSize - 1)}>

@@ -250,7 +250,8 @@ for (const theme of THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("create-continue").click();
     await expect(page.getByTestId("create-step-2")).toBeVisible();
-    await page.getByTestId("create-count").selectOption("3");
+    await page.getByTestId("create-count").click();
+    await page.getByTestId("create-count-3").click();
     await page.getByTestId("create-amount").fill("12.5");
     await expect(page.getByTestId("create-total")).toContainText("37.5");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -279,7 +280,8 @@ test("create: an address the engine refuses goes back to Payments with the field
   await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
   await page.getByTestId("create-continue").click();
   await page.getByTestId("create-amount").fill("10");
-  await page.getByTestId("create-pay-to").selectOption("other");
+  await page.getByTestId("create-pay-to").click();
+  await page.getByTestId("create-pay-to-other").click();
   await page.getByTestId("create-address").fill("Xnotatestnetaddress");
   await page.getByTestId("create-continue").click();
   await expect(page.getByTestId("create-step-2")).toBeVisible();
@@ -360,8 +362,8 @@ test("create: a background re-read never changes the figures the review shows; P
 test("create: a first superblock that passes on the review takes a fresh preview and says so (D33)", async ({ page }) => {
   await open(page, "governance");
   await toReview(page);
-  const json = page.getByTestId("create-json");
-  const before = JSON.parse((await json.textContent())!).start_epoch as number;
+  const payments = page.getByTestId("create-review-payments");
+  const before = await payments.textContent();
   // The chosen superblock (the second, the first's cutoff being near: MG-06 D13) leaves the
   // upcoming list: the wizard moves the first payment on.
   await page.evaluate(() => {
@@ -370,7 +372,7 @@ test("create: a first superblock that passes on the review takes a fresh preview
     f.emit({ kind: "governance", network: f.world.launch.network.dirName });
   });
   await expect(page.getByTestId("create-first-moved")).toContainText("The first payment moved to Dec");
-  await expect.poll(async () => JSON.parse((await json.textContent())!).start_epoch as number).toBeGreaterThan(before);
+  await expect.poll(() => payments.textContent()).not.toBe(before);
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
   await expect(page.getByTestId("create-sheet")).toBeHidden();

@@ -101,6 +101,7 @@ test("Repair keeps Reset chain data behind Advanced, and asks before it resets",
   await expect(reset).toBeHidden();
   await expect(page.getByTestId("repair-drop-unconfirmed")).toHaveText("Remove unconfirmed transactions");
   await page.getByTestId("repair-advanced").tap();
+  await expect(page.getByTestId("repair-advanced-sheet")).toBeVisible();
   await expect(reset).toHaveText("Reset chain data and resync");
   await reset.tap();
   await expect(page.getByTestId("repair-confirm")).toContainText("downloads them again");
@@ -118,6 +119,22 @@ test("Repair sets the wallet's start from the day it was made", async ({ page })
   await expect(page.getByTestId("repair-birth-start")).toContainText(/Starts at block [\d,]+/);
   await save.tap();
   await expect(page.getByTestId("repair-outcome")).toContainText("birth height is now");
+});
+
+test("Repair's block height takes the date's place, so nothing under it moves", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "tools-repair");
+  const save = page.getByTestId("repair-birth-save");
+  await save.scrollIntoViewIfNeeded();
+  const before = (await save.boundingBox())!.y;
+  await page.getByTestId("repair-birth-by-height").tap();
+  await expect(page.getByTestId("repair-birth-day")).toHaveCount(0);
+  await page.getByTestId("repair-birth-height").fill("1200000");
+  await expect(page.getByTestId("repair-birth-start")).toContainText("Starts at block 1,200,000");
+  expect((await save.boundingBox())!.y).toBe(before);
+  await page.getByTestId("repair-birth-by-height").tap();
+  await expect(page.getByTestId("repair-birth-height")).toHaveCount(0);
+  await expect(save).toBeDisabled();
 });
 
 test("PSBT on a phone: no file button, no coming-soon card, phone words for its actions", async ({ page }) => {
