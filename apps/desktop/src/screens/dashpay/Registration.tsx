@@ -250,13 +250,17 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             {limited ? CLAIM_COPY.name.contestedRefused : REG_COPY.name.instantOnly}
           </p>
         )}
-        {check?.contested && !refused && (
-          <div className="registration-contested" data-testid="registration-contested">
-            <p className="registration-line">{REG_COPY.name.contested}</p>
-            <DashButton variant="tintedBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
-              {REG_COPY.name.votingLink}
-            </DashButton>
-          </div>
+        {/* Only a name that goes to a vote says so, once it can be chosen; the ⓘ explains voting. */}
+        {check?.contested && !refused && ok && (
+          <p className="registration-contested" data-testid="registration-contested">
+            <span>{REG_COPY.name.contested}</span>
+            <button type="button" className="info-sheet-tip" data-testid="registration-voting-info" aria-label={REG_COPY.name.votingLink} aria-haspopup="dialog" onClick={() => setVotingInfo(true)}>
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.5" />
+                <path d="M10 9v5M10 6.5v.5" />
+              </svg>
+            </button>
+          </p>
         )}
         {waitingForSync && (
           <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
@@ -494,6 +498,7 @@ function BalanceOfferLines({ quote, model, voteFor }: { quote: RegistrationQuote
   return (
     <div className="registration-offer" data-testid="registration-offer-balance">
       <p className="registration-offer-price">
+        <span className="registration-offer-label">{REG_COPY.confirm.fee}</span>
         <span className="registration-fee-amount" data-testid="registration-fee">
           {model.cost}
         </span>
@@ -518,7 +523,7 @@ function BalanceOfferLines({ quote, model, voteFor }: { quote: RegistrationQuote
   );
 }
 
-/** The phone's cost card (the step's message names the username): what the name gets, its price
+/** The phone's fee card (the step's message names the username): what the name gets, its price
  * with its value, then the network fee and the total; a contested name's vote in one sentence. */
 function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; quote: RegistrationQuote; voteFor: string; inputs: StatusInputs }) {
   useT();
@@ -540,6 +545,7 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
   return (
     <div className="registration-offer" data-testid="registration-offer">
       <p className="registration-offer-price">
+        <span className="registration-offer-label">{REG_COPY.confirm.fee}</span>
         <span className="registration-fee-amount" data-testid="registration-fee">
           {inputs.amount(offer.priceDuffs)}
         </span>

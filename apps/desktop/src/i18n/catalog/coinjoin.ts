@@ -76,7 +76,7 @@ export const coinjoin = {
     link: "How CoinJoin works",
     title: "How CoinJoin works",
     what: "CoinJoin mixes your Dash with other people's, so it's harder to trace where it came from. It never leaves your wallet.",
-    rounds: "More rounds give more privacy. Mixing can take hours and costs small network fees.",
+    rounds: "More rounds give more privacy. Mixing can take hours and pays small network fees.",
     pay: "To pay privately, choose Fully mixed funds only when you send.",
     close: "Close",
   },

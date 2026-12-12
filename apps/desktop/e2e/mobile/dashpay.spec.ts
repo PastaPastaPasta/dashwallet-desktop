@@ -85,12 +85,14 @@ test("a request is answered from its row with a tick and a cross that name the p
   await expect(requests.getByText("Grace Hopper")).toHaveCount(0);
 });
 
-test("Join DashPay: the pitch, the cost in one line, and Create pinned in reach; Shielded funds that are ready need no card", async ({ page }) => {
+test("Join DashPay: three short rows, no fee line or voting, and Create pinned in reach; Shielded funds that are ready need no card", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "dashpay-no-identity");
   await tab(page, "contacts");
   await expect(page.getByTestId("join-intro")).toBeVisible();
-  await expect(page.getByTestId("join-cost")).toHaveText(/^From about [\d.]+ tDASH\.$/);
+  await expect(page.locator(".join-feature-title")).toHaveText(["Pay by username", "Add friends and family", "Add a photo and name"]);
+  await expect(page.getByTestId("join-cost")).toHaveCount(0);
+  await expect(page.getByTestId("page-joinDashPay")).not.toContainText(/vot|cost/i);
   await inThumbReach(page, "join-create");
   await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("join-shielded-readiness")).toBeHidden();

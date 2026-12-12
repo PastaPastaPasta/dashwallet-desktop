@@ -6212,6 +6212,17 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
+/* A contested name: one line under its availability, with the ⓘ that explains voting. */
+.registration-contested {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 .registration-sync-wait {
   padding: var(--dw-space-sm) var(--dw-space-m);
   border-radius: var(--dw-radius-small);

@@ -558,7 +558,7 @@ for (const theme of THEMES) {
 const SHOT = { animations: "disabled", caret: "hide" } as const;
 
 const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
-  join: { scenario: "dashpay-no-identity", ready: "join-cost" },
+  join: { scenario: "dashpay-no-identity", ready: "join-create" },
   // C-funding F16: neither balance can pay.
   "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },
   "join-waiting": { scenario: "dashpay-waiting-for-sync", ready: "join-waiting" },
@@ -842,8 +842,9 @@ for (const theme of THEMES) {
     });
   }
   test(`visual dashpay-voting-info ${theme}`, async ({ page }) => {
-    await openJoin(page, "dashpay-no-identity", theme);
-    await page.getByTestId("join-voting-info").click();
+    await openJoin(page, "dashpay-contest-pending", theme);
+    await page.getByTestId("sidebar-home").click();
+    await page.getByTestId("dashpay-card-action").click();
     await page.getByTestId("voting-info").waitFor();
     await shoot(page, "dashpay-voting-info", theme);
   });

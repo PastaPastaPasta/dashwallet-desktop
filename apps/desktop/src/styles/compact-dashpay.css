@@ -596,31 +596,25 @@
 
 /* ------------------------------------------------------------------ Join DashPay */
 
-/* The pitch: an icon, the headline and one line, then what a username gets you as icon rows. */
+/* The pitch: what a username gets you, as three icon rows under the page's title. A phone's title
+   already says "Join DashPay", so the headline is for a screen reader only, and no glyph stands in
+   for a picture. */
 [data-layout="compact"] .page-joinDashPay .join-intro {
-  align-items: center;
-  gap: var(--dw-space-s);
+  align-items: stretch;
+  gap: 0;
   margin-bottom: var(--dw-space-l);
-  padding: var(--dw-space-m) 0 0;
+  padding: 0;
   background: transparent;
   box-shadow: none;
-  text-align: center;
-}
-
-[data-layout="compact"] .page-joinDashPay .join-intro::before {
-  content: "";
-  width: 76px;
-  height: 76px;
-  margin-bottom: var(--dw-space-xs);
-  background: var(--dw-role-accent);
-  -webkit-mask: var(--rc-glyph-user) center / contain no-repeat;
-  mask: var(--rc-glyph-user) center / contain no-repeat;
 }
 
 [data-layout="compact"] .join-intro-headline {
-  font-size: var(--dw-type-title2-size);
-  font-weight: var(--dw-type-title2-weight);
-  line-height: var(--dw-type-title2-line);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [data-layout="compact"] .join-features {
@@ -997,9 +991,8 @@
 }
 
 [data-layout="compact"] .registration-contested {
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-card);
-  background: var(--dw-role-accent-tint);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
 }
 
 /* The cost: the amount large, its notes under it. */
@@ -1043,6 +1036,12 @@
   align-items: center;
   gap: var(--dw-space-xxxs);
   margin: 0;
+}
+
+[data-layout="compact"] .registration-offer-label {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 [data-layout="compact"] .registration-offer-price .registration-offer-fiat {

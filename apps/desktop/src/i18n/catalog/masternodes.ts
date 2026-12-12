@@ -35,7 +35,7 @@ export const masternodes = {
     voteNote: "A new vote replaces the earlier one. Each masternode can change its vote once an hour.",
     voteCounts: "Counts update as votes arrive.",
     /** The proposal fee (funds copy): `fee` is the amount with its unit, "1 DASH". */
-    feeWarning: "Creating a proposal costs {fee}. It isn't refunded.",
+    feeWarning: "Proposal fee: {fee}. It isn't refunded.",
     feeAfter: "After it confirms, the wallet submits the proposal. Mine shows the progress.",
     firstPaymentHelp: "Payments happen at superblocks, about every 29 days.",
     nameHelp: "Lower case letters, digits, - and _",
@@ -948,8 +948,8 @@ export const masternodes = {
     newMessage: "Get a new message",
     sendAgain: "Send again",
     discard: "Discard",
-    resendSent: "Send the same transaction again. It costs at most {debit}.",
-    resendNotSent: "Send it again. It costs at most {debit}.",
+    resendSent: "Send the same transaction again. At most {debit} leaves your wallet.",
+    resendNotSent: "Send it again. At most {debit} leaves your wallet.",
     resendTitle: "Send again",
     discardTitle: "Discard",
     discardText: {
@@ -1191,7 +1191,7 @@ export const masternodes = {
       coinsText: "Reserved in this wallet until the registration is sent.",
       leaving: "Leaving",
       leavingText:
-        "Anyone can leave at any time and everyone gets their share back. Leaving early costs a penalty.",
+        "Anyone can leave at any time and everyone gets their share back. Leaving early has a penalty.",
     },
     inProgress: "Sessions in progress",
     /** Before Create invitation and before Join, on every network. */
@@ -1269,7 +1269,7 @@ export const masternodes = {
       voting: "Voting address",
       runBy: "Who runs the server",
       early: "Early period",
-      earlyValue: "{blocks} blocks · leaving alone before then costs {penalty}",
+      earlyValue: "{blocks} blocks · leaving alone before then has a {penalty} penalty",
       earlyNone: "None",
       fee: "Network fee",
       /** The Network fee row's value under its own label: the coordinator's, then a participant's. */
@@ -1325,7 +1325,7 @@ export const masternodes = {
       /** Activity holds this wallet's own transaction spending the coins, not the spend back. */
       wayOutOwn: "First abandon this wallet's transaction that spends these coins in Activity, then choose {action} here.",
       /** Send again's confirm: `{charge}` is the replay's grant cap. */
-      resendConfirm: "Send the same spend again. It's the same transaction, so it costs at most {charge}, once.",
+      resendConfirm: "Send the same spend again. It's the same transaction, so at most {charge} leaves, once.",
       /** Try again's and Abandon again's confirm adds this to `abandon.question`. */
       again: "This is a new spend of the same coins and pays the {charge} network fee again.",
     },
@@ -1372,7 +1372,7 @@ export const masternodes = {
       },
       /** `contested` before the read has the block: the same `next` also follows an abandon, so nothing more is known. */
       contestedPending: "Waiting for the network to settle this session's coins.",
-      resendText: "Send the same transaction again. It uses the same coins and costs at most {charge}.",
+      resendText: "Send the same transaction again. It uses the same coins; at most {charge} leaves your wallet.",
       handoffRefused: "The wallet couldn't hand the registration to the network: {sentence}.",
       handoffUnknown: "The wallet couldn't confirm the registration reached the network: {sentence}. It may still confirm.",
       /** `{sentence}` above for the resend marker; handoffCode for a code with no sentence of its own. */
@@ -1503,7 +1503,7 @@ export const masternodes = {
       sharesHelp:
         "2 to 8 people, each with at least 100 Dash. Names are labels everyone sees.",
       exitText:
-        "Anyone can dissolve it alone at any time and get their share back. Leaving alone early costs a penalty.",
+        "Anyone can dissolve it alone at any time and get their share back. Leaving alone early has a penalty.",
       period: "Early period",
       periodHelp: "Counted from the registration.",
       periods: { none: "None", m3: "3 months", m6: "6 months (105,120 blocks)", y1: "1 year", y2: "2 years (the longest)" },

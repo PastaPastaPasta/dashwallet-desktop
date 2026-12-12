@@ -212,10 +212,9 @@ const STATES: Record<string, State> = {
     },
   },
   "dashpay-voting-info": {
-    scenario: "dashpay-no-identity",
+    scenario: "dashpay-contest-pending",
     go: async (page) => {
-      await navigate(page, "joinDashPay");
-      await page.getByTestId("join-voting-info").click();
+      await page.getByTestId("dashpay-card-action").click();
       await page.getByTestId("voting-info").waitFor();
     },
   },
