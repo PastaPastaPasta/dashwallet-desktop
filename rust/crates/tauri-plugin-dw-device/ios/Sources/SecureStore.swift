@@ -46,14 +46,20 @@ private struct Refused: Error {
 ///   - `dw-unlock-` (a device-protected wallet): `.userPresence`, Face ID / Touch ID or the passcode,
 ///     for every read. Not `.biometryCurrentSet`: the passcode opens it anyway, so binding to the
 ///     enrolled set would only lock users out after a new face or finger;
-///   - `dw-biounlock-` (a passphrase wallet's biometric unlock): `.biometryCurrentSet`, so the
-///     passcode never stands in for the passphrase and a new face or finger invalidates it;
+///   - `dw-biounlock-` (a passphrase wallet's biometric unlock, and a PIN wallet's biometric item
+///     `dw-biounlock-pin-`): `.biometryCurrentSet`, so the passcode never stands in for the
+///     passphrase or the app PIN, and a new face or finger invalidates it;
+///   - `dw-pin` (a PIN wallet's sealed secret `dw-pin-` and its attempt record `dw-pinstate-`):
+///     no access control and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`: bound to this device,
+///     readable while it is unlocked, no prompt (the secret is already sealed by the PIN in Rust,
+///     and the record must be readable before any attempt). Rewritten in place
+///     (`SecItemUpdate`), so a crash leaves the old item or the new one;
 /// - in the data-protection keychain.
 ///
 /// Every refusal leaves the store as it was. Nothing falls back to a weaker item.
 class SecureStorePlugin: Plugin {
   private static let service = "org.dash.wallet.secure-store"
-  private static let maxSecret = 64
+  private static let maxSecret = 128
   private let queue = DispatchQueue(label: "dw-secure-store")
   private var active: LAContext?
 
@@ -85,6 +91,7 @@ class SecureStorePlugin: Plugin {
   @objc public func put(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SecretArgs.self)
     try Self.check(args.label)
+    if Self.bound(args.label) { return putBound(invoke, args) }
     let biometricOnly = Self.biometricOnly(args.label)
     authenticate(invoke, args.prompt, biometricOnly) { context in
       var buf = [UInt8](repeating: 0, count: Self.maxSecret)
@@ -113,6 +120,7 @@ class SecureStorePlugin: Plugin {
   @objc public func get(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SecretArgs.self)
     try Self.check(args.label)
+    if Self.bound(args.label) { return getBound(invoke, args) }
     let biometricOnly = Self.biometricOnly(args.label)
     authenticate(invoke, args.prompt, biometricOnly) { context in
       var query = Self.query(args.label)
@@ -139,6 +147,60 @@ class SecureStorePlugin: Plugin {
     case errSecSuccess: invoke.resolve(["deleted": true])
     case errSecItemNotFound: invoke.resolve(["deleted": false])
     default: invoke.reject("keychain \(status)", code: "failed")
+    }
+  }
+
+  /// A device-bound item: no prompt, updated in place when it exists.
+  private func putBound(_ invoke: Invoke, _ args: SecretArgs) {
+    queue.async {
+      var buf = [UInt8](repeating: 0, count: Self.maxSecret)
+      defer { buf.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
+      let len = buf.withUnsafeMutableBufferPointer { dwSecureStoreTake(args.request, $0.baseAddress, $0.count) }
+      if len <= 0 {
+        invoke.reject("no secret was offered", code: "failed")
+        return
+      }
+      var value = Data(buf[0..<len])
+      defer { value.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
+      let attributes: [String: Any] = [
+        kSecValueData as String: value,
+        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+      ]
+      var status = SecItemUpdate(Self.query(args.label) as CFDictionary, attributes as CFDictionary)
+      if status == errSecItemNotFound {
+        var item = Self.query(args.label)
+        item.merge(attributes) { _, new in new }
+        status = SecItemAdd(item as CFDictionary, nil)
+      }
+      if status != errSecSuccess {
+        let e = Self.refusal(status)
+        invoke.reject(e.message, code: e.code)
+        return
+      }
+      invoke.resolve()
+    }
+  }
+
+  private func getBound(_ invoke: Invoke, _ args: SecretArgs) {
+    queue.async {
+      var query = Self.query(args.label)
+      query[kSecReturnData as String] = true
+      var out: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &out)
+      guard status == errSecSuccess, var secret = out as? Data else {
+        let e = status == errSecSuccess ? Refused(code: "keyLost", message: "no data") : Self.refusal(status)
+        invoke.reject(e.message, code: e.code)
+        return
+      }
+      defer { secret.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
+      let delivered = secret.withUnsafeBytes {
+        dwSecureStoreDeliver(args.request, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+      }
+      if !delivered {
+        invoke.reject("nothing waits for the secret any more", code: "failed")
+        return
+      }
+      invoke.resolve()
     }
   }
 
@@ -204,6 +266,8 @@ class SecureStorePlugin: Plugin {
   }
 
   private static func biometricOnly(_ label: String) -> Bool { label.hasPrefix("dw-biounlock-") }
+
+  private static func bound(_ label: String) -> Bool { label.hasPrefix("dw-pin") }
 
   private static func refusal(_ status: OSStatus) -> Refused {
     switch status {

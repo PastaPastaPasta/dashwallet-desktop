@@ -912,6 +912,82 @@ export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
 }
 
 /**
+ * Creates a PIN wallet's vault and leaves it unlocked
+ * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
+ * the vault's passphrase, sealed under `pin` in a device-bound store
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ */
+export function createVaultWithPin(pin: string): Promise<LockStatus> {
+  return invoke<LockStatus>("create_vault_with_pin", { pin });
+}
+
+/**
+ * Unlocks a PIN wallet: one counted attempt (`app.pin_wrong`,
+ * `app.pin_wait`, `app.pin_destroyed`), then `unlock` (or
+ * `unlockMixingOnly`) with the secret the PIN released.
+ */
+export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_pin", { pin, mixingOnly });
+}
+
+/**
+ * Change PIN: the current PIN (counted as any attempt), then the same
+ * secret sealed under `newPin`. The vault does not change.
+ */
+export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+}
+
+/**
+ * "Use a passphrase" on a PIN wallet: the PIN (counted), then the
+ * vault's passphrase changes from the secret to `newPassphrase` (as
+ * `changePassphrase` does, revoking every lease), and the PIN and
+ * biometric items go.
+ */
+export function pinToPassphrase(pin: string, newPassphrase: string): Promise<LockStatus> {
+  return invoke<LockStatus>("pin_to_passphrase", { pin, newPassphrase });
+}
+
+/**
+ * "Set a PIN" on a passphrase wallet: the typed passphrase changes to a
+ * new secret sealed under `newPin` (revoking every lease). The PIN slot
+ * is written first, marked, so an interrupted change leaves the wallet
+ * a passphrase wallet; biometric unlock (slot B) goes with the
+ * passphrase.
+ */
+export function passphraseToPin(passphrase: string, newPin: string): Promise<LockStatus> {
+  return invoke<LockStatus>("passphrase_to_pin", { passphrase, newPin });
+}
+
+/**
+ * "Set a PIN" on a device-protected wallet: the system prompt releases
+ * its secret, which is then sealed under `newPin`; the device slot
+ * goes. The vault does not change.
+ */
+export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
+}
+
+/**
+ * Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`
+ * whose new vault's passphrase is a new secret sealed under `pin`. The
+ * replaced vault's slots go once the new vault exists.
+ */
+export function recoverWithPin(walletId: string, mnemonic: string, bip39Passphrase: string, pin: string): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("recover_with_pin", { walletId, mnemonic, bip39Passphrase, pin });
+}
+
+/**
+ * A PIN wallet's biometric item on or off. Both take the PIN (counted);
+ * on then shows the system biometric prompt and keeps the wallet's
+ * secret behind a strong biometric only, invalidated by a new
+ * enrollment.
+ */
+export function setPinBiometric(pin: string, on: boolean, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("set_pin_biometric", { pin, on, prompt });
+}
+
+/**
  * A fresh BIP39 phrase of 12, 15, 18, 21 or 24 words. Nothing is
  * stored: the UI shows it, checks the user wrote it down (QT-103,
  * IOS-004) and passes it to `importWallet`. `restore_only` while the
@@ -4887,6 +4963,14 @@ export type CommandArgs = {
   enroll_biometric_unlock: { grantId: string; prompt: DevicePrompt };
   unlock_with_biometrics: { mixingOnly: boolean; prompt: DevicePrompt };
   remove_biometric_unlock: {  };
+  create_vault_with_pin: { pin: string };
+  unlock_with_pin: { pin: string; mixingOnly: boolean };
+  change_pin: { oldPin: string; newPin: string };
+  pin_to_passphrase: { pin: string; newPassphrase: string };
+  passphrase_to_pin: { passphrase: string; newPin: string };
+  device_to_pin: { newPin: string; prompt: DevicePrompt };
+  recover_with_pin: { walletId: string; mnemonic: string; bip39Passphrase: string; pin: string };
+  set_pin_biometric: { pin: string; on: boolean; prompt: DevicePrompt };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
   list_wallets: {  };
@@ -5429,6 +5513,14 @@ export type CommandResults = {
   enroll_biometric_unlock: DeviceUnlockStatus;
   unlock_with_biometrics: LockStatus;
   remove_biometric_unlock: DeviceUnlockStatus;
+  create_vault_with_pin: LockStatus;
+  unlock_with_pin: LockStatus;
+  change_pin: DeviceUnlockStatus;
+  pin_to_passphrase: LockStatus;
+  passphrase_to_pin: LockStatus;
+  device_to_pin: DeviceUnlockStatus;
+  recover_with_pin: VaultRecovery;
+  set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
   list_wallets: Array<WalletSummary>;
@@ -5973,6 +6065,14 @@ export const COMMANDS: Record<CommandName, string> = {
   enroll_biometric_unlock: "vault",
   unlock_with_biometrics: "vault",
   remove_biometric_unlock: "vault",
+  create_vault_with_pin: "vault",
+  unlock_with_pin: "vault",
+  change_pin: "vault",
+  pin_to_passphrase: "vault",
+  passphrase_to_pin: "vault",
+  device_to_pin: "vault",
+  recover_with_pin: "vault",
+  set_pin_biometric: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
   list_wallets: "wallets",
