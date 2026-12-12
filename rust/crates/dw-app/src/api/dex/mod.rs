@@ -1173,14 +1173,26 @@ async fn sell_capacity(
     address: &str,
     memo: Option<&str>,
 ) -> Result<u64, AppError> {
-    let draft = session.new_tx_draft(wallet_id)?;
-    let quote = SellQuote::new(address, spendable, memo, 0);
-    let mut recipient = deposit_recipient(&quote);
-    recipient.subtract_fee_from_amount = true;
-    draft.set_recipients(vec![recipient])?;
-    draft.set_fee(SELL_FEE_MODE)?;
-    draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
-    Ok(draft.estimate().await?.total_sent)
+    let estimate = |amount: u64| async move {
+        let draft = session.new_tx_draft(wallet_id)?;
+        let quote = SellQuote::new(address, amount, memo, 0);
+        let mut recipient = deposit_recipient(&quote);
+        recipient.subtract_fee_from_amount = true;
+        draft.set_recipients(vec![recipient])?;
+        draft.set_fee(SELL_FEE_MODE)?;
+        draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
+        draft.estimate().await
+    };
+    // A swap deposit never spends the CoinJoin account's denominations,
+    // which an ordinary payment's `spendable` may count: it then pays from
+    // what the deposit reaches.
+    match estimate(spendable).await {
+        Err(EngineError::Send(
+            SendFailure::AmountExceedsBalance { available }
+            | SendFailure::AmountWithFeeExceedsBalance { available, .. },
+        )) if available > 0 && available < spendable => Ok(estimate(available).await?.total_sent),
+        estimated => Ok(estimated?.total_sent),
+    }
 }
 
 /// Refuses a quote whose deposit was already paid by a transaction other

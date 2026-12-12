@@ -61,8 +61,8 @@ fn funding_availability_matches_the_asset_lock_builder() {
                 crate::FeeMode::PerKb(1_000),
             ))
             .unwrap(),
-        COIN + COIN / 2,
-        "ordinary sends also accept trusted change",
+        COIN + COIN / 2 + COIN / 10 + 100,
+        "ordinary sends also accept trusted change and an idle CoinJoin denomination",
     );
 
     w.engine.block_on(async {

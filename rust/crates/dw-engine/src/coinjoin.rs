@@ -5191,6 +5191,10 @@ pub(crate) fn conversions_allowed(network: &crate::DashNetwork) -> bool {
 mod sweep_tests;
 
 #[cfg(test)]
+#[path = "coinjoin_denominated_spend_tests.rs"]
+mod denominated_spend_tests;
+
+#[cfg(test)]
 #[path = "coinjoin_lock_tests.rs"]
 mod lock_tests;
 
