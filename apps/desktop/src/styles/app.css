@@ -7131,6 +7131,58 @@ details[open]:not(.row-menu) > summary::before,
   white-space: nowrap;
 }
 
+/* A pending payment's "To <address>": one line, the address's middle elided when it doesn't fit. */
+.route-to {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.route-to-word {
+  flex: none;
+}
+
+.route-to > .address-line {
+  display: flex;
+  min-width: 0;
+}
+
+.route-to .address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.route-to .address-line-tail {
+  flex: none;
+}
+
+.route-finish-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A notice's dismiss as an icon (the one-line notices). */
+.notice-dismiss {
+  display: grid;
+  place-items: center;
+  width: var(--dw-space-xxl);
+  height: var(--dw-space-xxl);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+.notice-dismiss:disabled {
+  opacity: var(--dw-opacity-disabled);
+}
+
 .protocol-advisory-link {
   margin: 0;
   padding: var(--dw-space-xxs) var(--dw-space-s);
