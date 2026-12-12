@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -222,6 +222,8 @@ pub(crate) struct TrustProvider {
     synced: watch::Sender<bool>,
     /// SPV runs now: a quorum it has not verified may still be verified.
     spv_running: Arc<AtomicBool>,
+    /// The height SPV's synced masternode list reached; 0 before.
+    list_height: AtomicU32,
     unknown_quorum_wait: Duration,
     spv_poll: Duration,
     spv_lookup_timeout: Duration,
@@ -248,6 +250,7 @@ impl TrustProvider {
             attached: OnceLock::new(),
             synced: watch::Sender::new(false),
             spv_running: Arc::default(),
+            list_height: AtomicU32::new(0),
             unknown_quorum_wait: UNKNOWN_QUORUM_WAIT,
             spv_poll: SPV_POLL,
             spv_lookup_timeout: SPV_LOOKUP_TIMEOUT,
@@ -323,6 +326,11 @@ impl TrustProvider {
     /// SPV started or stopped.
     pub(crate) fn note_spv_running(&self, running: bool) {
         self.spv_running.store(running, Ordering::SeqCst);
+    }
+
+    /// SPV's synced masternode list reached `height`.
+    pub(crate) fn note_masternode_list_height(&self, height: u32) {
+        self.list_height.fetch_max(height, Ordering::SeqCst);
     }
 
     pub(crate) fn masternodes_synced(&self) -> bool {
@@ -449,6 +457,18 @@ impl TrustProvider {
                 _ => Ok(Served::by_spv(key)),
             },
             (TrustMode::Enforcing, SpvAnswer::Verified(key)) => Ok(Served::by_spv(key)),
+            // SPV's synced list reaches the proof's height and has no such
+            // quorum: the node is behind or on another chain (trust-spike
+            // §2's stale evonodes). Another node may answer; waiting won't.
+            (TrustMode::Enforcing, SpvAnswer::Absent)
+                if self.masternodes_synced()
+                    && height <= self.list_height.load(Ordering::SeqCst) =>
+            {
+                Err(ContextProviderError::InvalidQuorum(format!(
+                    "quorum {} cited at height {height} is not in SPV's masternode lists",
+                    hex::encode(quorum_hash)
+                )))
+            }
             (TrustMode::Enforcing, _) => self.wait_for_verified(attached, quorum, height),
             // Degraded: the trusted key, compared with what SPV holds.
             (TrustMode::Degraded, held) => {

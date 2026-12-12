@@ -84,6 +84,17 @@ reported; it stays in the bindings.
 
 Every SPV lookup is bounded (5 s, or what is left of the rule-3 wait); one that takes longer counts as `Absent`.
 
+In every mode a proof citing a quorum type other than the network's Platform type is refused before either source is
+asked: SPV verifies the other LLMQ types too, and a smaller share of masternodes signs for some of them (LLMQ_50_60).
+A strict refusal (not verified, SPV not running, the wait ended) is `ContextProviderError::QuorumSourceUnavailable`:
+the SDK does not retry it on other nodes or ban the node, and it maps to `platform.context_unavailable`. A refusal
+that is the node's fault stays `InvalidQuorum`, which the SDK tries on another node: `Invalid`, a mismatch, and, after
+masternode sync, a quorum SPV does not hold at all although its synced list reaches the proof's height. That last one
+is an evonode behind the chain or on another one (the stale evonodes of `docs/research/dashpay/trust-spike.md` §2;
+the re-run in §9 met one 8 434 blocks behind on mainnet): it refuses at once instead of waiting, since another node
+answers and waiting would not. Stopping SPV or closing the session clears
+the running flag before draining, so a waiting lookup ends instead of holding the drain.
+
 **Trusted-only**: serve `t` behind the latch, unverified.
 
 "Masternode sync" is the headers and masternode phases of `SyncTracker` both done (`Synced`, or `WaitForEvents` with
@@ -203,9 +214,11 @@ whose quorum SPV has not verified yet fails, records nothing, and is tried again
 In `Enforcing` (the default), writes must wait for masternode sync. In the degraded mode they proceeded (rule 5 was
 suspended).
 `TrustProvider::writes_wait()` answers that. DP3-04 holds the registration and top-up fundings on it
-(`docs/design/DP3-04-trust-gate.md`); wiring it into the other write flows (profile and name writes, a funded
-registration's later steps) belongs to H-09, when `Enforcing` becomes reachable. A gate at the provider would come too late: the state
-transition is already broadcast when its result proof is verified.
+(`docs/design/DP3-04-trust-gate.md`). The other write flows (profile and name writes, a funded registration's later
+steps) are not held on it: the proved reads each makes before it broadcasts wait for SPV as every read does (§3), and a
+read that does not verify in time refuses the write as `platform.context_unavailable` before anything is sent. A
+dedicated hold for them is a follow-up. A gate at the provider would come too late: the state transition is already
+broadcast when its result proof is verified.
 
 ## 7. Status
 

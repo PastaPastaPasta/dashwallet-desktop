@@ -3837,7 +3837,7 @@ impl EventHandler for SessionHub {
     }
 
     fn on_progress(&self, progress: &SyncProgress) {
-        let (changed, masternodes_synced, tip) = {
+        let (changed, masternodes_synced, list_height, tip) = {
             let mut tracker = self.tracker();
             #[cfg(test)]
             if self.pin_progress.load(std::sync::atomic::Ordering::SeqCst) {
@@ -3846,11 +3846,17 @@ impl EventHandler for SessionHub {
             (
                 tracker.on_progress(progress),
                 tracker.masternodes_synced(),
+                tracker.masternode_list_height(),
                 tracker.tip_height(),
             )
         };
-        if masternodes_synced && let Some(trust) = self.trust.get() {
-            trust.note_masternodes_synced();
+        if let Some(trust) = self.trust.get() {
+            if let Some(height) = list_height {
+                trust.note_masternode_list_height(height);
+            }
+            if masternodes_synced {
+                trust.note_masternodes_synced();
+            }
         }
         if changed {
             self.pump.mark_sync();

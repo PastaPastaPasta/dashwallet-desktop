@@ -610,9 +610,9 @@ fn a_command_of_every_facade_over_ipc() {
         demo.ok("dashpay_pending_setup_count", json!({ "walletId": wallet })),
         0
     );
-    // The quorum provider (E0-10b): before masternode sync, the trusted
-    // service. The developer toggle round-trips (a debug build takes it).
-    assert_eq!(demo.ok("quorum_source", json!({})), "trusted");
+    // The quorum provider (E0-10b): SPV only, before masternode sync too.
+    // The developer toggle round-trips (a debug build takes it).
+    assert_eq!(demo.ok("quorum_source", json!({})), "spv");
     let compat = demo.ok("protocol_compatibility", json!({}));
     assert_eq!(compat["networkVersion"], serde_json::Value::Null);
     assert!(compat["supportedVersion"].as_u64().unwrap() >= 13);

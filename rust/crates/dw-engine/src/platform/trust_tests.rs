@@ -230,6 +230,48 @@ fn only_the_platform_quorum_type_is_served() {
     }
 }
 
+/// After masternode sync, a quorum SPV does not hold at all, cited at a
+/// height SPV's synced list has reached, is the node's fault: an evonode
+/// behind the chain or on another one (trust-spike §2, §9). It refuses at
+/// once as a proof the SDK tries on another node. Cited above that height
+/// it waits for SPV, which may be behind, and so does a quorum SPV holds
+/// unverified.
+#[test]
+fn a_quorum_unknown_below_spvs_list_is_the_nodes_fault() {
+    use dash_sdk::dapi_client::CanRetry;
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+    });
+    r.trust.note_masternodes_synced();
+    r.trust.note_masternode_list_height(2000);
+    r.spv.set(C, SpvAnswer::Held(REAL));
+    let started = Instant::now();
+    let stale = r.trust.quorum_public_key(A.0, A.1, 1500).unwrap_err();
+    assert!(started.elapsed() < Duration::from_millis(200), "at once");
+    assert!(matches!(&stale, ContextProviderError::InvalidQuorum(_)) && !is_trust_mismatch(&stale));
+    let sdk = dash_sdk::Error::from(dash_sdk::ProofVerifierError::QuorumKeyUnavailable {
+        quorum_type: PT,
+        quorum_hash: A.1,
+        core_chain_locked_height: 1500,
+        error: stale,
+    });
+    assert!(sdk.can_retry(), "another node is asked");
+    for (q, height) in [(B, 2100), (C, 1500)] {
+        let started = Instant::now();
+        let waited = r.trust.quorum_public_key(q.0, q.1, height).unwrap_err();
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "{height}: it waited"
+        );
+        assert!(matches!(
+            waited,
+            ContextProviderError::QuorumSourceUnavailable(_)
+        ));
+    }
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(!r.latched());
+}
+
 /// A strict refusal is our side having no answer, not the node's fault: the
 /// SDK neither retries it on other nodes nor bans the node, and it reads as
 /// `platform.context_unavailable`, the "verifying with the network" wait the
@@ -1215,6 +1257,15 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     p.update_headers(headers);
     hub.on_progress(&p);
     assert!(r.trust.masternodes_synced());
+    let started = Instant::now();
+    assert!(
+        matches!(
+            r.trust.quorum_public_key(A.0, A.1, 900),
+            Err(ContextProviderError::InvalidQuorum(_))
+        ),
+        "the list height reached the provider"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
     tokio::time::timeout(Duration::from_secs(5), synced.wait_for(|s| *s))
         .await
         .expect("the re-fetch task is woken")
