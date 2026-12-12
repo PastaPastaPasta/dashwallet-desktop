@@ -273,7 +273,7 @@ test("an export the lock caught while it wrote the file says where it went after
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
-  await page.getByTestId("settings-tabs-backups").click();
+  await page.getByTestId("settings-tabs-advanced").click();
   await page.getByTestId("settings-export").click();
   await page.getByTestId("settings-export-descriptors").click();
   await page.getByTestId("settings-export-passphrase-field").fill(FIXTURE_PASSPHRASE);

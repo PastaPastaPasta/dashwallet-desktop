@@ -2739,13 +2739,11 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
- * A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`), or one
- * that pays a shielded address on the network, which dash-qt has no type
- * for: read the same way, plus its `memo`.
+ * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
  */
 export type PaymentUri = {
 /**
- * A valid L1 address on the network, or a shielded one (lower-cased).
+ * A valid address on the network. Platform and Shielded addresses are lower-cased.
  */
 address: string,
 /**
@@ -3457,7 +3455,7 @@ isMine: boolean, };
 /**
  * The suffix of "needs signature(s)" for the selected wallet.
  */
-export type PsbtSignability = "noWallet" | "watchOnly" | "noMatchingKeys" | "canSign";
+export type PsbtSignability = "noWallet" | "watchOnly" | "trezor" | "noMatchingKeys" | "canSign";
 
 /**
  * dash-qt's status line.
@@ -3563,10 +3561,12 @@ rate: FiatRate | null,
  */
 volatile: boolean, lastAttemptFailed: boolean, lastAttemptAt: number | null, lastSuccessAt: number | null, };
 
+export type ReceivePool = "dash" | "platform" | "shielded";
+
 /**
  * A stored payment request (QT-081/083, IOS-055).
  */
-export type ReceiveRequest = { includeUsername: boolean | null, id: number,
+export type ReceiveRequest = { pool: ReceivePool, includeUsername: boolean | null, id: number,
 /**
  * UNIX seconds.
  */

@@ -368,11 +368,12 @@ mirror_enum!(dw_psbt::Status => PsbtStatus { MissingInputInfo, NeedsSignatures, 
 pub enum PsbtSignability {
     NoWallet,
     WatchOnly,
+    Trezor,
     NoMatchingKeys,
     CanSign,
 }
 
-mirror_enum!(EnginePsbtSignability => PsbtSignability { NoWallet, WatchOnly, NoMatchingKeys, CanSign });
+mirror_enum!(EnginePsbtSignability => PsbtSignability { NoWallet, WatchOnly, Trezor, NoMatchingKeys, CanSign });
 
 /// The PSBT Operations dialog content (QT-079).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

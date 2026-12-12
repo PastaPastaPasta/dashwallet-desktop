@@ -753,8 +753,8 @@ for (const theme of THEMES) {
 
 const SELL_DESTINATION = "0x000000000000000000000000000000000000f1c4";
 
-async function openArbitrumSell(page: Page) {
-  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+async function openArbitrumSell(page: Page, scenario = "funded") {
+  await page.goto(fixtureUrl(scenario, "light", "&network=mainnet"));
   await page.getByTestId("sidebar-swap").click();
   await page.getByTestId("dex-start-sell").click();
   await page.getByTestId(ARB_USDC).click();
@@ -799,6 +799,60 @@ test("A fixed USDC payment uses the quoted DASH deposit through refresh and send
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("dex-order-detail")).toContainText("0.3157406 DASH");
   await expect(page.getByTestId("dex-order-detail")).toContainText("10 USDC");
+});
+
+async function setUsdPrice(page: Page, value: string) {
+  await page.evaluate((price) => {
+    const fixture = window.__dwFixture!;
+    fixture.world.rates.cached = fixture.world.rates.cached.map((row) => row.code === "USD" ? { ...row, price } : row);
+    fixture.emit({ kind: "rates" });
+  }, value);
+}
+
+test("Swap keeps one duff in DASH when it would display as zero USD", async ({ page }) => {
+  await openArbitrumSell(page, "fiat");
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("0.00000001");
+  await page.getByTestId("dex-sell-unit-fiat").click();
+  await expect(amount).toHaveAccessibleName("Amount (DASH)");
+  await expect(amount).toHaveValue("0.00000001");
+});
+
+test("A price update while Swap Max is pending does not cancel Max", async ({ page }) => {
+  await openArbitrumSell(page, "fiat");
+  const amount = page.getByTestId("dex-sell-amount");
+  await page.getByTestId("dex-sell-unit-fiat").click();
+  await amount.fill("20.00");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_max"));
+  await page.getByTestId("dex-sell-max").click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("dex_sell_max"))).toBe(true);
+  await setUsdPrice(page, "20.00");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("32.305 USDC");
+  await release.evaluate((reply) => reply());
+  await expect(amount).toHaveAccessibleName("Amount (DASH)");
+  await expect(amount).toHaveValue(/^30\.1969/);
+});
+
+test("Swap reprices typed fiat but keeps the reviewed deposit and switched DASH amount", async ({ page }) => {
+  await openArbitrumSell(page, "fiat");
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  await page.getByTestId("dex-sell-unit-fiat").click();
+  await setUsdPrice(page, "40.00");
+  await expect(amount).toHaveValue("40.00");
+  await amount.fill("20.00");
+  const quote = page.getByTestId("dex-sell-dry-quote");
+  await expect(quote).toContainText("16.1525 USDC");
+  await setUsdPrice(page, "20.00");
+  await expect(quote).toContainText("32.305 USDC");
+  await expect(amount).toHaveValue("20.00");
+  await reviewArbitrumSell(page);
+  await setUsdPrice(page, "10.00");
+  await page.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1 DASH →");
+  await page.getByRole("button", { name: "Asset & amount", exact: true }).click();
+  await expect(quote).toContainText("64.61 USDC");
 });
 
 test("Switching the fixed side requotes, and changing tokens drops a receive target", async ({ page }) => {

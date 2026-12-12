@@ -8,8 +8,7 @@ import type { LinkRoute, StashedLinkInfo, StashedLinkKindName, UriRejected } fro
 
 /** A Base58 testnet address (P2PKH `y`, P2SH `8`). */
 const TESTNET_ADDRESS = /^[y8][1-9A-HJ-NP-Za-km-z]{25,34}$/;
-/** A testnet Shielded address, as the fixture's `classifyAddress` reads one. */
-const TESTNET_SHIELDED = /^tdash1z[02-9ac-hj-np-z]+$/;
+const TESTNET_BECH32 = /^tdash1[02-9ac-hj-np-z]+$/;
 
 /** The raw value of the last `key=` item, split as dash-qt splits the query. */
 function rawParam(query: string, key: string): string | null {
@@ -36,8 +35,9 @@ function payment(rest: string): LinkRoute {
     }
     return { kind: "paymentRequest", request: { uri: `dash:${rest}`, host } };
   }
-  const shielded = TESTNET_SHIELDED.test(address.toLowerCase());
-  if (!shielded && !TESTNET_ADDRESS.test(address)) return rejected({ kind: "invalidAddress", problem: { kind: "invalidBase58Prefix" } });
+  const bech32 = TESTNET_BECH32.test(address === address.toUpperCase() ? address.toLowerCase() : address);
+  const shielded = bech32 && address.toLowerCase().startsWith("tdash1z");
+  if (!bech32 && !TESTNET_ADDRESS.test(address)) return rejected({ kind: "invalidAddress", problem: { kind: "invalidBase58Prefix" } });
   // A Shielded address's memo: percent-decoded UTF-8, `+` kept, never cut; one that does not decode, or holds a
   // control character the field would not show, refuses the link.
   let memo: string | null = null;
@@ -60,7 +60,7 @@ function payment(rest: string): LinkRoute {
   }
   return {
     kind: "pay",
-    uri: { address: shielded ? address.toLowerCase() : address, amount, label: params.get("label") || null, message: params.get("message") || null, memo },
+    uri: { address: bech32 ? address.toLowerCase() : address, amount, label: params.get("label") || null, message: params.get("message") || null, memo },
     username: params.get("user") || null,
   };
 }

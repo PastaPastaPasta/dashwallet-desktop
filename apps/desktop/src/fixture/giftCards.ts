@@ -253,7 +253,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         ? [{ id: 21, name: IN_STOCK.name, values: VALUES, min: null, max: null, discountBps: 350, instantDelivery: true }]
         : [];
     },
-    gift_card_orders: ({ walletId }, { world }) => signedIn(world, walletId).orders.filter((o) => o.walletId === walletId).slice().reverse(),
+    gift_card_orders: ({ walletId }, { world }) =>
+      signedIn(world, walletId).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     gift_card_create_order: ({ walletId, brand, productId, cents }, { world }) => {
       const state = signedIn(world, walletId);
       if (brand !== IN_STOCK.id || productId !== 21 || !VALUES.includes(cents)) throw fail("This gift card value is unavailable.");
@@ -449,7 +450,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
       };
     },
-    ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
+    ctx_gift_card_orders: ({ walletId }, { world }) =>
+      ctxSignedIn(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     ctx_gift_card_draft: ({ walletId, orderId }, ctx) => {
       const s = ctxSignedIn(ctx.world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
@@ -680,7 +682,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return order;
     },
     bitrefill_gift_card_orders: ({ walletId }, { world }) =>
-      bitrefillState(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
+      bitrefillState(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     bitrefill_gift_card_details: ({ walletId, orderId }, { world }) => {
       const s = bitrefillState(world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);

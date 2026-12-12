@@ -10,6 +10,7 @@ export const SETTINGS_VIEWS = [
   "security",
   "wallets",
   "backups",
+  "advanced",
   "about",
   "changePassphrase",
   "wipe",
@@ -25,12 +26,13 @@ const TAB: Record<SettingsView, string> = {
   security: "security",
   wallets: "wallets",
   backups: "backups",
+  advanced: "advanced",
   about: "about",
   changePassphrase: "security",
   wipe: "security",
   xpub: "wallets",
   backupSheet: "backups",
-  exportSheet: "backups",
+  exportSheet: "advanced",
   importFile: "backups",
 };
 

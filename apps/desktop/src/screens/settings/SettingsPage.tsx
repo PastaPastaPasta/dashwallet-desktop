@@ -6,7 +6,7 @@ import { ui, useUi, type SettingsTab } from "../../app/ui";
 import { useT } from "../../i18n";
 import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
-import { BackupsTab } from "./Backups";
+import { BackupsTab, CoreExportCard } from "./Backups";
 import { CoinJoinTab } from "./CoinJoin";
 import { GeneralTab } from "./General";
 import { AdvancedTab } from "./Identities";
@@ -27,7 +27,12 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
         {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
         {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}
-        {tab === "advanced" && <AdvancedTab network={network} />}
+        {tab === "advanced" && (
+          <>
+            <AdvancedTab network={network} />
+            <CoreExportCard activeWalletId={activeWalletId} />
+          </>
+        )}
         {tab === "about" && <AboutTab />}
       </Tabs>
     </Page>
