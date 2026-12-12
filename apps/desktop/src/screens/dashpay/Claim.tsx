@@ -24,6 +24,7 @@ import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { SAVED_LINKS_KEY } from "../SavedLinks";
+import { initials } from "../../contacts/model";
 import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
@@ -44,7 +45,7 @@ function Inviter({ card }: { card: InviterCard }) {
     <div className="claim-inviter" data-testid="claim-inviter">
       <p className="claim-label">{CLAIM_COPY.invited.from}</p>
       <div className="claim-inviter-row">
-        <Avatar letters={(shown ?? "?").replace(/^@/, "").slice(0, 1).toUpperCase()} identity={card.identity} />
+        <Avatar letters={initials(shown ?? "")} identity={card.identity} />
         <div className="claim-inviter-names">
           {shown && <span className="claim-inviter-primary verbatim" data-testid="claim-inviter-primary">{shown}</span>}
           {card.name && card.username && <span className="claim-inviter-secondary">{card.name}</span>}
