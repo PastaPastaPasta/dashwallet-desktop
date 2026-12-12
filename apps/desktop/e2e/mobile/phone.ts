@@ -121,11 +121,21 @@ export async function protectWallet(page: Page) {
     await page.getByRole("heading", { name: "Confirm PIN" }).waitFor();
     await tapPin(page, "onboarding-pin");
     const yes = page.getByTestId("onboarding-biometric-yes");
-    await yes.or(page.getByTestId("onboarding-choosePassphrase")).first().waitFor({ state: "attached" }).catch(() => undefined);
+    // Create asks "Use Face ID?"; a restore raises the system prompt itself and goes on.
+    await yes.or(page.getByTestId("onboarding-backup-now")).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
     if (await yes.isVisible().catch(() => false)) await yes.tap();
     return;
   }
   await field.fill("Fixture pass 42!");
   await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
   await page.getByTestId("onboarding-passphrase-submit").tap();
+}
+
+/** A phone's new wallet offers its backup first: "Back up now" to reach the phrase. */
+export async function backUpNow(page: Page) {
+  const now = page.getByTestId("onboarding-backup-now");
+  const phrase = page.getByTestId("onboarding-showPhrase");
+  await now.or(phrase).first().waitFor();
+  if (await now.isVisible()) await now.tap();
+  await phrase.waitFor();
 }

@@ -3,7 +3,7 @@
 // onboarding unlock step. Each keeps the typed text only in its fields and clears them after
 // every submit.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
@@ -13,6 +13,7 @@ import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
 import { ui } from "../app/ui";
 import { DashButton } from "./basics";
+import { SheetClose } from "./sheet";
 import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
 
 /** Four bars and the strength's name. */
@@ -120,8 +121,9 @@ export function useBiometricKey(onPress: () => void): PinBiometricKey {
 }
 
 /** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
-export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () => void }) {
+export function PinGone({ testId }: { testId: string }) {
   const t = useT();
+  const closeSheet = useContext(SheetClose);
   return (
     <div className="secret-form" data-testid={`${testId}-form`} data-pin>
       <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
@@ -133,7 +135,8 @@ export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () 
         fill
         data-testid={`${testId}-restore`}
         onClick={() => {
-          onRestore?.();
+          // The sheet it is in closes first: Forgot opens over the app, not over a dead prompt.
+          closeSheet?.();
           ui.set({ forgotPassphrase: true });
         }}
       >

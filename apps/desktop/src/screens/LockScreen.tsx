@@ -297,18 +297,25 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                   {t("lock.pin.enter")}
                 </h1>
                 <PinDots entry={pinEntry} testId="lock-pin" />
-                {pinWait === null && lineError === null && scanned ? (
-                  <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
-                    {t(scanned.key)}
-                  </p>
-                ) : (
-                  <PinStatus testId="lock-error" status={lineError} countdown={pinWait} />
-                )}
-                {model.canRecover && (
-                  <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
-                    {t("lock.pin.forgot")}
-                  </button>
-                )}
+                <div className="pin-lock-below">
+                  {pinWait === null && lineError === null && scanned ? (
+                    <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
+                      {t(scanned.key)}
+                    </p>
+                  ) : (
+                    <PinStatus testId="lock-error" status={lineError} countdown={pinWait} />
+                  )}
+                  {model.canRecover && (
+                    <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
+                      {t("lock.pin.forgot")}
+                    </button>
+                  )}
+                  {mixingContinues && (
+                    <p className="pin-lock-note" role="status" data-testid="lock-mixing-continues">
+                      {t("lock.mixingContinues")}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             <LockReportNotice />

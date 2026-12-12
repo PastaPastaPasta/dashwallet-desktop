@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { test, type Page } from "@playwright/test";
-import { fromMore, openPhone, protectWallet, settle, tab } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet, settle, tab } from "./phone";
 
 // The words each phone screen of the shell shows, for cutting text: DW_WORDS=<file> appends one
 // JSON line per state ({ name, words, text }) at 390×844, light. Without it the spec walks them.
@@ -13,7 +13,7 @@ const home = async (p: Page) => void (await p.getByTestId("hero").waitFor());
 const toPhrase = async (p: Page) => {
   await p.getByTestId("onboarding-create").tap();
   await protectWallet(p);
-  await p.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(p);
 };
 
 const STATES: State[] = [

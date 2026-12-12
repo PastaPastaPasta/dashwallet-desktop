@@ -10,6 +10,7 @@ import { launchReady, mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { usePhraseNotBackedUp } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
@@ -403,6 +404,24 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
+/** A wallet made with "Later": one row until its phrase is written down and checked; no way to
+ * dismiss it. With money in the wallet it takes the warning tone. */
+function PhraseBackupRow({ walletId, funded }: { walletId: string; funded: boolean }) {
+  const tr = useT();
+  const due = usePhraseNotBackedUp(walletId);
+  if (!due) return null;
+  return (
+    <section className="platform-card card-l1 transfer-attention phrase-backup" data-tone={funded ? "warning" : undefined} data-testid="home-phrase-backup">
+      <p className="platform-card-text transfer-attention-line" role="status">
+        <span className="transfer-attention-text">{tr("home.phraseBackup.title")}</span>
+        <DashButton variant="tintedBlue" size="small" data-testid="home-phrase-backup-action" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
+          {tr("home.phraseBackup.action")}
+        </DashButton>
+      </p>
+    </section>
+  );
+}
+
 function BackupReminder({ walletId }: { walletId: string }) {
   const tr = useT();
   const b = useBackend();
@@ -416,7 +435,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const due = !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  const phraseDue = usePhraseNotBackedUp(walletId);
+  const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
     <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
@@ -525,6 +545,9 @@ export function wheelDeltaPixels(
   if (e.deltaMode === 2) return { top: e.deltaY * page.clientHeight, left: e.deltaX * page.clientWidth };
   return { top: e.deltaY, left: e.deltaX };
 }
+
+/** A pool reading that holds money (an unread or failed one counts as none). */
+const holds = (r: PoolReading) => typeof r === "number" && r > 0;
 
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
@@ -713,6 +736,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
+        <PhraseBackupRow walletId={walletId} funded={(balance.data?.total ?? 0) > 0 || holds(pools.shielded) || holds(pools.platform)} />
         <TransferAttention walletId={walletId} network={network} />
         <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />

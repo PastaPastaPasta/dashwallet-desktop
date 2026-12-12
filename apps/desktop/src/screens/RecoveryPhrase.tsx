@@ -6,7 +6,9 @@ import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
-import { PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
+import { PhraseGrid, ProtectionPending, VerifyWords, WalletChoiceList } from "../components/phrase";
+import { showToast } from "../components/toast";
+import { device } from "../app/device";
 import { Sheet } from "../components/sheet";
 import { WalletName } from "../components/walletName";
 import { useModel } from "../onboarding/model";
@@ -14,10 +16,11 @@ import { useT } from "../i18n";
 import { RecoveryPhraseModel, RecoveryText } from "../onboarding/recovery";
 import { useLockTimer } from "./LockScreen";
 
-export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | null; onClose: () => void }) {
+/** `backup`: Home's or Security's "Back up your wallet": the phrase, then its check. */
+export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { walletId: string | null; backup?: boolean; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
-  const [model] = useState(() => new RecoveryPhraseModel(backend));
+  const [model] = useState(() => new RecoveryPhraseModel(backend, { backup }));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -27,6 +30,13 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
   // The whole sheet: nothing shows until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
+  const verified = model.step === "verified";
+  useEffect(() => {
+    if (!verified) return;
+    device.haptic("success");
+    showToast(t("onboarding.recovery.backedUp"));
+    onClose();
+  }, [verified, onClose, t]);
   return (
     <Sheet title={RecoveryText.title} width="medium" testId="recovery-phrase" focusKey={`${model.step} ${protection}`} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
@@ -93,8 +103,23 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
                   {t("onboarding.recovery.bip39")}
                 </p>
               )}
-              <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="recovery-done" onClick={onClose}>
-                {t("onboarding.done")}
+              {model.backup ? (
+                <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="recovery-continue" onClick={() => model.confirmWrittenDown()}>
+                  {t("onboarding.continue")}
+                </DashButton>
+              ) : (
+                <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="recovery-done" onClick={onClose}>
+                  {t("onboarding.done")}
+                </DashButton>
+              )}
+            </>
+          )}
+          {model.step === "verifyPhrase" && (
+            <>
+              <p className="sheet-text">{t("onboarding.verify.text")}</p>
+              <VerifyWords check={model} />
+              <DashButton variant="tintedGray" size="large" fill data-testid="recovery-show-again" onClick={() => model.showAgain()}>
+                {t("onboarding.back")}
               </DashButton>
             </>
           )}

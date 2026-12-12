@@ -7,9 +7,11 @@ import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { LockModel } from "./lock";
 import { failureText, Model, type WalletChoice } from "./model";
+import { notePhraseBackedUp } from "../app/phraseBackup";
+import { drawChallenge, systemRandom, type VerifyChip } from "./phraseCheck";
 import { wordsOf } from "./words";
 
-export type RecoveryStep = "loading" | "wallet" | "confirm" | "working" | "shown" | "unavailable" | "failed";
+export type RecoveryStep = "loading" | "wallet" | "confirm" | "working" | "shown" | "verifyPhrase" | "verified" | "unavailable" | "failed";
 
 export const RecoveryText = {
   get title() {
@@ -42,13 +44,83 @@ export class RecoveryPhraseModel extends Model {
   words: string[] = [];
   /** The wallet also has a BIP39 passphrase; the sheet says so but never shows it. */
   hasBip39 = false;
+  /** The backup (Home's or Security's "Back up your wallet"): after the phrase, its check, which
+   * marks the wallet backed up. */
+  readonly backup: boolean;
+  verifyChallenge: number[] = [];
+  verifyChips: VerifyChip[] = [];
+  verifiedWords: string[] = [];
+  verifyMistake = false;
+  verifyMistakes = 0;
+  readonly busy = false;
+  /** The phrase kept for its check while the chips show; dropped with the sheet or once checked. */
+  #checking: string[] = [];
+  readonly #random: () => number;
   /** Bumped when the sheet closes: a reveal started before is dropped (StrictMode closes and
    * opens the same model again, so not a flag). */
   #epoch = 0;
 
-  constructor(private readonly api: Api) {
+  constructor(
+    private readonly api: Api,
+    opts: { backup?: boolean; random?: () => number } = {},
+  ) {
     super();
     this.lock = new LockModel(api);
+    this.backup = opts.backup ?? false;
+    this.#random = opts.random ?? systemRandom;
+  }
+
+  get verifiedCount(): number {
+    return this.verifiedWords.length;
+  }
+
+  /** The phrase was written down: it hides, and four of its words are asked. */
+  confirmWrittenDown() {
+    if (this.step !== "shown" || !this.backup || this.words.length === 0) return;
+    const { challenge, chips } = drawChallenge(this.words, this.#random);
+    this.#checking = this.words;
+    this.words = [];
+    this.verifyChallenge = challenge;
+    this.verifyChips = chips;
+    this.verifiedWords = [];
+    this.verifyMistake = false;
+    this.#go("verifyPhrase");
+  }
+
+  /** Picks a chip for the next asked word; the last right one marks the wallet backed up. */
+  select(chipId: number) {
+    if (this.step !== "verifyPhrase" || !this.walletId) return;
+    const chip = this.verifyChips.find((c) => c.id === chipId && !c.used);
+    if (!chip) return;
+    const position = this.verifyChallenge[this.verifiedCount];
+    if (this.#checking[position] !== chip.word) {
+      this.verifyMistake = true;
+      this.verifyMistakes++;
+      return this.changed();
+    }
+    this.verifyChips = this.verifyChips.map((c) => (c === chip ? { ...c, used: true } : c));
+    this.verifiedWords = [...this.verifiedWords, chip.word];
+    this.verifyMistake = false;
+    if (this.verifiedCount < this.verifyChallenge.length) return this.changed();
+    notePhraseBackedUp(this.walletId);
+    this.#dropCheck();
+    this.#go("verified");
+  }
+
+  /** Back from the check to the phrase. */
+  showAgain() {
+    if (this.step !== "verifyPhrase") return;
+    this.words = this.#checking;
+    this.#dropCheck();
+    this.#go("shown");
+  }
+
+  #dropCheck() {
+    this.#checking = [];
+    this.verifyChallenge = [];
+    this.verifyChips = [];
+    this.verifiedWords = [];
+    this.verifyMistake = false;
   }
 
   /** `preferred` is chosen when it has a phrase (the window's wallet). */
@@ -125,6 +197,7 @@ export class RecoveryPhraseModel extends Model {
     this.#epoch++;
     this.words = [];
     this.hasBip39 = false;
+    this.#dropCheck();
   }
 
   #revoke(grant: string) {

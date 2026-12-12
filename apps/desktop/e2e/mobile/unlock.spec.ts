@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { fromMore, openPhone, protectWallet } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -229,7 +229,7 @@ test("a build without app PINs: create protects with Face ID in one tap; launch 
   await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
   await expect(page.getByTestId("onboarding-pin-keys")).toHaveCount(0);
   await tap("onboarding-device-lock");
-  await page.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(page);
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
   taps++;
   await page.getByTestId("onboarding-written-down").check();
@@ -308,7 +308,7 @@ test("a phone never asks about prices in onboarding: they are on, and the switch
 /** Protect with the app PIN, then write down and verify the phrase. */
 async function protectWalletAndVerify(page: Page) {
   await protectWallet(page);
-  await page.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(page);
   const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
   await page.getByTestId("onboarding-written-down").check();
   await page.getByTestId("onboarding-phrase-continue").tap();

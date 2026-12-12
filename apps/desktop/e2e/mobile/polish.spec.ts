@@ -182,7 +182,7 @@ for (const theme of THEMES) {
       await shot(page, info, theme, "09-welcome");
       await page.getByTestId("onboarding-create").tap();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();
-      await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
+      await page.getByTestId("onboarding-pin-advanced").tap();
       await page.getByTestId("onboarding-use-passphrase").tap();
       await settle(page);
       const submit = (await page.getByTestId("onboarding-passphrase-submit").boundingBox())!;

@@ -438,13 +438,12 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
   // The phrase was dropped with the attempt.
   await expect(page.getByTestId("forgot-phrase-input")).toHaveValue("");
 
-  // Back from the new passphrase: the phrase is typed again.
+  // Back from the new passphrase keeps the phrase as typed.
   await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
   await page.getByTestId("forgot-continue").click();
   await page.getByTestId("forgot-back").click();
-  await expect(page.getByTestId("forgot-phrase-input")).toHaveValue("");
-  await expect(page.getByTestId("forgot-continue")).toBeDisabled();
-  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("forgot-phrase-input")).toHaveValue(MAIN_PHRASE);
+  await expect(page.getByTestId("forgot-continue")).toBeEnabled();
   await page.getByTestId("forgot-continue").click();
   await page.getByTestId("forgot-new-new").fill("brand new");
   await page.getByTestId("forgot-new-repeat").fill("brand new");

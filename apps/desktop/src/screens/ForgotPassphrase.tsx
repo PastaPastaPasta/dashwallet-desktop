@@ -37,9 +37,9 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [model]);
   const [phrase, setPhrase] = useState("");
   const [bip39, setBip39] = useState("");
-  // The fields go once the phrase step ends: the model keeps the accepted phrase for the reset
-  // (and drops it on Back or after the reset), the screen has no use for it any more.
-  const entering = model.step === "phrase";
+  // The fields go once the phrase and the new credential are behind: Back from the new PIN or
+  // passphrase finds the phrase as typed. The model drops its copy after the reset or a refusal.
+  const entering = model.step === "phrase" || model.step === "newPassphrase";
   useEffect(() => {
     if (entering) return;
     setPhrase("");

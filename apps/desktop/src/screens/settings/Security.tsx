@@ -23,6 +23,7 @@ import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
+import { usePhraseNotBackedUp } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):
@@ -178,7 +179,7 @@ let wipeAcrossLock: WipeModel | null = null;
 /** What a refused PIN answers: the pad shakes for these only. */
 const PIN_REFUSALS = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
-export function SecurityTab(_props: { walletId?: string | null }) {
+export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
@@ -195,6 +196,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
+  const notBackedUp = usePhraseNotBackedUp(walletId);
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
@@ -232,9 +234,15 @@ export function SecurityTab(_props: { walletId?: string | null }) {
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </DashButton>
           )}
-          <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-            {t("settings.security.showPhrase")}
-          </DashButton>
+          {notBackedUp ? (
+            <DashButton variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
+              {t("settings.security.backUpPhrase")}
+            </DashButton>
+          ) : (
+            <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+              {t("settings.security.showPhrase")}
+            </DashButton>
+          )}
           {canForget && !deviceLock && !pinWallet && (
             <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
               {t("settings.security.forgot")}

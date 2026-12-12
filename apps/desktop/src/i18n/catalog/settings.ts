@@ -429,6 +429,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     "change@mobile": "Change passphrase",
     showPhrase: "Show recovery phrase…",
     "showPhrase@mobile": "Show recovery phrase",
+    backUpPhrase: "Back up your wallet",
     forgot: "Forgot passphrase?",
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
     encryptedLocked: "Your wallet is encrypted and locked. Unlock it with the new passphrase.",

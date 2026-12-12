@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
 import { device } from "../app/device";
 import type { WalletChoice } from "../onboarding/model";
+import type { VerifyChip } from "../onboarding/phraseCheck";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
 import { completeWord, partialWord } from "../onboarding/words";
@@ -283,5 +284,45 @@ export function WalletChoiceList({ wallets, testId, onChoose }: { wallets: Walle
         </button>
       ))}
     </div>
+  );
+}
+
+/** What the written-down check shows: onboarding's and the backup sheet's models. */
+export interface PhraseCheckView {
+  verifyChallenge: number[];
+  verifiedWords: string[];
+  verifiedCount: number;
+  verifyChips: VerifyChip[];
+  verifyMistake: boolean;
+  verifyMistakes: number;
+  busy: boolean;
+  select(chipId: number): unknown;
+}
+
+/** The asked positions as slots, filled as the right chips are picked (IOS-004). */
+export function VerifyWords({ check }: { check: PhraseCheckView }) {
+  const t = useT();
+  return (
+    <>
+      <ol className="verify-slots" onCopy={noCopy}>
+        {check.verifyChallenge.map((position, i) => (
+          <li key={position} className="verify-slot" data-testid="verify-slot" data-filled={i < check.verifiedCount}>
+            <span className="verify-slot-label">{t("onboarding.verify.word", { number: String(position + 1) })}</span>
+            <span className="verify-slot-word">{check.verifiedWords[i] ?? ""}</span>
+          </li>
+        ))}
+      </ol>
+      <div className={check.verifyMistake ? "verify-chips verify-chips-mistake" : "verify-chips"} role="group" aria-label={t("onboarding.verify.words")} onCopy={noCopy}>
+        {check.verifyChips.map((chip) => (
+          <button key={chip.id} type="button" className="verify-chip" data-testid="verify-chip" disabled={chip.used || check.busy} onClick={() => void check.select(chip.id)}>
+            {chip.word}
+          </button>
+        ))}
+      </div>
+      {/* A new element per wrong chip, so each one is announced. */}
+      <p key={check.verifyMistakes} className="form-problem" role="alert" data-testid="verify-mistake">
+        {check.verifyMistake ? t("onboarding.verify.mistake") : ""}
+      </p>
+    </>
   );
 }

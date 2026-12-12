@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test, type Page } from "@playwright/test";
 import { THEMES, type Theme } from "../helpers";
-import { fromMore, openActivity, openPhone, protectWallet, settle } from "./phone";
+import { backUpNow, fromMore, openActivity, openPhone, protectWallet, settle } from "./phone";
 
 // First run and the daily screens on a phone (onboarding, lock, Home, Activity, transaction
 // details), light and dark: DW_CORE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png from the project
@@ -17,7 +17,7 @@ type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) 
 const toPhrase = async (p: Page) => {
   await p.getByTestId("onboarding-create").tap();
   await protectWallet(p);
-  await p.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(p);
 };
 
 const toLock = async (p: Page) => {

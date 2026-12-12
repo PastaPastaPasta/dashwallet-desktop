@@ -5,7 +5,8 @@
 // so and holds the button for the vault's wait.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { isAppError } from "../../api/backend";
+import { useQueryClient } from "@tanstack/react-query";
+import { hasCode, isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -14,7 +15,7 @@ import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
 import { useDeviceProtected, useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
-import { DeviceConfirmNote, useBiometricKey } from "../../components/passphrase";
+import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
 import { countdownText, PinPadView, usePinEntry } from "../../components/PinPad";
 
 export interface Credential {
@@ -33,6 +34,8 @@ export interface Credential {
   refusals: number;
   /** The pad holds a whole PIN for the button; the PIN itself is in a ref, never in state. */
   pinHeld: boolean;
+  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
+  pinGone: boolean;
   /** Holds the PIN's credential marker for the button, or drops it (`""`). */
   holdPin: (marker: string) => void;
   passphrase: string;
@@ -55,6 +58,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const pin = isPinWallet(status);
   const pinBiometric = pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padAsked, setPadAsked] = useState(false);
+  const [pinLost, setPinLost] = useState(false);
+  const pinGone = pin && (pinLost || status?.keyLost === true);
+  const queryClient = useQueryClient();
+  // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
+  const pinWaitSecs = pin && active ? (status?.pinWaitSecs ?? 0) : 0;
   const [refusals, setRefusals] = useState(0);
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
@@ -109,6 +117,16 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: windowAmount }
       : null;
   const prompt = askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
+  const reportedWait = useRef(false);
+  useEffect(() => {
+    if (pinWaitSecs > 0) {
+      reportedWait.current = true;
+      setRetryAt(Date.now() + pinWaitSecs * 1000);
+    } else if (reportedWait.current) {
+      reportedWait.current = false;
+      setRetryAt(null);
+    }
+  }, [pinWaitSecs]);
   const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
 
   const padShown = pin && (padAsked || !pinBiometric);
@@ -127,6 +145,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       return await b.authorize(purpose, walletId, credential);
     } catch (e) {
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
+      if (pin && hasCode(e, "app.pin_destroyed")) {
+        setPinLost(true);
+        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+        return null;
+      }
       if (pin && refusal.kind !== "other") {
         // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.
         setAskAnyway(true);
@@ -151,7 +174,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   };
 
   return {
-    ready: active && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
+    ready: active && !pinGone && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
     device,
     pin,
@@ -161,6 +184,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     refusals,
     pinHeld,
     holdPin,
+    pinGone,
     passphrase,
     setPassphrase,
     error,
@@ -219,7 +243,9 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   if (c.prompt === "passphrase" && c.pin)
     return (
       <div className={className ? `mg-credential ${className}` : "mg-credential"} data-pin>
-        {c.padShown ? (
+        {c.pinGone ? (
+          <PinGone testId={`${testId}-pin`} />
+        ) : c.padShown ? (
           <CredentialPin c={c} busy={busy} testId={testId} />
         ) : (
           <p className="form-problem" role="alert" data-testid={`${testId}-error`}>

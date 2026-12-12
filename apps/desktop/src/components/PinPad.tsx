@@ -249,32 +249,45 @@ export function PinPadView({
   );
 }
 
-/** A new PIN in a sheet: Set a PIN, then Confirm PIN; the first entry waits in a ref, and a
- * mismatch shakes and asks the confirmation again. `onPin` gets the PIN once both agree. */
-export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
-  const t = useT();
+/** A new PIN entered twice. A mismatch says so and asks for the confirmation again; a second one
+ * starts over from the first entry, so no Back is needed. The first entry is a ref, dropped on use. */
+export function useNewPin({ disabled, onPin }: { disabled?: boolean; onPin: (pin: string) => unknown }) {
   const first = useRef<string | null>(null);
+  const misses = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   useEffect(() => () => void (first.current = null), []);
   const entry = usePinEntry({
-    disabled: busy,
+    disabled,
     onComplete: async (pin) => {
       if (first.current === null) {
         first.current = pin;
+        misses.current = 0;
         setMismatch(false);
         setConfirming(true);
         return true;
       }
       if (pin !== first.current) {
         setMismatch(true);
+        if (++misses.current >= 2) {
+          first.current = null;
+          setConfirming(false);
+        }
         return false;
       }
       first.current = null;
+      setMismatch(false);
       await onPin(pin);
       return true;
     },
   });
+  return { entry, confirming, mismatch };
+}
+
+/** A new PIN in a sheet: Set a PIN, then Confirm PIN; `onPin` gets the PIN once both agree. */
+export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
+  const t = useT();
+  const { entry, confirming, mismatch } = useNewPin({ disabled: busy, onPin });
   return (
     <PinPadView
       title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
