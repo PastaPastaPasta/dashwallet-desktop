@@ -156,7 +156,7 @@ export const onboarding = {
     mistake: "Wrong word. Try again.",
   },
   options: {
-    title: "Restore options",
+    custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
     scanFrom: "Scan the blockchain from",

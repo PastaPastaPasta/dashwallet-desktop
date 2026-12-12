@@ -28,8 +28,6 @@ export type OnboardingStep =
   /** Word chips (IOS-004). */
   | "verifyPhrase"
   | "restorePhrase"
-  /** BIP39 passphrase, Dash Core compatibility, scan start (QT-104, QT-105). */
-  | "restoreOptions"
   /** A backup or Dash Core wallet file: its path, then what it needs (U-04 D21's import). */
   | "restoreFile"
   | "working"
@@ -375,12 +373,11 @@ export class OnboardingModel extends Model {
   }
 
   get canContinueRestore(): boolean {
-    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed);
+    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed) && this.birthDateError === null;
   }
 
-  continueRestore() {
-    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
-    this.#go("restoreOptions");
+  get customRestoreOptions(): boolean {
+    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart !== "genesis";
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */
@@ -448,7 +445,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
+    if (this.step !== "restorePhrase" || !this.canContinueRestore || this.busy) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -466,15 +463,12 @@ export class OnboardingModel extends Model {
       case "verifyPhrase":
         this.#showPhrase();
         return;
-      case "restoreOptions":
-        this.#go("restorePhrase");
-        return;
       case "restoreFile":
         if (this.file?.step === "details") this.file.back();
         else this.cancel();
         return;
       case "choosePassphrase":
-        if (this.flow === "restore") this.#go("restoreOptions");
+        if (this.flow === "restore") this.#go("restorePhrase");
         else if (this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
@@ -486,13 +480,13 @@ export class OnboardingModel extends Model {
           this.#fileInputs = null;
           this.#go("restoreFile");
         }
-        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restoreOptions");
+        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restorePhrase");
         else if (this.#afterUnlock === "finish") this.#showPhrase();
         else this.cancel();
         return;
       case "failed":
         if (!this.#activePhrase) this.cancel();
-        else if (this.flow === "restore") this.#go("restoreOptions");
+        else if (this.flow === "restore") this.#go("restorePhrase");
         else this.#showPhrase();
         return;
       default:

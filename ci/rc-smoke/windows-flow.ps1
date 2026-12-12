@@ -137,7 +137,12 @@ function Press([string] $re, [int] $seconds = 60, [string] $type = '') {
     $kind = $e.Current.ControlType.ProgrammaticName
     $o = $null
     if ($kind -eq 'ControlType.CheckBox' -and $e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$o)) { $o.Toggle() }
-    elseif ($kind -ne 'ControlType.RadioButton' -and $kind -ne 'ControlType.TabItem' -and $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$o)) { $o.Invoke() }
+    elseif ($kind -eq 'ControlType.RadioButton') {
+        Front
+        $e.SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait(' ')
+    }
+    elseif ($kind -ne 'ControlType.TabItem' -and $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$o)) { $o.Invoke() }
     else { Click $e }
     Write-Host (Scrub "pressed $kind '$($e.Current.Name)'")
 }
@@ -300,9 +305,8 @@ Step 'restore-wallet' {
     if (Present '^Unlock wallet$') { SetText 'secure:0' $pass; Press '^Unlock$' 30 'ControlType.Button' }
     [void](WaitFor '^Restore a wallet$' 60)
     SetText 'edit:0' $fixture.phrase
-    Press '^Continue$' 60 'ControlType.Button'
-    [void](WaitFor '^Restore options$' 60)
-    Press '^A block height' 30
+    Press '^Advanced options$' 60
+    Press '^A block height$' 30 'ControlType.RadioButton'
     SetText 'edit:Block height' ([string]$fixture.scanHeight)
     Press '^Restore wallet$' 30 'ControlType.Button'
     [void](WaitFor '^Your wallet is ready$' 180)
