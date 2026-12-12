@@ -126,7 +126,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
         placed = "";
         unsupported = true;
         // A failed call may have left an earlier placement standing: take it away.
-        if (everShown) void device.placePaste(null);
+        if (everShown && owner === me) void device.placePaste(null);
         if (owner === me) owner = null;
       });
     };

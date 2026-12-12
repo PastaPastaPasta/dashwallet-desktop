@@ -458,7 +458,6 @@ export const device = {
       return null;
     }
   },
-
   /** The status bar's icon colour for the page under it; remembered in `<html data-status-bar>`. */
   statusBar(style: StatusBarStyle) {
     if (!bridge.info.mobile) return;

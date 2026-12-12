@@ -549,7 +549,7 @@ test.describe("Pay", () => {
         coin(2, 100_001_000, { coinjoinDenominated: true, coinjoinRounds: 1 }),
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
-        w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.targetAmountDash = 0.01;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,

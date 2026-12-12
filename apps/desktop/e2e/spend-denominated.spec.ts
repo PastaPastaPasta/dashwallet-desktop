@@ -65,3 +65,20 @@ test("stopped mixing: a payment over everything is refused with no mixing advice
   await expect(page.locator(".field-error")).toHaveText("The amount exceeds your balance.");
   await expect(page.getByTestId("pay-problem")).not.toContainText(/Fully mixed|Selected coins|mixing/);
 });
+
+test("stopping with a session still winding down: the CoinJoin coins stay apart and the advice still shows", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const walletId = f.world.wallets[0].summary.walletId;
+    f.world.coinjoin.mixers[walletId] = { ...f.world.coinjoin.mixers[walletId], state: "idle", status: { kind: "idle" } };
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId });
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-address").fill(PAYEE);
+  const ordinary = await page.evaluate(() => window.__dwFixture!.world.wallets[0].coins.filter((c) => !c.coinjoinDenominated && c.coinjoinRounds === null).reduce((sum, c) => sum + c.amount, 0));
+  await page.getByTestId("pay-amount").fill(((ordinary + 1_000_000) / 1e8).toFixed(8));
+  await expect(page.locator(".field-error")).toContainText("Fully mixed funds only");
+  expect(digits(await page.getByTestId("pay-from-core-balance").innerText())).toBeLessThanOrEqual(ordinary);
+});

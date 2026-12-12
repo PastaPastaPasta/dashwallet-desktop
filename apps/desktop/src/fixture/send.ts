@@ -364,6 +364,12 @@ export function isAssetLockSpendable(coin: Utxo): boolean {
   return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
 }
 
+/** The engine's `mixing_idle`: no session mixing, and none still winding down. */
+const mixerIdle = (world: World, wallet: FixtureWallet) => {
+  const m = world.coinjoin.mixers[wallet.summary.walletId];
+  return !m || (m.state === "idle" && m.sessions.length === 0);
+};
+
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
@@ -380,7 +386,7 @@ function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: C
     // spend them after the ordinary coins.
     case "any":
       // A restored BIP44 denomination is the send account's own coin (coins.rs `denomination_round`).
-      return (world.coinjoin.mixers[wallet.summary.walletId]?.state ?? "idle") === "idle" ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
+      return mixerIdle(world, wallet) ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":

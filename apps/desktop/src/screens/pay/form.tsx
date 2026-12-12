@@ -390,11 +390,12 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const normal = spec?.source.kind === "any";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   // A disabled query keeps its cached data: the hints are for the normal source alone.
-  const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
-  const stalled = denominated > fullyMixed + mixableUnfinished;
+  const { fullyMixed = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
   // With no mixing session running, a normal payment already counts the CoinJoin coins: nothing to point at.
+  // Denominations the wallet cannot mix (restored BIP44 ones) are the send account's: a normal payment counts
+  // them too, so none "stays apart".
   const idle = mixing.data?.state === "idle" && mixing.data.sessions.length === 0;
-  const hints = normal ? (idle ? { mixed: false, mixing: false, stalled: false } : { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled }) : undefined;
+  const hints = normal ? { mixed: !idle && fullyMixed > 0, mixing: !idle && mixableUnfinished > 0, stalled: false } : undefined;
   const pending = usePaymentPending(walletId).confirming;
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
