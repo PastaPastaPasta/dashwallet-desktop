@@ -268,6 +268,8 @@ function DexAddress({ value, testId }: { value: string | null | undefined; testI
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  // The network picker: Settings ▸ General in a window, Settings ▸ Advanced on a phone.
+  const networkTab = useCompact() ? "advanced" : "general";
   return (
     <Page route="swap">
       {network.kind === "mainnet" ? (
@@ -275,7 +277,9 @@ export function DexPage({ wallet, network }: { wallet: WalletSummary; network: N
       ) : (
         <section className="card-l1 dex-panel" data-testid="dex-unavailable">
           <h2>{t("dex.unavailable")}</h2>
-          <p className="field-hint">{t("dex.mainnetOnly")}</p>
+          <DashButton variant="tintedBlue" data-testid="dex-network-settings" onClick={() => navigate("settings", { settingsTab: networkTab })}>
+            {t("dex.networkSettings")}
+          </DashButton>
         </section>
       )}
     </Page>

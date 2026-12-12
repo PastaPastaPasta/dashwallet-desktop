@@ -1,8 +1,8 @@
 // More (compact layout): every destination the tab bar leaves out, as a phone's grouped list. The
-// DashPay profile (or the way to join) heads it; then what everyone uses (Buy & sell, Explore,
-// Security, Settings, Help & support); then the wallet's state; then one Advanced group (CoinJoin,
-// Masternodes, Tools, WalletConnect), folded until it is opened once and remembered after. Settings,
-// Tools and Help & support are lists of their own, pushed over the hub. One search finds every
+// DashPay profile (or the way to join) heads it; then what everyone uses (Spend & buy, Swap on
+// mainnet, CoinJoin, Security, Settings, Help & support); then the wallet's state; then Advanced
+// (Masternodes, Tools, WalletConnect). Settings, Tools, Help & support and Advanced are lists of
+// their own, pushed over the hub. One search finds every
 // destination wherever it lives, Advanced or not, and each row opens its page on the stack; Back
 // returns to the list it was opened from.
 
@@ -56,25 +56,6 @@ interface Row {
   /** What the row's end shows: a chevron for a page (the default), nothing for an action done in
    * place or in a sheet, an arrow for a page that opens in the browser. */
   kind?: "page" | "action" | "external";
-}
-
-// Whether Advanced is open, per device: a convenience, so storage that throws or is empty only
-// means the default.
-const ADVANCED_KEY = "dw.more.advanced";
-function readAdvanced(): boolean | null {
-  try {
-    const v = localStorage.getItem(ADVANCED_KEY);
-    return v === null ? null : v === "1";
-  } catch {
-    return null;
-  }
-}
-function writeAdvanced(open: boolean) {
-  try {
-    localStorage.setItem(ADVANCED_KEY, open ? "1" : "0");
-  } catch {
-    // Not kept: the group opens folded next time.
-  }
 }
 
 /** The settings More lists under Settings; Security is on the hub, and CoinJoin's are on CoinJoin's page. */
@@ -220,13 +201,12 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
-  const [advanced, setAdvanced] = useState(() => readAdvanced() ?? masternodes.shown);
-  // A wallet that turns out to hold masternode keys opens Advanced, unless it was folded by hand.
-  useEffect(() => {
-    if (masternodes.shown && readAdvanced() === null) setAdvanced(true);
-  }, [masternodes.shown]);
-  const sectionTitle = section === "settings" ? t("routes.settings") : section === "tools" ? t("routes.tools") : t("shell.mobile.more.help");
-  useSubPage(section !== null, sectionTitle, () => setOpenSection(null));
+  const mainnet = launch.network.kind === "mainnet";
+  // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced.
+  const level = section === "tools" ? "advanced" : section;
+  const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : t("shell.mobile.more.help");
+  useSubPage(level !== null, levelTitle, () => setOpenSection(null));
+  useSubPage(section === "tools", t("routes.tools"), () => setOpenSection("advanced"));
   // A link that failed to open is about the list it was tapped in.
   useEffect(() => opener.clear(), [opener, section]);
   // A list's pages come back to the list: a page opened from it leaves it open under the page.
@@ -268,9 +248,12 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     },
   ];
 
+  const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") };
+  const coinJoin: Row = { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") };
   const everyday: Row[] = [
     ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-    { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") },
+    ...(mainnet ? [swap] : []),
+    coinJoin,
     { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
     { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
     { id: "help", title: t("shell.mobile.more.help"), about: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
@@ -284,7 +267,6 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     ...(canLock ? [{ id: "lock", title: t("shell.mobile.more.lock"), icon: ICONS.lock, tone: "gray" as const, kind: "action" as const, run: onLock }] : []),
   ];
   const expert: Row[] = [
-    { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") },
     ...(masternodes.shown
       ? [{ id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }]
       : []),
@@ -302,6 +284,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
           : { id: "joinDashPay", title: t("routes.joinDashPay"), about: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
         ...usernames,
         ...everyday.filter((r) => !r.section),
+        // Swap works on mainnet only: search still finds it, and says so.
+        ...(mainnet ? [] : [{ ...swap, hint: t("shell.mobile.more.mainnetOnly") }]),
         ...status,
         ...expert.filter((r) => !r.section),
         ...(explore
@@ -333,8 +317,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
       )
     : [];
 
-  const advancedBadge = !advanced && masternodes.shown ? masternodes.badge : 0;
-  const advancedId = "more-advanced-rows";
+  const advancedRow: Row = { id: "advanced", title: t("shell.mobile.more.advanced"), about: t("shell.mobile.more.hints.advancedGroup"), icon: "sliders", tone: "gray", section: true, badge: masternodes.shown ? masternodes.badge : 0, run: open("advanced") };
 
   return (
     <main className="page page-more" data-testid="page-more" data-section={section ?? undefined}>
@@ -346,7 +329,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         )}
         {section !== null ? (
           <div className="more-list" data-testid={`more-list-${section}`}>
-            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : helpRows} />
+            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : section === "advanced" ? expert : helpRows} />
           </div>
         ) : (
           <>
@@ -395,33 +378,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
                 </section>
                 <Group id="everyday" rows={everyday} />
                 <Group id="status" rows={status} />
-                <section className="more-section more-advanced" data-testid="more-group-advanced">
-                  <button
-                    type="button"
-                    className="more-advanced-toggle"
-                    data-testid="more-advanced-toggle"
-                    aria-expanded={advanced}
-                    aria-controls={advanced ? advancedId : undefined}
-                    onClick={() => {
-                      device.haptic("selection");
-                      setAdvanced(!advanced);
-                      writeAdvanced(!advanced);
-                    }}
-                  >
-                    <span className="more-advanced-text">
-                      <span className="more-advanced-title">{t("shell.mobile.more.advanced")}</span>
-                    </span>
-                    {!!advancedBadge && <span className="toolbar-badge more-row-badge">{badgeText(advancedBadge)}</span>}
-                    <VectorIcon name="chevronDown" size={18} className="more-advanced-chevron" />
-                  </button>
-                  {advanced && (
-                    <ul className="more-group" role="list" id={advancedId}>
-                      {expert.map((r) => (
-                        <MoreRow key={r.id} row={r} />
-                      ))}
-                    </ul>
-                  )}
-                </section>
+                <Group id="advanced" rows={[advancedRow]} />
               </>
             )}
           </>

@@ -36,8 +36,10 @@ export const shell = {
       help: "Help & support",
       masternodes: "Masternodes and governance",
       coinJoinSettings: "CoinJoin settings",
-      /** The hub's folded group of power-user features. */
+      /** The hub's list of power-user features, pushed over it. */
       advanced: "Advanced",
+      /** A search result that works on mainnet only, on another network. */
+      mainnetOnly: "Mainnet only",
       /** What a More row is for: the words search finds it by, and the line under it where its name alone would mislead. */
       hints: {
         swap: "Trade Dash for other coins",
@@ -64,6 +66,7 @@ export const shell = {
         settings: "Display, wallets, backups and about",
         help: "Contact support, report a problem",
         tools: "Network, console, PSBT and more",
+        advancedGroup: "Masternodes, tools and WalletConnect",
         contact: "Send us a report with app details",
         issues: "Public: never share your recovery phrase",
       },

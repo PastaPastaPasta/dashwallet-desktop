@@ -19,8 +19,8 @@ export async function openActivity(page: Page) {
   await page.getByTestId("tx-list").waitFor();
 }
 
-/** Opens a More row by its test id suffix (`settings-general`, `swap`, …), wherever the hub holds
- * it: on the hub, in its Settings, Tools or Help & support list, or under Advanced. */
+/** Opens a More row by its test id suffix (`settings-general`, `coinJoin`, …), wherever the hub holds
+ * it: on the hub, or in its Settings, Tools, Help & support or Advanced list. */
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
   await page.getByTestId("page-more").waitFor();
@@ -33,10 +33,13 @@ export async function fromMore(page: Page, row: string) {
   if (!(await target.isVisible())) {
     const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : null;
     if (section) await page.getByTestId(`more-${section}`).tap();
-    else {
-      const advanced = page.getByTestId("more-advanced-toggle");
-      if ((await advanced.getAttribute("aria-expanded")) === "false") await advanced.tap();
+    else if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
+      await page.getByTestId("more-advanced").tap();
       if (row.startsWith("tools-")) await page.getByTestId("more-tools").tap();
+    } else {
+      // Not on the hub here (Swap off mainnet): search finds it.
+      await page.getByTestId("more-search").fill(row);
+      return page.getByTestId("more-results").getByTestId(`more-${row}`).tap();
     }
   }
   await target.tap();
