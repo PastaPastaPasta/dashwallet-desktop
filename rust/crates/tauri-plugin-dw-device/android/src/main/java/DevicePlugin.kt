@@ -425,11 +425,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val launch = launch@{ session: CustomTabsSession? ->
         if (!launched) {
           launched = true
-          // A newer page opens instead of this one.
-          if (request != tabRequest) return@launch invoke.resolve()
-          if ((activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) {
-            return@launch invoke.reject("the app left the screen before the page opened")
-          }
+          // A newer page opens instead, or the user left before the browser answered: nothing opens.
+          val left = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false
+          if (request != tabRequest || left) return@launch invoke.resolve()
           val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
           runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
             .onSuccess {
