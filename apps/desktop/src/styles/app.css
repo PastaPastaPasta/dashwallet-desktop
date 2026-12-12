@@ -7366,11 +7366,6 @@ details[open]:not(.row-menu) > summary::before,
   align-self: center;
 }
 
-.coinjoin-explainer-link {
-  align-self: flex-start;
-  margin-bottom: var(--dw-space-l);
-}
-
 .coinjoin-explainer p {
   margin: 0 0 var(--dw-space-m);
   overflow-wrap: anywhere;

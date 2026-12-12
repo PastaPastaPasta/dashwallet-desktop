@@ -103,7 +103,7 @@ export function MixAmountForm({
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =
     problem ??
-    (flow.started
+    (flow.started && coinjoin?.state !== "idle"
       ? MIX_AMOUNT_COPY.started
       : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`

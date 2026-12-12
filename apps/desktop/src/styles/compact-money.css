@@ -449,7 +449,7 @@
 }
 
 [data-layout="compact"] .pay-amount-main .amount-entry [data-testid="pay-max"],
-[data-layout="compact"] .transfer-amount-row > [data-testid="transfer-max"].dash-button {
+[data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button {
   grid-row: 1;
   grid-column: 3;
   justify-self: end;
@@ -463,7 +463,7 @@
 }
 
 [data-layout="compact"] .pay-amount-main .amount-entry [data-testid="pay-max"]:disabled,
-[data-layout="compact"] .transfer-amount-row > [data-testid="transfer-max"].dash-button:disabled {
+[data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button:disabled {
   color: var(--dw-role-text-tertiary);
 }
 
@@ -1792,12 +1792,19 @@
   grid-column: 1 / -1;
   max-width: calc(100% - 2 * 60px);
   align-items: center;
+  gap: 0;
   color: transparent;
   font-size: 0;
+  line-height: 0;
+}
+
+/* The label's words take no line, so Max centres on the amount itself. */
+[data-layout="compact"] .transfer-amount-row > .form-field > * {
+  line-height: var(--dw-type-body-line);
 }
 
 /* Max looks as Send's (above). */
-[data-layout="compact"] .transfer-amount-row > [data-testid="transfer-max"].dash-button {
+[data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button {
   margin: 0;
 }
 

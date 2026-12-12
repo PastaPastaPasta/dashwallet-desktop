@@ -271,12 +271,6 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .page-coinJoin .coinjoin-explainer-link {
-  margin-bottom: var(--dw-space-m);
-  padding-inline: 0;
-  background: transparent;
-}
-
 [data-layout="compact"] .page-coinJoin .coinjoin-move-actions {
   display: flex;
   flex-direction: column;

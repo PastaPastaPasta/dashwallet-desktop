@@ -783,7 +783,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
   await page.getByTestId("transfer-from").click();
   await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(0);
   await page.getByTestId("transfer-from").click();
-  await page.getByTestId("mix-amount-amount").fill("1.5");
+  await page.getByTestId("mix-amount-amount").fill("2");
   await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 2.00000000 tDASH is fully mixed.");
   await page.getByTestId("mix-amount-start").click();
   // The wallet's first start explains CoinJoin first.
@@ -801,7 +801,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
 test("finishing a mixing start does not close a newly opened Shielded transfer", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToMixing");
-  await page.getByTestId("mix-amount-amount").fill("1.5");
+  await page.getByTestId("mix-amount-amount").fill("2");
   const start = await page.evaluateHandle(() => window.__dwFixture!.hold("start_mixing"));
   await page.getByTestId("mix-amount-start").click();
   await page.getByTestId("coinjoin-explainer-start").click();

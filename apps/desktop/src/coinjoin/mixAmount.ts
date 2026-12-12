@@ -62,8 +62,10 @@ function mixingTargetCap(settings: CoinJoinSettings, limits: CoinJoinLimits, oth
   return othersMixing ? Math.min(settings.targetAmountDash, limits.maxAmountDash) : limits.maxAmountDash;
 }
 
+/** The most an amount can be: whole Dash, as the target is. */
 export function mixAmountMax(coreDuffs: number, status: CoinJoinStatus, settings: CoinJoinSettings, limits: CoinJoinLimits, othersMixing: boolean): number {
-  return Math.min(mixableCore(coreDuffs, status), targetRoom(status, mixingTargetCap(settings, limits, othersMixing)));
+  const most = Math.min(mixableCore(coreDuffs, status), targetRoom(status, mixingTargetCap(settings, limits, othersMixing)));
+  return Math.floor(most / DUFFS_PER_DASH) * DUFFS_PER_DASH;
 }
 
 /** The entered amount checked plainly before the move starts. `othersMixing`: another wallet on
@@ -87,10 +89,15 @@ export function mixAmountCheck(
     if (confirming) return { text: confirming };
   }
   if (usable <= 0) return { text: t("coinjoin.mixAmount.noCore") };
-  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(usable) }) };
-  if (amountDuffs < limits.minMixingBalance) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(limits.minMixingBalance) }) };
+  // The target is whole Dash, at least `minAmountDash`: an amount that is not whole, or a cover under
+  // that floor, would mix more than was typed, so it is refused.
+  const wholeUp = (duffs: number) => Math.ceil(duffs / DUFFS_PER_DASH) * DUFFS_PER_DASH;
+  if (amountDuffs % DUFFS_PER_DASH !== 0) return { text: t("coinjoin.mixAmount.wholeDash", { amount: fmt(wholeUp(amountDuffs)) }) };
   const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
   const earmark = plainEarmark(status);
+  const minimum = wholeUp(Math.max(limits.minMixingBalance, limits.minAmountDash * DUFFS_PER_DASH - stock - earmark));
+  if (amountDuffs < minimum) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(minimum) }) };
+  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(usable) }) };
   const coverDuffs = stock + earmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {

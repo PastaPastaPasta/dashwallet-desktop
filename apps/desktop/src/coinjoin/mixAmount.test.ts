@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, WalletSummary } from "../api/generated/types";
-import { MixAmountFlow, mixableCore, mixAmountCheck, mixCore, type MixAmountApi } from "./mixAmount";
+import { MixAmountFlow, mixableCore, mixAmountCheck, mixAmountMax, mixCore, type MixAmountApi } from "./mixAmount";
 import { appError } from "../onboarding/testWorld";
 import { actionFailureText, CoinJoinText } from "./model";
 
@@ -56,13 +56,13 @@ const status = ({ fullyMixed = 0, mixingBalance = 0, mixableUnfinished = 0, plai
 
 describe("mix an amount: the bounds said plainly before the move starts", () => {
   it("raises the target in whole Dash to cover fully mixed and mixable balances plus the amount", () => {
-    expect(mixAmountCheck(COIN / 2, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ ok: { targetDash: 2, coverDuffs: COIN / 2, maxCoreDuffs: 5 * COIN } });
-    expect(mixAmountCheck(2.5 * COIN, 5 * COIN, status({ fullyMixed: COIN, mixingBalance: COIN / 2, mixableUnfinished: COIN / 2 }), settings(), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 4, coverDuffs: 4 * COIN } });
+    expect(mixAmountCheck(2 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ ok: { targetDash: 2, coverDuffs: 2 * COIN, maxCoreDuffs: 5 * COIN } });
+    expect(mixAmountCheck(3 * COIN, 5 * COIN, status({ fullyMixed: COIN, mixingBalance: COIN / 2, mixableUnfinished: COIN / 2 }), settings(), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 5, coverDuffs: 4.5 * COIN } });
   });
 
   it("with the mixer off, sets the default 1,000 DASH target down to the cover, so only the amount mixes", () => {
     expect(mixAmountCheck(5 * COIN, 50 * COIN, status(), settings(1000), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 5, coverDuffs: 5 * COIN } });
-    expect(mixAmountCheck(4.5 * COIN, 50 * COIN, status({ fullyMixed: COIN, mixableUnfinished: COIN / 4 }), settings(1000), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 6, coverDuffs: 5.75 * COIN } });
+    expect(mixAmountCheck(4 * COIN, 50 * COIN, status({ fullyMixed: COIN, mixableUnfinished: COIN / 4 }), settings(1000), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 6, coverDuffs: 5.25 * COIN } });
   });
 
   it("keeps a higher target only while the mixer runs, whose earmark Mixing already counts", () => {
@@ -101,13 +101,22 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
     expect(mixAmountCheck(5 * COIN, 50 * COIN, status(), settings(5), LIMITS, fmt, true)).toMatchObject({ ok: { targetDash: 5 } });
   });
 
+  it("takes whole Dash only, and no less than makes the engine's smallest target: never more mixes than was typed", () => {
+    expect(mixAmountCheck(COIN / 100, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(COIN)}.` });
+    expect(mixAmountCheck(2.5 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(3 * COIN)}.` });
+    expect(mixAmountCheck(COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `You need at least ${fmt(2 * COIN)} to mix.` });
+    // Coins already in CoinJoin count toward the smallest target.
+    expect(mixAmountCheck(COIN, 5 * COIN, status({ fullyMixed: COIN }), settings(), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 2, coverDuffs: 2 * COIN } });
+    expect(mixAmountMax(5.7 * COIN, status(), settings(), LIMITS, false)).toBe(5 * COIN);
+  });
+
   it("refuses while mixing is stopping", () => {
     expect(mixAmountCheck(COIN, 5 * COIN, status({ state: "stopping" }), settings(), LIMITS, fmt)).toEqual({ text: "Mixing is stopping. Try again in a moment." });
   });
 
   it("refuses above the spendable Core balance and below the mixer minimum", () => {
     expect(mixAmountCheck(6 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Not enough Dash: ${fmt(5 * COIN)} available to mix.` });
-    expect(mixAmountCheck(100_000, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `You need at least ${fmt(140_001)} to mix.` });
+    expect(mixAmountCheck(COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `You need at least ${fmt(2 * COIN)} to mix.` });
     expect(mixAmountCheck(COIN, 0, status(), settings(), LIMITS, fmt)).toEqual({ text: "No Dash to mix yet." });
   });
 
@@ -171,8 +180,8 @@ describe("mix an amount: the move", () => {
 
   it("raises the target and starts the mixer when it is off", async () => {
     const a = api();
-    const flow = typed(a, "2.5");
-    await expect(flow.start(2.5 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
+    const flow = typed(a, "3");
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
     expect(a.setMixingTarget).toHaveBeenCalledWith("w", 3);
     expect(a.startMixing).toHaveBeenCalledWith("w");
     expect(flow.started).toBe(true);
@@ -207,10 +216,10 @@ describe("mix an amount: the move", () => {
 
   it("clears the amount once mixing starts, and a second Start without a fresh entry changes nothing", async () => {
     const a = api();
-    const flow = typed(a, "2.5");
-    await flow.start(2.5 * COIN, 5 * COIN, fmt);
+    const flow = typed(a, "3");
+    await flow.start(3 * COIN, 5 * COIN, fmt);
     expect([flow.text, flow.started, flow.problem]).toEqual(["", true, null]);
-    await expect(flow.start(2.5 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
     expect(a.setMixingTarget).toHaveBeenCalledTimes(1);
     expect(a.startMixing).toHaveBeenCalledTimes(1);
     expect(flow.started).toBe(true);
@@ -219,13 +228,13 @@ describe("mix an amount: the move", () => {
   it("puts the target back when the mixer does not start", async () => {
     const locked = appError("coinjoin.vault_locked");
     const a = api({ startMixing: vi.fn(async () => Promise.reject(locked)) });
-    const flow = typed(a, "2.5");
-    await expect(flow.start(2.5 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    const flow = typed(a, "3");
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
     expect(a.setMixingTarget).toHaveBeenNthCalledWith(1, "w", 3);
     expect(a.setMixingTarget).toHaveBeenNthCalledWith(2, "w", 2);
     expect(flow.problem).toBe(CoinJoinText.vaultLocked);
     expect(actionFailureText(locked, fmt)).toBe(CoinJoinText.vaultLocked);
-    expect([flow.text, flow.started]).toEqual(["2.5", false]);
+    expect([flow.text, flow.started]).toEqual(["3", false]);
   });
 
   it("leaves a target changed meanwhile by someone else", async () => {
@@ -233,7 +242,7 @@ describe("mix an amount: the move", () => {
       coinjoinSettings: vi.fn().mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings(7)),
       startMixing: vi.fn(async () => Promise.reject(new Error("boom"))),
     });
-    await typed(a, "2.5").start(2.5 * COIN, 5 * COIN, fmt);
+    await typed(a, "3").start(3 * COIN, 5 * COIN, fmt);
     expect(a.setMixingTarget).toHaveBeenCalledTimes(1);
   });
 
@@ -243,8 +252,8 @@ describe("mix an amount: the move", () => {
       startMixing: vi.fn(async () => Promise.reject(new Error("boom"))),
       setMixingTarget: vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(appError("coinjoin.mixing_active")),
     });
-    const flow = typed(a, "2.5");
-    await flow.start(2.5 * COIN, 5 * COIN, fmt);
+    const flow = typed(a, "3");
+    await flow.start(3 * COIN, 5 * COIN, fmt);
     expect(flow.problem).toContain(`Mixing target set to ${fmt(3 * COIN)}.`);
   });
 
@@ -263,8 +272,8 @@ describe("mix an amount: the move", () => {
 
   it("says another wallet mixes when the engine refuses the target after the check, and starts nothing", async () => {
     const a = api({ setMixingTarget: vi.fn(async () => Promise.reject(appError("coinjoin.mixing_active"))) });
-    const flow = typed(a, "2.5");
-    await expect(flow.start(2.5 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    const flow = typed(a, "3");
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
     expect(flow.problem).toContain("Another wallet is mixing");
     expect(a.startMixing).not.toHaveBeenCalled();
   });
@@ -272,8 +281,8 @@ describe("mix an amount: the move", () => {
   it("a reset form says nothing of a start that was running when it was left", async () => {
     let release!: () => void;
     const a = api({ startMixing: vi.fn(() => new Promise<null>((r) => (release = () => r(null)))) });
-    const flow = typed(a, "2.5");
-    const run = flow.start(2.5 * COIN, 5 * COIN, fmt);
+    const flow = typed(a, "3");
+    const run = flow.start(3 * COIN, 5 * COIN, fmt);
     await vi.waitFor(() => expect(a.startMixing).toHaveBeenCalled());
     flow.reset();
     release();
