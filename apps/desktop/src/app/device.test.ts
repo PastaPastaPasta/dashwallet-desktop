@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
+import { device, documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, setTextScale, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -123,6 +123,18 @@ describe("fromNative text size", () => {
   });
   it("leaves it out where the shell does not know it", () => {
     expect(fromNative({ os: "android", mobile: true, capabilities }).textScale).toBeUndefined();
+  });
+});
+
+describe("setTextScale", () => {
+  it("takes a new OS text size from the shell, and ignores what is not a size", () => {
+    setTextScale(1.3);
+    expect(device.info.textScale).toBe(1.3);
+    setTextScale("big");
+    setTextScale(0);
+    expect(device.info.textScale).toBe(1.3);
+    setTextScale(1);
+    expect(device.info.textScale).toBe(1);
   });
 });
 
