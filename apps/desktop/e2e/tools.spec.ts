@@ -463,7 +463,6 @@ test.describe("PSBT", () => {
     const saved = await world(page, (w) => w.tools.files.saved.at(-1)!);
     expect(saved).toMatchObject({ purpose: "psbt", data: FOREIGN });
     expect(saved.path).toMatch(/\.psbt$/);
-    await expect(page.getByTestId("psbt-external-signer-not-yet").locator("p")).toHaveText("Signing with a hardware wallet is coming soon.");
   });
 
   test("QT076_QT077_D18: Pay's Create Unsigned copies the PSBT and opens it here", async ({ page }) => {

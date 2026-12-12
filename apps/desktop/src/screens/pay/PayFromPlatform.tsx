@@ -4,10 +4,10 @@
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
-import type { NetworkInfo, PlatformActivity, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
+import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
-import { navigate, useUi } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -19,6 +19,7 @@ import { canRetry, heldSend, retryAsks, sendAmount, sendCanRetry, sendErrorText,
 import { GrantSheet } from "../tools/common";
 import { FormField, type useAmountField } from "./form";
 import { platformHoldText } from "../../api/platformHold";
+import { NotKept } from "../../app/KeptPage";
 
 /** `seen`: the Platform activity when Confirm opened (what a later read is compared with). */
 type Confirmed = { quote: PlatformSendQuote; amount: WithdrawAmount; seen: readonly PlatformActivity[] | null | undefined };
@@ -147,7 +148,7 @@ function SendSheet({
             )}
             <div className="sheet-actions">
               {!sendWent(outcome, settled) && !notSent && (
-                <DashButton variant="tintedGray" size="large" data-testid="platform-send-view" onClick={() => { close(); navigate("activity"); }}>
+                <DashButton variant="tintedGray" size="large" data-testid="platform-send-view" onClick={() => { close(); openActivity(); }}>
                   {C.view}
                 </DashButton>
               )}
@@ -225,9 +226,17 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
   );
 }
 
+/** Per wallet, the last Platform send from Send that may still land, and the Send form (Pay's
+ * instance) it was sent from (PayFromPlatform `landing`). */
+const landingSends = new Map<string, { outcome: PlatformSendOutcome; payInstance: string }>();
+
+/** A Platform send from Send of `walletId` may still land: Send is not kept meanwhile (KeptPage). */
+export const platformSendMayLand = (walletId: string) => landingSends.has(walletId);
+
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
-export function PayFromPlatform({ walletId, network, to, amount, onSent, recipientBusy, recipientRevision, inputRef }: { walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; inputRef?: Ref<HTMLInputElement> }) {
+
+export function PayFromPlatform({ walletId, network, to, amount, onSent, recipientBusy, recipientRevision, payInstance, inputRef }: { walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
   const flow = useModel(sendFor(b, walletId));
@@ -268,10 +277,40 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
     setNotice(stale === "went" ? C.went : stale === "gone" ? C.gone : null);
     void requote();
   }, [activity.data, confirmed, flow.step, flow.running, requote]);
+  // The last send that may still land (pending, or failed but may land), from the moment its outcome
+  // arrives until Activity settles it; kept per wallet, so a remount of this form does not lose it, and
+  // Send is not kept meanwhile. It ends the Send form it was sent from (Pay's instance, whatever edits
+  // came since) while that form still pays its recipient.
+  const [landingEntry, setLandingState] = useState(() => landingSends.get(walletId) ?? null);
+  const landing = landingEntry?.outcome ?? null;
+  const setLanding = (o: PlatformSendOutcome | null) => {
+    const entry = o ? { outcome: o, payInstance } : null;
+    if (entry) landingSends.set(walletId, entry);
+    else landingSends.delete(walletId);
+    setLandingState(entry);
+  };
+  const arrived = flow.step === "done" && flow.outcome?.mayLand ? flow.outcome : null;
+  useEffect(() => {
+    if (arrived) setLanding(arrived);
+  }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once it settles: one that went, or may have (its group names no winner), ends a form that still
+  // pays its recipient, as a result that went does; a refused one leaves the form to send again.
+  const landedAs = landing === null ? null : settledBy(landing, activity.data);
+  useEffect(() => {
+    if (landing === null || landedAs === null || flow.step === "done" || flow.running || confirmed !== null) return;
+    // The engine answers an address in its canonical lower case; bech32m is never mixed case.
+    if (landedAs !== "refused" && landingEntry?.payInstance === payInstance && landing.to !== null && landing.to.toLowerCase() === to.trim().toLowerCase()) {
+      amount.setText("");
+      setMax(false);
+      onSent();
+    }
+    setLanding(null);
+  }, [landedAs, flow.step, flow.running, confirmed]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = (sent: boolean) => {
     setConfirmed(null);
     flow.reset();
     if (sent) {
+      setLanding(null);
       amount.setText("");
       setMax(false);
       onSent();
@@ -321,9 +360,13 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
       )}
     </div>
   );
+  // A send unanswered, its result not closed, or closed on a result that may still land, settles Send's
+  // form only while Send shows: Send is not kept until it settles.
+  const notKept = <NotKept when={flow.running || flow.step === "done" || landing !== null} />;
   if (off)
     return (
       <>
+        {notKept}
         <p className="field-hint" role="status" data-testid="platform-send-mainnet-off">
           {MAINNET_OFF_COPY.moveAndSend}
         </p>
@@ -335,6 +378,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   if (empty)
     return (
       <>
+        {notKept}
         <p className="form-problem" role="alert" data-testid="platform-send-empty">
           {C.empty}
         </p>
@@ -344,6 +388,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
 
   return (
     <>
+      {notKept}
       <p className="placeholder-note" data-testid="platform-send-intro">
         {C.intro}
       </p>
@@ -388,7 +433,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
               {waiting && (
                 <>
                   {" "}
-                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
+                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => openActivity()}>
                     {C.view}
                   </DashButton>
                 </>

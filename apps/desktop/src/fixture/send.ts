@@ -211,7 +211,8 @@ const BASE58_RE = new RegExp(`^[${BASE58}]+$`);
  * `k` and a P2SH's 0x80 `s`. Another network's HRP is not an address here. */
 export function classifyAddress(network: string, text: string): AddressClass {
   const t = text.trim();
-  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t);
+  // bech32m is all lower or all upper case (BIP-173), never mixed.
+  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t === t.toUpperCase() ? t.toLowerCase() : t);
   if (bech) {
     if (bech[1] !== (network === "mainnet" ? "dash" : "tdash")) return { kind: "invalid", problem: { kind: "notBech32mOrBase58" } };
     return bech[2].startsWith("z") ? { kind: "shielded" } : { kind: "platform" };

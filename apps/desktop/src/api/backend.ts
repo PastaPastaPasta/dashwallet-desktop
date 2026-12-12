@@ -7,6 +7,7 @@ import type { Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRout
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
+import type { TrezorAccount } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -358,6 +359,10 @@ export interface Backend {
   /** Deletes a wallet and its data with a `wipe` grant (IOS-110). */
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
+  trezorAccount(): Promise<TrezorAccount>;
+  trezorVerifyAddress(walletId: string, address: string): Promise<null>;
+  trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
+  trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
   backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */

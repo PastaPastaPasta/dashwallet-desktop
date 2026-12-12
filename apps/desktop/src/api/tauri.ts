@@ -286,6 +286,10 @@ export class IpcBackend implements Backend {
   renameWallet = cmd.renameWallet;
   removeWallet = cmd.removeWallet;
   importWatchOnly = cmd.importWatchOnly;
+  trezorAccount = cmd.trezorAccount;
+  trezorVerifyAddress = cmd.trezorVerifyAddress;
+  trezorSignMessage = cmd.trezorSignMessage;
+  trezorSignPsbt = cmd.trezorSignPsbt;
   accountXpub = cmd.accountXpub;
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;

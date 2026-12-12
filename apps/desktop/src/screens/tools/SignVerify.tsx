@@ -5,7 +5,7 @@
 
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { useBackend, useWallets } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
 import { useT } from "../../i18n";
@@ -28,6 +28,8 @@ function Field({ label, children }: { label: string; children: (id: string) => R
 export function SignVerifyTab({ grants, walletId, network }: { grants: GrantModel; walletId: string; network: NetworkInfo }) {
   const t = useT();
   const b = useBackend();
+  const wallet = useWallets().data?.find((row) => row.walletId === walletId);
+  const device = wallet?.watchOnly === true && (network.kind === "mainnet" || network.kind === "testnet");
   const [model] = useState(() => new SignVerifyModel(b, grants, walletId, network.dirName));
   useModel(model);
   const [signAddress, setSignAddress] = useState("");
@@ -54,7 +56,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
           className="tool-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            void model.sign(signAddress, signMessage);
+            if (wallet) void model.sign(signAddress, signMessage, device);
           }}
         >
           <Field label={t("tools.signVerify.address")}>
@@ -96,8 +98,8 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
             )}
           </Field>
           <div className="tool-actions">
-            <DashButton type="submit" variant="filledBlue" size="small" data-testid="sign-sign" disabled={model.signing || signAddress.trim() === ""}>
-              {model.signing ? t("tools.signVerify.signing") : t("tools.signVerify.signButton")}
+            <DashButton type="submit" variant="filledBlue" size="small" data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === ""}>
+              {device ? t(model.signing ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(model.signing ? "tools.signVerify.signing" : "tools.signVerify.signButton")}
             </DashButton>
             <DashButton
               variant="tintedGray"

@@ -44,6 +44,7 @@ function psbt(lock: Partial<LockStatus> = { encrypted: false }, walletId: string
       if (!a) throw appError("psbt.invalid");
       return a;
     }),
+    trezorSignPsbt: vi.fn(async () => SIGNED),
     signPsbt: vi.fn(async (_: string, p: string, grantId: string) => {
       void grantId;
       return p === UNSIGNED ? SIGNED : p;
@@ -59,6 +60,33 @@ function psbt(lock: Partial<LockStatus> = { encrypted: false }, walletId: string
 }
 
 describe("PSBT (QT-076…079)", () => {
+  it("keeps the unsigned payment on a device refusal and requires a fresh grant for retry", async () => {
+    const { m, byPsbt, api } = psbt();
+    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    await m.loadText(UNSIGNED);
+    api.trezorSignPsbt.mockRejectedValueOnce(appError("hardware", { kind: "hardware", reason: "cancelled" }));
+    await m.sign(true);
+    expect(m.psbt).toBe(UNSIGNED);
+    expect(m.canBroadcast).toBe(false);
+    expect(m.error).toContain("Cancelled on the Trezor");
+    await m.sign(true);
+    expect(api.trezorSignPsbt).toHaveBeenLastCalledWith(WALLET_A, UNSIGNED, "grant-2");
+    expect(api.signPsbt).not.toHaveBeenCalled();
+  });
+
+  it("requires a separate device action and never signs locally or broadcasts automatically", async () => {
+    const { m, byPsbt, api } = psbt();
+    byPsbt[UNSIGNED] = analysis({ signability: "watchOnly" });
+    await m.loadText(UNSIGNED);
+    await m.sign();
+    expect(api.trezorSignPsbt).not.toHaveBeenCalled();
+    await m.sign(true);
+    expect(api.trezorSignPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1");
+    expect(api.signPsbt).not.toHaveBeenCalled();
+    expect(api.broadcastPsbt).not.toHaveBeenCalled();
+    expect(m.canBroadcast).toBe(true);
+  });
+
   it("QT077_createUnsignedCopiesBase64AndOffersSave", async () => {
     const { m } = psbt();
     await m.loadUnsigned(UNSIGNED, true);

@@ -31,6 +31,20 @@ function setup() {
 }
 
 describe("Pay ▸ Scan with Camera", () => {
+  it("a read dropped as the form goes leaves the scanner idle for when it shows again", async () => {
+    const { api, model, onScanned } = setup();
+    let answer: (v: string | null) => void = () => undefined;
+    api.scanQrFile = vi.fn(() => new Promise<string | null>((r) => (answer = r))) as PayScanApi["scanQrFile"];
+    const reading = model.openImage();
+    expect(model.busy).toBe(true);
+    model.dispose();
+    expect(model.state).toEqual({ kind: "idle" });
+    answer(`dash:${ADDRESS}`);
+    await reading;
+    expect(model.state).toEqual({ kind: "idle" });
+    expect(onScanned).not.toHaveBeenCalled();
+  });
+
   it("fills the form from a payment link through the link router, as a pasted link", async () => {
     const { api, model, onScanned } = setup();
     await model.codes([`dash:${ADDRESS}?amount=1.5&label=Coffee`]);

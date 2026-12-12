@@ -270,6 +270,7 @@ import type {
   TopUpFromPlatformQuote,
   TopUpOutcome,
   TopUpQuote,
+  TrezorAccount,
   TxDetailExtrasInfo,
   TxDetails,
   TxEstimate,
@@ -868,6 +869,18 @@ export function createWallet(wordCount: number): Promise<CreatedWallet> {
  */
 export function importWallet(mnemonic: string, bip39Passphrase: string | null, options: ImportOptions): Promise<string> {
   return invoke<string>("import_wallet", { mnemonic, bip39Passphrase, options });
+}
+
+export function trezorAccount(): Promise<TrezorAccount> {
+  return invoke<TrezorAccount>("trezor_account");
+}
+
+export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
+  return invoke<null>("trezor_verify_address", { walletId, address });
+}
+
+export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
+  return invoke<string>("trezor_sign_message", { walletId, address, message, grantId });
 }
 
 /**
@@ -1626,6 +1639,10 @@ export function analyzePsbt(walletId: string | null, psbt: string): Promise<Psbt
  */
 export function signPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
   return invoke<string>("sign_psbt", { walletId, psbt, grantId });
+}
+
+export function trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
+  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId });
 }
 
 /**
@@ -4713,6 +4730,9 @@ export type CommandArgs = {
   wallet_scan_height: { walletId: string };
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
+  trezor_account: {  };
+  trezor_verify_address: { walletId: string; address: string };
+  trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
   rename_wallet: { walletId: string; name: string };
@@ -4803,6 +4823,7 @@ export type CommandArgs = {
   draft_create_unsigned: { draft: number };
   analyze_psbt: { walletId: string | null; psbt: string };
   sign_psbt: { walletId: string; psbt: string; grantId: string };
+  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string };
   broadcast_psbt: { psbt: string };
   utxos: { walletId: string; filter: UtxoFilter };
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
@@ -5240,6 +5261,9 @@ export type CommandResults = {
   wallet_scan_height: number | null;
   create_wallet: CreatedWallet;
   import_wallet: string;
+  trezor_account: TrezorAccount;
+  trezor_verify_address: null;
+  trezor_sign_message: string;
   import_watch_only: string;
   remove_wallet: null;
   rename_wallet: null;
@@ -5330,6 +5354,7 @@ export type CommandResults = {
   draft_create_unsigned: string;
   analyze_psbt: PsbtAnalysis;
   sign_psbt: string;
+  trezor_sign_psbt: string;
   broadcast_psbt: string;
   utxos: Array<Utxo>;
   lock_outpoints: null;
@@ -5769,6 +5794,9 @@ export const COMMANDS: Record<CommandName, string> = {
   wallet_scan_height: "wallets",
   create_wallet: "wallets",
   import_wallet: "wallets",
+  trezor_account: "wallets",
+  trezor_verify_address: "wallets",
+  trezor_sign_message: "wallets",
   import_watch_only: "wallets",
   remove_wallet: "wallets",
   rename_wallet: "wallets",
@@ -5859,6 +5887,7 @@ export const COMMANDS: Record<CommandName, string> = {
   draft_create_unsigned: "send",
   analyze_psbt: "send",
   sign_psbt: "send",
+  trezor_sign_psbt: "send",
   broadcast_psbt: "send",
   utxos: "send",
   lock_outpoints: "send",
@@ -6299,6 +6328,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "rescan_in_progress",
   "rescan_interrupted",
   "invalid_xpub",
+  "hardware",
   "tx_action_refused",
   "no_peers",
   "height_out_of_range",

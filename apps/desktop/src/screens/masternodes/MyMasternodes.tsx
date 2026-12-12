@@ -7,7 +7,7 @@
 import { Fragment, useEffect, useState } from "react";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { navigate, ui } from "../../app/ui";
+import { openActivity, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { LoadingState } from "../../components/history";
@@ -235,7 +235,7 @@ function MyMasternodesBody({
                 {amount(s.unattributed)}
               </span>
               <span className="mg-summary-note">{t("masternodes.myMasternodes.summary.unattributedNote", { note: s.unattributedNote ?? "" })}</span>
-              <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-activity" onClick={() => navigate("activity", { activityFilter: { kind: "generated" } })}>
+              <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-activity" onClick={() => openActivity({ activityFilter: { kind: "generated" } })}>
                 {MnText.seeInActivity}
               </DashButton>
             </>
@@ -537,7 +537,7 @@ function Payouts({ payouts, row, rows, name, shown }: { payouts: ReturnType<type
               variant="tintedBlue"
               size="small"
               data-testid={g.flagged ? "mn-flagged-activity" : "mn-payouts-activity"}
-              onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: activityChip(name, g.flagged), txids: g.txids } })}
+              onClick={() => openActivity({ activityFilter: { kind: "txids", title: activityChip(name, g.flagged), txids: g.txids } })}
             >
               {MnText.seeInActivity}
             </DashButton>

@@ -30,6 +30,7 @@ import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
 import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
 
@@ -404,7 +405,7 @@ function useListed(walletId: string, contact: string): boolean {
 /** Where focus goes once View contact closed the sheet, whose opener left with its page (D4): the
  * contact's row, else the Contacts heading. */
 function contactsFocus(): HTMLElement | null {
-  const page = document.querySelector<HTMLElement>(".app-body > main");
+  const page = currentPage();
   const row = page?.querySelector<HTMLElement>('[aria-current="true"]');
   if (row) return row;
   const heading = page?.querySelector<HTMLElement>("h1") ?? null;
