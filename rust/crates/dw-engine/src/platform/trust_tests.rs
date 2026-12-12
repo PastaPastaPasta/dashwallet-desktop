@@ -1251,8 +1251,8 @@ async fn rule_3_holds_on_a_runtime_worker() {
     assert!(!r.latched());
 }
 
-/// The re-fetch task starts on the masternode-sync transition, which is
-/// sticky.
+/// The re-fetch task starts on the masternode-sync transition, which holds
+/// for the rest of the SPV run.
 #[tokio::test]
 async fn masternode_sync_wakes_the_refetch_once_and_stays() {
     let r = rig(TrustMode::Enforcing);
@@ -1279,7 +1279,9 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     use dash_spv::EventHandler;
     use dash_spv::{BlockHeadersProgress, MasternodesProgress, SyncProgress, SyncState};
 
-    let r = rig(TrustMode::Enforcing);
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+    });
     let hub = crate::events::SessionHub::new(DashNetwork::Regtest, Arc::new(Notices::default()));
     assert!(hub.trust.set(Arc::clone(&r.trust)).is_ok());
     let mut synced = r.trust.subscribe_synced();
@@ -1300,6 +1302,11 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     hub.on_progress(&done(1000));
     assert!(!r.trust.masternodes_synced(), "SPV is not running");
     assert!(!synced.has_changed().unwrap());
+    // Nor did it raise the list height: below it the miss would refuse at
+    // once; without a list the lookup waits for SPV.
+    let started = Instant::now();
+    assert!(r.trust.quorum_public_key(A.0, [0x21; 32], 900).is_err());
+    assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
     hub.set_spv_running(true);
     let mut p = SyncProgress::default();
     let mut headers = BlockHeadersProgress::default();
@@ -1328,7 +1335,7 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
         ),
         "the list height reached the provider"
     );
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_millis(200), "at once");
     tokio::time::timeout(Duration::from_secs(5), synced.wait_for(|s| *s))
         .await
         .expect("the re-fetch task is woken")

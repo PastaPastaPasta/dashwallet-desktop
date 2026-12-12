@@ -2549,8 +2549,9 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
-/// Strict trust: a bring-up that began before masternode sync and ended
-/// after it, unanswered, is run again too.
+/// Strict trust: a bring-up that began while SPV ran, before its masternode
+/// sync, and ended after it, unanswered, is run again too (a wallet restored
+/// during sync).
 #[test]
 fn a_bring_up_begun_before_sync_and_ended_after_it_runs_again() {
     let dir = dw_testutil::private_tempdir();
@@ -2562,8 +2563,8 @@ fn a_bring_up_begun_before_sync_and_ended_after_it_runs_again() {
         ..Platform::default()
     });
     let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    start(&engine, &s);
     let id = restore(&engine, &s);
-    engine.block_on(s.start_spv()).unwrap();
     wait_until("the bring-up", || {
         guard(&s.platform.looked_unverifiable).contains(&id)
     });
