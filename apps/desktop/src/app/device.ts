@@ -453,7 +453,7 @@ export const device = {
   async readClipboard(): Promise<string | null> {
     if (!bridge.info.capabilities.pasteText && !bridge.info.capabilities.pasteButton) return null;
     try {
-      // iOS may ask "Allow Paste" over the app: not leaving it.
+      // iOS may ask "Allow Paste": a surface of ours, as the share sheet is.
       const text = bridge.pasteText ? await overOwnSurface(bridge.pasteText) : await nav!.clipboard!.readText();
       return text.trim();
     } catch {

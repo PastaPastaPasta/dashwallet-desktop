@@ -797,5 +797,7 @@ describe("a scan-rebuilt residual (a move's change, only a time range)", () => {
   it("reads as Shielded change", () => {
     const residual = { id: "r1", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;
     expect(sourceRowTitle(shieldedRow(residual))).toBe(SourceRowText.shieldedChange);
+    // Dated by this device's clock, it is the same change.
+    expect(sourceRowTitle(shieldedRow({ ...residual, createdAt: 1_760_000_000, notBefore: undefined, notAfter: undefined }))).toBe(SourceRowText.shieldedChange);
   });
 });
