@@ -51,7 +51,9 @@ test("tokens: a token Platform has no record of stays removable, a failed read o
   await expect(row(page, TOKEN.gone)).toContainText("Unknown token");
   await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Can't read");
   await row(page, TOKEN.gone).click();
-  await expect(page.getByTestId("token-unreadable")).toContainText("couldn't be read");
+  // Platform has no record of it: said as unreadable, with removal as the way out.
+  await expect(page.getByTestId("token-unreadable")).toHaveAttribute("data-reason", "notFound");
+  await expect(page.getByTestId("token-unreadable")).toContainText("If you added it by mistake, remove it.");
   await expect(page.getByTestId("token-history")).toHaveCount(0);
   await page.getByTestId("token-remove").click();
   await expect(row(page, TOKEN.gone)).toHaveCount(0);
