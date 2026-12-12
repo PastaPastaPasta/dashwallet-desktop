@@ -243,6 +243,8 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${testId}-title`}
+        // Android's WebView can hand TalkBack the heading's id instead of its text: the name is said outright too.
+        aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
         data-testid={testId}
         onKeyDown={onKeyDown}

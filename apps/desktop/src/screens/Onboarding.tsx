@@ -800,7 +800,7 @@ function BiometricOffer({ model }: { model: OnboardingModel }) {
       <Title>{t("lock.pin.useBiometric", { method: name })}</Title>
       <div className="onboarding-actions">
         <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-biometric-yes" onClick={() => void model.answerBiometric(true)}>
-          {t("lock.pin.useBiometricYes", { method: name })}
+          {t("lock.pin.useBiometricYes")}
         </DashButton>
         <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-biometric-no" onClick={() => void model.answerBiometric(false)}>
           {t("lock.pin.notNow")}

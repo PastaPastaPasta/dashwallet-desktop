@@ -19,7 +19,7 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
-import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
+import { biometricLabel, biometricName, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
@@ -109,7 +109,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     }
   };
   // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
-  const title = pin ? biometricName(t) : biometricLabel(t);
+  const title = pin ? biometricTitle(t) : biometricLabel(t);
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
   const hint = pin ? null : t("settings.security.biometric.hint");

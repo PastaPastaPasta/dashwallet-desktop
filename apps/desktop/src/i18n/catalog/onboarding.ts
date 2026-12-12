@@ -186,6 +186,10 @@ export const onboarding = {
   },
   forgot: {
     title: "Reset passphrase",
+    /** A phone whose build makes PIN wallets resets to a new PIN. */
+    titlePin: "Reset PIN",
+    resetPin: "Your PIN was reset.",
+    resettingPin: "Resetting the PIN…",
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },

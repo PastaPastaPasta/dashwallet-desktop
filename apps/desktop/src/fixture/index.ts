@@ -539,7 +539,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
     wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
-    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(8, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
+    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {

@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
+import { BIOMETRIC_CREDENTIAL, devicePrompt, engineCredential } from "../app/deviceUnlock";
+import { countdownSecs } from "../components/PinPad";
 import { LockModel } from "./lock";
 import { OnboardingModel } from "./onboarding";
 import { appError, FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "./testWorld";
@@ -281,5 +283,32 @@ describe("a phone's backup can wait (create's Later)", () => {
     expect(model.step).toBe("done");
     expect(enrolled).toEqual([pinCredential(PIN)]);
     expect(phraseNotBackedUp(model.walletId)).toBe(false);
+  });
+});
+
+describe("a PIN wallet's system prompts say PIN, never passphrase", () => {
+  it("its unlock, confirmation and enrolment prompts go back to the pad", () => {
+    for (const kind of ["pinUnlock", "pinConfirm", "pinEnroll"] as const) {
+      const p = devicePrompt(kind);
+      expect(`${p.title} ${p.subtitle} ${p.cancel}`).not.toMatch(/passphrase/i);
+    }
+    expect(devicePrompt("pinUnlock").cancel).toBe("Use PIN");
+    expect(devicePrompt("pinConfirm").cancel).toBe("Use PIN");
+    expect(devicePrompt("pinConfirm").title).not.toMatch(/unlock/i);
+    // A passphrase wallet's biometric still goes back to its passphrase.
+    expect(devicePrompt("biometricUnlock").cancel).toBe("Use passphrase");
+  });
+
+  it("a grant's biometric marker asks to confirm, not to unlock", () => {
+    const spec = engineCredential({ kind: "passphrase", passphrase: BIOMETRIC_CREDENTIAL });
+    expect(spec).toMatchObject({ kind: "biometric", prompt: devicePrompt("pinConfirm") });
+  });
+});
+
+describe("a wait's countdown as seconds (what a screen reader is told)", () => {
+  it("reads m:ss and h:mm:ss", () => {
+    expect(countdownSecs("0:59")).toBe(59);
+    expect(countdownSecs("1:05")).toBe(65);
+    expect(countdownSecs("1:05:00")).toBe(3900);
   });
 });

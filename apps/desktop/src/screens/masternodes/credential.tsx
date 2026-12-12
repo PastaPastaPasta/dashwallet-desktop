@@ -12,7 +12,7 @@ import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPoli
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtected, useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceUnlock, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
@@ -62,7 +62,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const pinGone = pin && (pinLost || status?.keyLost === true);
   const queryClient = useQueryClient();
   // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
-  const pinWaitSecs = pin && active ? (status?.pinWaitSecs ?? 0) : 0;
+  const pinWaitUntil = usePinWaitUntil(active);
   const [refusals, setRefusals] = useState(0);
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
@@ -119,14 +119,14 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const prompt = askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
   const reportedWait = useRef(false);
   useEffect(() => {
-    if (pinWaitSecs > 0) {
+    if (pin && active && pinWaitUntil !== null) {
       reportedWait.current = true;
-      setRetryAt(Date.now() + pinWaitSecs * 1000);
+      setRetryAt(pinWaitUntil);
     } else if (reportedWait.current) {
       reportedWait.current = false;
       setRetryAt(null);
     }
-  }, [pinWaitSecs]);
+  }, [pin, active, pinWaitUntil]);
   const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
 
   const padShown = pin && (padAsked || !pinBiometric);
@@ -151,6 +151,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
         return null;
       }
       if (pin && refusal.kind !== "other") {
+        // A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
+        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
         // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.
         setAskAnyway(true);
         setPadAsked(true);

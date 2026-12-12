@@ -4,13 +4,13 @@
 // (a `changeCredential` grant, revoked at once) under the vault's lockout, then kept in a ref until
 // the new one is set, and dropped with the sheet.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { pinCredential } from "../../app/pin";
 import { device } from "../../app/device";
-import { useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { useDeviceUnlock, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { PinPadView, useCountdown, usePinEntry } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
@@ -37,8 +37,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   const unlock = useDeviceUnlock();
   const gone = unlock?.keyLost === true || lock.disabled;
   // The PIN's wait as the phone reports it, before this sheet's first attempt.
-  const pinWaitSecs = mode !== "fromPassphrase" && mode !== "fromDevice" ? (unlock?.pinWaitSecs ?? 0) : 0;
-  const reportedWait = useMemo(() => (pinWaitSecs > 0 ? Date.now() + pinWaitSecs * 1000 : null), [pinWaitSecs]);
+  const pinWaitUntil = usePinWaitUntil();
+  const reportedWait = mode !== "fromPassphrase" && mode !== "fromDevice" ? pinWaitUntil : null;
   const wait = useCountdown(lock.retryAt ?? reportedWait);
   const [step, setStep] = useState<Step>(FIRST[mode]);
   const waiting = step === "currentPin" && wait !== null;
@@ -91,7 +91,11 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
       setProblem(null);
       if (step === "currentPin") {
         const credential = pinCredential(pin);
-        if (!(await check(credential))) return false;
+        if (!(await check(credential))) {
+          // A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
+          void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+          return false;
+        }
         old.current = credential;
         setStep(mode === "toPassphrase" ? "newPassphrase" : "newPin");
         return true;

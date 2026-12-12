@@ -10,7 +10,7 @@
 // lease, ended once the first broadcast returned.
 
 import { AddressLine } from "../../components/AddressLine";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
 import { device as host } from "../../app/device";
@@ -179,18 +179,18 @@ export function ConfirmSheet({
     return () => window.clearInterval(t);
   }, [retryAt]);
   // A PIN's wait (the lock screen's, another sheet's) shows on the pad before the next attempt.
-  const pinWaitSecs = pinWallet ? (unlockStatus?.pinWaitSecs ?? 0) : 0;
+  const pinWaitUntil = usePinWaitUntil();
   const reportedWait = useRef(false);
   useEffect(() => {
-    if (pinWaitSecs > 0) {
+    if (pinWallet && pinWaitUntil !== null) {
       reportedWait.current = true;
-      setRetryAt(Date.now() + pinWaitSecs * 1000);
+      setRetryAt(pinWaitUntil);
     } else if (reportedWait.current) {
       // The phone reports the wait over: the pad takes the PIN again.
       reportedWait.current = false;
       setRetryAt(null);
     }
-  }, [pinWaitSecs]);
+  }, [pinWallet, pinWaitUntil]);
   // A wait left by earlier attempts (a cancelled sheet, the lock screen) holds Send from the start:
   // Send waits for this read, and stays off if it fails (Sol r2).
   const [waitKnown, setWaitKnown] = useState(false);
@@ -343,8 +343,10 @@ export function ConfirmSheet({
         setPinLost(true);
         void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
       } else if (pinWallet && refusal.kind !== "other") {
-        // The biometric was cancelled or failed, or the PIN was wrong: the pad takes it from here.
+        // The biometric was cancelled or failed, or the PIN was wrong: the pad takes it from here,
+        // with the wait a wrong PIN may have started (the phone's `pinWaitSecs`, read again).
         attempt.release();
+        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
         pinRefused.current = true;
         setAskAnyway(true);
         setPadAsked(true);

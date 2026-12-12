@@ -6,7 +6,7 @@
 import { useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { launchReady, mark } from "../app/startup";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
@@ -27,7 +27,7 @@ import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
-import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
+import { biometricMethod, unlockMethod, type UnlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 
@@ -238,8 +238,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(promptCredential);
   };
 
-  const statusWaitSecs = pinWallet ? (deviceUnlock?.pinWaitSecs ?? null) : null;
-  const statusWaitAt = useMemo(() => (statusWaitSecs ? Date.now() + statusWaitSecs * 1000 : null), [statusWaitSecs]);
+  const statusWaitAt = usePinWaitUntil();
   const pinWait = useCountdown(pinWallet ? (model.retryAt ?? statusWaitAt) : null);
   const pinEntry = usePinEntry({
     onComplete: async (pin) => {
@@ -505,6 +504,11 @@ export function MethodGlyph({ method }: { method: UnlockMethod }) {
 /** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
 export function biometricName(t: Translate): string {
   return t(`lock.method.${biometricMethod()}`);
+}
+
+/** The biometric as a label, capitalised ("Face ID", "Fingerprint"). */
+export function biometricTitle(t: Translate): string {
+  return t(`lock.methodTitle.${biometricMethod()}`);
 }
 
 /** The biometric button's name: the OS's own name for the feature it uses. */

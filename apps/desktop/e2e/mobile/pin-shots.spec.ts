@@ -121,7 +121,7 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(300);
     },
   },
-  { name: "14-lock-gone", extra: "&prompt=cancel&pinFailed=8", go: toLock },
+  { name: "14-lock-gone", extra: "&prompt=cancel&pinFailed=10", go: toLock },
   { name: "15-lock-no-biometric", extra: "&unlock=pin-nobio", go: toLock },
   {
     name: "16-lock-quick-receive",
@@ -177,7 +177,7 @@ const SHOTS: Shot[] = [
   {
     name: "25-review-pin-gone",
     scenario: "fiat",
-    extra: "&unlock=pin-nobio&pinFailed=7",
+    extra: "&unlock=pin-nobio&pinFailed=9",
     go: async (p) => {
       await p.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
       await toReview(p);
@@ -234,6 +234,29 @@ const SHOTS: Shot[] = [
   { name: "40-lock-android", device: "android", extra: "&prompt=cancel", go: toLock },
   { name: "41-set-pin-android", device: "android", scenario: "no-wallet", go: create },
   { name: "42-review-pin-android", device: "android", scenario: "fiat", extra: "&unlock=pin-nobio", go: toReview },
+  {
+    name: "44-biometric-offer-android",
+    device: "android",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-yes").waitFor();
+    },
+  },
+  {
+    name: "28-finish-pin",
+    scenario: "home-pending-shield-ask",
+    extra: "&prompt=cancel",
+    go: async (p) => {
+      await p.getByTestId("breakdown-shielded").tap();
+      await settle(p);
+      await p.getByTestId("balance-info-sheet").getByTestId("pending-finish").tap();
+      await p.getByTestId("grant-sheet-biometric").tap();
+      await p.getByTestId("grant-sheet-pin-keys").waitFor();
+    },
+  },
   {
     name: "43-backup-offer-android",
     device: "android",

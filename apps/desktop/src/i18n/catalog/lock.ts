@@ -20,6 +20,14 @@ export const lock = {
     /** What the OS prompt says it is for. */
     reason: "Unlock your Dash wallet",
   },
+  /** The phone's biometric as a label (a switch's title), as the OS names it. */
+  methodTitle: {
+    faceId: "Face ID",
+    touchId: "Touch ID",
+    face: "Face unlock",
+    fingerprint: "Fingerprint",
+    biometrics: "Fingerprint or face",
+  },
   /** The phone's unlock method inside a sentence, as the OS names it. */
   method: {
     faceId: "Face ID",
@@ -68,7 +76,8 @@ export const lock = {
     forgot: "Forgot PIN?",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
-    useBiometricYes: "Use {method}",
+    /** Under "Use Face ID?": the question names it, the button does not again. */
+    useBiometricYes: "Turn on",
     notNow: "Not now",
   },
   /** A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's lock opens it. */
@@ -103,6 +112,11 @@ export const lock = {
       enrollTitle: "Turn on biometric unlock",
       enrollText: "Confirm with your fingerprint or face. Your passphrase is not stored.",
       usePassphrase: "Use passphrase",
+      /** A PIN wallet's biometric: confirming a payment or another grant, its enrolment, and the
+       * button back to the pad. */
+      biometricConfirmText: "Use your fingerprint or face to continue",
+      pinEnrollText: "Confirm with your fingerprint or face.",
+      usePin: "Use PIN",
     },
   },
   minutes: { one: "{count} minute", other: "{count} minutes" },

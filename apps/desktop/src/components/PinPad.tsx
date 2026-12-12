@@ -303,9 +303,16 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
  * reader does not read out each second; the wait's start is said once. Its height is kept when empty. */
 export function PinStatus({ testId, status, countdown }: { testId: string; status?: ReactNode; countdown?: string | null }) {
   const t = useT();
-  const waitFrom = useRef<string | null>(null);
-  if (!countdown) waitFrom.current = null;
-  else waitFrom.current ??= countdown;
+  // What a screen reader was told, and when: said again whenever the countdown does not follow
+  // on from it (a new wait, or a wait read afresh), so it never names another time than shown.
+  const said = useRef<{ text: string; secs: number; at: number } | null>(null);
+  if (!countdown) said.current = null;
+  else {
+    const secs = countdownSecs(countdown);
+    const now = Date.now();
+    const expected = said.current ? said.current.secs - (now - said.current.at) / 1000 : null;
+    if (expected === null || Math.abs(secs - expected) > 2) said.current = { text: countdown, secs, at: now };
+  }
   return (
     <>
       {countdown ? (
@@ -318,7 +325,7 @@ export function PinStatus({ testId, status, countdown }: { testId: string; statu
         </p>
       )}
       <span className="sr-only" role="status" data-testid={`${testId}-wait-said`}>
-        {waitFrom.current && t("lock.tryAgainIn", { wait: waitFrom.current })}
+        {said.current && t("lock.tryAgainIn", { wait: said.current.text })}
       </span>
     </>
   );
@@ -336,6 +343,11 @@ export function useCountdown(retryAt: number | null): string | null {
   if (retryAt === null) return null;
   const left = Math.ceil((retryAt - now) / 1000);
   return left > 0 ? countdownText(left) : null;
+}
+
+/** A countdown's seconds ("1:05" → 65, "1:05:00" → 3900). */
+export function countdownSecs(text: string): number {
+  return text.split(":").reduce((n, part) => n * 60 + Number(part), 0);
 }
 
 /** `secs` as a countdown: "0:59", "1:05:00". */

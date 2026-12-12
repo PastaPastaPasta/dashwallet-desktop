@@ -43,7 +43,7 @@ export const pinOf = (credential: string): string => credential.slice(PIN_MARKER
 /** A PIN as the engine takes it: exactly `PIN_LENGTH` digits. */
 export const isWellFormedPin = (pin: string): boolean => pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
 
-export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll";
+export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll" | "pinUnlock" | "pinConfirm" | "pinEnroll";
 
 /** The system prompt's text for `kind`, in the language in use. */
 export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
@@ -54,9 +54,13 @@ export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
     addPassphrase: [t("lock.device.system.confirmTitle"), t("lock.device.system.addPassphraseText")],
     biometricUnlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.biometricText")],
     biometricEnroll: [t("lock.device.system.enrollTitle"), t("lock.device.system.enrollText")],
+    // A PIN wallet's biometric: its button is the way back to the pad.
+    pinUnlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.biometricText")],
+    pinConfirm: [t("lock.device.system.confirmTitle"), t("lock.device.system.biometricConfirmText")],
+    pinEnroll: [t("lock.device.system.enrollTitle"), t("lock.device.system.pinEnrollText")],
   }[kind];
-  // A biometric-only prompt's button is the way back to the passphrase.
-  const cancel = kind === "biometricUnlock" ? t("lock.device.system.usePassphrase") : t("common.cancel");
+  // A biometric-only prompt's button is the way back to the passphrase, or to a PIN wallet's pad.
+  const cancel = kind === "biometricUnlock" ? t("lock.device.system.usePassphrase") : kind === "pinUnlock" || kind === "pinConfirm" ? t("lock.device.system.usePin") : t("common.cancel");
   return { title: text[0], subtitle: text[1], cancel };
 }
 
@@ -66,6 +70,7 @@ export function engineCredential(credential: CredentialSpec): CredentialSpec {
   if (credential.kind !== "passphrase") return credential;
   if (isDeviceCredential(credential.passphrase)) return { kind: "device", prompt: devicePrompt("confirm") };
   if (isPinCredential(credential.passphrase)) return { kind: "pin", pin: pinOf(credential.passphrase) };
-  if (isBiometricCredential(credential.passphrase)) return { kind: "biometric", prompt: devicePrompt("biometricUnlock") };
+  // Only a PIN wallet's grants take the biometric marker (passphrase wallets unlock with it only).
+  if (isBiometricCredential(credential.passphrase)) return { kind: "biometric", prompt: devicePrompt("pinConfirm") };
   return credential;
 }

@@ -3,12 +3,12 @@
 // onboarding unlock step. Each keeps the typed text only in its fields and clears them after
 // every submit.
 
-import { useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
 import { ui } from "../app/ui";
@@ -197,9 +197,7 @@ export function PinPrompt({
     if (!(await taken(result)) && mounted.current) setPadShown(true);
   };
   const key = useBiometricKey(() => void submitBiometric());
-  const waitSecs = status?.pinWaitSecs ?? null;
-  const retryAt = useMemo(() => (waitSecs ? Date.now() + waitSecs * 1000 : null), [waitSecs]);
-  const countdown = useCountdown(retryAt);
+  const countdown = useCountdown(usePinWaitUntil());
   const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
   if (status?.keyLost) return <PinGone testId={testId} />;
   if (!padShown)
