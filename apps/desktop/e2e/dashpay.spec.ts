@@ -279,6 +279,25 @@ test("members can share their own username or look up a friend without starting 
   await expect(page.getByTestId("add-contact-search")).toBeVisible();
 });
 
+test("members can only share a link matching their current username", async ({ page }) => {
+  await openJoin(page, "dashpay-registered");
+  const share = page.getByTestId("join-share");
+  await expect(share).toBeEnabled();
+  const release = await page.evaluateHandle(() => {
+    const fixture = window.__dwFixture!;
+    const resume = fixture.hold("dashpay_my_user_link");
+    const { dashpay, launch, wallets } = fixture.world;
+    dashpay.identities = dashpay.identities.map((member) => member.isMain ? { ...member, names: [...member.names, "alice2"], mainName: "alice2" } : member);
+    fixture.emit({ kind: "platform", network: launch.network.dirName, walletId: wallets[0].summary.walletId, change: { domain: "names" } });
+    return resume;
+  });
+  await expect(page.getByTestId("join-joined")).toContainText("@alice2");
+  await expect(share).toBeDisabled();
+  await release.evaluate((resume) => resume());
+  await share.click();
+  await expect(page.getByTestId("join-share-sheet").getByTestId("add-contact-qr-link")).toContainText("username=alice2");
+});
+
 test("DP5-03 an invitation link opens its claim screen in place of the Join intro", async ({ page }) => {
   await open(page, "dashpay-no-identity");
   await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "invitation", linkId: "" }]));

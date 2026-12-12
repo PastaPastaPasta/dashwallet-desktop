@@ -33,7 +33,7 @@ import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { chooseName, identityCardAction } from "./MyProfile";
 import { RegistrationScreen, WizardSteps } from "./Registration";
-import { ShareSheet } from "./ShareSheet";
+import { ShareSheet, useCanShareUsername } from "./ShareSheet";
 
 const JOIN_ICONS = {
   usernames: <path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm0-4v6a2.5 2.5 0 0 0 5 0v-2a9 9 0 1 0-4 7.5" />,
@@ -51,6 +51,7 @@ function Membership({ walletId, main }: { walletId: string; main: IdentitySummar
   const [sharing, setSharing] = useState(false);
   const share = useRef<HTMLButtonElement>(null);
   const header = main && headerModel(main);
+  const canShare = useCanShareUsername(walletId, main, header?.shareable ?? false);
   return (
     <section className="join-member">
       <div className="profile-header">
@@ -67,7 +68,7 @@ function Membership({ walletId, main }: { walletId: string; main: IdentitySummar
           <span className="join-feature-title">{tr("dashpay.registration.welcome.findFriends.title")}</span>
           <span className="join-feature-text">{tr("dashpay.registration.welcome.findFriends.text")}</span>
         </button>
-        <button type="button" ref={share} data-testid="join-share" disabled={!header?.shareable} onClick={() => setSharing(true)}>
+        <button type="button" ref={share} data-testid="join-share" disabled={!canShare} onClick={() => setSharing(true)}>
           <JoinIcon name="share" />
           <span className="join-feature-title">{tr("dashpay.registration.welcome.share.title")}</span>
           <span className="join-feature-text">{tr("dashpay.registration.welcome.share.text")}</span>

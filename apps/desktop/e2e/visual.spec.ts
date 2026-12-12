@@ -840,7 +840,8 @@ for (const theme of THEMES) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
       if (shielded) await setShielded(page, shielded);
-      await page.getByTestId(ready).waitFor();
+      if (name === "joined") await expect(page.getByTestId(ready)).toBeEnabled();
+      else await page.getByTestId(ready).waitFor();
       await shoot(page, `dashpay-${name}`, theme);
     });
   }

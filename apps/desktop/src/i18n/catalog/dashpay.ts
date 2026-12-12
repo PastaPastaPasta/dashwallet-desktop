@@ -151,7 +151,6 @@ export const dashpay = {
   /** The Join page. `amount` is an amount with its unit. */
   join: {
     headline: "Create username",
-    pitch: "Forget about long crypto addresses, create the username, find friends and add them to your contacts",
     features: {
       usernames: { title: "Pay to usernames", text: "No more alphanumeric addresses" },
       friends: { title: "Add your friends & family", text: "Invite your family, find your friends by searching their usernames" },
