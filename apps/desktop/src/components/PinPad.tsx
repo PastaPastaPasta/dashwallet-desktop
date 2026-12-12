@@ -18,6 +18,8 @@ export interface PinEntry {
   shake: number;
   /** The last entry was refused, until the next one goes or `reset`: "Wrong PIN" under the dots. */
   refused: boolean;
+  /** Refused and no key pressed since: the dots leave the saying to the status line. */
+  quiet: boolean;
   busy: boolean;
   press(digit: string): void;
   remove(): void;
@@ -47,6 +49,7 @@ export function usePinEntry({
   const [count, setCount] = useState(0);
   const [shake, setShake] = useState(0);
   const [refused, setRefused] = useState(false);
+  const [quiet, setQuiet] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -68,6 +71,7 @@ export function usePinEntry({
     held.current = false;
     setCount(0);
     setRefused(false);
+    setQuiet(false);
   }, []);
 
   const refuse = useCallback(() => {
@@ -76,12 +80,14 @@ export function usePinEntry({
     setCount(0);
     setShake((n) => n + 1);
     setRefused(true);
+    setQuiet(true);
     device.haptic("error");
   }, []);
 
   const press = useCallback(
     (digit: string) => {
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      setQuiet(false);
       digits.current += digit;
       device.haptic("selection");
       if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
@@ -142,12 +148,12 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, busy, press, remove, refuse, reset };
+  return { count, shake, refused, quiet, busy, press, remove, refuse, reset };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
  * the status line under them says it, so they say nothing until a key is pressed. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "refused">; testId: string }) {
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake" | "quiet">; testId: string }) {
   const t = useT();
   return (
     <div className="pin-dots-wrap">
@@ -157,7 +163,7 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
         ))}
       </div>
       <span className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
-        {entry.refused && entry.count === 0 ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+        {entry.quiet ? "" : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>
   );

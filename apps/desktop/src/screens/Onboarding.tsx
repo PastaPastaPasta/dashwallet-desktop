@@ -8,7 +8,7 @@ import { isPinWallet } from "../app/pin";
 import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { device } from "../app/device";
 import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
@@ -676,7 +676,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const pinSupported = useBackend().pinSupported === true;
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
-  useEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
+  useLayoutEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
   // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
   const keyringOffered = !device.info.mobile && !phone;
   // A phone shows its choices once it knows them, never one and then the other.

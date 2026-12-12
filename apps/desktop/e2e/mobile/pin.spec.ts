@@ -80,12 +80,23 @@ test.describe("lock screen", () => {
     await page.getByTestId("lock-pin-key-1").tap();
     await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
+    await page.getByTestId("lock-pin-delete").tap();
+    await expect(page.getByTestId("lock-pin-said")).toHaveText("0 of 6 entered");
     // Face ID asked instead: the wrong PIN is no longer the news.
     await page.getByTestId("lock-pin-biometric").tap();
     await expect(page.getByTestId("lock-error")).toHaveText("");
     expect(await lockState(page)).toBe("locked");
     // The PIN's own counter (the native lane's), not the vault's passphrase count.
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
+  });
+
+  test("a failure that is not a wrong PIN: no shake, no Wrong PIN, its own line", async ({ page }) => {
+    await lockToPad(page, "&fail=unlock_with_pin:none");
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).not.toHaveText("");
+    await expect(page.getByTestId("lock-error")).not.toContainText("Wrong PIN");
+    await expect(dots(page, "lock-pin")).not.toHaveClass(/is-shaking/);
+    expect(await lockState(page)).toBe("locked");
   });
 
   test("with few attempts left the wait line says how many", async ({ page }) => {
