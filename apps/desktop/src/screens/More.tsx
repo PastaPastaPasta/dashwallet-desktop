@@ -306,7 +306,6 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...expert.filter((r) => !r.section),
         ...(explore
           ? ([
-              { id: "explore-giftCards", title: t("explore.tabs.giftCards"), icon: "giftCard", tone: "orange", run: () => openExplore("giftCards") },
               { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
               { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
               { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },

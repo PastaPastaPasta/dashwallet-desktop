@@ -45,6 +45,8 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [buying, setBuying] = useState<UnifiedMerchant | null>(null);
+  // Each start of a purchase is a fresh one, even for the merchant already open.
+  const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
   const distance = useDistance();
   const catalog = useGiftCatalog(wallet, network);
@@ -95,16 +97,24 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
   const buy = (m: UnifiedMerchant) => {
     if (!split) setChosen(null);
     setBuying(m);
+    setBuyRun((n) => n + 1);
   };
   const open = (row: StoreRow) => {
-    // A merchant only a provider lists has nothing more to show than its purchase.
-    if (!row.directory && row.gift) {
+    // A merchant sold only as a gift card, with a live offer, opens its purchase (its sellers and
+    // savings are there): a known merchant's card is two taps from the search. Its pin on the map
+    // still opens its card, with its locations.
+    if (row.gift && row.directory?.payment !== "dash") {
       setChosen(row.key);
       buy(row.gift);
       return;
     }
     setBuying(null);
     setChosen(row.key);
+  };
+  // A pin opens the merchant's card, whatever it sells.
+  const pinned = (key: string) => {
+    setBuying(null);
+    setChosen(key);
   };
   useSubPage(!split && buying !== null, buying?.name ?? "", () => setBuying(null));
   const giftActions = (row: StoreRow | null): GiftActions => ({
@@ -114,7 +124,7 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
     onBuy: buy,
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
-    <MapBox points={points} center={at} selected={selected} onSelect={setChosen} testId="explore-map" />
+    <MapBox points={points} center={at} selected={selected} onSelect={pinned} testId="explore-map" />
   );
   const counted = needsPlace || list.isPending ? null : t("explore.list.results", { count: total });
 
@@ -209,7 +219,7 @@ export function SpendTab({ net, wallet, network, onMyCards }: { net: string; wal
       </>
     );
 
-  const buyPane = buying && <GiftBuyPane wallet={wallet} network={network} merchant={buying} onClose={() => setBuying(null)} />;
+  const buyPane = buying && <GiftBuyPane key={buyRun} wallet={wallet} network={network} merchant={buying} onClose={() => setBuying(null)} />;
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
   return (

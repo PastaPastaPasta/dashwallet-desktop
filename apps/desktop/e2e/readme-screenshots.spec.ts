@@ -85,7 +85,6 @@ test("capture the README product tour", async ({ page }) => {
   const hudson = page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]');
   await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]')).toBeVisible();
   await hudson.click();
-  await page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-summary")).toBeVisible();

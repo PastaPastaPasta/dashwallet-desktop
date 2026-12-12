@@ -87,8 +87,6 @@ const ALLOWED: Record<string, string[]> = {
   // The URL fields' placeholder: the https:// scheme, typed as is in every language.
   "screens/dashpay/EditProfileSheet.tsx": ["https://"],
   "screens/masternodes/CreateProposalSheet.tsx": ["https://"],
-  // Sellers' own names, the same in every language.
-  "screens/explore/MerchantDetail.tsx": ["CTX", "PiggyCards"],
 };
 
 /** Messages that take another message as a value on purpose: `file: [the value's key, …]`. Say why. */

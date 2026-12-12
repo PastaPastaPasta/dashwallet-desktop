@@ -123,6 +123,11 @@ export const giftCards = {
   countryLabel: "Country",
   bitrefillName: "Bitrefill",
   instructions: "Redemption instructions",
+  howToUse: "How to use",
+  redeemOnline: "Redeem online",
+  redeemBarcode: "Barcode",
+  redeemQr: "QR",
+  details: "Details",
   bitrefill: {
     guestBadge: "Guest checkout active",
     guestHint: "Pay with Dash now, or sign in to Bitrefill for cashback and higher limits.",

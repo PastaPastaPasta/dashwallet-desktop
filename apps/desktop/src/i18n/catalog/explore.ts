@@ -1,7 +1,6 @@
 export const explore = {
   tabs: {
     spend: "Stores",
-    giftCards: "Gift cards",
     atms: "ATMs",
     buy: "Buy Dash",
   },

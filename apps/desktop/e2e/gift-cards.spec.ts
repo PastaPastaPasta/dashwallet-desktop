@@ -185,13 +185,6 @@ for (const theme of THEMES) {
     await ctxToggle(page).check({ timeout: 3000 });
     await toStores(page);
 
-    // The merchant's card compares its sellers, the best first.
-    await giftRow(page, "hudson market").click();
-    const sellers = page.getByTestId("explore-detail-pane").getByTestId("explore-seller");
-    await expect(sellers.first().getByRole("img", { name: "CTX" })).toBeVisible();
-    await expect(sellers.first()).toContainText("Save 5%");
-    await expect(sellers.nth(1)).toContainText("PiggyCards");
-    await expect(sellers.nth(1)).toContainText("Save 3.5%");
     await openGift(page, "hudson market");
     await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-merchant-providers")).toContainText("Sold by CTX");
 
@@ -261,10 +254,19 @@ for (const theme of THEMES) {
     await quote(page, theme);
     await openConfirmation(page);
     await send(page);
-    const barcode = page.getByTestId("gift-barcode");
+    // The code first: PiggyCards names Code 128; the number and PIN one line each under it.
+    const barcode = page.getByTestId("gift-redeem-code");
+    await expect(barcode).toHaveAttribute("data-format", "code128");
     await expect(barcode.getByTestId("gift-barcode-bars")).toBeVisible();
+    await expect(page.getByTestId("gift-redeem-switch")).toHaveCount(0);
+    for (const row of ["gift-redeem-number", "gift-redeem-pin"]) {
+      const box = (await page.getByTestId(row).boundingBox())!;
+      expect(box.height).toBeLessThanOrEqual(48);
+    }
+    await expect(page.getByTestId("gift-copy-code")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Refresh order" })).toHaveCount(0);
     if (shots) await page.screenshot({ path: `${shots}/12-gift-card-barcode.png` });
-    await page.getByTestId("gift-show-cashier").click();
+    await barcode.click();
     const sheet = page.getByTestId("gift-cashier-sheet");
     await expect(sheet.getByTestId("gift-barcode-bars")).toBeVisible();
     if (shots) {
@@ -275,8 +277,12 @@ for (const theme of THEMES) {
     await expect(sheet.getByText("0000", { exact: true })).toBeVisible();
     const paper = await sheet.locator(".gift-barcode-paper").evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(paper).toBe("rgb(255, 255, 255)");
-    await sheet.getByRole("button", { name: "Done" }).click();
+    await sheet.getByRole("button", { name: "Close" }).first().click();
     await expect(sheet).toHaveCount(0);
+    // The order's id and Delete wait in Details.
+    await page.getByTestId("gift-order-details").click();
+    await expect(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-id")).toContainText("fixture-order-1");
+    await expect(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-delete")).toBeVisible();
   });
 }
 
@@ -511,6 +517,8 @@ test("expired unpaid orders delete in one click while paid orders ask for confir
   await send(page);
   await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
 
+  // A card that arrived keeps Delete in Details.
+  await page.getByTestId("gift-order-details").click();
   await page.getByTestId("gift-order-delete").click();
   await expect(page.getByTestId("gift-order-delete-confirm-box")).toContainText("Save any card code or PIN first.");
   await page.getByTestId("gift-order-delete-cancel").click();
@@ -638,7 +646,14 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
   await expect(page.getByText("FIXTURE-BITREFILL-CODE")).toBeVisible();
   await expect(page.getByText("4321", { exact: true })).toBeVisible();
+  // A number and PIN alone: Code 128 by default (the instructions do not ask for a QR), QR one tap away.
+  await expect(page.getByTestId("gift-redeem-code")).toHaveAttribute("data-format", "code128");
+  await page.getByTestId("gift-redeem-qr").click();
+  await expect(page.getByTestId("gift-redeem-code")).toHaveAttribute("data-format", "qr");
+  await expect(page.getByTestId("gift-barcode-qr")).toBeVisible();
+  await page.getByTestId("gift-redeem-how").click();
   await expect(page.getByTestId("gift-instructions")).toContainText("amazon.de/einloesen");
+  await page.getByTestId("gift-instructions").getByRole("button", { name: "Close" }).first().click();
 
   // Unified My gift cards tab displays the EUR order cleanly.
   await openMyCards(page);

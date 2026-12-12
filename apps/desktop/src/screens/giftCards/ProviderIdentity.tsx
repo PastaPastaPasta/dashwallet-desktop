@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { useT } from "../../i18n";
 import ctxLogo from "./assets/ctx.svg";
-import piggyLogo from "./assets/piggycards.svg";
 import {
   formatDiscountBps,
   formatMoney,
@@ -12,7 +11,8 @@ import {
   type UnifiedMerchant,
 } from "./model";
 
-const LOGOS: Partial<Record<ProviderId, string>> = { ctx: ctxLogo, piggy: piggyLogo };
+/** Logos that spell the provider's name. */
+const WORDMARKS: Partial<Record<ProviderId, string>> = { ctx: ctxLogo };
 
 const NAME_KEYS = {
   ctx: "giftCards.ctxName",
@@ -34,23 +34,23 @@ export function merchantProviders(merchant: UnifiedMerchant): ProviderId[] {
   return out;
 }
 
+/** A seller said once: CTX's logo spells its name, so it stands alone (named for screen readers);
+ * the others by name, without a mark beside it. */
 export function ProviderIdentity({ provider, context }: {
   provider: ProviderId;
   context?: "soldBy" | "paymentGoesTo";
 }) {
   const t = useT();
   const name = t(NAME_KEYS[provider]);
-  const logo = LOGOS[provider];
+  const wordmark = WORDMARKS[provider];
+  const said = context === "soldBy" ? t("giftCards.soldBy", { provider: name }) : context === "paymentGoesTo" ? t("giftCards.paymentGoesTo", { provider: name }) : name;
   return (
     <span className="gift-provider" data-provider={provider} data-testid={`gift-provider-${provider}`}>
-      {logo && <img src={logo} className="gift-provider-logo" alt="" />}
-      <span className="gift-provider-name">
-        {context === "soldBy"
-          ? t("giftCards.soldBy", { provider: name })
-          : context === "paymentGoesTo"
-            ? t("giftCards.paymentGoesTo", { provider: name })
-            : name}
-      </span>
+      {wordmark && !context ? (
+        <img src={wordmark} className="gift-provider-logo" alt={name} />
+      ) : (
+        <span className="gift-provider-name">{said}</span>
+      )}
     </span>
   );
 }

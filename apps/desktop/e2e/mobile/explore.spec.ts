@@ -60,7 +60,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-merchant-sheet")).toContainText("Paragon Cinemas");
     await page.getByTestId("explore-merchant-sheet").getByRole("button", { name: "Close" }).first().tap();
     await expect(page.getByTestId("explore-merchant-sheet")).toHaveCount(0);
-    await page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).tap();
+    await page.locator('[data-testid="explore-map-pin"][aria-label="Hudson Market"]').tap();
     const sheet = page.getByTestId("explore-merchant-sheet");
     await expect(sheet.getByTestId("explore-detail")).toBeVisible();
     await expect(sheet.getByTestId("explore-buy-gift-card")).toBeInViewport();
@@ -118,18 +118,16 @@ for (const theme of THEMES) {
   });
 }
 
-test("the money sheet's Gift cards opens Stores on what sells gift cards", async ({ page }) => {
+test("the money sheet has one Stores tile, and it opens the one list", async ({ page }) => {
   await stubMapTiles(page);
   await openPhone(page, "funded", "light", "&network=mainnet");
   await page.getByTestId("tab-money").tap();
-  await page.getByTestId("money-giftCards").tap();
+  await expect(page.getByTestId("money-giftCards")).toHaveCount(0);
+  await page.getByTestId("money-stores").tap();
   await page.getByTestId("page-explore").waitFor();
-  await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("explore-filters")).toContainText("1");
-  const rows = page.getByTestId("explore-merchant-row");
-  await expect(rows.first()).toBeVisible();
-  for (const text of await rows.allInnerTexts()) expect(text).toContain("Gift card");
-  await expect(rows.filter({ hasText: "Dash accepted" })).toHaveCount(0);
+  await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("explore-scope-all").tap();
+  await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]')).toBeVisible();
 });
 
 test("testnet's Buy Dash shows the faucet on a phone", async ({ page }, info) => {

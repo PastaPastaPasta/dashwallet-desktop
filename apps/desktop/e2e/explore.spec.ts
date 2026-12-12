@@ -103,14 +103,24 @@ test("one list: a provider's merchant joins Stores, a directory merchant gets th
   await page.getByTestId("explore-search").fill("corner");
   await expect(rows).toHaveCount(1);
   await page.getByTestId("explore-search").fill("");
+  // A merchant sold as a gift card opens its purchase from its row, beside the list.
   await rows.filter({ hasText: "Hudson Market" }).click();
-  const card = page.getByTestId("explore-detail-pane");
-  await expect(card.getByTestId("explore-seller")).toHaveCount(3);
-  await card.getByTestId("explore-buy-gift-card").click();
   await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
   await expect(page.getByTestId("explore-merchants")).toBeVisible();
   await page.getByTestId("gift-back").click();
+  // Its pin opens its card: the sellers side by side, the best first, and Buy.
+  await near(page, "10012", "New York, New York");
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  await pin(page, "Hudson Market").click();
+  const card = page.getByTestId("explore-detail-pane");
   await expect(card.getByTestId("explore-detail-name")).toHaveText("Hudson Market");
+  const sellers = card.getByTestId("explore-seller");
+  await expect(sellers).toHaveCount(3);
+  await expect(sellers.first().getByRole("img", { name: "CTX" })).toBeVisible();
+  await expect(sellers.first()).toContainText("Best");
+  await expect(sellers.filter({ hasText: "PiggyCards" })).toContainText("Save 3%");
+  await card.getByTestId("explore-buy-gift-card").click();
+  await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
   // Pay with Dash leaves the gift-card-only merchants out.
   await page.getByTestId("explore-filters").click();
   await page.getByTestId("explore-filter-payment").getByRole("button", { name: "Pay with Dash" }).click();

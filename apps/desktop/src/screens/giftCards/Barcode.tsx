@@ -1,11 +1,10 @@
 // A gift card's barcode, drawn here from what the provider named (Code 128 bars, or a QR code from
-// dw-uri's matrix), and the full-screen view to show a cashier: black on white whatever the theme,
+// qrcode-generator, as Receive draws its own), and the full-screen view to show a cashier: black on white whatever the theme,
 // with the card number and PIN large below. Other symbologies fall back to reading the number out.
 
-import { useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
-import * as cmd from "../../api/generated/commands";
-import type { GiftBarcode } from "../../api/generated/types";
+import qrcode from "qrcode-generator";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { GiftBarcode, QrMatrix } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { QrCode } from "../../components/qr";
 import { Sheet } from "../../components/sheet";
@@ -59,19 +58,29 @@ function Bars({ content, height }: { content: string; height: number }) {
   );
 }
 
+/** `content` as a QR code at level M, its UTF-8 bytes in byte mode, drawn here (no round trip). */
+export function giftQrMatrix(content: string): QrMatrix {
+  const q = qrcode(0, "M");
+  q.addData(String.fromCharCode(...new TextEncoder().encode(content)), "Byte");
+  q.make();
+  const size = q.getModuleCount();
+  const modules: boolean[] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) modules.push(q.isDark(y, x));
+  return { size, modules };
+}
+
 function Qr({ content, size }: { content: string; size: number }) {
   const t = useT();
-  const matrix = useQuery({ queryKey: ["giftBarcodeQr", content], queryFn: () => cmd.qrMatrix(content), staleTime: Infinity, gcTime: 0 });
-  if (!matrix.data) return <span className="gift-barcode-qr-placeholder" style={{ width: size, height: size }} />;
-  return <QrCode matrix={matrix.data} size={size} label={t("explore.barcode.label")} testId="gift-barcode-qr" />;
+  const matrix = useMemo(() => giftQrMatrix(content), [content]);
+  return <QrCode matrix={matrix} size={size} label={t("explore.barcode.label")} testId="gift-barcode-qr" />;
 }
 
 /** Whether this app can draw the barcode. */
-function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
+export function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
   return !!b && (b.format === "qr" || (b.format === "code128" && code128Bars(b.content) !== null));
 }
 
-function Drawn({ barcode, large }: { barcode: GiftBarcode; large: boolean }) {
+export function Drawn({ barcode, large }: { barcode: GiftBarcode; large: boolean }) {
   return barcode.format === "qr" ? <Qr content={barcode.content} size={large ? 260 : 168} /> : <Bars content={barcode.content} height={large ? 140 : 88} />;
 }
 

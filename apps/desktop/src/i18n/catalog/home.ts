@@ -116,8 +116,6 @@ export const home = {
     payContact: "Pay contact",
     requestAmount: "Request",
     swap: "Swap",
-    /** Saved as `explore`: Spend & buy's Gift cards tab. */
-    explore: "Gift cards",
     stores: "Stores",
     atms: "ATMs",
     buyDash: "Buy Dash",
@@ -137,8 +135,7 @@ export const home = {
       payContact: "Pay someone in your contacts",
       requestAmount: "Ask for a set amount with a QR code",
       swap: "Swap Dash and other coins",
-      explore: "Buy gift cards with Dash",
-      stores: "Places that take Dash",
+      stores: "Places to spend Dash",
       atms: "Buy or sell Dash for cash",
       buyDash: "Buy Dash with a card or bank",
       coinJoin: "Mix coins for more privacy",

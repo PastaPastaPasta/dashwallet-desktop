@@ -14,7 +14,6 @@ export type ShortcutId =
   | "payContact"
   | "requestAmount"
   | "swap"
-  | "explore"
   | "stores"
   | "atms"
   | "buyDash"
@@ -28,8 +27,6 @@ export type ShortcutId =
 /** What decides whether a destination is there. */
 export interface ShortcutContext {
   compact: boolean;
-  /** Gift cards are turned on for this network (the `explore` shortcut is Spend & buy's Gift cards). */
-  explore: boolean;
   /** WalletConnect is turned on (testnet). */
   walletConnect: boolean;
   /** The wallet has a DashPay username, so it has contacts. */
@@ -56,7 +53,6 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "payContact", shows: (c) => c.joined },
   { id: "requestAmount", shows: always },
   { id: "swap", shows: always },
-  { id: "explore", shows: (c) => c.explore },
   { id: "stores", shows: always },
   { id: "atms", shows: always },
   { id: "buyDash", shows: always },
@@ -77,12 +73,16 @@ export const defaultShortcuts = (compact: boolean): ShortcutId[] =>
 /** The destinations this context offers, in catalog order. */
 export const available = (ctx: ShortcutContext): ShortcutId[] => SHORTCUTS.filter((s) => s.shows(ctx)).map((s) => s.id);
 
+/** Saved ids of destinations merged into another: Gift cards is a filter of Stores now. */
+const MERGED: Readonly<Record<string, ShortcutId>> = { explore: "stores" };
+
 /** The four the bar shows: the saved ones that are there, in their order, each once; a slot left
  * empty takes the next default, then the next destination, that is there and not shown yet. */
 export function shownShortcuts(saved: readonly string[] | undefined, ctx: ShortcutContext): ShortcutId[] {
   const offered = new Set(available(ctx));
   const out: ShortcutId[] = [];
-  const add = (id: string) => {
+  const add = (saved: string) => {
+    const id = Object.hasOwn(MERGED, saved) ? MERGED[saved] : saved;
     if (out.length < SHORTCUT_SLOTS && offered.has(id as ShortcutId) && !out.includes(id as ShortcutId)) out.push(id as ShortcutId);
   };
   for (const id of saved ?? []) add(id);
