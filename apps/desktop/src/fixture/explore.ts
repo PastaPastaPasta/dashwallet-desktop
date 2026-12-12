@@ -87,7 +87,18 @@ const BRANDS: Brand[] = [
     logo: false,
     website: null,
     providers: [],
-    rows: [row("71 Carmine St", "New York", "New York", 40.7302, -74.0040, "+1 212 555 0171")],
+    // As in the live directory, some of a chain's places come without an address.
+    rows: [
+      row("71 Carmine St", "New York", "New York", 40.7302, -74.0040, "+1 212 555 0171"),
+      row("", "", "", 40.7121, -74.0062),
+      row("120 Delancey St", "New York", "New York", 40.7181, -73.9879),
+      row("", "", "", 40.7052, -73.9961),
+      row("9 Stone St", "New York", "New York", 40.7044, -74.0119),
+      row("410 Grand St", "New York", "New York", 40.7155, -73.9836),
+      row("", "", "", 40.7010, -73.9905),
+      row("57 Front St", "Brooklyn", "New York", 40.7025, -73.9870),
+      row("230 Smith St", "Brooklyn", "New York", 40.6840, -73.9920),
+    ],
   },
   {
     merchantId: "f-books",

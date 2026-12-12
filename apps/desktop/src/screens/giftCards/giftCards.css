@@ -403,34 +403,13 @@
   gap: var(--dw-space-m);
 }
 
-.gift-voucher-amount {
-  display: flex;
-  align-items: baseline;
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-m) var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--dw-role-accent) 7%, var(--dw-role-card-raised, var(--dw-role-card))),
-    color-mix(in srgb, var(--dw-role-text-primary) 3%, transparent)
-  );
-  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 65%, transparent);
-}
-
+/* The card's value, one line under its merchant: no box of its own. */
 .gift-voucher-price {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.05;
+  font-size: var(--dw-type-title3-size);
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   color: var(--dw-role-text-primary);
-}
-
-.gift-voucher-currency {
-  font-size: var(--dw-type-footnote-size);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--dw-role-text-secondary);
 }
 
 .gift-status-badge {

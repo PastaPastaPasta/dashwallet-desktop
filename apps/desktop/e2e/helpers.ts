@@ -257,10 +257,19 @@ export async function finishFromBalance(page: Page, pool: "shielded" | "platform
 export async function stubMapTiles(page: Page) {
   if (process.env.DW_LIVE_TILES === "1") return;
   await page.route("https://tiles.openfreemap.org/**", (route) => {
-    if (new URL(route.request().url()).pathname.startsWith("/styles/"))
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/styles/"))
       return route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({ version: 8, sources: {}, layers: [{ id: "land", type: "background", paint: { "background-color": "#e6ebe4" } }] }),
+        // A blank style in the theme's tone that still carries the map's credit.
+        body: JSON.stringify({
+          version: 8,
+          sources: { credit: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "OpenFreeMap © OpenStreetMap" } },
+          layers: [
+            { id: "land", type: "background", paint: { "background-color": path.includes("dark") ? "#1f2326" : "#e6ebe4" } },
+            { id: "credit", type: "circle", source: "credit" },
+          ],
+        }),
       });
     return route.fulfill({ status: 404, body: "" });
   });

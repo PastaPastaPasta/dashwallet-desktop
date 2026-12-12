@@ -394,8 +394,13 @@ button.explore-row:hover {
   background: var(--dw-role-accent);
 }
 
-.explore-logo.is-atm,
-.explore-logo.is-provider {
+/* A provider's app icon, on white whatever the theme (some are drawn on clear). */
+.explore-logo.is-provider-logo {
+  object-fit: cover;
+  background: var(--dw-c-white);
+}
+
+.explore-logo.is-atm {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
 }
@@ -1075,6 +1080,25 @@ button.explore-row:hover {
   font-size: 10px;
 }
 
+/* The credit wears the app's surface, light or dark, not MapLibre's white. */
+.explore-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: color-mix(in srgb, var(--dw-role-card) 92%, transparent);
+  color: var(--dw-role-text-secondary);
+}
+
+.explore-map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+
+.explore-map .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+}
+
+.explore-map-canvas.is-dark .maplibregl-ctrl-attrib-button,
+.explore-map-canvas.is-dark .maplibregl-ctrl-attrib.maplibregl-compact::after {
+  filter: invert(1);
+}
+
 .explore-pin {
   display: grid;
   place-items: center;
@@ -1172,4 +1196,11 @@ button.explore-row:hover {
 .explore-location.is-count {
   min-height: calc(var(--dw-type-subhead-line) + 2 * var(--dw-space-xxs));
   line-height: var(--dw-type-subhead-line);
+}
+
+/* Where a gift card merchant is, under its purchase: a section of its own. */
+.gift-merchant-places {
+  margin-top: var(--dw-space-s);
+  padding-top: var(--dw-space-l);
+  border-top: 1px solid var(--dw-role-separator);
 }

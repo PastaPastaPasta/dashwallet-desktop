@@ -60,13 +60,36 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-merchant-sheet")).toContainText("Paragon Cinemas");
     await page.getByTestId("explore-merchant-sheet").getByRole("button", { name: "Close" }).first().tap();
     await expect(page.getByTestId("explore-merchant-sheet")).toHaveCount(0);
+    // A merchant sold by gift card opens its purchase from its pin as from its row, its places
+    // under it.
     await page.locator('[data-testid="explore-map-pin"][aria-label="Hudson Market"]').tap();
+    const buying = page.getByTestId("gift-purchase-pane");
+    await expect(buying).toBeVisible();
+    await expect(buying.getByTestId("gift-merchant-places").getByTestId("explore-locations")).toContainText("250 W 57th St");
+    await shot(page, theme, "05-merchant", p);
+    await page.getByTestId("compact-back").tap();
+    await page.locator('[data-testid="explore-merchant-row"]', { hasText: "Hudson Market" }).tap();
+    await expect(buying).toBeVisible();
+    await page.getByTestId("compact-back").tap();
+    await expect(buying).toHaveCount(0);
+    // A merchant paid in Dash opens its card: every place named, the action flush with the sheet's
+    // foot (nothing scrolls past under it), nothing wider than the screen.
+    await page.locator('[data-testid="explore-merchant-row"]', { hasText: "Slice of Liberty" }).tap();
     const sheet = page.getByTestId("explore-merchant-sheet");
     await expect(sheet.getByTestId("explore-detail")).toBeVisible();
-    await expect(sheet.getByTestId("explore-buy-gift-card")).toBeInViewport();
-    await expect(sheet.getByTestId("explore-seller").first().getByRole("img", { name: "CTX" })).toBeVisible();
-    await expect(sheet.getByTestId("explore-seller").first()).toContainText("Best");
-    await shot(page, theme, "05-merchant", p);
+    for (const street of await sheet.locator(".explore-location-address > :first-child").allInnerTexts()) expect(street.trim()).not.toBe("");
+    await expect(sheet.locator(".explore-location-address > :first-child").filter({ hasText: "Slice of Liberty" })).toHaveCount(3);
+    const body = sheet.locator(".sheet-body");
+    const gapUnderAction = () =>
+      body.evaluate((el) => {
+        el.scrollTo(0, el.scrollHeight);
+        const cta = el.querySelector(".explore-detail-cta")!.getBoundingClientRect();
+        return Math.abs(el.getBoundingClientRect().bottom - cta.bottom);
+      });
+    // Measured once the sheet has slid in.
+    await expect.poll(gapUnderAction).toBeLessThanOrEqual(1);
+    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await shot(page, theme, "05b-dash-merchant", p);
     await sheet.getByRole("button", { name: "Close" }).first().tap();
     await expect(sheet).toHaveCount(0);
     await page.getByTestId("explore-filters").tap();
@@ -135,4 +158,27 @@ test("testnet's Buy Dash shows the faucet on a phone", async ({ page }, info) =>
   await tabTo(page, "Buy Dash");
   await expect(page.getByTestId("explore-buy-faucet")).toBeVisible();
   await shot(page, "dark", "14-buy-testnet", info.project.name);
+});
+
+// OSMF's attribution guidelines: the credit shows when the map opens, may fold to its ⓘ after five
+// seconds or at the first touch of the map, and needn't show in full again in the same run.
+test("the map's credit shows, then folds to its ⓘ by itself, in the app's colours", async ({ page }) => {
+  await openExplore(page, "dark");
+  await chooseNewYork(page, "explore-set-place");
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  const credit = page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib");
+  await expect(credit).toHaveClass(/maplibregl-compact-show/);
+  await expect(credit).toContainText("OpenStreetMap");
+  const background = await credit.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(background).not.toMatch(/^rgba?\(255, 255, 255/);
+  await expect(credit).not.toHaveClass(/maplibregl-compact-show/, { timeout: 8_000 });
+  // Folded, its ⓘ opens it again.
+  await credit.locator(".maplibregl-ctrl-attrib-button").tap();
+  await expect(credit).toHaveClass(/maplibregl-compact-show/);
+  // The next map in this run starts folded.
+  await tabTo(page, "ATMs");
+  await tabTo(page, "Stores");
+  await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+  await expect(page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib")).toHaveClass(/maplibregl-compact(?!-)/);
+  await expect(page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib")).not.toHaveClass(/maplibregl-compact-show/);
 });

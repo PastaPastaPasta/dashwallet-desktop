@@ -76,6 +76,24 @@ pub struct DeviceCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub paste_text: Option<bool>,
+    /// `device_paste_button` puts the system's one-tap Paste button (iOS
+    /// 16+'s `UIPasteControl`) over the renderer's; `device_paste_text` and
+    /// `device_paste_hint` read the pasteboard natively.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paste_button: Option<bool>,
+    /// `device_open_app_settings` opens the app's page in the system settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub app_settings: Option<bool>,
+    /// `device_set_screen_bright` turns the screen to full and keeps it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub screen_bright: Option<bool>,
+    /// `device_locate` asks the OS where the device is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub locate: Option<bool>,
 }
 
 /// What `device_info` answers.
@@ -175,6 +193,71 @@ pub enum NotificationPermission {
     Prompt,
 }
 
+/// A point on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GeoPoint {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// What `device_locate` answers (`Located` in app/device.ts).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Located {
+    Found {
+        at: GeoPoint,
+    },
+    /// The user or a restriction refused: Settings turns it back on
+    /// (`device_open_app_settings`).
+    Denied,
+    /// No fix: location services off, no signal, or no answer in time.
+    Unavailable,
+}
+
+/// How `device_paste_button` draws the system Paste button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PasteMode {
+    /// "Paste".
+    Label,
+    /// The clipboard icon only.
+    Icon,
+    /// Both.
+    IconAndLabel,
+}
+
+/// Where `device_paste_button` puts the system Paste button: the
+/// renderer's own button's box (`getBoundingClientRect()`, CSS pixels) and
+/// its colours, so the system one covers it exactly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PastePlace {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// `#rrggbb` or `#rrggbbaa`; the system's tint when absent.
+    #[ts(optional)]
+    pub background: Option<String>,
+    #[ts(optional)]
+    pub foreground: Option<String>,
+    #[ts(optional)]
+    pub mode: Option<PasteMode>,
+}
+
+/// What `device_paste_hint` knows without reading the pasteboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteHint {
+    /// The pasteboard holds text (worth offering Paste).
+    pub has_text: bool,
+}
+
 /// Why a native call did not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceError {
@@ -228,6 +311,24 @@ pub trait NativeDevice: Send + Sync {
     /// The renderer's first frame worth showing is up: a launch screen the
     /// shell keeps over the window goes (iOS).
     fn launch_done(&self) {}
+    fn paste_text(&self) -> DeviceResult<Option<String>> {
+        unsupported()
+    }
+    fn paste_hint(&self) -> DeviceResult<PasteHint> {
+        unsupported()
+    }
+    fn paste_button(&self, _place: Option<PastePlace>) -> DeviceResult<bool> {
+        unsupported()
+    }
+    fn open_app_settings(&self) -> DeviceResult<()> {
+        unsupported()
+    }
+    fn set_screen_bright(&self, _on: bool) -> DeviceResult<()> {
+        unsupported()
+    }
+    fn locate(&self) -> DeviceResult<Located> {
+        unsupported()
+    }
 
     /// Keeps the renderer's words for what the shell shows outside the web
     /// view (notifications, launcher shortcuts).
@@ -284,5 +385,33 @@ mod tests {
         assert_eq!(json["os"], "android");
         assert_eq!(json["capabilities"]["nativeScan"], true);
         assert_eq!(json["capabilities"]["fileManager"], false);
+    }
+
+    #[test]
+    fn new_calls_answer_in_the_renderers_shapes() {
+        // app/device.ts `Located`.
+        assert_eq!(
+            serde_json::to_value(Located::Found {
+                at: GeoPoint {
+                    lat: 41.88,
+                    lon: -87.63
+                }
+            })
+            .unwrap(),
+            serde_json::json!({"kind": "found", "at": {"lat": 41.88, "lon": -87.63}})
+        );
+        assert_eq!(
+            serde_json::to_value(Located::Denied).unwrap(),
+            serde_json::json!({"kind": "denied"})
+        );
+        let place: PastePlace = serde_json::from_value(serde_json::json!({
+            "x": 300.5, "y": 120, "width": 64, "height": 44, "mode": "label"
+        }))
+        .unwrap();
+        assert_eq!(place.mode, Some(PasteMode::Label));
+        assert_eq!(place.background, None);
+        // Absent flags stay absent: the desktop reports none of the new calls.
+        let caps = serde_json::to_value(DeviceInfo::desktop().capabilities).unwrap();
+        assert!(caps.get("locate").is_none() && caps.get("pasteButton").is_none());
     }
 }
