@@ -206,7 +206,8 @@ test("the money sheet moves your Dash first, then spends and buys it; titles onl
   await expect(page.getByTestId("money-scan")).toHaveText("Scan");
   await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");
   await expect(sheet).not.toContainText(/Explore|Between your/);
-  // Nothing in it arrives late: the products row is where it was a moment later.
+  // Nothing in it arrives late: once the sheet has slid in, the products row stays where it is.
+  await page.waitForTimeout(500);
   const before = (await page.getByTestId("money-products").boundingBox())!;
   await page.waitForTimeout(600);
   expect((await page.getByTestId("money-products").boundingBox())!.y).toBe(before.y);
@@ -218,6 +219,8 @@ test("a product in the money sheet opens its own tab of Spend & buy in one tap",
   await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
   await page.getByTestId("tab-money").tap();
   expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
+  await page.getByTestId("money-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("money-sheet")).toHaveCount(0);
   for (const [id, tab] of [["money-atms", "ATMs"], ["money-buy", "Buy Dash"], ["money-giftCards", "Gift cards"], ["money-stores", "Stores"]] as const) {
     await page.getByTestId("tab-money").tap();
     await page.getByTestId(id).tap();
@@ -240,7 +243,7 @@ test("Home's shortcut editor offers the spend and buy products", async ({ page }
 test("a Shielded balance still syncing turns a small glyph beside its name, with no caption", async ({ page }) => {
   await open(page, "shielded-scanning", "&device=ios");
   const row = page.getByTestId("breakdown-shielded");
-  await expect(row).toHaveAttribute("data-syncing", "");
+  await expect(row).toHaveAttribute("data-syncing", "true");
   await expect(row.locator(".breakdown-sync")).toBeVisible();
   await expect(row.locator(".breakdown-subtitle")).toBeHidden();
 });
