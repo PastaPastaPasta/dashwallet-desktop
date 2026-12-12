@@ -2821,6 +2821,7 @@ dependencies = [
  "tracing-subscriber",
  "ts-rs",
  "webkit2gtk",
+ "webpki-roots",
  "zbus",
  "zeroize",
 ]
