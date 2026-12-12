@@ -23,6 +23,25 @@ describe("GrantModel", () => {
     expect(purposes.reduce((total, purpose) => total + quickValue(purpose)!, 0n)).toBe(2235n);
   });
 
+  it.each([
+    ["vault.passphrase_stale", "Enter your wallet passphrase to use quick unlock again."],
+    ["vault.quick_unlock_unavailable", "Quick unlock didn’t finish. Try again or use your wallet passphrase."],
+    ["vault.quick_unlock_limit_exceeded", "This payment exceeds your quick unlock spending limit. Enter your wallet passphrase."],
+    ["vault.credential_required", "Enter your wallet passphrase."],
+    ["io", "The file could not be read or written."],
+  ] as const)("explains %s on device approval and keeps passphrase fallback", async (code, message) => {
+    const { api } = fakeVault();
+    api.authorize.mockRejectedValueOnce(appError(code, null, "private details"));
+    const grants = new GrantModel(api);
+    const answer = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(await grants.submit(null)).toBe(false);
+    expect(grants.lock.message).toBe(message);
+    expect(grants.lock.failedAttempts).toBe(0);
+    expect(await grants.submit("pw")).toBe(true);
+    expect((await answer)?.id).toBe("grant-1");
+  });
+
   it("revokes a device grant if the wallet changed during confirmation", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
