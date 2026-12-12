@@ -390,7 +390,9 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   // A disabled query keeps its cached data: the hints are for the normal source alone.
   const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
   const stalled = denominated > fullyMixed + mixableUnfinished;
-  const hints = normal ? { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled } : undefined;
+  // With no mixing session running, a normal payment already counts the CoinJoin coins: nothing to point at.
+  const idle = mixing.data?.state === "idle";
+  const hints = normal ? (idle ? { mixed: false, mixing: false, stalled: false } : { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled }) : undefined;
   const pending = usePaymentPending(walletId).confirming;
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;

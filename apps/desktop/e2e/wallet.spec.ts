@@ -36,10 +36,12 @@ async function seedMixing(page: Page) {
       coin(2, 40_000_000, { coinjoinDenominated: false, coinjoinRounds: null }),
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
+    // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 40, denominatedPercent: 100, partiallyMixedPercent: 60, mixedPercent: 10, averageRounds: 1.5 },
       sessions: [],
       queueSize: 0,
@@ -60,10 +62,12 @@ async function seedEmptiedByPayment(page: Page) {
     const b = wallet.summary.balances!;
     const confirmed = 21_574_478_465 + 100_001_000;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed, total: b.total - b.confirmed + confirmed } };
+    // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 20, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 0, averageRounds: 1 },
       sessions: [],
       queueSize: 0,
@@ -547,10 +551,12 @@ test.describe("Pay", () => {
         coin(2, 100_001_000, { coinjoinDenominated: true, coinjoinRounds: 1 }),
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
+      // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
+      w.coinjoin.settings.targetAmountDash = 0.01;
       w.coinjoin.mixers[wallet.summary.walletId] = {
-        state: "idle",
+        state: "mixing",
         stopReason: null,
-        status: { kind: "idle" },
+        status: { kind: "mixingInProgress" },
         progress: { overallPercent: 40, denominatedPercent: 100, partiallyMixedPercent: 60, mixedPercent: 10, averageRounds: 1.5 },
         sessions: [],
         queueSize: 0,
@@ -614,10 +620,12 @@ test.describe("Pay", () => {
       wallet.coins = [single];
       wallet.summary.balances = { confirmed: 10_000_100, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 10_000_100, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
       w.coinjoin.restoredOutpoints = [`${single.outpoint.txid}:${single.outpoint.vout}`];
+      // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
+      w.coinjoin.settings.targetAmountDash = 0.01;
       w.coinjoin.mixers[wallet.summary.walletId] = {
-        state: "idle",
+        state: "mixing",
         stopReason: null,
-        status: { kind: "idle" },
+        status: { kind: "mixingInProgress" },
         progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 2 },
         sessions: [],
         queueSize: 0,
