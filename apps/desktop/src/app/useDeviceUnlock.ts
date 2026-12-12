@@ -6,12 +6,14 @@ import { useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 
-function useDeviceUnlockQuery(enabled = true) {
+/** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
+ * while `enabled` is false (a held sheet). */
+export function useDeviceUnlockQuery(enabled = true) {
   const backend = useBackend();
   const lock = useLockStatus(enabled).data;
   return useQuery({
     queryKey: ["deviceUnlock", lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
-    queryFn: async () => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
+    queryFn: async (): Promise<DeviceUnlockStatus | null> => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
     staleTime: 0,
     enabled,
   });
@@ -19,13 +21,12 @@ function useDeviceUnlockQuery(enabled = true) {
 
 /** A phone has not yet said whether the open wallet is device-protected. A credential prompt
  * waits for it, so it never draws a passphrase field and then swaps it for the device button. */
-export function useDeviceProtectedUnknown(enabled = true): boolean {
-  const pending = useDeviceUnlockQuery(enabled).isPending;
-  return enabled && pending && device.info.mobile;
+export function useDeviceProtectedUnknown(): boolean {
+  return useDeviceUnlockQuery().isPending && device.info.mobile;
 }
 
 /** What the phone offers and whether the open wallet is device-protected; `null` on the desktop
- * and before the engine answers. Read again whenever the vault's state changes. */
+ * and before the engine answers. */
 export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
   return useDeviceUnlockQuery(enabled).data ?? null;
 }
@@ -33,6 +34,13 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
 /** The engine has not yet answered for the vault's current state. */
 export function useDeviceUnlockPending(): boolean {
   return useDeviceUnlockQuery().isPending;
+}
+
+/** Whether the open wallet is device-protected, and whether a phone has yet to hear it: until then
+ * a passphrase field could be the wrong thing to show. */
+export function useDeviceProtection(enabled = true): { isProtected: boolean; pending: boolean } {
+  const query = useDeviceUnlockQuery(enabled);
+  return { isProtected: query.data?.protected === true, pending: enabled && device.info.mobile && query.isPending };
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

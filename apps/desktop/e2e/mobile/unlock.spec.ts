@@ -320,7 +320,7 @@ async function protectWalletAndVerify(page: Page) {
 
 test("a lock screen that has not heard what the wallet is shows no field, words or recovery link", async ({ page }) => {
   // A cold start behind the lock screen, with the first device-status read held.
-  await openPhone(page, "locked", "light", "&prompt=cancel&hold=device_unlock_status");
+  await openPhone(page, "locked", "light", "&unlock=device&prompt=cancel&hold=device_unlock_status");
   await page.getByTestId("lock-screen").waitFor();
   await page.waitForTimeout(500);
   await expect(page.getByTestId("lock-field")).toHaveCount(0);
@@ -334,7 +334,7 @@ test("a lock screen that has not heard what the wallet is shows no field, words 
 });
 
 test("a lock screen whose device-status read fails still offers the field and the recovery phrase", async ({ page }) => {
-  await openPhone(page, "locked", "light", "&prompt=cancel&fail=device_unlock_status:none");
+  await openPhone(page, "locked", "light", "&unlock=device&prompt=cancel&fail=device_unlock_status:none");
   await page.getByTestId("lock-screen").waitFor();
   await expect(page.getByTestId("lock-field")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("lock-forgot")).toBeVisible();
@@ -356,7 +356,7 @@ test("a typed passphrase the engine refuses as device-protected turns the lock s
 });
 
 test("after Add a passphrase on a phone, Security says the passphrase protects it at once", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=device");
   await fromMore(page, "settings-security");
   await expect(page.getByTestId("settings-change-passphrase")).toHaveText("Add a passphrase");
   await page.getByTestId("settings-change-passphrase").tap();

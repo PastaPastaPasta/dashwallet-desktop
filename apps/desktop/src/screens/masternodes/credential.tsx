@@ -11,7 +11,7 @@ import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPoli
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtection, useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, useBiometricKey } from "../../components/passphrase";
@@ -61,7 +61,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
-  const deviceUnknown = useDeviceProtectedUnknown(active);
+  const { pending: deviceUnknown } = useDeviceProtection(active);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const heldPin = useRef("");
