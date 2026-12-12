@@ -22,9 +22,10 @@ test("the hub: Join first, the everyday group, the wallet, Advanced folded; noth
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-swap", "more-explore", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-swap", "more-settings-security", "more-settings", "more-help"]);
   expect(new Set(rows).size).toBe(rows.length);
-  await expect(page.getByTestId("more-swap")).toContainText("Buy & sell");
+  await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
+  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   const advanced = page.getByTestId("more-advanced-toggle");
   await expect(advanced).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);

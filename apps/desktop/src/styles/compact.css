@@ -380,10 +380,6 @@
   color: var(--dw-role-card);
 }
 
-[data-layout="compact"] .money-action-icon.is-swap {
-  background: var(--dw-role-warning);
-}
-
 [data-layout="compact"] .money-action-text {
   display: flex;
   flex-direction: column;
@@ -394,12 +390,6 @@
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
-}
-
-[data-layout="compact"] .money-action-hint {
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-  color: var(--dw-role-text-secondary);
 }
 
 /* ------------------------------------------------------------------ pages */

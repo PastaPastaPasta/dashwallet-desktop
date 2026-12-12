@@ -77,7 +77,7 @@ const POOL_INFO = {
 const POOL_ICON: Record<Pool, VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -99,11 +99,15 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
         if (e.key === "Escape") setDismissed(true);
       }}
       data-dismissed={dismissed || undefined}
+      data-syncing={syncing || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
       <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
-      <span className="breakdown-title">{title}</span>
+      <span className="breakdown-title">
+        {title}
+        {syncing && <VectorIcon name="sync" size={13} className="compact-only breakdown-sync" />}
+      </span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
           <span aria-hidden="true">{amount === null ? "—" : "…"}</span>
@@ -279,7 +283,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            if ((row.pool === "shielded" || row.pool === "platform") && !discreet && pendingTo[row.pool] > 0) subtitle = tr("home.core.pending", { amount: fmt(pendingTo[row.pool]) });
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const transferPending = pendingAmount > 0;
+            if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
               <Fragment key={row.pool}>
                 {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
@@ -292,6 +298,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
+                  syncing={row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}

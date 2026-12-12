@@ -55,6 +55,8 @@ export interface FixtureOptions {
   phone?: PhoneOptions;
   /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default there. */
   coinjoin?: "on" | "off";
+  /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
+  giftCards?: boolean;
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -300,6 +302,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.pending.networkChoice = { chosen: opts.network === "testnet" ? "mainnet" : "testnet", saved: true };
     world.networkForced = true;
   }
+  if (!carried && opts.giftCards) world.settings.ui = { ...world.settings.ui, ctxGiftCardsNetworks: [world.launch.network.dirName] };
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
@@ -564,6 +567,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcVerify,
     phone,
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
+    giftCards: p.get("giftCards") === "on" || undefined,
   };
 
 }

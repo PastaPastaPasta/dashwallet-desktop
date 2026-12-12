@@ -32,7 +32,7 @@ for (const theme of THEMES) {
   test(`Where to Spend downloads only after consent, then lists merchants nearest first (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await openExplore(page, theme);
-    await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Where to Spend" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
     await download(page);
     await page.getByTestId("explore-privacy").click();
     await expect(page.getByTestId("explore-privacy-sheet")).toContainText("firebasestorage.googleapis.com");

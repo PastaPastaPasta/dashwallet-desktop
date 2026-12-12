@@ -37,7 +37,7 @@ export const app = {
   unavailableInBuild: "This is not available in this build.",
   /** The placeholder text of a route that is not built yet. */
   notYet: {
-    explore: "Explore is not available yet.",
+    explore: "Spend & buy is not available yet.",
   },
   /** Why a link was not opened. */
   link: {

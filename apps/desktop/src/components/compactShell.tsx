@@ -3,19 +3,21 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
+import type { CSSProperties } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
 import { goBack, openKey, usePageStack, useSubPageTitle, type StackKey } from "../app/navigation";
 import { useBackend } from "../api/queries";
-import { navigate, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
+import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
 import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
 import { resetMore } from "../screens/moreSection";
 import { DashLogo } from "./basics";
-import { VectorIcon, type VectorName } from "./icons/vector";
+import { giftCardsOn } from "../screens/explore/GiftCardsTab";
+import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "./icons/vector";
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
 
@@ -194,58 +196,64 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
 
 // ------------------------------------------------------------------ money actions
 
-type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint?: string; run: () => void };
+type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "transfer"; title: string; run: () => void };
+type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; run: () => void };
 
-export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
+/** The tab bar's centre: moving your own Dash first, then where to spend and buy it, one tap each.
+ * A product this network or build lacks is left out; what decides it is known before the sheet opens. */
+export function MoneySheet({ walletId, network, swap, onClose }: { walletId: string; network: string; swap: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
+  const giftCards = useUi((s) => giftCardsOn(s.prefs, network));
   const actions: MoneyAction[] = [
     { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), run: () => openPayForm() },
     { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), run: () => navigate("receive") },
-    {
-      id: "scan",
-      tone: "scan",
-      icon: "scan",
-      title: t("shell.mobile.money.scan"),
-      run: openScanner,
-    },
+    { id: "scan", tone: "scan", icon: "scan", title: t("shell.mobile.money.scan"), run: openScanner },
     {
       id: "transfer",
       tone: "transfer",
       icon: "transfer",
       title: t("shell.mobile.money.transfer"),
-      hint: t("shell.mobile.money.transferHint"),
       run: () => {
         // Home holds the Transfer sheet: it opens there, over the balances it moves.
         navigate("home");
         transferFor(b, walletId).start(undefined);
       },
     },
-    ...(swap
-      ? [{ id: "swap", tone: "swap" as const, icon: "swap" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }]
-      : []),
   ];
+  const products: Product[] = [
+    ...(giftCards ? [{ id: "giftCards", icon: "giftCard" as const, tone: "reward" as const, title: t("explore.tabs.giftCards"), run: () => openExplore("giftCards") }] : []),
+    { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
+    { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
+    { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },
+    ...(swap ? [{ id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }] : []),
+  ];
+  const go = (run: () => void) => () => {
+    onClose();
+    run();
+  };
   return (
     <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" onClose={onClose}>
       <ul className="money-actions" role="list">
         {actions.map((a) => (
           <li key={a.id}>
-            <button
-              type="button"
-              className="money-action"
-              data-testid={`money-${a.id}`}
-              onClick={() => {
-                onClose();
-                a.run();
-              }}
-            >
+            <button type="button" className="money-action" data-testid={`money-${a.id}`} onClick={go(a.run)}>
               <span className={`money-action-icon is-${a.tone}`}>
                 <VectorIcon name={a.icon} size={22} stroke={2.1} />
               </span>
               <span className="money-action-text">
                 <span className="money-action-title">{a.title}</span>
-                {a.hint && <span className="money-action-hint">{a.hint}</span>}
               </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ul className="money-products" role="list" aria-label={t("routes.explore")} style={{ "--products": products.length } as CSSProperties} data-testid="money-products">
+        {products.map((p) => (
+          <li key={p.id}>
+            <button type="button" className="money-product" data-testid={`money-${p.id}`} onClick={go(p.run)}>
+              <VectorBadge name={p.icon} look="tint" tone={p.tone} size={44} />
+              <span className="money-product-title">{p.title}</span>
             </button>
           </li>
         ))}
