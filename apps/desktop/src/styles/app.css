@@ -3610,7 +3610,7 @@ select.verbatim,
   grid-column: 2;
   overflow: hidden;
   color: var(--dw-role-text-secondary);
-  font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.6)));
+  font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.595)));
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: var(--dw-type-footnote-weight);
