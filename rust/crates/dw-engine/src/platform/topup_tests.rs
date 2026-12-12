@@ -167,7 +167,14 @@ impl Fixture {
         self.new_fake(Arc::new(Mutex::new(world)), true)
     }
 
+    /// The library holds the identity topped up, as it does for a wallet's
+    /// own identity: strict rule 5 refuses one it does not hold.
     fn new_fake(&self, world: Arc<Mutex<World>>, stored: bool) -> Arc<Fake> {
+        self.hold_identity();
+        self.new_fake_unheld(world, stored)
+    }
+
+    fn new_fake_unheld(&self, world: Arc<Mutex<World>>, stored: bool) -> Arc<Fake> {
         let fake = Arc::new(Fake {
             session: Arc::downgrade(&self.session),
             wallet: self.wallet,
@@ -2094,7 +2101,15 @@ impl Fixture {
         self.engine
             .block_on(session.on_runtime(async move {
                 let w = inner.wallet(&wallet).await?;
-                (w.state_mut().await.identity_manager)
+                let mut state = w.state_mut().await;
+                if state
+                    .identity_manager
+                    .managed_identity(&identity())
+                    .is_some()
+                {
+                    return Ok(());
+                }
+                (state.identity_manager)
                     .add_identity(
                         dpp::identity::Identity::V0(dpp::identity::v0::IdentityV0 {
                             id: identity(),
@@ -2119,7 +2134,7 @@ impl Fixture {
 #[test]
 fn an_unverified_identity_is_not_topped_up() {
     let f = fixture(false);
-    let lib = f.fake();
+    let lib = f.new_fake_unheld(Arc::new(Mutex::new(World::new())), false);
     let platform = FakePlatform::new(Proof::Verified);
     gate_session(&f.session, TrustMode::Enforcing, Arc::clone(&platform));
     let grant = f.grant(DUFFS + f.fee_bound());
