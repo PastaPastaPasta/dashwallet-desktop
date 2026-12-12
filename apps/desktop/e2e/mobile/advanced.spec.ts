@@ -160,7 +160,12 @@ test("Information and Peers show what the wallet knows, without rows that only s
   await expect(page.getByTestId("information-network")).not.toContainText("Local Addresses");
   await expect(page.getByTestId("tools-information")).not.toContainText("Requires full-node");
   await expect(page.getByTestId("tools-information")).not.toContainText("User Agent");
-  // The fixture reads Platform on the trusted service: a phone keeps that warning and nothing else of the card.
+  // The fixture verifies Platform with the keys SPV verified: a phone has no DashPay card to show.
+  await expect(page.getByTestId("information-dashpay")).toHaveCount(0);
+  await page.goBack();
+  // Before masternode sync, the trusted service: a phone keeps that warning and nothing else of the card.
+  await openPhone(page, "dashpay-info-fallback");
+  await fromMore(page, "tools-information");
   await expect(page.getByTestId("information-dashpay")).toContainText("Trusted service");
   await expect(page.getByTestId("information-dashpay-sync-now")).toHaveCount(0);
   await expect(page.getByTestId("information-dashpay")).not.toContainText("loop");

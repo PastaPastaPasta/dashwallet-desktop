@@ -405,7 +405,7 @@
 }
 
 /* A page stacked on a tab has no tab bar under it: its end clears the home indicator. */
-[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > .app-pages > .app-page > main .page-column {
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > :where(.app-pages) > :where(.app-page) > main .page-column {
   padding-bottom: calc(var(--dw-layout-section-gap) + var(--safe-bottom));
 }
 
@@ -1063,7 +1063,7 @@
   padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap)); /* one row of 50 pt buttons */
 }
 
-[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > .app-pages > .app-page > main:has(.action-bar) > .page-column {
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > :where(.app-pages) > :where(.app-page) > main:has(.action-bar) > .page-column {
   padding-bottom: calc(50px + var(--dw-space-m) + max(var(--dw-space-m), var(--safe-bottom)) + var(--dw-layout-section-gap));
 }
 

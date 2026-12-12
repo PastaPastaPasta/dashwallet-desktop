@@ -32,6 +32,8 @@ import { known } from "../../format/homeBalance";
 import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
+import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
+import { useCompact } from "../../app/layout";
 import { Avatar } from "../contacts/Avatar";
 import { DashPayFaqSheet } from "./AboutDashPay";
 import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
@@ -159,6 +161,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
+  const compact = useCompact();
   const coinJoin = useCoinJoinStatus(walletId, joining);
   const quote = useUsernameQuote(walletId, joining);
   const readiness = useShieldedReadiness(walletId, joining && network.kind !== "mainnet");
@@ -360,10 +363,13 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
 
   return (
     <Page route="joinDashPay" title={model.kind === "joined" ? PROFILE_COPY.settings.title : undefined}>
-      <div className={model.kind === "card" ? "join-readiness" : "join-readiness card-l1"} data-testid="join-readiness" data-kind={model.kind}>
+      {/* A phone's pitch sits between the title and Create, its Shielded checks under it. */}
+      {compact && <Intro />}
+      {compact && model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
+      <div className={compact || model.kind === "card" ? "join-readiness" : "join-readiness card-l1"} data-testid="join-readiness" data-kind={model.kind}>
         {model.kind === "join" && (
           <>
-            <Intro />
+            {!compact && <Intro />}
             {model.shortfall && (
               <p className="join-line join-shortfall" data-testid="join-shortfall">
                 {model.shortfall}
@@ -394,7 +400,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                 {CLAIM_COPY.paste.open}
               </DashButton>
             </ActionBar>
-            {joining && (
+            {joining && !compact && (
               <details className="join-advanced">
                 <summary data-testid="join-advanced">{tr("dashpay.identityOnly.advanced")}</summary>
                 <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
@@ -417,8 +423,16 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         <DashButton variant="tintedBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
           {JOIN_COPY.faqLink}
         </DashButton>
+        {joining && compact && model.kind === "join" && (
+          <AdvancedDisclosure testId="join-advanced" summary={tr("dashpay.identityOnly.advanced")} className="join-advanced">
+            <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
+            <DashButton variant="tintedGray" data-testid="join-identity-only" disabled={model.waiting} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
+              {tr("dashpay.identityOnly.create")}
+            </DashButton>
+          </AdvancedDisclosure>
+        )}
       </div>
-      {model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
+      {!compact && model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
       {sheet === "faq" && <DashPayFaqSheet onClose={() => setSheet(null)} />}
       {sheet === "invitation" && <InvitationPasteSheet onClose={() => setSheet(null)} />}
     </Page>

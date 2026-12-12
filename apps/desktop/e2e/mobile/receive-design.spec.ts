@@ -131,8 +131,8 @@ test("A wallet that never used Shielded can still receive to it", async ({ page 
   await expect(page.getByTestId("shielded-receive-open")).toBeEnabled();
   await page.getByTestId("shielded-receive-open").tap();
   await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
-  // No request on a Shielded address: its row is not offered.
-  await expect(page.getByTestId("request-fold")).toBeHidden();
+  // A Shielded address takes a payment request as every pool's does.
+  await expect(page.getByTestId("request-fold")).toBeVisible();
 });
 
 test("New address shows another address at once", async ({ page }) => {

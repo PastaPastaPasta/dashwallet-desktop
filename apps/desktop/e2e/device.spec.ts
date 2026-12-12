@@ -163,14 +163,16 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("two-step-ready-auto", theme));
     await lockEnrolled(page);
     await page.getByTestId("lock-device").click();
-    await expect(page.getByTestId("pay-routes")).toContainText("wallet passphrase");
-    await expect(page.getByTestId("pay-route-finish")).toHaveText("Resume");
-    await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
+    // The payment's history row opens its sheet, which says why it waits and offers Finish.
+    await page.locator('[data-txid="route:route-1"]').click();
+    const sheet = page.getByTestId("route-sheet");
+    await expect(sheet.getByTestId("route-sheet-text")).toContainText("wallet passphrase");
+    await expect(sheet.getByTestId("route-sheet-finish")).toBeEnabled();
     await capture(page, theme, "pay-routes");
-    await page.getByTestId("pay-route-finish").click();
+    await sheet.getByTestId("route-sheet-finish").click();
     await page.getByTestId("grant-device").click();
-    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "sent");
-    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    await expect(sheet.getByTestId("route-sheet-facts")).toHaveAttribute("data-state", "sent");
+    await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
   });
 
@@ -215,8 +217,8 @@ for (const theme of THEMES) {
       return;
     }
     await approve.click();
-    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-auto", "armed");
-    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-auto", "armed");
+    await expect(page.getByTestId("route-sheet-finish")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);
     expect(calls.filter((call) => call === "send_route_start")).toHaveLength(1);

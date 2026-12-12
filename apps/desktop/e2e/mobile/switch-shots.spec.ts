@@ -19,9 +19,10 @@ for (const os of ["ios", "android"] as const)
       await fromMore(page, "settings-advanced");
       const card = page.getByTestId("settings-gift-cards");
       await card.waitFor();
-      // The card's three rows plus one more, set to the four states.
+      // The card's first three rows plus one more, set to the four states.
       await card.evaluate((el) => {
         const rows = [...el.querySelectorAll<HTMLLabelElement>("label.checkbox-row")];
+        rows.slice(3).forEach((row) => row.remove());
         el.append(rows[0].cloneNode(true));
         const all = [...el.querySelectorAll<HTMLLabelElement>("label.checkbox-row")];
         const states = [

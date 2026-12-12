@@ -180,7 +180,8 @@ export function Sheet({
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
   // On a phone a downward drag closes it too (sheetDrag.ts).
-  useSheetDrag(panel, useCompact() && !inert, closable, onClose);
+  const compact = useCompact();
+  useSheetDrag(panel, compact && !inert, closable, onClose);
   // System back (Android back, iOS edge swipe) closes the sheet, or does nothing while it is held open.
   useBackHandler(true, () => {
     if (closable) onClose();
@@ -262,6 +263,8 @@ export function Sheet({
         onFocus={(e) => focusMoved(e.target, panel.current, placed)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
+          {/* A phone centres the title between two equal sides. */}
+          {compact && <span className="sheet-header-side" />}
           <h2 id={`${testId}-title`} className="sheet-title">
             {title}
           </h2>

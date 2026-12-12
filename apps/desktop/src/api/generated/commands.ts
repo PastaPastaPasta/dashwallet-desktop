@@ -3565,11 +3565,11 @@ export function deviceOpenMaps(query: string): Promise<null> {
 }
 
 /**
- * Whether the OS shows the app's notifications; with `ask`, asks the
- * user first if they were not asked yet.
+ * Whether the OS shows the app's notifications; with `prompt_user`,
+ * the user is first prompted if they were not prompted yet.
  */
-export function deviceNotifications(ask: boolean): Promise<NotificationPermission> {
-  return invoke<NotificationPermission>("device_notifications", { ask });
+export function deviceNotifications(promptUser: boolean): Promise<NotificationPermission> {
+  return invoke<NotificationPermission>("device_notifications", { promptUser });
 }
 
 /**
@@ -5548,7 +5548,7 @@ export type CommandArgs = {
   device_share: { content: ShareContent };
   device_set_status_bar: { style: BarStyle };
   device_open_maps: { query: string };
-  device_notifications: { ask: boolean };
+  device_notifications: { promptUser: boolean };
   device_notify: { title: string; body: string };
   device_paste_text: {  };
   device_paste_hint: {  };

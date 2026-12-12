@@ -118,11 +118,11 @@ commands! {
         native(state.shell.device(), move |d| d.open_maps(&query)).await
     }
 
-    /// Whether the OS shows the app's notifications; with `ask`, asks the
-    /// user first if they were not asked yet.
+    /// Whether the OS shows the app's notifications; with `prompt_user`,
+    /// the user is first prompted if they were not prompted yet.
     #[facade()]
-    fn device_notifications(state, ask: bool) -> NotificationPermission {
-        native(state.shell.device(), move |d| d.notifications(ask)).await
+    fn device_notifications(state, prompt_user: bool) -> NotificationPermission {
+        native(state.shell.device(), move |d| d.notifications(prompt_user)).await
     }
 
     /// Shows an OS notification now (a payment while the app is in the

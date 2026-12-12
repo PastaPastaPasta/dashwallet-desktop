@@ -1,9 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, THEMES, type Theme } from "./helpers";
 
-const cardsrelayToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable CardsRelay gift cards" });
+const cardsrelayToggle = (page: Page) => page.getByRole("checkbox", { name: "CardsRelay", exact: true });
 
-/** A testnet window with CardsRelay turned on in Settings, on Explore. */
+/** A merchant's row in Stores, by its gift card key. */
+const giftRow = (page: Page, key: string) => page.locator(`[data-testid="explore-merchant-row"][data-gift-key="${key}"]`);
+
+/** A testnet window with CardsRelay turned on in Settings, on Spend & buy ▸ Stores. */
 async function openCardsRelay(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
@@ -11,7 +14,25 @@ async function openCardsRelay(page: Page, theme: Theme) {
   await expect(cardsrelayToggle(page)).not.toBeChecked();
   await cardsrelayToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
-  await expect(page.getByTestId("gift-merchant-fixture barcode")).toBeVisible();
+  await page.getByTestId("explore-scope-all").click();
+  await expect(giftRow(page, "fixture barcode")).toBeVisible();
+}
+
+/** A merchant's purchase pane, from its Stores row. */
+async function openGift(page: Page, key: string) {
+  await giftRow(page, key).click();
+  const buy = page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card");
+  const pane = page.getByTestId("gift-purchase-pane");
+  await expect(pane.or(buy)).toBeVisible();
+  if (!(await pane.isVisible())) await buy.click();
+  await expect(pane).toBeVisible();
+}
+
+/** An order's row in My gift cards. */
+async function openOrder(page: Page, id: string) {
+  await page.getByTestId("sidebar-explore").click();
+  if (!(await page.getByTestId("explore-my-cards-back").isVisible())) await page.getByTestId("explore-my-cards").click();
+  await page.getByTestId(`gift-order-${id}`).click();
 }
 
 async function signInInline(page: Page) {
@@ -37,9 +58,8 @@ async function pay(page: Page) {
 for (const theme of THEMES) {
   test(`a CardsRelay card is bought on testnet and shows its number, PIN and barcode (${theme})`, async ({ page }) => {
     await openCardsRelay(page, theme);
-    const merchant = page.getByTestId("gift-merchant-fixture barcode");
-    await expect(merchant.getByTestId("gift-provider-cardsrelay")).toContainText("CardsRelay");
-    await merchant.click();
+    await openGift(page, "fixture barcode");
+    await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-provider-cardsrelay")).toContainText("CardsRelay");
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "cardsrelay");
     await expect(page.getByTestId("gift-summary")).toContainText("$24.83 USD");
@@ -60,16 +80,15 @@ for (const theme of THEMES) {
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((c) => c === "cardsrelay_gift_card_broadcast")).toHaveLength(1);
 
-    await page.getByTestId("gift-tab-orders").click();
-    const row = page.getByTestId("gift-order-cr-order-1");
-    await expect(row).toContainText("Ready");
-    await expect(row.getByTestId("gift-provider-cardsrelay")).toBeVisible();
+    await page.getByTestId("sidebar-explore").click();
+    if (!(await page.getByTestId("explore-my-cards-back").isVisible())) await page.getByTestId("explore-my-cards").click();
+    await expect(page.getByTestId("gift-order-cr-order-1")).toBeVisible();
   });
 }
 
 test("a card sold above face value says so before the quote", async ({ page }) => {
   await openCardsRelay(page, "light");
-  await page.getByTestId("gift-merchant-fixture premium").click();
+  await openGift(page, "fixture premium");
   await page.getByTestId("gift-amount-1000").click();
   await expect(page.getByTestId("gift-fee-row")).toContainText("Provider fee (+1.5%)");
   await expect(page.getByTestId("gift-summary")).toContainText("$10.15 USD");
@@ -77,7 +96,7 @@ test("a card sold above face value says so before the quote", async ({ page }) =
 
 test("a redemption page opens on its own host and shows the code to enter", async ({ page }) => {
   await openCardsRelay(page, "dark");
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await openGift(page, "fixture groceries");
   await page.getByTestId("gift-custom-input").fill("25");
   await page.getByTestId("gift-quote-submit").click();
   await signInInline(page);
@@ -90,7 +109,7 @@ test("a redemption page opens on its own host and shows the code to enter", asyn
 
 test("a refund CardsRelay sent shows its transaction even without an amount", async ({ page }) => {
   await openCardsRelay(page, "light");
-  await page.getByTestId("gift-merchant-fixture barcode").click();
+  await openGift(page, "fixture barcode");
   await page.getByTestId("gift-amount-2500").click();
   await page.getByTestId("gift-quote-submit").click();
   await signInInline(page);
@@ -99,8 +118,7 @@ test("a refund CardsRelay sent shows its transaction even without an amount", as
   await page.evaluate(() => {
     window.__dwFixture!.world.cardsrelayRefund = { sent: true, txid: "3f2a".repeat(16), duffs: null, address: null, cards: null };
   });
-  await page.getByTestId("gift-tab-orders").click();
-  await page.getByTestId("gift-order-cr-order-1").click();
+  await openOrder(page, "cr-order-1");
   await page.getByRole("button", { name: "Refresh order" }).click();
   await expect(page.getByTestId("cardsrelay-reason")).toContainText("CardsRelay refunded this order");
   await expect(page.getByTestId("cardsrelay-refund-sent")).toContainText("3f2a3f2a");
@@ -117,6 +135,6 @@ test("CardsRelay is offered on mainnet only once it is turned on", async ({ page
 test("devnet and regtest offer no CardsRelay setting", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=regtest"));
   await page.getByTestId("sidebar-settings").click();
-  await expect(page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "CTX", exact: true })).toBeVisible();
   await expect(cardsrelayToggle(page)).toHaveCount(0);
 });

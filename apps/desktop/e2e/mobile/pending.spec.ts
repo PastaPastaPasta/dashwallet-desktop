@@ -70,6 +70,8 @@ test.describe("a transfer on its way is pending", () => {
     await page.getByTestId("breakdown-shielded").tap();
     await settle(page);
     await page.getByTestId("balance-info-sheet").getByTestId("unfinished-finish").tap();
+    // A restored lock's destination is reviewed before its grant.
+    await page.getByTestId("restore-to-self").tap();
     await confirmPrompt(page, "grant-sheet");
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/, { timeout: 15_000 });
   });

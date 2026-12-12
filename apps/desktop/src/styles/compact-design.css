@@ -1172,12 +1172,12 @@
   padding-bottom: calc(var(--compact-chrome-bottom) + 50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > .app-pages > .app-page > main {
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > :where(.app-pages) > :where(.app-page) > main {
   scroll-padding-bottom: var(--compact-chrome-bottom);
 }
 
 /* The page runs under the capsule, ending clear of it and of the scrim's fade above it. */
-[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > .app-pages > .app-page > main::after {
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > :where(.app-pages) > :where(.app-page) > main::after {
   content: "";
   display: block;
   flex: none;
