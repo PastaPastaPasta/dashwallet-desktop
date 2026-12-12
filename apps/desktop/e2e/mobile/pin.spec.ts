@@ -66,12 +66,15 @@ test.describe("lock screen", () => {
     await home(page);
   });
 
-  test("a wrong PIN shakes and clears, says nothing, and the wallet stays locked", async ({ page }) => {
+  test("a wrong PIN shakes and clears, shows no sentence but says Wrong PIN, and the wallet stays locked", async ({ page }) => {
     await lockToPad(page);
     await enterPin(page, "lock-pin", "000000");
     await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
     await expect(page.getByTestId("lock-error")).toHaveText("");
+    await expect(page.getByTestId("lock-pin-said")).toHaveText("Wrong PIN");
+    await page.getByTestId("lock-pin-key-1").tap();
+    await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
     expect(await lockState(page)).toBe("locked");
     // The PIN's own counter (the native lane's), not the vault's passphrase count.
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
@@ -110,20 +113,29 @@ test.describe("lock screen", () => {
 
   test("a wait is a countdown, and the keys wait with it", async ({ page }) => {
     await lockToPad(page, "&pinFailed=4");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("lock-pin-key-1")).toBeDisabled();
+  });
+
+  test("a wait of hours reads in hours and minutes, not as a clock", async ({ page }) => {
+    await lockToPad(page, "&pinFailed=7");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in 21 h \d+ min$/);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in 21 h \d+ min$/);
   });
 
   test("the third wrong PIN starts a wait", async ({ page }) => {
     await lockToPad(page, "&pinFailed=2");
     await enterPin(page, "lock-pin", "000000");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "timer");
-    // A screen reader hears the wait start once; the timer itself is not read out each second.
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Too many attempts\. Try again in \d+:\d\d\.$/);
+    // A screen reader hears the wait as shown when it starts, then again only when a minute
+    // passes: never each second.
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+:\d\d$/);
+    const minute = (text: string | null) => Number(/in (\d+):/.exec(text ?? "")![1]);
     const said = await page.getByTestId("lock-error-wait-said").textContent();
     await page.waitForTimeout(2_100);
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(said!);
+    const later = await page.getByTestId("lock-error-wait-said").textContent();
+    if (minute(later) === minute(said)) expect(later).toBe(said);
     await expect(page.getByTestId("lock-pin-key-5")).toBeDisabled();
   });
 
@@ -184,14 +196,20 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-mixing-continues")).toHaveCount(0);
   });
 
-  test("the dots sit midway between the wordmark and the tiles", async ({ page }) => {
+  test("the dots sit at the optical middle, and Forgot PIN? clears a Face ID badge in the screen's centre", async ({ page }) => {
     await lockToPad(page);
     const brand = (await page.locator(".pin-lock-brand").boundingBox())!;
     const dots = (await page.getByTestId("lock-pin-dots").boundingBox())!;
     const tiles = (await page.getByTestId("lock-quick").boundingBox())!;
     const above = dots.y - (brand.y + brand.height);
     const below = tiles.y - (dots.y + dots.height);
-    expect(Math.abs(above - below)).toBeLessThanOrEqual(8);
+    expect(above).toBeLessThanOrEqual(below);
+    expect(above).toBeGreaterThan(below * 0.4);
+    // A Face ID iPhone (812 pt tall or more) draws its 156 pt badge in the middle of the screen;
+    // an SE has Touch ID, and Android's prompt is a sheet from the foot.
+    const forgot = (await page.getByTestId("lock-forgot").boundingBox())!;
+    const height = page.viewportSize()!.height;
+    if (height >= 812) expect(forgot.y + forgot.height).toBeLessThanOrEqual(height / 2 - 78);
   });
 
   test("the pad has no serious axe violation", async ({ page }) => {
@@ -502,17 +520,17 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=2");
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeDisabled();
+    // What a screen reader is told is what the screen shows (both tick from the same start).
     const shown = (await page.getByTestId("pay-confirm-pin-status").textContent())!;
-    // What a screen reader hears names the time shown.
     await expect(page.getByTestId("pay-confirm-pin-status-wait-said")).toContainText(shown.replace(/\d$/, ""));
   });
 
   test("a wait the phone reports shows on Send's pad before any attempt", async ({ page }) => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=4");
     await toReview(page);
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeDisabled();
   });
 
@@ -541,7 +559,7 @@ test.describe("PIN in sheets", () => {
     await page.getByTestId("proposal-row-dash-incubator-nov").tap();
     await page.getByTestId("proposal-vote").tap();
     await page.getByTestId("vote-sheet").waitFor();
-    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("vote-pin-key-1")).toBeDisabled();
   });
 
@@ -549,7 +567,7 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=4");
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
-    await expect(page.getByTestId("settings-pin-status")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("settings-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
     await expect(page.getByTestId("settings-pin-key-1")).toBeDisabled();
   });
 
@@ -700,7 +718,7 @@ test.describe("Security", () => {
   test("Advanced: a passphrase instead of the PIN; the lock screen then asks for it", async ({ page }) => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await fromMore(page, "settings-security");
-    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-protection-advanced").tap();
     await page.getByTestId("settings-use-passphrase").tap();
     await enterPin(page, "settings-pin", PIN);
     await page.getByTestId("settings-pin-passphrase-new").fill("Fixture pass 42!");
@@ -714,7 +732,7 @@ test.describe("Security", () => {
   test("a wallet the phone's lock protects can set a PIN", async ({ page }) => {
     await openPhone(page, "funded", "light", "&unlock=device");
     await fromMore(page, "settings-security");
-    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-protection-advanced").tap();
     await page.getByTestId("settings-set-pin").tap();
     await expect(page.getByTestId("settings-pin-sheet")).toContainText("Set a PIN");
     await enterPin(page, "settings-pin", PIN);
@@ -726,7 +744,7 @@ test.describe("Security", () => {
   test("a passphrase wallet can use a PIN instead", async ({ page }) => {
     await openPhone(page, "funded", "light", "&unlock=passphrase");
     await fromMore(page, "settings-security");
-    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-protection-advanced").tap();
     await page.getByTestId("settings-use-pin").tap();
     await page.getByTestId("settings-pin-current-field").fill("demo");
     await page.getByTestId("settings-pin-current-submit").tap();

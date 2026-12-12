@@ -201,7 +201,7 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   // On a phone the options sit on the phrase's own screen, under Advanced.
-  await page.getByTestId("restore-advanced").locator("summary").tap();
+  await page.getByTestId("restore-advanced").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });

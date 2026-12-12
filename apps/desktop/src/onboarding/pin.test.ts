@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
 import { BIOMETRIC_CREDENTIAL, devicePrompt, engineCredential } from "../app/deviceUnlock";
-import { countdownSecs } from "../components/PinPad";
+import { waitText } from "../components/PinPad";
+import { t } from "../i18n";
 import { LockModel } from "./lock";
 import { OnboardingModel } from "./onboarding";
 import { appError, FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "./testWorld";
@@ -305,10 +306,11 @@ describe("a PIN wallet's system prompts say PIN, never passphrase", () => {
   });
 });
 
-describe("a wait's countdown as seconds (what a screen reader is told)", () => {
-  it("reads m:ss and h:mm:ss", () => {
-    expect(countdownSecs("0:59")).toBe(59);
-    expect(countdownSecs("1:05")).toBe(65);
-    expect(countdownSecs("1:05:00")).toBe(3900);
+describe("a wait as a person reads it", () => {
+  it("minutes and seconds below an hour; hours and minutes above", () => {
+    expect(waitText(t, 59)).toBe("0:59");
+    expect(waitText(t, 359)).toBe("5:59");
+    expect(waitText(t, 3599)).toBe("59:59");
+    expect(waitText(t, 21 * 3600 + 35 * 60 + 48)).toBe("21 h 35 min");
   });
 });

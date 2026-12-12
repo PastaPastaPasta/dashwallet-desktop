@@ -173,12 +173,13 @@ for (const theme of THEMES) {
       await expect(page.locator(".onboarding-brand")).toBeHidden();
       await settle(page);
       await expect(page.getByTestId("onboarding-network")).toBeHidden();
-      await page.getByTestId("onboarding-advanced").locator("summary").tap();
-      const restore = (await page.getByTestId("onboarding-restore").boundingBox())!;
-      const network = (await page.getByTestId("onboarding-network").boundingBox())!;
-      expect(network.y).toBeGreaterThan(restore.y);
+      // Advanced opens in a sheet: nothing on the step moves.
+      const before = await page.getByTestId("onboarding-restore").boundingBox();
+      await page.getByTestId("onboarding-advanced").tap();
       await expect(page.getByTestId("onboarding-network-mainnet")).toBeEnabled();
-      await page.getByTestId("onboarding-advanced").locator("summary").tap();
+      expect(await page.getByTestId("onboarding-restore").boundingBox()).toEqual(before);
+      await page.getByTestId("onboarding-advanced-sheet").locator(".sheet-close").tap();
+      await expect(page.getByTestId("onboarding-advanced-sheet")).toHaveCount(0);
       await shot(page, info, theme, "09-welcome");
       await page.getByTestId("onboarding-create").tap();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();

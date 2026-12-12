@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
 import { PIN_LENGTH } from "../app/pin";
-import { useT } from "../i18n";
+import { useT, type Translate } from "../i18n";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
@@ -140,8 +140,10 @@ export function usePinEntry({
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. */
-export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake">; testId: string }) {
+/** `verifying`: the pad checks a PIN (not a new one being set), so a refusal is said as "Wrong PIN". */
+export function PinDots({ entry, testId, verifying = false }: { entry: Pick<PinEntry, "count" | "shake">; testId: string; verifying?: boolean }) {
   const t = useT();
+  const wrong = verifying && entry.shake > 0 && entry.count === 0;
   return (
     <div className="pin-dots-wrap">
       <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
@@ -149,8 +151,8 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
           <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
         ))}
       </div>
-      <span className="sr-only" role="status" aria-live="polite">
-        {t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+      <span key={wrong ? `wrong-${entry.shake}` : "count"} className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-said`}>
+        {wrong ? t("components.pin.wrong") : t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
       </span>
     </div>
   );
@@ -202,7 +204,7 @@ export function PinPad({
   active = true,
   biometric,
   status,
-  countdown,
+  waitSecs,
 }: {
   title: ReactNode;
   testId: string;
@@ -212,11 +214,11 @@ export function PinPad({
   biometric?: PinBiometricKey | null;
   /** One line under the dots (a wrong PIN); its height is kept when empty. */
   status?: ReactNode;
-  /** A wait's countdown, shown in that line in place of `status` and never announced each second. */
-  countdown?: string | null;
+  /** A wait's seconds left, shown in that line in place of `status`. */
+  waitSecs?: number | null;
 }) {
   const entry = usePinEntry({ onComplete, disabled, active });
-  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} countdown={countdown} />;
+  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} waitSecs={waitSecs} />;
 }
 
 /** `PinPad`'s drawing, for a caller that keeps the entry itself. */
@@ -227,8 +229,11 @@ export function PinPadView({
   disabled = false,
   biometric,
   status,
-  countdown,
+  waitSecs,
+  verifying = false,
 }: {
+  /** The pad checks a PIN: a refusal is said as "Wrong PIN". */
+  verifying?: boolean;
   /** The pad's own heading; leave it out where the screen's title says it. */
   title?: ReactNode;
   testId: string;
@@ -236,14 +241,14 @@ export function PinPadView({
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
   status?: ReactNode;
-  /** A wait's countdown: in the status line, but not a live region (it would be read every second). */
-  countdown?: string | null;
+  /** A wait's seconds left: in the status line, said at its start and at coarse steps. */
+  waitSecs?: number | null;
 }) {
   return (
     <div className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
-      <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} countdown={countdown} />
+      <PinDots entry={entry} testId={testId} verifying={verifying} />
+      <PinStatus testId={`${testId}-status`} status={status} waitSecs={waitSecs} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -299,25 +304,23 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots: a refusal, announced once, or a wait's countdown, a timer a screen
- * reader does not read out each second; the wait's start is said once. Its height is kept when empty. */
-export function PinStatus({ testId, status, countdown }: { testId: string; status?: ReactNode; countdown?: string | null }) {
+/** The line under the dots: a refusal, announced once, or a wait ("Try again in 5:59"). The wait is
+ * a timer a screen reader does not read out each second: the same words are said when it starts
+ * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
+export function PinStatus({ testId, status, waitSecs }: { testId: string; status?: ReactNode; waitSecs?: number | null }) {
   const t = useT();
-  // What a screen reader was told, and when: said again whenever the countdown does not follow
-  // on from it (a new wait, or a wait read afresh), so it never names another time than shown.
-  const said = useRef<{ text: string; secs: number; at: number } | null>(null);
-  if (!countdown) said.current = null;
+  const shown = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
+  const said = useRef<{ step: number; text: string } | null>(null);
+  if (!waitSecs || !shown) said.current = null;
   else {
-    const secs = countdownSecs(countdown);
-    const now = Date.now();
-    const expected = said.current ? said.current.secs - (now - said.current.at) / 1000 : null;
-    if (expected === null || Math.abs(secs - expected) > 2) said.current = { text: countdown, secs, at: now };
+    const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
+    if (said.current?.step !== step) said.current = { step, text: shown };
   }
   return (
     <>
-      {countdown ? (
+      {shown ? (
         <p className="pin-status" role="timer" data-testid={testId}>
-          {countdown}
+          {shown}
         </p>
       ) : (
         <p className="pin-status" role="alert" data-testid={testId}>
@@ -325,14 +328,14 @@ export function PinStatus({ testId, status, countdown }: { testId: string; statu
         </p>
       )}
       <span className="sr-only" role="status" data-testid={`${testId}-wait-said`}>
-        {said.current && t("lock.tryAgainIn", { wait: said.current.text })}
+        {said.current?.text}
       </span>
     </>
   );
 }
 
-/** "1:05" until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
-export function useCountdown(retryAt: number | null): string | null {
+/** Seconds left until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
+export function useCountdown(retryAt: number | null): number | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (retryAt === null) return;
@@ -342,20 +345,13 @@ export function useCountdown(retryAt: number | null): string | null {
   }, [retryAt]);
   if (retryAt === null) return null;
   const left = Math.ceil((retryAt - now) / 1000);
-  return left > 0 ? countdownText(left) : null;
+  return left > 0 ? left : null;
 }
 
-/** A countdown's seconds ("1:05" → 65, "1:05:00" → 3900). */
-export function countdownSecs(text: string): number {
-  return text.split(":").reduce((n, part) => n * 60 + Number(part), 0);
-}
-
-/** `secs` as a countdown: "0:59", "1:05:00". */
-export function countdownText(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+/** A wait as a person reads it: "0:59", "5:59" below an hour, "21 h 35 min" above. */
+export function waitText(t: Translate, secs: number): string {
+  if (secs >= 3600) return t("lock.pin.waitHours", { hours: String(Math.floor(secs / 3600)), minutes: String(Math.floor((secs % 3600) / 60)) });
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 }
 
 /** Face ID's frame or a fingerprint, as the OS draws its key. */

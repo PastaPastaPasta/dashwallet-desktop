@@ -10,14 +10,14 @@
 // lease, ended once the first broadcast returned.
 
 import { AddressLine } from "../../components/AddressLine";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
 import { device as host } from "../../app/device";
-import { countdownText, PinPadView, usePinEntry } from "../../components/PinPad";
+import { PinPadView, usePinEntry } from "../../components/PinPad";
 import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
@@ -116,7 +116,6 @@ export function ConfirmSheet({
 }) {
   const t = useT();
   const b = useBackend();
-  const queryClient = useQueryClient();
   const [shortfall, setShortfall] = useState<bigint | null>(null);
   const shown = useDisplay(network);
   const { chain, amountUnit } = shown;
@@ -180,6 +179,7 @@ export function ConfirmSheet({
   }, [retryAt]);
   // A PIN's wait (the lock screen's, another sheet's) shows on the pad before the next attempt.
   const pinWaitUntil = usePinWaitUntil();
+  const { rechecking, recheck } = usePinRecheck();
   const reportedWait = useRef(false);
   useEffect(() => {
     if (pinWallet && pinWaitUntil !== null) {
@@ -278,7 +278,7 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
-  const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null;
+  const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
     disabled: !pinPad || pinBlocked,
     active: pinPad,
@@ -341,12 +341,12 @@ export function ConfirmSheet({
         attempt.release();
         pinRefused.current = true;
         setPinLost(true);
-        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+        void recheck();
       } else if (pinWallet && refusal.kind !== "other") {
         // The biometric was cancelled or failed, or the PIN was wrong: the pad takes it from here,
         // with the wait a wrong PIN may have started (the phone's `pinWaitSecs`, read again).
         attempt.release();
-        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+        void recheck();
         pinRefused.current = true;
         setAskAnyway(true);
         setPadAsked(true);
@@ -716,7 +716,8 @@ export function ConfirmSheet({
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
-            countdown={retryAt !== null ? countdownText(waitSecs) : null}
+            waitSecs={retryAt !== null ? waitSecs : null}
+            verifying
           />
         )}
         {!policyKnown ? (

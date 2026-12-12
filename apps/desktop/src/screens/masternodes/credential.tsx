@@ -5,18 +5,17 @@
 // so and holds the button for the vault's wait.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { hasCode, isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtected, useDeviceUnlock, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
-import { countdownText, PinPadView, usePinEntry } from "../../components/PinPad";
+import { PinPadView, usePinEntry } from "../../components/PinPad";
 
 export interface Credential {
   /** The policy and the vault's wait are read: the confirming button may act. */
@@ -36,6 +35,8 @@ export interface Credential {
   pinHeld: boolean;
   /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
   pinGone: boolean;
+  /** A refused PIN's status is being read again: the pad waits for it. */
+  rechecking: boolean;
   /** Holds the PIN's credential marker for the button, or drops it (`""`). */
   holdPin: (marker: string) => void;
   passphrase: string;
@@ -60,9 +61,9 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const [padAsked, setPadAsked] = useState(false);
   const [pinLost, setPinLost] = useState(false);
   const pinGone = pin && (pinLost || status?.keyLost === true);
-  const queryClient = useQueryClient();
   // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
   const pinWaitUntil = usePinWaitUntil(active);
+  const { rechecking, recheck } = usePinRecheck();
   const [refusals, setRefusals] = useState(0);
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
@@ -147,12 +148,12 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (pin && hasCode(e, "app.pin_destroyed")) {
         setPinLost(true);
-        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+        void recheck();
         return null;
       }
       if (pin && refusal.kind !== "other") {
         // A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
-        void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+        void recheck();
         // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.
         setAskAnyway(true);
         setPadAsked(true);
@@ -190,6 +191,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     pinHeld,
     holdPin,
     pinGone,
+    rechecking,
     passphrase,
     setPassphrase,
     error,
@@ -204,7 +206,7 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
   const t = useT();
   const entry = usePinEntry({
     hold: true,
-    disabled: busy || c.waitSecs > 0,
+    disabled: busy || c.waitSecs > 0 || c.rechecking,
     onComplete: (pin) => c.holdPin(pinCredential(pin)),
     onClear: () => c.holdPin(""),
   });
@@ -229,10 +231,11 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
       title={t("lock.pin.enter")}
       testId={`${testId}-pin`}
       entry={entry}
-      disabled={busy || c.waitSecs > 0}
+      disabled={busy || c.waitSecs > 0 || c.rechecking}
       biometric={c.pinBiometric ? key : null}
       status={c.error}
-      countdown={c.waitSecs > 0 ? countdownText(c.waitSecs) : null}
+      waitSecs={c.waitSecs > 0 ? c.waitSecs : null}
+      verifying
     />
   );
 }

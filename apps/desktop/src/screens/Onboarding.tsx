@@ -31,6 +31,7 @@ import { MethodGlyph, useLockTimer } from "./LockScreen";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
+import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "choosePassphrase",
@@ -240,10 +241,9 @@ function Step({
           />
           {/* A phone restores on one screen: the options fold under Advanced (screen-level phone branch). */}
           {compact && (
-            <details className="onboarding-advanced" data-testid="restore-advanced">
-              <summary>{t("onboarding.advanced")}</summary>
+            <AdvancedDisclosure testId="restore-advanced" summary={t("onboarding.advanced")}>
               <RestoreOptionsFields model={model} />
-            </details>
+            </AdvancedDisclosure>
           )}
           <DashButton
             variant="filledBlue"
@@ -414,7 +414,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
       )}
       {/* Without the command (a build before it) the first screen shows no picker. */}
       {!compact && picked}
-      <div className="onboarding-actions">
+      <div className="onboarding-actions" data-network-choice={(compact && !!picked) || undefined}>
         {!restoreOnly && (
           <DashButton variant="filledBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-create" onClick={() => start("create")}>
             {t("onboarding.welcome.create")}
@@ -438,8 +438,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         )}
       </div>
       {!restoreOnly && (
-        <details className="onboarding-advanced" data-testid="onboarding-advanced">
-          <summary>{t("onboarding.advanced")}</summary>
+        <AdvancedDisclosure testId="onboarding-advanced" summary={t("onboarding.advanced")}>
           {compact && picked}
           <label className="check-row">
             <input
@@ -451,7 +450,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
             {t("onboarding.welcome.words24")}
           </label>
           {compact && fileRestore}
-        </details>
+        </AdvancedDisclosure>
       )}
     </>
   );
@@ -725,13 +724,12 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         )}
       </NewPassphraseForm>
       {keyringOffered && (
-      <details className="onboarding-advanced">
-        <summary>{t("onboarding.advanced")}</summary>
+      <AdvancedDisclosure testId="onboarding-passphrase-advanced" summary={t("onboarding.advanced")}>
         <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
         <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
           {t("onboarding.passphrase.skip")}
         </DashButton>
-      </details>
+      </AdvancedDisclosure>
       )}
     </>
   );
@@ -911,8 +909,7 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
       </div>
     );
   return (
-    <details className="onboarding-advanced" data-testid="create-bip39-passphrase">
-      <summary>{t("onboarding.createPassphrase.title")}</summary>
+    <AdvancedDisclosure testId="create-bip39-passphrase" summary={t("onboarding.createPassphrase.title")}>
       <p className="onboarding-note">{t("onboarding.createPassphrase.text")}</p>
       {warning}
       <form className="secret-form" onSubmit={submit}>
@@ -945,7 +942,7 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
           {t("onboarding.createPassphrase.submit")}
         </DashButton>
       </form>
-    </details>
+    </AdvancedDisclosure>
   );
 }
 

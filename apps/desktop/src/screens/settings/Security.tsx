@@ -3,6 +3,7 @@
 // unlock (not yet, D11), auto lock (D12), payment authentication (D13), autohide (D14) and the
 // wipe (D16).
 
+import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DeviceUnlockStatus, LockStatus } from "../../api/generated/types";
@@ -246,16 +247,20 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
         </div>
         {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
         {mobile && encrypted && (pinWallet || pinSupported) && (
-          <details className="settings-advanced" data-testid="settings-protection-advanced">
-            <summary>{t("onboarding.advanced")}</summary>
-            <DashButton
-              variant="tintedGray"
-              data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
-              onClick={() => setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase")}
-            >
-              {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
-            </DashButton>
-          </details>
+          <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")}>
+            {(close) => (
+              <DashButton
+                variant="tintedGray"
+                data-testid={pinWallet ? "settings-use-passphrase" : deviceLock ? "settings-set-pin" : "settings-use-pin"}
+                onClick={() => {
+                  close();
+                  setSheet(pinWallet ? "toPassphrase" : deviceLock ? "fromDevice" : "fromPassphrase");
+                }}
+              >
+                {pinWallet ? t("settings.security.pin.usePassphrase") : deviceLock ? t("settings.security.pin.set") : t("onboarding.pin.usePin")}
+              </DashButton>
+            )}
+          </AdvancedDisclosure>
         )}
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">

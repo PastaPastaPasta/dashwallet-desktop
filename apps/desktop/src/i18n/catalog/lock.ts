@@ -42,7 +42,6 @@ export const lock = {
   quickReceive: {
     button: "Quick Receive",
     title: "Quick Receive",
-    message: "Share this address to receive Dash. Your wallet stays locked.",
     addressLabel: "Dash receive address",
     loadingQr: "Loading receive QR",
     address: "Address",
@@ -72,6 +71,10 @@ export const lock = {
     new: "New PIN",
     /** Set PIN's two entries differ. */
     mismatch: "Doesn't match",
+    /** A wait after wrong PINs: shown and said the same, ticking. */
+    wait: "Try again in {wait}",
+    /** A wait of an hour or more, as a person reads it. */
+    waitHours: "{hours} h {minutes} min",
     attemptsLeft: { one: "{count} attempt left", other: "{count} attempts left" },
     forgot: "Forgot PIN?",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
@@ -96,8 +99,6 @@ export const lock = {
     sendWith: "Send with {method}",
     /** Where a passphrase wallet shows its field: the phone's prompt confirms instead. */
     confirmNote: "You'll confirm with {method}.",
-    /** After the phone's prompt was cancelled. */
-    stillLocked: "Your wallet is still locked.",
     usePassphrase: "Use passphrase instead",
     /** The system prompt's own text (Android BiometricPrompt, iOS LocalAuthentication). */
     system: {

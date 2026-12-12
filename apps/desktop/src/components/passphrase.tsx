@@ -4,11 +4,10 @@
 // every submit.
 
 import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
 import { ui } from "../app/ui";
@@ -169,7 +168,6 @@ export function PinPrompt({
   onSubmit: CredentialSubmit;
 }) {
   const t = useT();
-  const queryClient = useQueryClient();
   const status = useDeviceUnlock();
   const bio = !pinOnly && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padShown, setPadShown] = useState(!bio);
@@ -179,7 +177,8 @@ export function PinPrompt({
     return () => void (mounted.current = false);
   }, []);
   // The PIN's wait, and whether it is gone, are the phone's (`pinWaitSecs`, `keyLost`).
-  const settle = () => void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+  const { rechecking, recheck } = usePinRecheck();
+  const settle = () => void recheck();
   /** `true` when the prompt is gone (the credential was taken), checked once React has drawn. */
   const taken = async (result: unknown) => {
     if (typeof result === "boolean") return result;
@@ -198,7 +197,7 @@ export function PinPrompt({
   };
   const key = useBiometricKey(() => void submitBiometric());
   const countdown = useCountdown(usePinWaitUntil());
-  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
+  const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
   if (status?.keyLost) return <PinGone testId={testId} />;
   if (!padShown)
     return (
@@ -220,7 +219,8 @@ export function PinPrompt({
         disabled={disabled || busy || countdown !== null}
         biometric={bio ? key : null}
         status={error}
-        countdown={countdown}
+        waitSecs={countdown}
+        verifying
       />
     </div>
   );

@@ -111,6 +111,53 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(500);
     },
   },
+  {
+    name: "09-welcome-advanced",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-advanced").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  {
+    name: "45-restore-marks",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-input").fill("abandon zzzz ability able about above absent absorb abstrac");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "46-restore-advanced",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-advanced").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  {
+    name: "47-phrase-step",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-no").tap();
+      await p.getByTestId("onboarding-backup-now").or(p.getByTestId("onboarding-showPhrase")).first().waitFor();
+      if (await p.getByTestId("onboarding-backup-now").isVisible()) await p.getByTestId("onboarding-backup-now").tap();
+      await p.getByTestId("onboarding-showPhrase").waitFor();
+    },
+  },
+  {
+    name: "48-lock-device-prompt",
+    extra: "&unlock=device&prompt=hold",
+    go: async (p) => {
+      await fromMore(p, "lock");
+      await p.getByTestId("fixture-system-prompt").waitFor();
+    },
+  },
   { name: "10-lock", extra: "&prompt=cancel", go: toLock },
   { name: "11-lock-face-id", extra: "&prompt=hold", go: (p) => fromMore(p, "lock").then(() => p.getByTestId("fixture-system-prompt").waitFor()) },
   {
@@ -204,7 +251,7 @@ const SHOTS: Shot[] = [
     name: "32-security-advanced",
     go: async (p) => {
       await toSecurity(p);
-      await p.getByTestId("settings-protection-advanced").locator("summary").tap();
+      await p.getByTestId("settings-protection-advanced").tap();
     },
   },
   {

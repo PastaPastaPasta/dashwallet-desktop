@@ -14,6 +14,8 @@ export const components = {
   /** The app PIN's pad (components/PinPad.tsx). */
   pin: {
     entered: "{count} of {total} entered",
+    /** Said (not shown) after a refused PIN: the dots shake for the eye. */
+    wrong: "Wrong PIN",
     pad: "PIN pad",
     delete: "Delete",
   },
@@ -96,6 +98,8 @@ export const components = {
     tryAgain: "Try again",
     label: "Recovery phrase",
     suggestions: "Suggestions",
+    /** A phone's count of the words typed, of the phrase's length. */
+    count: "{count} of {total}",
     /** A phone's button that puts the whole phrase from the clipboard into the field. */
     paste: "Paste",
     pasteEmpty: "The clipboard has no text to paste.",
