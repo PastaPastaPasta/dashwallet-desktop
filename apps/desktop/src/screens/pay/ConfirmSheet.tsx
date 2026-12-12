@@ -652,7 +652,7 @@ export function ConfirmSheet({
           ? subtracting && (
               <p className="placeholder-note" data-testid="pay-confirm-subtract-many">
                 {t.rich("pay.confirm.subtractNoteMany", {
-                  amount: `${shown.full(deducted)} ${unit}`,
+                  amount: `${shown.exact(deducted)} ${unit}`,
                   address: <span className="verbatim">{("label" in subtracting && subtracting.label) || ("address" in subtracting ? subtracting.address : "")}</span>,
                 })}
               </p>
@@ -673,11 +673,11 @@ export function ConfirmSheet({
             {mixed.leftOver !== null &&
               (mixed.largeLeftOver ? (
                 <p className="fee-warning" role="alert" data-testid="pay-confirm-mixed-left-over">
-                  {t.rich("pay.confirm.mixed.largeLeftOver", { amount: <AmountText text={shown.full(mixed.leftOver)} unitName={unit} glyph={false} /> })}
+                  {t.rich("pay.confirm.mixed.largeLeftOver", { amount: <AmountText text={shown.exact(mixed.leftOver)} unitName={unit} glyph={false} /> })}
                 </p>
               ) : (
                 <p className="placeholder-note" data-testid="pay-confirm-mixed-change">
-                  {t.rich("pay.confirm.mixed.noChange", { amount: <AmountText text={shown.full(mixed.leftOver)} unitName={unit} glyph={false} /> })}
+                  {t.rich("pay.confirm.mixed.noChange", { amount: <AmountText text={shown.exact(mixed.leftOver)} unitName={unit} glyph={false} /> })}
                 </p>
               ))}
           </>

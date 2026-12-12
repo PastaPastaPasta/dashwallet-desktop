@@ -24,7 +24,7 @@ import { platformHoldText } from "../api/platformHold";
 function useFormats(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const duffs = (d: number) => (discreet ? shown.masked() : `${shown.full(d)} ${shown.name}`);
+  const duffs = (d: number) => (discreet ? shown.masked() : `${shown.exact(d)} ${shown.name}`);
   return { shown, duffs, credits: (c: string) => duffs(creditsToDuffs(c)) };
 }
 
