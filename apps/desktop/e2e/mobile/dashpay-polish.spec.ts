@@ -89,6 +89,16 @@ test.describe("joining", () => {
 });
 
 test.describe("profiles", () => {
+  test("My Profile's balance sheet has no hover bubble on a phone", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-balance-row").tap();
+    const sheet = page.getByTestId("profile-balance-row-sheet");
+    await expect(sheet.getByTestId("profile-top-up")).toBeVisible();
+    await expect(sheet.locator(".info-tip-bubble")).toBeHidden();
+    await expect(sheet.getByTestId("profile-credits-tooltip")).toBeHidden();
+  });
+
   test("My Profile: no link under the code and no ID; the balance short; Details opens the ID on one line", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
@@ -96,7 +106,6 @@ test.describe("profiles", () => {
     await expect(page.getByTestId("page-profile")).not.toContainText("dashpay://");
     await expect(page.getByTestId("page-profile")).not.toContainText("DashPay ID");
     await expect(page.getByTestId("profile-balance-row")).not.toContainText(/\.\d{3,}/);
-    await expect(page.getByTestId("profile-credits-tooltip")).toHaveCount(0);
     await page.getByTestId("profile-details-more").tap();
     const sheet = page.getByTestId("profile-details-more-sheet");
     await expect(sheet.getByTestId("profile-identity").locator(".address-line")).toHaveText(IDENTITY.alice);
@@ -231,13 +240,46 @@ test.describe("accepting a request", () => {
       await expect(accept).toHaveAttribute("data-phase", "accepting");
       await expect(row.locator("..").getByTestId("contact-row-ignore")).toBeDisabled();
       expect(await boxes(page, "Grace Hopper")).toEqual(before);
-      // A second tap does nothing.
+      // A second tap does nothing: the backend hears one accept.
       await accept.tap({ force: true });
       await release.evaluate((resume) => resume());
+      await expect(accept).toHaveAttribute("data-phase", "done");
+      expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_accept_request").length)).toBe(1);
       await expect(accept).toHaveAttribute("data-phase", "done");
       await expect(row).toHaveCount(0);
       await expect(page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Grace Hopper" })).toBeVisible();
     });
+
+  test("a refused accept turns back into Accept, and the row stays", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "feature"));
+    const row = page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
+    const accept = row.locator("..").getByTestId("contact-row-accept");
+    await accept.tap();
+    await authorize(page);
+    await expect(page.getByRole("alert").filter({ hasText: "platform.feature_off" })).toBeVisible();
+    await expect(accept).toHaveAttribute("data-phase", "idle");
+    await expect(accept).toBeEnabled();
+    await expect(row).toBeVisible();
+  });
+
+  test("two accepts in a row both land, and Contact Requests leaves once both have", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    await tab(page, "contacts");
+    const requests = page.getByTestId("contacts-group-requests");
+    for (const name of ["Grace Hopper", "heidi"]) {
+      const accept = requests.getByTestId("contact-row").filter({ hasText: name }).locator("..").getByTestId("contact-row-accept");
+      await expect(accept).toHaveAttribute("data-phase", "idle");
+      await accept.tap();
+      await authorize(page);
+      await expect(accept).toHaveAttribute("data-phase", "done");
+    }
+    await expect(requests).toHaveCount(0);
+    const contacts = page.getByTestId("contacts-group-contacts").getByTestId("contact-row");
+    for (const name of ["Grace Hopper", "heidi"]) await expect(contacts.filter({ hasText: name })).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_accept_request").length)).toBe(2);
+  });
 });
 
 /** Every overlay a DashPay, Contacts or Profile screen opens, each opened once and held to the screen. */

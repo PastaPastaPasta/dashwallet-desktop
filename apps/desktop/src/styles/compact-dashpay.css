@@ -1893,6 +1893,15 @@
   box-shadow: 0 0 0 1px var(--dw-role-separator), var(--dw-shadow-floating);
 }
 
+[data-layout="compact"] .my-code-note {
+  max-width: 32ch;
+  text-align: center;
+}
+
+[data-layout="compact"] .my-code-note .placeholder-note {
+  margin: 0;
+}
+
 [data-layout="compact"] .my-code-share {
   align-self: stretch;
   gap: var(--dw-space-xs);

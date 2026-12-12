@@ -3,11 +3,11 @@
 // the Accept control turns into a ring while the network answers, the ring closes into a check, the
 // row leaves, and the new contact arrives in My Contacts.
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
-import type { ActionOutcome, ContactActions } from "../../contacts/actions";
+import { SETTLE_HOLD_MS, type ActionOutcome, type ContactActions } from "../../contacts/actions";
 import { shownName } from "../../contacts/model";
 import { t, useT } from "../../i18n";
 import type { Group } from "../../contacts/model";
@@ -38,7 +38,10 @@ const subscribePins = (l: () => void) => {
 export function useWithPinned(groups: Group[]): Group[] {
   useSyncExternalStore(subscribePins, () => pinVersion);
   if (pinned.size === 0) return groups;
-  const others = groups.map((g) => (g.section === "requests" ? g : { ...g, contacts: g.contacts.filter((c) => !pinned.has(c.contact)) }));
+  // A group the pinned row alone filled (a first contact's My Contacts) waits for it too.
+  const others = groups
+    .map((g) => (g.section === "requests" ? g : { ...g, contacts: g.contacts.filter((c) => !pinned.has(c.contact)) }))
+    .filter((g, i) => g.section === "requests" || g.contacts.length > 0 || groups[i].contacts.length === 0);
   const requests = others.find((g) => g.section === "requests") ?? { section: "requests" as const, title: "", contacts: [], collapsible: false, open: true };
   const contacts = [...requests.contacts];
   for (const [id, p] of pinned) if (!contacts.some((c) => c.contact === id)) contacts.splice(Math.min(p.index, contacts.length), 0, p.row);
@@ -64,31 +67,26 @@ export function AcceptMark() {
   );
 }
 
-/** The moment once the network said yes: the check, a success haptic, then (`leave`) the row
- * collapses out of its list. Resolves when it is done; the lists re-read after it. */
-export function useAcceptMoment() {
-  const [done, setDone] = useState(false);
-  const moment = async (leave: HTMLElement | null, contact: string) => {
-    const reduced = reducedMotion();
-    setDone(true);
-    device.haptic("success");
-    await wait(reduced ? 120 : CHECK_MS);
-    arrivals.add(contact);
-    setTimeout(() => arrivals.delete(contact), 1500);
-    if (!leave || typeof leave.animate !== "function") return;
-    const height = leave.getBoundingClientRect().height;
-    const frames: Keyframe[] = reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: `${height}px`, opacity: 1 }, { height: "0px", opacity: 0 }];
-    leave.style.overflow = "hidden";
-    const animation = leave.animate(frames, { duration: LEAVE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" });
-    await animation.finished.catch(() => undefined);
-    // Should the re-read keep the row (it failed, or another surface acted), it comes back.
-    setTimeout(() => {
-      animation.cancel();
-      leave.style.overflow = "";
-      setDone(false);
-    }, 3000);
-  };
-  return { done, moment };
+/** The moment once the network said yes (the check shows while `ContactActions.isSettling`): a
+ * success haptic, then (`leave`) the row collapses out of its list. Resolves when it is done; the
+ * lists re-read after it. */
+export async function acceptMoment(leave: HTMLElement | null, contact: string): Promise<void> {
+  const reduced = reducedMotion();
+  device.haptic("success");
+  await wait(reduced ? 120 : CHECK_MS);
+  arrivals.add(contact);
+  setTimeout(() => arrivals.delete(contact), 1500);
+  if (!leave || typeof leave.animate !== "function") return;
+  const height = leave.getBoundingClientRect().height;
+  const frames: Keyframe[] = reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: `${height}px`, opacity: 1 }, { height: "0px", opacity: 0 }];
+  leave.style.overflow = "hidden";
+  const animation = leave.animate(frames, { duration: LEAVE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" });
+  await animation.finished.catch(() => undefined);
+  // Should the re-read keep the row (another surface acted), it comes back with the Accept.
+  setTimeout(() => {
+    animation.cancel();
+    leave.style.overflow = "";
+  }, SETTLE_HOLD_MS);
 }
 
 export function RequestButtons({
@@ -108,8 +106,8 @@ export function RequestButtons({
   useModel(actions);
   const t = useT();
   const root = useRef<HTMLSpanElement>(null);
-  const { done, moment } = useAcceptMoment();
   const name = shownName(c);
+  const done = actions.isSettling(c.contact);
   const accepting = actions.isRunning("accept", c.contact);
   const ignoring = actions.isRunning("ignore", c.contact);
   const phase = done ? "done" : accepting ? "accepting" : "idle";
@@ -131,7 +129,7 @@ export function RequestButtons({
             pinChanged();
           }
           void actions
-            .accept(c.contact, name, () => moment(root.current?.closest<HTMLElement>(".contact-row-item, .bell-row") ?? null, c.contact))
+            .accept(c.contact, name, () => acceptMoment(root.current?.closest<HTMLElement>(".contact-row-item, .bell-row") ?? null, c.contact))
             .then((o) => {
               if (pinned.delete(c.contact)) pinChanged();
               onDone?.(o);

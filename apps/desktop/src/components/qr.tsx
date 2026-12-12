@@ -44,11 +44,12 @@ export function QrPlaceholder({ size, label, testId, showLabel = false }: { size
 }
 
 /** `text` at error correction level H (30% of the code may be lost), its UTF-8 bytes in byte mode,
- * as payment links are read. A text whose level-H code has an alignment pattern in its centre (no
- * room for the mark) is drawn at the highest lower level (Q, then M) that leaves room: the mark
- * covers under 6% of the code, within what each level recovers (qrMarked.test.ts reads it back). */
-export function markedMatrix(text: string): QrMatrix {
-  const at = (level: "H" | "Q" | "M") => {
+ * as payment links are read. With `lower`, a text whose level-H code has an alignment pattern in its
+ * centre (no room for the mark) is drawn at level M when that leaves room: the mark covers under 6%
+ * of the code, within what M recovers (qrMarked.test.ts reads it back). Q never leaves room where H
+ * does not. */
+export function markedMatrix(text: string, lower = false): QrMatrix {
+  const at = (level: "H" | "M") => {
     const q = qrcode(0, level);
     q.addData(String.fromCharCode(...new TextEncoder().encode(text)), "Byte");
     q.make();
@@ -58,12 +59,9 @@ export function markedMatrix(text: string): QrMatrix {
     return { size, modules };
   };
   const high = at("H");
-  if (markSpan(high.size)) return high;
-  for (const level of ["Q", "M"] as const) {
-    const lower = at(level);
-    if (markSpan(lower.size)) return lower;
-  }
-  return high;
+  if (markSpan(high.size) || !lower) return high;
+  const m = at("M");
+  return markSpan(m.size) ? m : high;
 }
 
 /** The centres of a code's alignment patterns, by version (ISO/IEC 18004 Annex E); every pair of
@@ -118,11 +116,12 @@ export function withMarkCleared(m: QrMatrix): QrMatrix {
 
 /** A payment code for another phone's camera: level H, the Dash mark in its centre, dark on white
  * in either appearance. */
-export function MarkedQrCode({ text, label, testId }: { text: string; label: string; testId?: string }) {
+/** `lowerLevel`: the mark matters more than level H's margin (the user's own DashPay code). */
+export function MarkedQrCode({ text, label, testId, lowerLevel = false }: { text: string; label: string; testId?: string; lowerLevel?: boolean }) {
   const { matrix, path } = useMemo(() => {
-    const m = withMarkCleared(markedMatrix(text));
+    const m = withMarkCleared(markedMatrix(text, lowerLevel));
     return { matrix: m, path: qrPath(m) };
-  }, [text]);
+  }, [text, lowerLevel]);
   const side = matrix.size + 2 * QUIET;
   const { from, to } = markSpan(matrix.size) ?? { from: 0, to: 0 };
   const c = QUIET + (from + to) / 2;

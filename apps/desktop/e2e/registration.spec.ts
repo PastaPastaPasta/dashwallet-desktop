@@ -645,7 +645,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
     ];
   });
   const quotes = await calls(page, "registration_quote");
-  await expect(page.getByTestId("registration-reconfirm")).toHaveText("Review the cost");
+  await expect(page.getByTestId("registration-reconfirm")).toHaveText("Review the fee");
   await page.getByTestId("registration-reconfirm").click();
   // Confirm for the same name from the Platform balance, with the new quote; nothing starts by itself.
   await expect(page.getByTestId("registration-cost")).toContainText(

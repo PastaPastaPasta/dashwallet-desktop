@@ -44,7 +44,7 @@ const TEXTS = [
   "dash:yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf?amount=1.5&label=Coffee%20for%20two&message=Thanks%21&user=alice",
   "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2",
   `dash:yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf?label=${"Café ".repeat(20)}`,
-  // The user's own DashPay code: too long for a marked level-H code, so drawn at a lower level.
+  // The user's own DashPay code: too long for a marked level-H code, so drawn at level M.
   "dashpay://user?id=4EfA9Jrvv3nnCFdSf7fad598vE9c4f5u6Q3wYJ4iSeF&username=alice",
   "dashpay://user?id=4EfA9Jrvv3nnCFdSf7fad598vE9c4f5u6Q3wYJ4iSeF&username=averylongusernamew",
 ];
@@ -53,7 +53,7 @@ describe("the phone's marked QR code", () => {
   for (const text of TEXTS)
     for (const disc of ["light", "dark"] as const)
       it(`reads back with the mark ${disc}: ${text.slice(0, 32)}…`, () => {
-        const m = withMarkCleared(markedMatrix(text));
+        const m = withMarkCleared(markedMatrix(text, true));
         const { data, side } = pixels(m, 4, disc);
         expect(jsQR(data, side, side)?.data).toBe(text);
       });
@@ -66,9 +66,9 @@ describe("the phone's marked QR code", () => {
       };
       let read_any = false;
       for (const k of [0.04, 0.07, 0.1]) {
-        if (read(markedMatrix(text), k) === null) continue;
+        if (read(markedMatrix(text, true), k) === null) continue;
         read_any = true;
-        expect(read(withMarkCleared(markedMatrix(text)), k), `keystone ${k}`).toBe(text);
+        expect(read(withMarkCleared(markedMatrix(text, true)), k), `keystone ${k}`).toBe(text);
       }
       expect(read_any).toBe(true);
     });
@@ -97,8 +97,10 @@ describe("the phone's marked QR code", () => {
     }
     // Version 7 has an alignment pattern in its very centre: no mark at all.
     expect(markSpan(45)).toBeNull();
-    // A DashPay link that needs version 7 at level H is drawn at a lower level, with its mark.
-    expect(markSpan(markedMatrix(TEXTS[4]).size)).not.toBeNull();
+    // A DashPay link that needs version 7 at level H keeps level H unmarked, unless a lower level
+    // is allowed: then it is drawn at M, with its mark.
+    expect(markSpan(markedMatrix(TEXTS[4]).size)).toBeNull();
+    expect(markSpan(markedMatrix(TEXTS[4], true).size)).not.toBeNull();
     // From version 2 a code has its alignment patterns where the table says.
     expect(alignmentSquares(25)).toEqual([{ x: 16, y: 16 }]);
   }, 20_000);

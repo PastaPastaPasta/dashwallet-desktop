@@ -547,6 +547,7 @@ function PhoneProfile({
       <MyCode
         walletId={walletId}
         main={main}
+        contest={contest?.label ?? null}
         testId="profile-header"
         edit={<RoundIconButton label={PROFILE_COPY.editProfile} icon={PENCIL} data-testid="profile-edit" onClick={onEdit} />}
       >

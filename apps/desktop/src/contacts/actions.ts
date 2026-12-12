@@ -66,12 +66,18 @@ export function publishText(state: PublishStateName): string {
   }
 }
 
+/** How long an accepted request stays shown as accepted after its moment, for the lists to re-read. */
+export const SETTLE_HOLD_MS = 3000;
+
 export class ContactActions extends Model {
   /** The action under way; `null` while none is. */
   running: { kind: ActionKind; contact: string | null } | null = null;
   /** The last action's outcome; a new action clears it. */
   outcome: ActionOutcome | null = null;
   shortfall: bigint | null = null;
+  /** Contacts whose accept went through, while its moment plays and the lists catch up: every
+   * surface shows them accepted and offers nothing on them. */
+  readonly #settling = new Set<string>();
 
   constructor(
     private readonly api: ActionApi,
@@ -86,6 +92,11 @@ export class ContactActions extends Model {
   /** Whether an action runs now (the screens disable every action meanwhile). */
   get busy(): boolean {
     return this.running !== null || this.shortfall !== null;
+  }
+
+  /** Whether `contact`'s accept went through a moment ago (see `#settling`). */
+  isSettling(contact: string): boolean {
+    return this.#settling.has(contact);
   }
 
   /** Whether `kind` runs for `contact` now. */
@@ -200,12 +211,19 @@ export class ContactActions extends Model {
     } finally {
       this.running = null;
       this.outcome = outcome;
+      if (outcome?.ok && kind === "accept" && contact !== null) this.#settling.add(contact);
       this.changed();
     }
     // The next action is free while the moment plays; the lists re-read after it.
     if (outcome?.ok && settle) await settle().catch(() => undefined);
     // A refusal re-reads too: it may say another surface or device acted first.
     if (outcome || this.shortfall !== null) this.refresh(refresh);
+    // Should the re-read still list the request, its Accept comes back.
+    if (contact !== null && this.#settling.has(contact))
+      setTimeout(() => {
+        this.#settling.delete(contact);
+        this.changed();
+      }, SETTLE_HOLD_MS);
     return outcome;
   }
 }

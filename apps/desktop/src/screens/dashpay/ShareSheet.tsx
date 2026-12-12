@@ -6,8 +6,10 @@ import { shareTitle } from "../../dashpay/registration";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
 import { MyQrTab } from "../contacts/AddContact";
+import type { ReactNode } from "react";
 import { useDashPayShell } from "../../api/queries";
 import { useCompact } from "../../app/layout";
+import { headerModel } from "../../dashpay/profile";
 import { MyCode } from "./MyCode";
 
 export const SHARE_QR_SIZE = 280;
@@ -35,27 +37,32 @@ export function ShareSheet({
 }) {
   useT();
   const compact = useCompact();
-  const { main } = useDashPayShell(walletId);
   const initials = who ? (Array.from(who.name ?? who.username)[0] ?? "?").toUpperCase() : "";
+  const own = (
+    <>
+      {who && (
+        <div className="share-who" data-testid="share-who">
+          <Avatar letters={initials} identity={identity} own />
+          <span className="share-who-text">
+            <span className="share-who-name">{who.name ?? `@${who.username}`}</span>
+            {who.name && <span className="share-who-username">@{who.username}</span>}
+          </span>
+        </div>
+      )}
+      <MyQrTab walletId={walletId} identity={identity} qrSize={SHARE_QR_SIZE} username={who?.username ?? null} />
+    </>
+  );
   return (
     <Sheet title={shareTitle()} width="small" testId={testId} returnFocus={returnFocus} onClose={onClose}>
-      {/* A phone draws the one "my code" presentation; a window keeps its own. */}
-      {compact && main?.identity === identity ? (
-        <MyCode walletId={walletId} main={main} testId="share-my-code" />
-      ) : (
-        <>
-          {who && (
-            <div className="share-who" data-testid="share-who">
-              <Avatar letters={initials} identity={identity} own />
-              <span className="share-who-text">
-                <span className="share-who-name">{who.name ?? `@${who.username}`}</span>
-                {who.name && <span className="share-who-username">@{who.username}</span>}
-              </span>
-            </div>
-          )}
-          <MyQrTab walletId={walletId} identity={identity} qrSize={SHARE_QR_SIZE} username={who?.username ?? null} />
-        </>
-      )}
+      {/* A phone draws the one "my code" presentation once the shell has the name; a window keeps its own. */}
+      {compact ? <PhoneCode walletId={walletId} identity={identity}>{own}</PhoneCode> : own}
     </Sheet>
   );
+}
+
+/** The shell hook runs only here, so a window's sheet needs no backend to render. */
+function PhoneCode({ walletId, identity, children }: { walletId: string; identity: string; children: ReactNode }) {
+  const { main } = useDashPayShell(walletId);
+  if (main?.identity !== identity || !headerModel(main).shareable) return <>{children}</>;
+  return <MyCode walletId={walletId} main={main} testId="share-my-code" />;
 }

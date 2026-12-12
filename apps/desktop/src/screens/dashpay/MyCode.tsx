@@ -21,32 +21,61 @@ const SHARE_GLYPH = (
   </svg>
 );
 
-/** `main`: the identity whose code it is; `edit`: a quiet control beside the name (My Profile's
- * Edit); `children`: what follows the code inside the block. */
-export function MyCode({ walletId, main, edit, testId = "my-code", children }: { walletId: string; main: IdentitySummary; edit?: ReactNode; testId?: string; children?: ReactNode }) {
+/** `main`: the identity whose code it is; `contest`: the name it asked for under a vote, if any;
+ * `edit`: a quiet control beside the name (My Profile's Edit); `children`: what follows the code. */
+export function MyCode({
+  walletId,
+  main,
+  contest = null,
+  edit,
+  testId = "my-code",
+  children,
+}: {
+  walletId: string;
+  main: IdentitySummary;
+  contest?: string | null;
+  edit?: ReactNode;
+  testId?: string;
+  children?: ReactNode;
+}) {
   const t = useT();
-  const h = headerModel(main);
+  const h = headerModel(main, contest);
   const link = useMyUserLink(walletId, main.identity, h.shareable);
   const state = myQr(link, main.mainName);
-  const shareable = state.kind === "link";
-  let code: ReactNode;
-  switch (state.kind) {
-    case "link":
-      code = <MarkedQrCode text={state.link} label={t("contacts.addContact.qrLabel")} testId="add-contact-qr" />;
-      break;
-    case "loading":
-      code = <QrPlaceholder size={240} label={t("contacts.addContact.myQrLoading")} testId="add-contact-qr-loading" />;
-      break;
-    case "failed":
-      code = (
-        <p className="form-problem" role="alert" data-testid="add-contact-qr-error">
-          {state.text}
-        </p>
-      );
-      break;
-    default:
-      code = null;
-  }
+  const shareable = h.shareable && state.kind === "link";
+  let code: ReactNode = null;
+  if (h.shareable)
+    switch (state.kind) {
+      case "link":
+        code = <MarkedQrCode text={state.link} label={t("contacts.addContact.qrLabel")} testId="add-contact-qr" lowerLevel />;
+        break;
+      case "loading":
+        code = <QrPlaceholder size={240} label={t("contacts.addContact.myQrLoading")} testId="add-contact-qr-loading" />;
+        break;
+      case "noUsername":
+        code = (
+          <p className="placeholder-note" data-testid="add-contact-qr-no-username">
+            {t("contacts.addContact.noUsername")}
+          </p>
+        );
+        break;
+      case "updating":
+        code = (
+          <p className="placeholder-note" data-testid="add-contact-qr-updating">
+            {t("contacts.addContact.usernameUpdating")}{" "}
+            <DashButton variant="tintedBlue" size="small" onClick={() => void link.refetch()}>
+              {t("contacts.tryAgain")}
+            </DashButton>
+          </p>
+        );
+        break;
+      case "failed":
+        code = (
+          <p className="form-problem" role="alert" data-testid="add-contact-qr-error">
+            {state.text}
+          </p>
+        );
+    }
   return (
     <section className="my-code" data-testid={testId} aria-label={t("contacts.addContact.qrLabel")}>
       <div className="my-code-who">
@@ -62,7 +91,7 @@ export function MyCode({ walletId, main, edit, testId = "my-code", children }: {
         {h.message && <p className="my-code-message">{h.message}</p>}
         {edit && <div className="my-code-edit">{edit}</div>}
       </div>
-      {code && <div className="my-code-tile">{code}</div>}
+      {code && <div className={state.kind === "link" || state.kind === "loading" ? "my-code-tile" : "my-code-note"}>{code}</div>}
       {children}
       {shareable &&
         (device.info.capabilities.share ? (

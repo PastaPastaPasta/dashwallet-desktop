@@ -251,7 +251,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           </p>
         )}
         {/* Only a name that goes to a vote says so, once it can be chosen; the ⓘ explains voting. */}
-        {check?.contested && !refused && ok && (
+        {check?.contested && !refused && availability?.kind !== "taken" && availability?.kind !== "locked" && (
           <p className="registration-contested" data-testid="registration-contested">
             <span>{REG_COPY.name.contested}</span>
             <button type="button" className="info-sheet-tip" data-testid="registration-voting-info" aria-label={REG_COPY.name.votingLink} aria-haspopup="dialog" onClick={() => setVotingInfo(true)}>
