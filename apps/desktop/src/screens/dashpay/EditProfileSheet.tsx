@@ -16,6 +16,7 @@ import { Avatar } from "../contacts/Avatar";
 import type { NetworkInfo } from "../../api/generated/types";
 import { GrantSheet } from "../tools/common";
 import { IdentityTopUp } from "./TopUpSheet";
+import { ownSurfaceUntilReturn } from "../../app/appPresence";
 
 const C = EDIT_COPY;
 /** The crop frame's side in CSS pixels (D4). */
@@ -142,6 +143,7 @@ function PictureMenu({ m, letters, take }: { m: EditProfileModel; letters: strin
                 <label className="overflow-row" data-testid="edit-profile-file">
                   <input
                     type="file"
+                    onClick={ownSurfaceUntilReturn}
                     accept="image/*"
                     className="sr-only"
                     onChange={(e) => {

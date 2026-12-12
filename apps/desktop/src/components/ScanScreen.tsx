@@ -19,6 +19,7 @@ import { useModel } from "../onboarding/model";
 import { CameraMessage } from "./CameraScanSheet";
 import { showShellToast } from "./toast";
 import { CameraScanModel, cameraSupported, grabFrame } from "./cameraScan";
+import { ownSurfaceUntilReturn } from "../app/appPresence";
 
 export type ScanHandler = (texts: string[]) => Promise<string | null> | string | null;
 
@@ -251,6 +252,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
           <input
             ref={file}
             type="file"
+            onClick={ownSurfaceUntilReturn}
             accept="image/*"
             hidden
             data-testid={`${testId}-file`}

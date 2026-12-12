@@ -15,6 +15,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as cmd from "../api/generated/commands";
 import type { DeviceInfo as NativeInfo, ShellTexts } from "../api/generated/types";
+import { overOwnSurface } from "./appPresence";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
@@ -307,8 +308,8 @@ export const device = {
   async share(content: ShareContent): Promise<boolean> {
     if (!bridge.info.capabilities.share) return false;
     try {
-      if (bridge.share) return (await bridge.share(content)) === "shared";
-      await nav!.share!(content);
+      if (bridge.share) return (await overOwnSurface(() => bridge.share!(content))) === "shared";
+      await overOwnSurface(() => nav!.share!(content));
       return true;
     } catch {
       return false;
@@ -373,12 +374,12 @@ export const device = {
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
-    return bridge.scan().catch(() => null);
+    return overOwnSurface(() => bridge.scan!()).catch(() => null);
   },
   /** Whether the OS shows notifications; with `ask`, asks the user once. "denied" where there are none. */
   async notifications(ask = false): Promise<NotificationPermission> {
     if (!bridge.info.capabilities.notifications || !bridge.notifications) return "denied";
-    return bridge.notifications(ask).catch(() => "denied" as const);
+    return overOwnSurface(() => bridge.notifications!(ask)).catch(() => "denied" as const);
   },
   /** Hands the shell its words (notifications, launcher shortcuts); `false` where it takes none. */
   async setShellTexts(texts: ShellTexts): Promise<boolean> {
