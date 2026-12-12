@@ -47,6 +47,7 @@ fn serve_with(answer: impl Fn(&str) -> (&'static str, Vec<u8>) + Send + 'static)
             host: "127.0.0.1",
             port: Some(port),
             path: "/image/",
+            also: None,
         },
         base: format!("http://127.0.0.1:{port}"),
         hits,

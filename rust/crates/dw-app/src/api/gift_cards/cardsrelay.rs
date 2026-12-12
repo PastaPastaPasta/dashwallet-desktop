@@ -547,5 +547,11 @@ mod tests {
         assert!(entry("https://cdn.reloadly.com/giftcards/a.jpeg").logo_url().is_none());
         assert!(entry("https://evil.example/files/a.png").logo_url().is_none());
         assert!(entry("http://ops.cardsrelay.com/files/a.png").logo_url().is_none());
+        assert!(entry("https://assets.cardsrelay.com/files/brand-images/a.jpg").logo_url().is_some());
+        assert!(entry("https://assets.cardsrelay.com/a.png").logo_url().is_some());
+        assert!(entry("http://assets.cardsrelay.com/a.png").logo_url().is_none());
+        assert!(entry("https://assets.cardsrelay.com:8443/a.png").logo_url().is_none());
+        assert!(entry("https://ops.cardsrelay.com/a.png").logo_url().is_none());
+        assert!(entry("https://cdn.cardsrelay.com/files/a.png").logo_url().is_none());
     }
 }
