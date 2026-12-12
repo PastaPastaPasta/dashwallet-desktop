@@ -80,8 +80,10 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
     try {
       const record = await call();
       client.setQueryData<MnWithdrawal[]>(mnKeys.withdrawals(hash), (rows = []) => [...rows.filter((item) => item.id !== record.id), record]);
-      setSubmitted(record);
-      setRetry(null);
+      if (key !== "history") {
+        setSubmitted(record);
+        setRetry(null);
+      }
     } catch (failure) {
       const fresh = hasCode(failure, "masternodes.withdrawal_destination_checking") ? (await quote.refetch()).data : null;
       const destination = key === "owner" ? fresh?.ownerDestination : fresh?.payoutDestination;
@@ -91,7 +93,7 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
       setBusy(false);
     }
   };
-  const reviewAgain = async (refused: MnWithdrawal | null = null) => {
+  const reviewAgain = async (refused: MnWithdrawal | null) => {
     setBusy(true);
     setError(null);
     await refresh();
@@ -114,7 +116,7 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
           </>
         ) : quote.isError || records.isError ? (
           <div className="mg-notice-row"><span role="alert">{mnErrorText(quote.error ?? records.error)}</span>
-            <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void reviewAgain()}>{MnText.tryAgain}</DashButton>
+            <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void reviewAgain(retry)}>{MnText.tryAgain}</DashButton>
           </div>
         ) : wallet.watchOnly ? <p>{t(`${P}.watchOnly`)}</p> : locked ? (
           <div className="mg-notice-row"><span>{t(`${P}.unlock`)}</span>
@@ -138,43 +140,46 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
         )}
         {history.length > 0 && <details>
           <summary>{t(`${P}.history`)}</summary>
-          {history.slice().reverse().map((record) => <RecordStatus key={record.id} record={record} history={history} shown={shown} busy={busy} />)}
+          {history.slice().reverse().map((record) => <RecordStatus key={record.id} record={record} history={history} shown={shown} busy={busy} update={update} historical />)}
         </details>}
       </div>
     </Sheet>
   );
 }
 
-type Update = (call: () => Promise<MnWithdrawal>, key?: MnWithdrawalKey) => Promise<void>;
+type Update = (call: () => Promise<MnWithdrawal>, action?: MnWithdrawalKey | "history") => Promise<void>;
 
-function RecordStatus({ record, history, shown, busy, update }: { record: MnWithdrawal; history: MnWithdrawal[]; shown: Display; busy: boolean; update?: Update }) {
+function RecordStatus({ record, history, shown, busy, update, historical = false }: { record: MnWithdrawal; history: MnWithdrawal[]; shown: Display; busy: boolean; update: Update; historical?: boolean }) {
   const t = useT();
   const backend = useBackend();
   const pending = record.state === "sent" || record.state === "signed" || record.state === "couldnt_confirm";
   const [confirm, setConfirm] = useState(false);
-  const later = history.find((item) => item.id === record.lateProofLink && item.id !== record.id);
+  const winner = history.find((item) => item.id === record.lateProofLink);
+  const settling = record.state === "done" && !["complete", "expired", "failed"].includes(record.documentStatus ?? "unknown");
   return (
     <div className="mg-notice mg-notice-info" data-testid={`mn-withdraw-${record.state}`}>
       <strong role="status">{t(`${P}.status.${record.state}`)}{record.documentStatus && ` · ${t(`${P}.document.${record.documentStatus}`)}`}</strong>
       <p>{shown.withUnit(record.expectedDuffs)} → <bdi className="mono">{record.paidTo ?? record.destination}</bdi></p>
       {record.state === "refused" && <p>{record.stateReason}</p>}
       {record.paidTo && record.paidTo !== record.destination && <p>{t(`${P}.redirected`)}</p>}
-      {record.lateProofLink && <p>{later ? t(`${P}.lateProof`, { payment: `${shown.withUnit(later.expectedDuffs)} → ${later.paidTo ?? later.destination ?? later.id}` }) : t(`${P}.lateSelf`)}</p>}
-      {pending && update && <>
-        <p>{t(`${P}.duplicate`)}</p>
-        <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void update(() => backend.mnRecheckWithdrawal(record.id))}>{t(`${P}.recheck`)}</DashButton>
-        {record.state === "couldnt_confirm" && <>
+      {record.lateProofLink && <p>{record.lateProofLink === record.id ? t(`${P}.lateSelf`) : t(`${P}.lateProof`, {
+        payment: winner ? `${shown.withUnit(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
+      })}</p>}
+      {pending && !historical && <p>{t(`${P}.duplicate`)}</p>}
+      {(settling || (!historical && (pending || record.state === "refused"))) && (
+        <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void update(() => backend.mnRecheckWithdrawal(record.id), historical ? "history" : undefined)}>{t(`${P}.recheck`)}</DashButton>
+      )}
+      {!historical && record.state === "couldnt_confirm" && <>
           <p>{t(`${P}.markWarning`)}</p>
           <div className="mg-actions">
             {confirm ? <>
               <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => setConfirm(false)}>{t(`${P}.keepChecking`)}</DashButton>
-              <DashButton variant="plainRed" size="small" disabled={busy} onClick={() => void update(() => backend.mnMarkWithdrawal(record.id, "not_received"))}>{t(`${P}.release`)}</DashButton>
+              <DashButton variant="plainRed" data-testid="mn-withdraw-release" size="small" disabled={busy} onClick={() => void update(() => backend.mnMarkWithdrawal(record.id, "not_received"))}>{t(`${P}.release`)}</DashButton>
             </> : <>
               <DashButton variant="tintedBlue" size="small" disabled={busy} onClick={() => void update(() => backend.mnMarkWithdrawal(record.id, "received"))}>{t(`${P}.arrived`)}</DashButton>
               <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => setConfirm(true)}>{t(`${P}.notArrived`)}</DashButton>
             </>}
           </div>
-        </>}
       </>}
     </div>
   );

@@ -1842,7 +1842,7 @@ export const masternodes = {
     markWarning: "Check the destination wallet first. Marking this payment does not cancel it. A second withdrawal could pay twice.",
     duplicate: "Do not send it again from another device.",
     redirected: "Platform paid a different address than the one shown before signing.",
-    lateProof: "Platform confirmed this withdrawal after it was marked. Check the later withdrawal too: {payment}.",
+    lateProof: "Platform confirmed a different attempt: {payment}.",
     lateSelf: "Platform confirmed this withdrawal after it was marked.",
     status: {
       signed: "Withdrawal signed. Checking the result…",

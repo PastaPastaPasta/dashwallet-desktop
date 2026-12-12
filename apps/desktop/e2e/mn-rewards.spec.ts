@@ -36,6 +36,38 @@ async function add(page: Page, role: "owner" | "payout", theme?: string) {
 }
 
 for (const theme of THEMES) {
+  test(`regular nodes offer an owner key for registration but no rewards ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    await page.getByTestId("mn-page-more").click();
+    await page.getByTestId("mn-page-more-track").click();
+    await page.getByTestId("mn-track-query").fill("192.0.2.55");
+    await page.getByTestId("mn-track-find").click();
+    await page.getByTestId("mn-track-submit").click();
+    await page.getByTestId("mn-add-owner").click();
+    await expect(page.getByTestId("mn-add-payout")).toHaveCount(0);
+    await expect(page.getByTestId("mn-add-key-role")).toContainText("registration");
+    await shot(page, "regular", theme);
+    await page.getByTestId("mn-add-key-input").fill(KEY_OWNER);
+    await page.getByTestId("mn-add-key-submit").click();
+    await expect(page.getByTestId("mn-add-key-result")).toContainText("registration");
+    await shot(page, "regular-saved", theme);
+    await page.getByTestId("mn-add-key-done").click();
+    await expect(page.getByTestId("mn-key-added-owner")).toBeVisible();
+    await expect(page.getByTestId("mn-withdraw-open")).toHaveCount(0);
+  });
+
+  test(`a locked vault cannot import a reward key or start a payment ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-locked", theme));
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId(`mn-row-${CLUB}`).click();
+    await page.getByTestId("mn-withdraw-open").click();
+    await expect(page.getByTestId("mn-withdraw")).toContainText("Unlock to check");
+    await expect(page.getByTestId("mn-withdraw-add")).toHaveCount(0);
+    await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
+    await shot(page, "unlock", theme);
+  });
+
   test(`owner key alone: sweep to the registered payout, recover pending result ${theme}`, async ({ page }) => {
     const errors = await open(page, theme);
     await shot(page, "pane", theme);
@@ -74,7 +106,11 @@ for (const theme of THEMES) {
     await page.getByTestId("mn-withdraw-open").click();
     await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
     await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByTestId("mn-withdraw-done").first()).toContainText("Queued");
+    await shot(page, "queued", theme);
+    await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByTestId("mn-withdraw-done").first()).toContainText("Payment complete");
+    await expect(page.getByRole("button", { name: "Check again" })).toHaveCount(0);
     await shot(page, "complete", theme);
     expect(await page.evaluate(() => window.__dwFixture!.world.masternodes.withdrawals)).toMatchObject([{ key: "owner", credits: "42000000000" }]);
     expect(errors).toEqual([]);
@@ -153,6 +189,42 @@ async function pending(page: Page, state: "refused" | "couldnt_confirm") {
 }
 
 for (const theme of THEMES) {
+  test(`a failed history refresh keeps the refused attempt pinned ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    await pending(page, "refused");
+    await page.evaluate(() => window.__dwFixture!.fail("mn_withdrawals", "rpc"));
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("mn-withdraw").getByRole("alert")).toBeVisible();
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      fixture.world.masternodes.withdrawals[0].state = "done";
+      fixture.fail("mn_withdrawals", null);
+    });
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("mn-withdraw-done").first()).toBeVisible();
+    await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("mn_withdraw_credits");
+  });
+
+  test(`history identifies the earlier winning attempt and refreshes its payout ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    await page.evaluate((hash) => {
+      const nodes = window.__dwFixture!.world.masternodes;
+      const winner = { id: "ab".repeat(16), proTxHash: hash, credits: "15000000000", expectedDuffs: 14999000,
+        key: "payout" as const, destination: nodes.rewardAddress, paidTo: nodes.rewardAddress, stateReason: null, lateProofLink: "ab".repeat(16) };
+      nodes.withdrawals.push({ ...winner, state: "done", documentStatus: "queued" },
+        { ...winner, id: "cd".repeat(16), credits: "10000000000", expectedDuffs: 9999000, state: "sibling_paid", documentStatus: null, paidTo: null });
+    }, CLUB);
+    await page.getByTestId("mn-withdraw-open").click();
+    await page.getByText("Withdrawal history").click();
+    await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999000");
+    await expect(page.getByTestId("mn-withdraw-done")).toContainText("confirmed this withdrawal");
+    await shot(page, "history", theme);
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByTestId("mn-withdraw-done")).toContainText("Payment complete");
+    await expect(page.getByTestId("mn-withdraw-missing")).toBeVisible();
+  });
+
   test(`retry never turns into another payment when a late proof arrives ${theme}`, async ({ page }) => {
     await open(page, theme);
     await pending(page, "refused");
