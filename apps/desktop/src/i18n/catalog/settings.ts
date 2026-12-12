@@ -433,6 +433,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       confirm: "Enter your passphrase to turn this on.",
       turnOn: "Turn on",
       failed: "Biometric unlock didn't change. Try again.",
+      /** After a passphrase change on a phone: the change turned biometric unlock off. `{method}` is "Unlock with Face ID" or similar. */
+      off: "{method} is off.",
     },
     quickUnlock: "Quick unlock",
     quickUnlockUnavailable: "Not available on this computer. Set up Touch ID on a supported Mac or Windows Hello on a supported PC.",

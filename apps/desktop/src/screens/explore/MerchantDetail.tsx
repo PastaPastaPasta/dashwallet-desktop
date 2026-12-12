@@ -3,7 +3,7 @@
 // and a call. The actions pay in Dash and buy a gift card, which starts here.
 
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
-import { navigate } from "../../app/ui";
+import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { discountText, liveSellers, sellerId } from "../../explore/model";
@@ -87,7 +87,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
       {(dash || offer || gift.loading || piggySignIn) && (
         <ActionBar className="explore-detail-cta">
           {dash && (
-            <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => navigate("pay")}>
+            <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => openPayForm()}>
               {t("explore.merchant.payNow")}
             </DashButton>
           )}

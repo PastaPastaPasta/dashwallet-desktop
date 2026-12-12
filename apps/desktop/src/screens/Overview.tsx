@@ -748,7 +748,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
               <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => openActivity()}>
                 {tr("home.history.filter")}
               </DashButton>
-              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => navigate("activity")}>
+              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => openActivity()}>
                 {tr("home.history.seeAllShort")}
               </button>
             </span>

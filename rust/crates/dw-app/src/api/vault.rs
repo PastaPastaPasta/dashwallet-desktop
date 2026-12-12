@@ -1506,7 +1506,12 @@ commands! {
         let new = Zeroizing::new(new_passphrase.into_bytes());
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
+        let _changes = state.device.changes().await;
+        let had_quick_unlock = session.vault().status().quick_unlock_enrolled;
         let status = session.change_passphrase(old, new).await?;
+        if had_quick_unlock && !status.quick_unlock_enrolled {
+            forget_device(&state, &session, &[SlotKind::Biometric]).await;
+        }
         Ok(status.into())
     }
 

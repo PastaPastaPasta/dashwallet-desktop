@@ -347,8 +347,8 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
             setNotice(
               deviceLock
                 ? t("settings.security.passphraseAdded")
-                : status?.quickUnlockEnrolled && !mobile
-                  ? `${SecurityText.passphraseChanged} ${t("settings.security.deviceDisabled")}`
+                : status?.quickUnlockEnrolled
+                  ? `${SecurityText.passphraseChanged} ${mobile ? t("settings.security.biometric.off", { method: biometricLabel(t) }) : t("settings.security.deviceDisabled")}`
                   : SecurityText.passphraseChanged,
             );
             void lock.refetch();

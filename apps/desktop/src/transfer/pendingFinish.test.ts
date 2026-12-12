@@ -286,4 +286,7 @@ describe("what Home's total keeps in flight", () => {
   it("keeps a restore's locks the chain shows ready or confirming, never one still being checked", () => {
     expect(inFlightDuffs([], [{ duffs: 7, state: "ready" }, { duffs: 5, state: "confirming" }, { duffs: 1_000, state: "checking" }])).toBe(12);
   });
+  it("leaves out a Shielded payment to someone else, its recipient known or not", () => {
+    expect(inFlightDuffs([{ ...t("pending"), recipient: "tdash1recipient" }, { ...t("needsUser"), recipientUnavailable: true }, t("pending")], [])).toBe(100);
+  });
 });

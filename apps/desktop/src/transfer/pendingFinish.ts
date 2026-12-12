@@ -32,13 +32,21 @@ export interface PendingTransfer {
   recipientUnavailable?: boolean;
 }
 
+/** A Shielded payment to someone else: its amount is on its way to them, not to a balance of this wallet. */
+export function paysOther(p: Pick<PendingTransfer, "recipient" | "recipientUnavailable">): boolean {
+  return !!p.recipient || !!p.recipientUnavailable;
+}
+
 /** What Home's total keeps of the transfers to Shielded and Platform: out of the Dash wallet and in no
  * balance yet. This device's locks once proved on the chain (before that the Dash wallet still holds their
  * coins), in any state but `checking` (a balance may hold them already); a restore's locks the chain shows
- * `ready` or `confirming`. */
-export function inFlightDuffs(transfers: readonly Pick<PendingTransfer, "duffs" | "proved" | "state">[], restored: readonly { duffs: number; state: string }[]): number {
+ * `ready` or `confirming`. A payment to someone else is never this wallet's. */
+export function inFlightDuffs(
+  transfers: readonly Pick<PendingTransfer, "duffs" | "proved" | "state" | "recipient" | "recipientUnavailable">[],
+  restored: readonly { duffs: number; state: string }[],
+): number {
   let sum = 0;
-  for (const p of transfers) if (p.proved && p.state !== "checking") sum += p.duffs;
+  for (const p of transfers) if (p.proved && p.state !== "checking" && !paysOther(p)) sum += p.duffs;
   for (const l of restored) if (l.state === "ready" || l.state === "confirming") sum += l.duffs;
   return sum;
 }
