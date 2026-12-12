@@ -43,6 +43,7 @@ import { LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, ty
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
+import { useRouteAttention } from "./RoutePending";
 import { ShieldedSheet, useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 
@@ -276,6 +277,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const s = status.data ?? null;
   const checkFailed = platformKnown && block === "failed" && !move.running;
   const showRoute = shieldedRoute(shielded.kind);
+  const routeLines = useRouteAttention(walletId, network);
 
   const lines: AttentionLine[] = [];
   const syncing = shieldedWaitText(s);
@@ -321,6 +323,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       run: () => (late.length === 1 ? void model.finish(late[0]) : setDetails(true)),
     });
   }
+  lines.push(...routeLines);
   if (shielded.unseen) lines.push({ key: "shielded-unseen", id: "shielded-unseen", text: S.unseen, action: S.show, run: () => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute)) });
   if (fund.unseen) lines.push({ key: "platform-fund-unseen", id: "platform-fund-unseen", text: F.unseen, action: F.show, run: () => transfer.start("coreToPlatform") });
   if (move.unseen) lines.push({ key: "platform-move-unseen", id: "platform-move-unseen", text: M.unseen, action: M.show, run: () => transfer.start("platformToCore") });

@@ -25,6 +25,8 @@ import { exportTax } from "../history/taxCsv";
 import { TAX_CATEGORIES, taxClassOf, taxClassTitle, useTxNotes, type TaxClass } from "../history/taxCategory";
 import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
+import { RouteSheet, useRouteHistory } from "./RoutePending";
+import { withRoutes } from "../transfer/routePending";
 import { decorateActivityRow, heldActivities, mergeActivity, pairedExtra, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
@@ -105,11 +107,14 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   );
   const fundsRead = usePendingPlatformFunds(walletId);
   const pendingFunds = useMemo(() => pendingFundTxids(fundsRead.data, fundsRead.isError), [fundsRead.data, fundsRead.isError]);
-  const decorate = (row: TxRow): RowDecor => decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  // A two-step payment still on its way is one pending row; its step 1 move is part of it.
+  const routes = useRouteHistory(walletId);
+  const decorate = (row: TxRow): RowDecor => routes.decorate(row) ?? decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const openRow = (row: TxRow) => routes.open(row) || onOpen(row);
   const extra = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
-    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
-  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
+    return withRoutes([...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))], routes.list);
+  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   // The filters only the renderer applies, over the loaded pages while the rest keep loading.
   const localFilter = routeFilter !== null || tax !== "all";
   const withExtra = mode === "list" && category.id === "all" && !text && !localFilter;
@@ -391,10 +396,10 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         <LoadingState testId="tx-loading" text="Loading transactions" />
       ) : historyList.kind === "rows" && mode === "list" ? (
         <div data-testid="tx-list">
-          <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="tx" decorate={decorate} />
+          <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="tx" decorate={decorate} />
         </div>
       ) : historyList.kind === "rows" ? (
-        <TxTable rows={rows} ctx={ctx} onOpen={onOpen} sort={sort} onSort={setSort} />
+        <TxTable rows={rows} ctx={ctx} onOpen={openRow} sort={sort} onSort={setSort} />
       ) : historyList.kind === "failed" ? null : (
         <EmptyState
           testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
@@ -409,6 +414,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           }
         />
       )}
+      <RouteSheet walletId={walletId} network={network} />
       <div ref={sentinel} className="tx-sentinel">
         {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
         {isFetchNextPageError && (

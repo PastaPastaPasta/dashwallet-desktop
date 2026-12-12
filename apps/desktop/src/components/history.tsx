@@ -78,6 +78,8 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
  * contact through `txTitle`, and a named contact's avatar leads the row (DP3-07 D1). */
 export interface RowDecor {
   title?: string;
+  /** Drawn in place of `title`, which stays the row's words for assistive tech. */
+  titleNode?: ReactNode;
   leading?: ReactNode;
   /** The row's source, as a tag beside the time (Platform rows among the Core ones). */
   tag?: string;
@@ -112,7 +114,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         </span>
       )}
       <span className="tx-row-text">
-        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{title}</span>
+        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{decor?.titleNode ?? title}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}

@@ -685,6 +685,16 @@ export const pay = {
       cancel: "Cancel",
       dismiss: "Dismiss",
     },
+    /** A two-step payment as one pending payment: its history row, its sheet, Home's line when in trouble. */
+    pending: {
+      title: "Payment",
+      to: "To",
+      chip: "Pending",
+      notMoved: "Payment of {amount} didn't go through",
+      refused: "Couldn't send {amount}",
+      short: "Not enough arrived to send {amount}",
+      late: "Payment of {amount} is taking longer than usual",
+    },
     cancelAsk: {
       title: "Cancel this payment?",
       text: "The recipient won't be paid. Moved funds stay in your Dash wallet.",

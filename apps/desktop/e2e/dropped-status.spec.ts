@@ -17,8 +17,8 @@ test.describe("Dropped payments", () => {
       await page.goto(fixtureUrl("dropped-one", theme));
       const notice = page.getByTestId("dropped-notice");
       await expect(notice).toBeVisible();
-      await expect(page.getByTestId("dropped-notice-text")).toContainText("A payment of 0.25");
-      await expect(page.getByTestId("dropped-notice-text")).toContainText("didn't go through. Any of your own Dash it used is back.");
+      // One line: what happened; Details says why and that nothing left the wallet.
+      await expect(page.getByTestId("dropped-notice-text")).toHaveText(/^Payment of 0\.25\S* tDASH didn't go through$/);
       expect(await seriousAxeViolations(page)).toEqual([]);
       await page.getByTestId("dropped-notice-details").click();
       await expect(page.getByTestId("tx-detail")).toBeVisible();
@@ -37,9 +37,7 @@ test.describe("Dropped payments", () => {
 
   test("Home counts several dropped payments, and Details opens Activity", async ({ page }) => {
     await page.goto(fixtureUrl("dropped-several", "light"));
-    await expect(page.getByTestId("dropped-notice-text")).toHaveText(
-      "2 payments didn't go through. Any of your own Dash they used is back.",
-    );
+    await expect(page.getByTestId("dropped-notice-text")).toHaveText("2 payments didn't go through");
     await page.getByTestId("dropped-notice-details").click();
     await expect(page.getByTestId("tx-list")).toBeVisible();
     await expect(row(page, 0)).toContainText("Dropped");

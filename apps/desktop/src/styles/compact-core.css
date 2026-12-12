@@ -1352,6 +1352,29 @@
   justify-content: flex-start;
 }
 
+/* A pending payment's address reads in its row's own type, on the title's one line. */
+[data-layout="compact"] .route-to > .address-line {
+  justify-content: flex-start;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* A one-line notice keeps its action beside its line. */
+[data-layout="compact"] .protocol-advisory-banner.is-line {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+[data-layout="compact"] .protocol-advisory-banner.is-line > .protocol-advisory-actions {
+  grid-column: 3;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .protocol-advisory-banner.is-line .notice-dismiss {
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+}
+
 [data-layout="compact"] .protocol-advisory-banner .dash-button {
   min-height: 36px;
 }
