@@ -1967,6 +1967,7 @@
   height: 50px;
   border-radius: 50%;
   background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .my-code-share {

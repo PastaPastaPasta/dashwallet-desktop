@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, trackPageErrors } from "../helpers";
 import { IDENTITY } from "../../src/fixture/dashpay";
-import { expectInViewport, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { deliverConnect, quoted } from "../connect";
+import { expectInViewport, fromMore, horizontalOverflow, openPhone, pickDate, settle, tab } from "./phone";
 
 // The DashPay tab says only what a person needs: no IDs or links on the social screens (Details
 // keeps them in a sheet), no question of where a username is paid from, no accept box, no lines
@@ -447,4 +448,24 @@ test.describe("overlays stay on the screen", () => {
     await authorize(page);
     await expectInViewport(page, page.locator(".toast").first());
   });
+});
+
+test("App Connect's custom end date is the app's date picker on a phone, its limits and refusals as in a window", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await deliverConnect(page, "ok");
+  await page.getByTestId("connect-sheet").waitFor();
+  await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+  await quoted(page);
+  await page.getByTestId("connect-expiry-preset-custom").tap();
+  const field = page.getByTestId("connect-expiry-date");
+  await expect(field).toHaveJSProperty("tagName", "BUTTON");
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  await pickDate(page, "connect-expiry-date", "2026-11-20");
+  await expect(field).toHaveAttribute("data-value", "2026-11-20");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("");
+  await expect(page.getByTestId("connect-approve")).toBeEnabled();
+  // A day past the 1-year maximum can't be picked.
+  await field.tap();
+  await page.getByTestId("connect-expiry-date-title").tap();
+  await expect(page.getByTestId("connect-expiry-date-year-2028")).toHaveCount(0);
 });

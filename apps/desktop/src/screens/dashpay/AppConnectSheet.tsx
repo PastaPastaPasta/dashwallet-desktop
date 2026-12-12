@@ -14,6 +14,7 @@ import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
+import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
 import {
@@ -276,20 +277,21 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           </button>
         </div>
         {flow.expiryMode === "custom" && (
-          <label className="form-field connect-expiry-custom">
-            {t("dashpay.connect.expiryCustomLabel")}
-            <input
-              type="date"
-              data-testid="connect-expiry-date"
+          <div className="form-field connect-expiry-custom">
+            <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiryCustomLabel")}</span>
+            <DateField
+              label={t("dashpay.connect.expiryCustomLabel")}
+              labelledBy={`${id}-expiry-label`}
+              testId="connect-expiry-date"
               min={minCustomExpiryDate(sheet.blockTimeMs)}
               max={maxCustomExpiryDate(sheet.maxExpiresAtMs)}
               value={flow.customExpiryDate}
               disabled={!flow.editable}
-              aria-invalid={expiryProblem !== null}
-              aria-describedby={`${id}-expiry-problem`}
-              onChange={(e) => flow.setCustomExpiryDate(e.target.value)}
+              invalid={expiryProblem !== null}
+              describedBy={`${id}-expiry-problem`}
+              onChange={(v) => flow.setCustomExpiryDate(v)}
             />
-          </label>
+          </div>
         )}
       </div>
       <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">
