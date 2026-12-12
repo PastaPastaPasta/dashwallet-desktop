@@ -24,10 +24,10 @@ async function openWayOut(page: Page) {
 }
 
 const STATES = [
-  { name: "valued", valued: 150_000_000, unvalued: 0, line: "1.50 held by an unfinished payment" },
-  { name: "at-least", valued: 150_000_000, unvalued: 2, line: "At least 1.50 held by an unfinished payment" },
-  { name: "unvalued-one", valued: 0, unvalued: 1, line: "A coin held by an unfinished payment" },
-  { name: "unvalued", valued: 0, unvalued: 3, line: "3 coins held by an unfinished payment" },
+  { name: "valued", valued: 150_000_000, unvalued: 0, line: "1.50 held by a stopped payment" },
+  { name: "at-least", valued: 150_000_000, unvalued: 2, line: "At least 1.50 held by a stopped payment" },
+  { name: "unvalued-one", valued: 0, unvalued: 1, line: "A coin held by a stopped payment" },
+  { name: "unvalued", valued: 0, unvalued: 3, line: "3 coins held by a stopped payment" },
 ] as const;
 
 for (const theme of THEMES) {

@@ -20,6 +20,14 @@ export const lock = {
     /** What the OS prompt says it is for. */
     reason: "Unlock your Dash wallet",
   },
+  /** The phone's biometric as a label (a switch's title), as the OS names it. */
+  methodTitle: {
+    faceId: "Face ID",
+    touchId: "Touch ID",
+    face: "Face unlock",
+    fingerprint: "Fingerprint",
+    biometrics: "Fingerprint or face",
+  },
   /** The phone's unlock method inside a sentence, as the OS names it. */
   method: {
     faceId: "Face ID",
@@ -34,7 +42,6 @@ export const lock = {
   quickReceive: {
     button: "Quick Receive",
     title: "Quick Receive",
-    message: "Share this address to receive Dash. Your wallet stays locked.",
     addressLabel: "Dash receive address",
     loadingQr: "Loading receive QR",
     address: "Address",
@@ -64,11 +71,16 @@ export const lock = {
     new: "New PIN",
     /** Set PIN's two entries differ. */
     mismatch: "Doesn't match",
+    /** A wait after wrong PINs: shown and said the same, ticking. */
+    wait: "Try again in {wait}",
+    /** A wait of an hour or more, as a person reads it. */
+    waitHours: "{hours} h {minutes} min",
     attemptsLeft: { one: "{count} attempt left", other: "{count} attempts left" },
     forgot: "Forgot PIN?",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
-    useBiometricYes: "Use {method}",
+    /** Under "Use Face ID?": the question names it, the button does not again. */
+    useBiometricYes: "Turn on",
     notNow: "Not now",
   },
   /** A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's lock opens it. */
@@ -87,8 +99,6 @@ export const lock = {
     sendWith: "Send with {method}",
     /** Where a passphrase wallet shows its field: the phone's prompt confirms instead. */
     confirmNote: "You'll confirm with {method}.",
-    /** After the phone's prompt was cancelled. */
-    stillLocked: "Your wallet is still locked.",
     usePassphrase: "Use passphrase instead",
     /** The system prompt's own text (Android BiometricPrompt, iOS LocalAuthentication). */
     system: {
@@ -103,6 +113,11 @@ export const lock = {
       enrollTitle: "Turn on biometric unlock",
       enrollText: "Confirm with your fingerprint or face. Your passphrase is not stored.",
       usePassphrase: "Use passphrase",
+      /** A PIN wallet's biometric: confirming a payment or another grant, its enrolment, and the
+       * button back to the pad. */
+      biometricConfirmText: "Use your fingerprint or face to continue",
+      pinEnrollText: "Confirm with your fingerprint or face.",
+      usePin: "Use PIN",
     },
   },
   minutes: { one: "{count} minute", other: "{count} minutes" },

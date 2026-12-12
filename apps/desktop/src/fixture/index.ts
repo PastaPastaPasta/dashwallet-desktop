@@ -7,6 +7,7 @@
 // `if (__DW_FIXTURES__) await import(...)`, which `vite build` drops, and
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
+import { notePhraseNotBackedUp } from "../app/phraseBackup";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
@@ -91,6 +92,8 @@ export interface FixtureOptions {
   captureUnavailable?: boolean;
   /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today. */
   pinUnsupported?: boolean;
+  /** `backup=pending`: the open wallet was made with "Later" (its phrase not yet backed up). */
+  backupPending?: boolean;
   /** `storageInUse=retry|restart`: `open_network` finds the data still held, once or until a restart
    * (a fresh world only). */
   storageInUse?: "retry" | "restart";
@@ -309,6 +312,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
   if (opts.captureUnavailable) world.captureUnavailable = true;
+  if (!carried && opts.backupPending) for (const w of world.wallets.filter((x) => !x.summary.watchOnly).slice(0, 1)) notePhraseNotBackedUp(w.summary.walletId);
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
   if (!carried && opts.openRetry) world.openRetry = true;
@@ -466,7 +470,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -535,7 +539,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
     wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "pin",
     answers,
-    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(8, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
+    pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {
@@ -557,6 +561,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     notPrivate,
     captureUnavailable,
     pinUnsupported: oneOf(p, "pin", ["unsupported"] as const) === "unsupported" || undefined,
+    backupPending: oneOf(p, "backup", ["pending"] as const) === "pending" || undefined,
     storageInUse,
     openRestore,
     openRetry,

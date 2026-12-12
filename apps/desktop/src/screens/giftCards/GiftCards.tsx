@@ -6,9 +6,12 @@ import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
+import { ChoiceOnPhone } from "../../components/adaptive";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { monogramTone } from "../../explore/model";
+import { DropdownField } from "../explore/parts";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
 import {
@@ -29,7 +32,6 @@ import {
 import { OrderPane } from "./OrderPane";
 import { PurchasePane } from "./PurchasePane";
 import "./giftCards.css";
-import { SelectMenu } from "../../components/SelectMenu";
 
 type Tab = "shop" | "orders";
 type SortBy = "discount" | "name";
@@ -189,6 +191,11 @@ function UnifiedGiftCards({
   }, [bitrefillSignedIn, walletId, client]);
 
   const isUs = country === "US";
+  const countryChoices = useMemo(() => SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})`, testId: `gift-country-select-${c.code}` })), []);
+  const pickCountry = (code: string) => {
+    setCountry(code);
+    setSelectedKey(null);
+  };
 
   const ctxMerchants = useQuery({
     queryKey: ["ctxGiftCards", network.dirName, "merchants"],
@@ -443,17 +450,22 @@ function UnifiedGiftCards({
 
         <div className="gift-toolbar-controls">
           {tab === "shop" && bitrefillSupported && (
-            <SelectMenu
-              label={t("giftCards.countryLabel")}
-              className="gift-country-select"
-              value={country}
+            <ChoiceOnPhone
+              title={t("giftCards.countryLabel")}
+              choices={countryChoices}
+              current={country}
+              onPick={pickCountry}
               testId="gift-country-select"
-              options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` }))}
-              onChange={(code) => {
-                setCountry(code);
-                setSelectedKey(null);
-              }}
-            />
+            >
+              <DropdownField
+                className="gift-country"
+                value={country}
+                options={countryChoices}
+                onPick={pickCountry}
+                label={t("giftCards.countryLabel")}
+                testId="gift-country-select"
+              />
+            </ChoiceOnPhone>
           )}
 
           {tab === "shop" && (
@@ -545,15 +557,6 @@ function UnifiedGiftCards({
         </Sheet>
       )}
 
-      {piggySupported && (ctxEnabled || bitrefillSupported) && isUs && !piggySignedIn && !piggyAccount.isPending && !showAccounts && tab === "shop" && (
-        <div className="gift-banner" data-testid="gift-piggy-banner">
-          <p>{t("giftCards.piggySignInBanner")}</p>
-          <DashButton variant="tintedBlue" size="small" onClick={() => setShowAccounts(true)}>
-            {t("giftCards.signInShort")}
-          </DashButton>
-        </div>
-      )}
-
       <div className={`gift-body${hasDetail ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
           {tab === "shop" ? (
@@ -576,6 +579,13 @@ function UnifiedGiftCards({
                   art="search"
                   title={t("giftCards.noMatches")}
                   testId="gift-no-matches"
+                  action={
+                    piggySupported && isUs && !piggySignedIn && !piggyAccount.isPending ? (
+                      <DashButton variant="tintedBlue" size="small" data-testid="gift-piggy-sign-in" onClick={() => setShowAccounts(true)}>
+                        {t("giftCards.piggySignIn")}
+                      </DashButton>
+                    ) : undefined
+                  }
                 />
               )}
               {visibleMerchants.length > 0 && (
@@ -688,7 +698,7 @@ function UnifiedGiftCards({
                                   piggyCatalogReady={piggyCatalogReady}
                                 />
                               ) : (
-                                <span className="gift-logo-tile is-fallback" aria-hidden="true">
+                                <span className={`gift-logo-tile is-fallback tone-${monogramTone(order.merchantName)}`} aria-hidden="true">
                                   {merchantInitials(order.merchantName)}
                                 </span>
                               )}

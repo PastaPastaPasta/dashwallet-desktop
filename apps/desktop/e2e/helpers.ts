@@ -251,3 +251,17 @@ export async function finishFromBalance(page: Page, pool: "shielded" | "platform
   await page.getByTestId(`breakdown-${pool}`).click();
   await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
 }
+
+/** The map's tile host, stubbed: a style with only a land-coloured background, so a run never
+ * depends on live tiles. `DW_LIVE_TILES=1` lets screenshot runs load the real ones. */
+export async function stubMapTiles(page: Page) {
+  if (process.env.DW_LIVE_TILES === "1") return;
+  await page.route("https://tiles.openfreemap.org/**", (route) => {
+    if (new URL(route.request().url()).pathname.startsWith("/styles/"))
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ version: 8, sources: {}, layers: [{ id: "land", type: "background", paint: { "background-color": "#e6ebe4" } }] }),
+      });
+    return route.fulfill({ status: 404, body: "" });
+  });
+}

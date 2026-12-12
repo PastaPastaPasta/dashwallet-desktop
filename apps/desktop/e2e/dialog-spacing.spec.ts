@@ -162,7 +162,7 @@ const STATES: Record<string, State> = {
     within: "[data-testid=ctx-account-panel]",
     go: async (page) => {
       await enableGiftCards(page, "CTX");
-      await page.getByTestId("gift-merchant-fixture groceries").click();
+      await page.getByTestId("gift-merchant-hudson market").click();
       await page.getByTestId("gift-custom-input").fill("25");
       await page.getByTestId("gift-quote-submit").click();
       await page.getByTestId("ctx-account-panel").waitFor();

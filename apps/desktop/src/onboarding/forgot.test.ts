@@ -181,16 +181,20 @@ describe("forgot passphrase view model", () => {
     expect(model.entry.problem).not.toBeNull();
   });
 
-  it("backFromTheNewPassphraseDropsThePhrase", async () => {
-    // The phrase field starts empty again, so the model's copy goes too.
+  it("back from the new passphrase keeps the phrase as typed; back from the phrase drops it", async () => {
     const model = await loaded(world([WALLET_A]));
     await model.updatePhrase(PHRASE);
     model.continuePhrase();
     expect(model.step).toBe("newPassphrase");
     model.back();
     expect(model.step).toBe("phrase");
+    expect(model.entry.phrase).toBe(PHRASE);
+    expect(model.entry.valid).toBe(true);
+    model.continuePhrase();
+    expect(model.step).toBe("newPassphrase");
+    model.back();
+    model.back();
     expect(model.entry.phrase).toBeNull();
-    expect(model.entry.valid).toBe(false);
   });
 
   it("backAfterALoadFailureLoadsAgain", async () => {

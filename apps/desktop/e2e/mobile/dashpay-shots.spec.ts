@@ -11,24 +11,19 @@ import { fromMore, openPhone, settle, tab } from "./phone";
 const OUT = process.env.DW_MOBILE_SHOTS;
 /** Appended to each shot's fixture URL (`&mainnetLook=1` shoots Mainnet with prices). */
 const EXTRA = process.env.DW_SHOT_EXTRA ?? "";
+/** The phone the fixture pretends to be (`ios` or `android`), and a viewport such as `375x667`. */
+const OS = process.env.DW_SHOT_OS === "android" ? "android" : "ios";
+const VIEWPORT = process.env.DW_SHOT_VIEWPORT?.match(/^(\d+)x(\d+)$/);
+if (VIEWPORT) test.use({ viewport: { width: Number(VIEWPORT[1]), height: Number(VIEWPORT[2]) } });
 /** A name nobody contests (it has a digit other than 0 and 1): the ordinary price. */
 const ORDINARY = "satoshi42";
 
 type Shot = { name: string; scenario?: string; go: (page: Page) => Promise<void> };
 
+/** Join to its name step: a phone picks where the username is paid from (Shielded here). */
 async function toNameStep(p: Page) {
   await tab(p, "contacts");
   await p.getByTestId("join-create").tap();
-  const step = p.getByTestId("registration-pay-with");
-  await expect(step).toHaveAttribute("data-kind", /^(sources|tip)$/);
-  if ((await step.getAttribute("data-kind")) === "tip") await p.getByTestId("privacy-without").tap();
-  else {
-    await p.getByTestId("pay-with-core").getByRole("radio").check();
-    await p.getByTestId("registration-next").tap();
-  }
-  const mix = p.getByTestId("mix-dash-first-continue");
-  await expect(mix.or(p.getByTestId("registration-name-field"))).toBeVisible();
-  if (await mix.isVisible()) await mix.tap();
   await p.getByTestId("registration-name-field").waitFor();
 }
 
@@ -60,9 +55,19 @@ const SHOTS: Shot[] = [
     name: "03-join-privacy",
     scenario: "dashpay-no-identity",
     go: async (p) => {
-      await tab(p, "contacts");
-      await p.getByTestId("join-create").tap();
-      await p.getByTestId("registration-pay-with").waitFor();
+      await toFeeStep(p, ORDINARY);
+      await p.getByTestId("registration-source").tap();
+      await p.getByTestId("registration-source-sheet").waitFor();
+    },
+  },
+  {
+    name: "08c-join-fee-dash",
+    scenario: "dashpay-no-identity",
+    go: async (p) => {
+      await toFeeStep(p, ORDINARY);
+      await p.getByTestId("registration-source").tap();
+      await p.getByTestId("registration-source-sheet").getByTestId("pay-with-core").tap();
+      await p.getByTestId("registration-offer").waitFor();
     },
   },
   { name: "04-join-name", scenario: "dashpay-no-identity", go: toNameStep },
@@ -166,6 +171,16 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(600);
     },
   },
+  {
+    name: "24b-contact-details",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await tab(p, "contacts");
+      await p.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+      await p.getByTestId("contact-detail-more").tap();
+      await p.getByTestId("contact-detail-more-sheet").waitFor();
+    },
+  },
   { name: "15-claim", scenario: "invitation-valid", go: async (p) => void (await p.waitForTimeout(1500)) },
   {
     name: "26-add-my-qr",
@@ -187,6 +202,16 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    name: "32b-edit-profile-picture",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-edit").tap();
+      await p.getByTestId("edit-profile-change").tap();
+      await p.getByTestId("edit-profile-change-sheet").waitFor();
+    },
+  },
+  {
     name: "33-top-up",
     scenario: "dashpay-registered",
     go: async (p) => {
@@ -205,6 +230,15 @@ const SHOTS: Shot[] = [
     },
   },
   { name: "30-profile", scenario: "dashpay-registered", go: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("page-profile").waitFor()) },
+  {
+    name: "30b-profile-details",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-details-more").tap();
+      await p.getByTestId("profile-details-more-sheet").waitFor();
+    },
+  },
   {
     name: "31-profile-scrolled",
     scenario: "dashpay-registered",
@@ -230,7 +264,7 @@ for (const theme of THEMES as Theme[]) {
   test.describe(theme, () => {
     for (const shot of SHOTS) {
       test(shot.name, async ({ page }, info) => {
-        await openPhone(page, shot.scenario ?? "funded", theme, EXTRA);
+        await openPhone(page, shot.scenario ?? "funded", theme, EXTRA, OS);
         await shot.go(page);
         await settle(page);
         if (OUT && info.project.name === (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) {

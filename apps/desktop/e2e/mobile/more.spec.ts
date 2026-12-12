@@ -179,7 +179,7 @@ test("a gift card merchant opens as its own page; back returns to the merchants"
   await page.getByRole("button", { name: "Send email code" }).tap();
   await page.getByLabel("Email code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify email" }).tap();
-  await page.getByTestId("gift-merchant-fixture groceries").tap();
+  await page.getByTestId("gift-merchant-hudson market").tap();
   await expect(page.getByTestId("gift-merchant-grid")).toBeHidden();
   await page.getByTestId("gift-amount-2500").tap();
   const quote = page.getByTestId("gift-quote-submit");

@@ -62,13 +62,13 @@ export const home = {
     locked: "{amount} locked",
     separator: " · ",
     /** Coins a dropped payment holds back, every one of known value. */
-    heldUnfinished: "{amount} held by an unfinished payment",
+    heldUnfinished: "{amount} held by a stopped payment",
     /** As `heldUnfinished`, when some held coins' value is unknown: {amount} sums the known ones. */
-    heldUnfinishedAtLeast: "At least {amount} held by an unfinished payment",
+    heldUnfinishedAtLeast: "At least {amount} held by a stopped payment",
     /** No held coin's value is known; {count} is how many are held. */
     heldUnfinishedUnvalued: {
-      one: "A coin held by an unfinished payment",
-      other: "{count} coins held by an unfinished payment",
+      one: "A coin held by a stopped payment",
+      other: "{count} coins held by a stopped payment",
     },
     /** The link beside the held line that opens `heldUnfinished.wayOut…`. */
     heldWhatCanIDo: "What can I do?",
@@ -175,6 +175,9 @@ export const home = {
       done: "Done",
       failed: "Your shortcuts couldn’t be saved. Try again.",
     },
+  },
+  phraseBackup: {
+    title: "Back up your wallet",
   },
   backupReminder: {
     title: "Back up your wallet",

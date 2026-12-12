@@ -1516,10 +1516,3 @@
 [data-layout="compact"] .page-contacts .tx-filter-bar .filter-select .select-trigger > * {
   visibility: hidden;
 }
-
-/* Gift cards' country: a field at a tap's height, in the phone's field type. */
-[data-layout="compact"] .gift-country-select .select-trigger {
-  height: auto;
-  min-height: var(--compact-tap);
-  font-size: max(16px, var(--dw-type-callout-size));
-}

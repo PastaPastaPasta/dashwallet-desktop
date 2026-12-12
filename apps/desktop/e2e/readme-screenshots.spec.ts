@@ -76,13 +76,13 @@ test("capture the README product tour", async ({ page }) => {
   await page.getByRole("button", { name: "Send email code" }).click();
   await page.getByLabel("Email code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify email" }).click();
-  await expect(page.getByTestId("gift-merchant-fixture groceries")).toBeVisible();
+  await expect(page.getByTestId("gift-merchant-hudson market")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-gift-cards-ctx").check();
   await page.getByTestId("sidebar-explore").click();
-  await expect(page.getByTestId("gift-merchant-fixture groceries")).toBeVisible();
-  await expect(page.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
-  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await expect(page.getByTestId("gift-merchant-hudson market")).toBeVisible();
+  await expect(page.getByTestId("gift-merchant-corner roast coffee")).toBeVisible();
+  await page.getByTestId("gift-merchant-hudson market").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-summary")).toBeVisible();

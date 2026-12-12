@@ -1,6 +1,7 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
@@ -29,6 +30,32 @@ export function useDeviceProtectedUnknown(): boolean {
  * and before the engine answers. */
 export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
   return useDeviceUnlockQuery(enabled).data ?? null;
+}
+
+/** When a PIN wallet's wait (`pinWaitSecs`) ends, in ms since the epoch, timed from the status read
+ * that reported it: every read (each refusal re-reads it) starts it afresh. `null`: no wait, or
+ * one an older read reported that is over by now. */
+export function usePinWaitUntil(enabled = true): number | null {
+  const query = useDeviceUnlockQuery(enabled);
+  const secs = query.data?.pin ? (query.data.pinWaitSecs ?? 0) : 0;
+  const end = secs > 0 ? query.dataUpdatedAt + secs * 1000 : null;
+  return end !== null && end > Date.now() ? end : null;
+}
+
+/** After a refused PIN: reads the status again (a wait it may have started, or the PIN gone);
+ * `rechecking` holds the pad until the answer is in, so no key shows enabled that would be refused. */
+export function usePinRecheck(): { rechecking: boolean; recheck: () => Promise<void> } {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = useState(0);
+  const recheck = useCallback(async () => {
+    setPending((n) => n + 1);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    } finally {
+      setPending((n) => n - 1);
+    }
+  }, [queryClient]);
+  return { rechecking: pending > 0, recheck };
 }
 
 /** The engine has not yet answered for the vault's current state. */

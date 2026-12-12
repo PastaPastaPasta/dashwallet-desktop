@@ -108,7 +108,8 @@ export const BUY_OPTIONS: readonly BuyOption[] = [
   { id: "kraken", name: "Kraken", hintKey: "explore.buy.kraken" },
 ];
 
-/** A gift card seller's name as the directory gives it, as the app shows it elsewhere. */
-export function providerName(provider: string): string {
-  return provider.toLowerCase() === "piggycards" ? "PiggyCards" : provider;
+/** A gift card seller as the directory names it (`CTX`, `PiggyCards`), as Gift cards knows it. */
+export function sellerId(provider: string): "ctx" | "piggy" | "bitrefill" | null {
+  const p = provider.toLowerCase();
+  return p === "ctx" ? "ctx" : p === "piggycards" ? "piggy" : p === "bitrefill" ? "bitrefill" : null;
 }

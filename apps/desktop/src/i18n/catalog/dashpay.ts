@@ -516,7 +516,10 @@ export const dashpay = {
     loading: "Loading your profile…",
     noProfile: "You have no DashPay profile yet",
     editProfile: "Edit Profile",
-    share: "Share Username",
+    share: "Share",
+    /** My Profile's button to Connect an app; a phone draws a link glyph over the word. */
+    connectApp: "Connect an app",
+    "connectApp@mobile": "Connect",
     usernames: "Usernames",
     identity: "DashPay ID",
     copyIdentityId: "Copy DashPay ID",

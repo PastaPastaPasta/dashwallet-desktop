@@ -29,16 +29,16 @@
   margin-inline-start: auto;
 }
 
-.gift-country-select .select-trigger {
-  height: 32px;
+.gift-country {
+  min-width: 200px;
+}
+
+.gift-country .dropdown-field {
+  min-height: 32px;
   padding: 0 var(--dw-space-sm);
   border: var(--dw-border-card);
-  border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
-  color: var(--dw-role-text-primary);
-  font: inherit;
   font-size: var(--dw-type-footnote-size);
-  cursor: pointer;
 }
 
 .gift-guest-email {
@@ -315,6 +315,15 @@
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.02em;
+}
+
+.gift-logo-tile.is-fallback[class*="tone-"] {
+  border-color: transparent;
+  color: var(--dw-c-white);
+}
+
+.gift-logo-tile.has-image {
+  padding: 0;
 }
 
 .gift-logo-tile img {

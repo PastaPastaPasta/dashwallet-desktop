@@ -8,8 +8,10 @@ import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/genera
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { dismissPhraseBackupRow, usePhraseBackupRow, usePhraseNotBackedUp } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
@@ -51,7 +53,8 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
-import { SendRoutesCard } from "./pay/SendRoute";
+import { RouteFinishPart, RouteSheet, useRouteHistory } from "./RoutePending";
+import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -318,6 +321,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             </p>
           )}
           {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {infoPool === "core" && <RouteFinishPart walletId={walletId} network={network} onFinishing={() => setInfoPool(null)} />}
           {(infoPool === "shielded" || infoPool === "platform") && <PendingTransfersPart walletId={walletId} network={network} pool={infoPool} onFinishing={() => setInfoPool(null)} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
@@ -403,6 +407,44 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
+/** A wallet made with "Later": one quiet row that opens the phrase and its check; dismissed, it
+ * stays in Security until the phrase is checked. */
+function PhraseBackupRow({ walletId }: { walletId: string }) {
+  const tr = useT();
+  const compact = useCompact();
+  const shown = usePhraseBackupRow(walletId);
+  if (!shown) return null;
+  const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
+  const dismiss = (
+    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => dismissPhraseBackupRow(walletId)}>
+      <VectorIcon name="close" size={16} />
+    </button>
+  );
+  // A tablet (the regular layout) shows Home's attention line; a phone the join row's quiet look.
+  if (!compact)
+    return (
+      <section className="platform-card card-l1 transfer-attention phrase-backup" data-testid="home-phrase-backup">
+        <p className="platform-card-text transfer-attention-line">
+          <span className="transfer-attention-text">{tr("home.phraseBackup.title")}</span>
+          <DashButton variant="tintedBlue" size="small" data-testid="home-phrase-backup-action" onClick={open}>
+            {tr("home.backupReminder.backup")}
+          </DashButton>
+          {dismiss}
+        </p>
+      </section>
+    );
+  return (
+    <div className="home-join-row card-l1 phrase-backup" data-testid="home-phrase-backup">
+      <button type="button" className="home-join-open" data-testid="home-phrase-backup-action" onClick={open}>
+        <VectorBadge name="backup" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{tr("home.phraseBackup.title")}</span>
+        <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
+      </button>
+      {dismiss}
+    </div>
+  );
+}
+
 function BackupReminder({ walletId }: { walletId: string }) {
   const tr = useT();
   const b = useBackend();
@@ -416,7 +458,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const due = !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  const phraseDue = usePhraseNotBackedUp(walletId);
+  const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
     <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
@@ -550,16 +593,19 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
     [shieldedStatus.data, shieldedStatus.isError],
   );
+  // A two-step payment still on its way is one pending row; its step 1 move is part of it.
+  const routes = useRouteHistory(walletId);
   const extra = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
-    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
-  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
+    const own = [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
+    return withRoutes(own, routes.list);
+  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
   const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
   const more = !!recent.hasNextPage;
-  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
   const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
@@ -568,7 +614,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const fundsRead = usePendingPlatformFunds(walletId);
   const pendingFunds = useMemo(() => pendingFundTxids(fundsRead.data, fundsRead.isError), [fundsRead.data, fundsRead.isError]);
-  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const decorate = (row: TxRow) => routes.decorate(row) ?? decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const openRow = (row: TxRow) => routes.open(row) || onOpen(row);
   const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
@@ -691,7 +738,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                 <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
               ) : (
                 <>
-                  <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+                  <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="overview" decorate={decorate} />
                   <div className="see-all" data-testid="see-all">
                     <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
                       {tr("home.history.seeAll")}
@@ -713,8 +760,9 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
+        <PhraseBackupRow walletId={walletId} />
         <TransferAttention walletId={walletId} network={network} />
-        <SendRoutesCard walletId={walletId} network={network} />
+        <RouteSheet walletId={walletId} network={network} />
         <ExportStagingBanner />
         <BackupReminder walletId={walletId} />
         <CoinJoinCard walletId={walletId} network={network} />

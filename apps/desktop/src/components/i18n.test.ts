@@ -47,7 +47,8 @@ const prompt = (busy: boolean) =>
 
 describe("shared controls", () => {
   it("name the sheet's Close and the question's Cancel, the passphrase field and its busy label in English", () => {
-    expect(attr(question(), "aria-label")).toEqual(["Close"]);
+    // The dialog's own name is its title ("T", the caller's words), then the catalog's Close.
+    expect(attr(question(), "aria-label")).toEqual(["T", "Close"]);
     expect(question()).toContain(">Cancel</button>");
     expect(prompt(false)).toContain(">Passphrase</label>");
     expect(prompt(true)).toContain(">Checking…</button>");
@@ -55,7 +56,7 @@ describe("shared controls", () => {
 
   it("take them from the catalog under the long pseudo-locale", () => {
     choose("en-XA");
-    expect(attr(question(), "aria-label").map(unescape)).toEqual([expect.stringMatching(PSEUDO)]);
+    expect(attr(question(), "aria-label").map(unescape)).toEqual(["T", expect.stringMatching(PSEUDO)]);
     expect(question()).not.toContain(">Cancel<");
     expect(prompt(false)).toMatch(/<label [^>]*>⟦[^<]+⟧<\/label>/);
     expect(prompt(true)).toMatch(/<button [^>]*>⟦[^<]+⟧<\/button>/);

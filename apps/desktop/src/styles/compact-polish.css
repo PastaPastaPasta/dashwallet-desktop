@@ -268,8 +268,8 @@
 /* ------------------------------------------------------------------ welcome */
 
 /* One brand element: the app's mark over its name. The wordmark and network capsule in the header
-   give way while the network picker is on the screen, which says the network itself. */
-[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-testid="onboarding-network"]) .onboarding-brand {
+   give way while the welcome offers the network choice (under Advanced), which says the network. */
+[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-network-choice]) .onboarding-brand {
   display: none;
 }
 

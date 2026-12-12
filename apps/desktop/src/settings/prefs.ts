@@ -6,6 +6,11 @@
 import type { Backend } from "../api/backend";
 import type { LaunchInfo, UiSettings } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
+import { setGiftCardsDecided } from "../explore/removed";
+
+/** The per-network gift card provider lists: a change to one is a choice Spend & buy keeps. */
+const GIFT_KEYS = ["giftCardsNetworks", "ctxGiftCardsNetworks", "bitrefillGiftCardsNetworks"] as const;
+const changedNetworks = (a: string[], b: string[]) => [...a.filter((n) => !b.includes(n)), ...b.filter((n) => !a.includes(n))];
 
 /** Reads the saved settings at launch; an engine that cannot answer leaves the defaults. */
 export async function loadPrefs(backend: Backend, launch: LaunchInfo) {
@@ -33,7 +38,9 @@ export const prefsWritten = (): Promise<unknown> => writes;
 
 /** Saves `patch` over the current settings; the store changes once dw-app has written them. */
 export function savePrefs(backend: Backend, launch: LaunchInfo, patch: Partial<UiSettings>): Promise<UiSettings> {
-  const next = { ...(wanted ?? ui.get().prefs), ...patch };
+  const base = wanted ?? ui.get().prefs;
+  const next = { ...base, ...patch };
+  const decided = GIFT_KEYS.flatMap((key) => changedNetworks(base[key], next[key]));
   wanted = next;
   const write = writes.then(() => backend.setUiSettings(next));
   writes = write.catch(() => undefined);
@@ -43,6 +50,7 @@ export function savePrefs(backend: Backend, launch: LaunchInfo, patch: Partial<U
   return write.then(
     (prefs) => {
       settled();
+      decided.forEach(setGiftCardsDecided);
       ui.set({ prefs, theme: launch.theme ?? prefs.theme });
       return prefs;
     },

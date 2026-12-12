@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, type Theme } from "../helpers";
-import { fromMore, protectWallet, settle, tab } from "./phone";
+import { backUpNow, fromMore, protectWallet, settle, tab } from "./phone";
 
 // The phone shell, Home, Activity and the shared primitives in every state they show, written as
 // PNGs for design review: DW_DESIGN_SHOTS=<dir> writes <dir>/<variant>/NN-name.png. `inset` and
@@ -40,7 +40,7 @@ const home = async (p: Page) => void (await p.getByTestId("hero").waitFor());
 const toPhrase = async (p: Page) => {
   await p.getByTestId("onboarding-create").tap();
   await protectWallet(p);
-  await p.getByTestId("onboarding-showPhrase").waitFor();
+  await backUpNow(p);
 };
 
 const SHOTS: Shot[] = [

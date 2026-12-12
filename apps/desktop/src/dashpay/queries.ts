@@ -207,14 +207,18 @@ export const platformSourceOf = (q: { data: RegistrationQuote | undefined; isErr
  * `availableDuffs` what the funding can spend now (DP1-09 D5); `undefined` while unread or when
  * the quote fails (J7). */
 export function useUsernameQuote(walletId: string, enabled: boolean) {
+  return useUsernameQuoteRead(walletId, enabled).data;
+}
+
+/** The same read, with whether it was refused. */
+export function useUsernameQuoteRead(walletId: string, enabled: boolean) {
   const b = useBackend();
-  const quote = useQuery({
+  return useQuery({
     queryKey: dashpayKeys.quote(walletId),
     queryFn: () => b.registrationQuote(walletId, QUOTE_REQUEST),
     enabled,
     retry: false,
   });
-  return quote.data;
 }
 
 /** The names read for `row`'s temporary name: the identities with when the read started, and

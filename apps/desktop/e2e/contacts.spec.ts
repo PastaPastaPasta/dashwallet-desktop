@@ -177,7 +177,7 @@ test("IOS-072 network search shows strangers only: the identity itself and its c
   // "bo" finds @bob, who is a contact: the network section has nobody new to show.
   await search(page).fill("bo");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder"]);
-  await expect(page.getByTestId("contacts-network-none")).toHaveText("No usernames found");
+  await expect(page.getByTestId("contacts-network")).toHaveCount(0);
   // "al" finds only @alice, the identity itself: no contact and no one else, so the one card says so.
   await search(page).fill("al");
   await expect(page.getByTestId("contacts-no-match")).toContainText("No contacts or others on DashPay match “al”");
@@ -379,11 +379,11 @@ test("the keyboard moves between the network rows, and Enter opens the one in fo
   await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
 });
 
-test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for mixing only", async ({ page }) => {
+test("IOS-072 the setup hint: nothing while the setup finishes on its own, Unlock when unlocked for mixing only", async ({ page }) => {
   await openContacts(page);
   const hint = page.getByTestId("contacts-setup-hint");
-  await expect(hint).toHaveText("Setting up 1 contact…");
-  await expect(page.getByTestId("contacts-setup-unlock")).toHaveCount(0);
+  await expect(page.getByTestId("contact-row").first()).toBeVisible();
+  await expect(hint).toHaveCount(0);
 
   await openContacts(page, "dashpay-contacts-mixing-only");
   await expect(hint).toContainText("Unlock to finish setting up 1 contact");

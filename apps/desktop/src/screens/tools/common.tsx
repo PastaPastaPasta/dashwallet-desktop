@@ -5,6 +5,8 @@
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
+import { isPinWallet } from "../../app/pin";
+import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
@@ -32,10 +34,12 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
   const t = useT();
   const { lock } = grants;
   const prompt = grants.prompt === PAYMENT_PROMPT ? t("tools.grant.spend") : grants.prompt;
+  // A PIN wallet's pad says what it takes: no line about a passphrase.
+  const pinWallet = isPinWallet(useDeviceUnlock());
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!lock.working} onClose={() => grants.cancel()}>
-      <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>
+      {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
       <PassphrasePrompt
         testId="grant-sheet"
         pinOnly={PIN_ONLY.has(request.purpose.kind)}

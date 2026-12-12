@@ -100,7 +100,7 @@ export class IpcBackend implements Backend {
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
-        ? cmd.unlockWithBiometrics(false, devicePrompt("biometricUnlock"))
+        ? cmd.unlockWithBiometrics(false, devicePrompt(this.#pinWallet ? "pinUnlock" : "biometricUnlock"))
         : cmd.unlock(passphrase);
   unlockMixingOnly = (passphrase: string) =>
     isPinCredential(passphrase)
@@ -108,7 +108,7 @@ export class IpcBackend implements Backend {
       : isDeviceCredential(passphrase)
       ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
       : isBiometricCredential(passphrase)
-        ? cmd.unlockWithBiometrics(true, devicePrompt("biometricUnlock"))
+        ? cmd.unlockWithBiometrics(true, devicePrompt(this.#pinWallet ? "pinUnlock" : "biometricUnlock"))
         : cmd.unlockMixingOnly(passphrase);
   lock = () => cmd.lock();
   autoLock = () => cmd.autoLock();
@@ -120,7 +120,13 @@ export class IpcBackend implements Backend {
       : isDeviceCredential(passphrase)
         ? cmd.createVaultWithDevice(devicePrompt("create"))
         : cmd.createVault(passphrase);
-  deviceUnlockStatus = () => orAbsent(cmd.deviceUnlockStatus());
+  /** The last status read named a PIN wallet: its biometric prompts go back to the pad, not to a passphrase. */
+  #pinWallet = false;
+  deviceUnlockStatus = () =>
+    orAbsent(cmd.deviceUnlockStatus()).then((status) => {
+      this.#pinWallet = status?.pin === true;
+      return status;
+    });
   enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
   removeBiometricUnlock = () => cmd.removeBiometricUnlock();
   setPinBiometric = (pin: string, on: boolean) =>
@@ -129,14 +135,14 @@ export class IpcBackend implements Backend {
         // The fixture: both ways take the PIN itself, under its counter.
         const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
         if (on)
-          return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll")).catch(async (e: unknown) => {
+          return cmd.enrollBiometricUnlock(grant.id, devicePrompt("pinEnroll")).catch(async (e: unknown) => {
             await cmd.revokeGrant(grant.id).catch(() => null);
             throw e;
           });
         await cmd.revokeGrant(grant.id).catch(() => null);
         return cmd.removeBiometricUnlock();
       },
-      () => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("biometricEnroll")),
+      () => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("pinEnroll")),
     );
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;

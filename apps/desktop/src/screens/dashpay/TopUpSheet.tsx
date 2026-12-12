@@ -120,7 +120,8 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const text = choice.kind === "other" ? choice.text.trim() : "";
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
-  const sources = useSources(walletId, amount, discreet);
+  // A source's balance reads as a list's balance does (a phone's two decimals).
+  const sources = useSources(walletId, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
   // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.

@@ -10,12 +10,12 @@
 // lease, ended once the first broadcast returned.
 
 import { AddressLine } from "../../components/AddressLine";
-import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
 import { device as host } from "../../app/device";
-import { countdownText, PinPadView, usePinEntry } from "../../components/PinPad";
-import { useBiometricKey } from "../../components/passphrase";
+import { PinPadView, usePinEntry } from "../../components/PinPad";
+import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -151,6 +151,9 @@ export function ConfirmSheet({
   const pinWallet = isPinWallet(unlockStatus);
   const pinBiometric = pinWallet && unlockStatus?.biometricUnlock === true && (host.info.capabilities.biometrics || unlockStatus.biometrics);
   const [padAsked, setPadAsked] = useState(false);
+  /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
+  const [pinLost, setPinLost] = useState(false);
+  const pinGone = pinWallet && (pinLost || unlockStatus?.keyLost === true);
   /** The PIN's credential marker, from the pad's last digit to the authorize call. */
   const pinSecret = useRef<string | null>(null);
   const pinRefused = useRef(false);
@@ -174,6 +177,20 @@ export function ConfirmSheet({
     const t = window.setInterval(() => (Date.now() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
     return () => window.clearInterval(t);
   }, [retryAt]);
+  // A PIN's wait (the lock screen's, another sheet's) shows on the pad before the next attempt.
+  const pinWaitUntil = usePinWaitUntil();
+  const { rechecking, recheck } = usePinRecheck();
+  const reportedWait = useRef(false);
+  useEffect(() => {
+    if (pinWallet && pinWaitUntil !== null) {
+      reportedWait.current = true;
+      setRetryAt(pinWaitUntil);
+    } else if (reportedWait.current) {
+      // The phone reports the wait over: the pad takes the PIN again.
+      reportedWait.current = false;
+      setRetryAt(null);
+    }
+  }, [pinWallet, pinWaitUntil]);
   // A wait left by earlier attempts (a cancelled sheet, the lock screen) holds Send from the start:
   // Send waits for this read, and stays off if it fails (Sol r2).
   const [waitKnown, setWaitKnown] = useState(false);
@@ -260,8 +277,8 @@ export function ConfirmSheet({
     if (a === document.body || a === dialog()) unsignedButton.current?.focus();
   }, [busy]);
 
-  const pinPad = pinWallet && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
-  const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null;
+  const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
     disabled: !pinPad || pinBlocked,
     active: pinPad,
@@ -320,14 +337,24 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (pinWallet && refusal.kind !== "other") {
-        // The biometric was cancelled or failed, or the PIN was wrong: the pad takes it from here.
+      if (pinWallet && hasCode(e, "app.pin_destroyed")) {
         attempt.release();
+        pinRefused.current = true;
+        setPinLost(true);
+        void recheck();
+      } else if (pinWallet && refusal.kind !== "other") {
+        // The biometric was cancelled or failed, or the PIN was wrong: the pad takes it from here,
+        // with the wait a wrong PIN may have started (the phone's `pinWaitSecs`, read again).
+        attempt.release();
+        void recheck();
         pinRefused.current = true;
         setAskAnyway(true);
         setPadAsked(true);
         setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
-        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
+          reportedWait.current = false;
+          setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        }
       } else if (refusal.kind === "needsPassphrase") {
         attempt.release();
         setAskAnyway(true);
@@ -680,6 +707,7 @@ export function ConfirmSheet({
         )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div className="confirm-credential" data-testid="pay-confirm-credential">
+        {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
         {pinPad && (
           <PinPadView
             title={t("lock.pin.enter")}
@@ -688,7 +716,8 @@ export function ConfirmSheet({
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
-            countdown={retryAt !== null ? countdownText(waitSecs) : null}
+            waitSecs={retryAt !== null ? waitSecs : null}
+            verifying
           />
         )}
         {!policyKnown ? (
@@ -759,7 +788,7 @@ export function ConfirmSheet({
               {t("pay.confirm.createUnsigned")}
             </DashButton>
           )}
-          {actions.send && !pinPad && (
+          {actions.send && !pinPad && !(pinGone && prompt === "passphrase") && (
             <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-countdown={compact && countdown > 0 && !busy ? countdown : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))

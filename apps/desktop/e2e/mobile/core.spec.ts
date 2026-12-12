@@ -201,7 +201,7 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   // On a phone the options sit on the phrase's own screen, under Advanced.
-  await page.getByTestId("restore-advanced").locator("summary").tap();
+  await page.getByTestId("restore-advanced").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });
@@ -212,7 +212,7 @@ test("onboarding's protect step raises no keyboard, and its passphrase field wai
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
   await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
   await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
-  await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
+  await page.getByTestId("onboarding-pin-advanced").tap();
   await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
 });

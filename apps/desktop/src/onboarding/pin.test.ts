@@ -4,9 +4,13 @@
 import { describe, expect, it } from "vitest";
 import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
+import { BIOMETRIC_CREDENTIAL, devicePrompt, engineCredential } from "../app/deviceUnlock";
+import { waitText } from "../components/PinPad";
+import { t } from "../i18n";
 import { LockModel } from "./lock";
 import { OnboardingModel } from "./onboarding";
-import { appError, FakeWorld, PHRASE, seeded, status, WALLET_A } from "./testWorld";
+import { appError, FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "./testWorld";
+import { notePhraseBackedUp, phraseNotBackedUp } from "../app/phraseBackup";
 
 const PIN = "123456";
 const WORDS = PHRASE.split(" ");
@@ -199,5 +203,114 @@ describe("onboarding with a PIN", () => {
     model.back();
     expect(model.step).toBe("choosePassphrase");
     expect(model.keepsVaultChoice).toBe(false);
+  });
+});
+
+describe("a phone's backup can wait (create's Later)", () => {
+  const phone = () => {
+    const { world, api, enrolled } = phoneWorld();
+    world.passphrase = pinCredential(PIN);
+    const model = new OnboardingModel(api, "testnet", { random: seeded(42n), now: () => new Date(world.clock) });
+    model.phone = true;
+    return { world, model, enrolled };
+  };
+
+  it("after the PIN and Face ID: Back up now or Later; Later makes the wallet unseen and marks it", async () => {
+    notePhraseBackedUp(NEXT_WALLET);
+    const { world, model, enrolled } = phone();
+    await model.startCreate();
+    await model.choosePin(PIN, true);
+    await model.answerBiometric(true);
+    expect(model.step).toBe("backupOffer");
+    expect(model.phraseWords).toEqual([]);
+    await model.backUpLater();
+    expect(model.step).toBe("done");
+    expect(world.imports).toHaveLength(1);
+    expect(enrolled).toEqual([pinCredential(PIN)]);
+    expect(phraseNotBackedUp(model.walletId)).toBe(true);
+    expect(model.keepsVaultChoice).toBe(false);
+    notePhraseBackedUp(NEXT_WALLET);
+    expect(phraseNotBackedUp(NEXT_WALLET)).toBe(false);
+  });
+
+  it("Back up now shows the phrase; Back from it is the offer again; the checked wallet is not marked", async () => {
+    notePhraseBackedUp(NEXT_WALLET);
+    const { model } = phone();
+    await model.startCreate();
+    await model.choosePin(PIN, false);
+    expect(model.step).toBe("backupOffer");
+    model.backUpNow();
+    expect(model.step).toBe("showPhrase");
+    expect(model.phraseWords).toHaveLength(12);
+    model.back();
+    expect(model.step).toBe("backupOffer");
+    model.backUpNow();
+    model.confirmWrittenDown();
+    await solve(model);
+    expect(model.step).toBe("done");
+    expect(phraseNotBackedUp(model.walletId)).toBe(false);
+  });
+
+  it("a vault that refuses the PIN after Later asks for the PIN again, then makes the wallet without the offer", async () => {
+    notePhraseBackedUp(NEXT_WALLET);
+    const { world, model } = phone();
+    world.createErrors = [appError("vault.passphrase_rejected")];
+    await model.startCreate();
+    await model.choosePin(PIN, false);
+    await model.backUpLater();
+    expect(model.step).toBe("choosePassphrase");
+    await model.choosePin(PIN, false);
+    expect(model.step).toBe("done");
+    expect(phraseNotBackedUp(model.walletId)).toBe(true);
+    notePhraseBackedUp(NEXT_WALLET);
+  });
+
+  it("the desktop has no offer: the phrase comes straight after the passphrase", async () => {
+    const { model } = phone();
+    model.phone = false;
+    await model.startCreate();
+    await model.choosePin(PIN, false);
+    expect(model.step).toBe("showPhrase");
+  });
+
+  it("restore on a phone: no Use Face ID? question; the system prompt asks as the wallet is made", async () => {
+    const { model, enrolled } = phone();
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    model.continueRestore();
+    await model.finishRestore();
+    expect(model.step).toBe("choosePassphrase");
+    await model.choosePin(PIN, true);
+    expect(model.step).toBe("done");
+    expect(enrolled).toEqual([pinCredential(PIN)]);
+    expect(phraseNotBackedUp(model.walletId)).toBe(false);
+  });
+});
+
+describe("a PIN wallet's system prompts say PIN, never passphrase", () => {
+  it("its unlock, confirmation and enrolment prompts go back to the pad", () => {
+    for (const kind of ["pinUnlock", "pinConfirm", "pinEnroll"] as const) {
+      const p = devicePrompt(kind);
+      expect(`${p.title} ${p.subtitle} ${p.cancel}`).not.toMatch(/passphrase/i);
+    }
+    expect(devicePrompt("pinUnlock").cancel).toBe("Use PIN");
+    expect(devicePrompt("pinConfirm").cancel).toBe("Use PIN");
+    expect(devicePrompt("pinConfirm").title).not.toMatch(/unlock/i);
+    // A passphrase wallet's biometric still goes back to its passphrase.
+    expect(devicePrompt("biometricUnlock").cancel).toBe("Use passphrase");
+  });
+
+  it("a grant's biometric marker asks to confirm, not to unlock", () => {
+    const spec = engineCredential({ kind: "passphrase", passphrase: BIOMETRIC_CREDENTIAL });
+    expect(spec).toMatchObject({ kind: "biometric", prompt: devicePrompt("pinConfirm") });
+  });
+});
+
+describe("a wait as a person reads it", () => {
+  it("minutes and seconds below an hour; hours and minutes above", () => {
+    expect(waitText(t, 59)).toBe("0:59");
+    expect(waitText(t, 359)).toBe("5:59");
+    expect(waitText(t, 3599)).toBe("59:59");
+    expect(waitText(t, 21 * 3600 + 35 * 60 + 48)).toBe("21 h 35 min");
   });
 });

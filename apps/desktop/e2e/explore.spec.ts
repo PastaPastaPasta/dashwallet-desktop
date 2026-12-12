@@ -1,12 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, stubMapTiles, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// Explore in a window: the directory's download (it starts by itself), Where to Spend with its detail pane,
-// ATMs, Buy Dash and the Gift cards consent, all on the fixture's directory.
+// Spend & buy in a window: the directory's download (it starts by itself), Stores with its map and
+// detail pane, ATMs, Buy Dash and Gift cards, all on the fixture's directory. The map's tiles are
+// stubbed (helpers.ts `stubMapTiles`): the pins and the selection are the app's own.
 
 const calls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls);
+const pin = (page: Page, name: string) => page.locator(`[data-testid="explore-map-pin"][aria-label="${name}"]`);
+
+test.beforeEach(async ({ page }) => stubMapTiles(page));
 
 async function openExplore(page: Page, theme: Theme = "light", network = "mainnet") {
   await page.goto(fixtureUrl("funded", theme, `&network=${network}`));
@@ -50,6 +54,12 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-detail")).toContainText("Dash accepted");
     await expect(page.getByTestId("explore-detail-actions-call")).toBeVisible();
     await expect(page.getByTestId("explore-detail-actions-website")).toHaveCount(0);
+    // The map: a pin per listed place, the chosen one marked; a pin chooses its row.
+    await expect(page.getByTestId("explore-map")).toHaveAttribute("data-state", "ready");
+    await expect(pin(page, "Taqueria Sol")).toHaveAttribute("aria-current", "true");
+    await pin(page, "Ironside Hardware").click();
+    await expect(page.getByTestId("explore-detail-name")).toHaveText("Ironside Hardware");
+    await expect(rows.filter({ hasText: "Ironside Hardware" })).toHaveAttribute("aria-current", "true");
     expect(errors).toEqual([]);
   });
 }
@@ -75,7 +85,9 @@ test("search, scope and filters narrow the list, and a gift card brand opens Gif
   await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Cloudline VPN" })).toHaveCount(0);
   await page.getByTestId("explore-buy-gift-card").click();
   await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("explore-gift-consent")).toBeVisible();
+  // PiggyCards' catalog needs its account: the empty search offers its sign-in, nothing earlier.
+  await expect(page.getByTestId("gift-no-matches")).toBeVisible();
+  await expect(page.getByTestId("gift-piggy-sign-in")).toBeVisible();
 });
 
 test("a failed download says why and keeps a way to try again", async ({ page, context }) => {
@@ -90,13 +102,15 @@ test("a failed download says why and keeps a way to try again", async ({ page, c
   await expect(page.getByTestId("explore-footer")).toBeVisible();
 });
 
-test("a deleted directory stays deleted until its button brings it back", async ({ page }) => {
+test("the directory has no upkeep buttons; deleted in Settings, it stays deleted until its button brings it back", async ({ page }) => {
   await openExplore(page);
   await download(page);
+  await expect(page.getByTestId("explore-footer").getByRole("button")).toHaveCount(1);
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByRole("tab", { name: "Advanced" }).click();
   await page.getByTestId("explore-remove").click();
   await page.getByTestId("explore-remove-confirm").click();
-  await expect(page.getByTestId("explore-setup")).toBeVisible();
-  await page.getByTestId("sidebar-home").click();
+  await expect(page.getByTestId("settings-directory")).toHaveCount(0);
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-setup")).toBeVisible();
   await expect(page.getByTestId("explore-footer")).toHaveCount(0);
@@ -116,10 +130,21 @@ test("ATMs filter by what they do and show their details", async ({ page }) => {
   await expect(page.getByTestId("explore-atm-actions-website")).toBeVisible();
   await page.getByTestId("explore-atm-actions-directions").click();
   expect(await calls(page)).toContain("explore_open");
+  // No place chosen, no map; with one, a pin per ATM, and a pin opens its ATM.
+  await expect(page.getByTestId("explore-atm-map")).toHaveCount(0);
+  await page.getByTestId("explore-atm-location").click();
+  await page.getByTestId("explore-place-input").fill("Hobo");
+  await page.getByTestId("explore-place-results").getByRole("button", { name: "Hoboken, New Jersey" }).click();
+  await expect(page.getByTestId("explore-atm-map")).toHaveAttribute("data-state", "ready");
+  await expect(page.getByTestId("explore-map-pin")).toHaveCount(2);
+  await pin(page, "Journal Square Market").click();
+  await expect(page.getByTestId("explore-atm-detail")).toContainText("2 Journal Sq");
+  await expect(pin(page, "Journal Square Market")).toHaveAttribute("aria-current", "true");
 });
 
-test("Buy Dash copies the receiving address before opening a provider in the browser", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("Buy Dash copies the receiving address before opening a provider in the browser", async ({ page, context, browserName }) => {
+  // WebKit grants no clipboard permissions; its copy runs inside the click.
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openExplore(page);
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Buy Dash" }).click();
   await expect(page.getByTestId("explore-buy-faucet")).toHaveCount(0);
@@ -136,23 +161,21 @@ test("testnet's Buy Dash offers the faucet", async ({ page }) => {
   await expect.poll(async () => (await calls(page)).filter((c) => c === "explore_open_buy").length).toBe(1);
 });
 
-test("Gift cards asks once, in plain words, and turns on the same settings", async ({ page }) => {
+test("Gift cards turn on by themselves when the tab opens, and no provider is contacted before", async ({ page }) => {
   await openExplore(page);
+  const giftCalls = async () => (await calls(page)).filter((c) => /^(ctx_gift|bitrefill_gift|gift_card)/.test(c));
+  expect(await giftCalls()).toEqual([]);
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).click();
-  const consent = page.getByTestId("explore-gift-consent");
-  await consent.getByTestId("explore-gift-providers").click();
-  const providers = page.getByTestId("explore-gift-providers-sheet");
-  await expect(providers).toContainText("PiggyCards");
-  await expect(providers).toContainText("CTX");
-  await expect(providers).toContainText("Bitrefill");
-  await page.keyboard.press("Escape");
-  expect(await calls(page)).not.toContain("gift_card_account");
-  await page.getByTestId("explore-gift-agree").click();
-  await expect(page.getByTestId("explore-gift-consent")).toHaveCount(0);
-  await expect(page.getByRole("searchbox", { name: "Search merchants" })).toBeVisible();
+  await expect(page.getByTestId("gift-merchant-grid")).toBeVisible();
+  await expect(page.getByTestId("gift-piggy-banner")).toHaveCount(0);
   await page.getByTestId("sidebar-settings").click();
   await expect(page.getByTestId("settings-gift-cards-piggycards")).toBeChecked();
   await expect(page.getByTestId("settings-gift-cards-ctx")).toBeChecked();
+  // Turned off in Settings, they stay off.
+  for (const id of ["piggycards", "ctx", "bitrefill"]) await page.getByTestId(`settings-gift-cards-${id}`).uncheck();
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).click();
+  await expect(page.getByTestId("gift-unavailable")).toBeVisible();
 });
 
 // DW_EXPLORE_SHOTS=<dir> writes each state at 1280×820 to <dir>/<theme>/NN-name.png.
@@ -169,7 +192,6 @@ for (const theme of THEMES) {
       await page.screenshot({ path: join(dir, `${name}.png`) });
     };
     await openExplore(page, theme);
-    await shot("01-consent");
     await download(page);
     await shot("02-need-place");
     await page.getByTestId("explore-set-place").click();
@@ -194,10 +216,7 @@ for (const theme of THEMES) {
     await page.getByTestId("explore-tabs").getByRole("tab", { name: "Buy Dash" }).click();
     await shot("09-buy");
     await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).click();
-    await shot("10-gift-consent");
-    await page.getByTestId("explore-gift-agree").click();
-    await expect(page.getByTestId("explore-gift-consent")).toHaveCount(0);
-    await expect(page.getByRole("searchbox", { name: "Search merchants" })).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-grid")).toBeVisible();
     await shot("11-gift-cards");
   });
 }

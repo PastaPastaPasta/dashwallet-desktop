@@ -330,7 +330,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
 
   // The feedback row takes room from the first banner or hint on, never before (app.css).
   const [feedbackUsed, setFeedbackUsed] = useState(false);
-  if (!feedbackUsed && (banner || hint)) setFeedbackUsed(true);
+  if (!feedbackUsed && (banner || hint?.kind === "unlock")) setFeedbackUsed(true);
   // The list takes the page's width while the detail slot has nothing to say: no contacts yet, or
   // a search that matched none of them (its results, or its empty card, are the whole answer).
   const solo = (display.kind === "empty" || display.kind === "search") && !prefill && !add && !selected;
@@ -379,21 +379,20 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       </div>
       <div className={feedbackUsed ? "contacts-feedback" : "contacts-feedback is-unused"}>
         {banner && <EnableDashPay banner={banner} network={network} actions={actions} onDone={enableDone} />}
-        {hint && (
+        {hint?.kind === "unlock" && (
           <div className={`contacts-hint card-l1 is-${hint.kind}`} role="status" data-testid="contacts-setup-hint">
             <span>{hint.text}</span>
-            {hint.kind === "unlock" && (
-              <DashButton variant="tintedBlue" size="small" data-testid="contacts-setup-unlock" onClick={() => ui.set({ dialog: "unlock" })}>
-                {t("contacts.unlock")}
-              </DashButton>
-            )}
+            <DashButton variant="tintedBlue" size="small" data-testid="contacts-setup-unlock" onClick={() => ui.set({ dialog: "unlock" })}>
+              {t("contacts.unlock")}
+            </DashButton>
           </div>
         )}
       </div>
       <div className={solo ? "contacts-split is-solo" : "contacts-split"} data-testid="contacts-split">
         <div className="contacts-list" data-testid="contacts-list">
           {body}
-          {found !== "off" && !nobody && (
+          {/* Others on DashPay shows while it searches, fails or finds someone; it says nothing of finding no one. */}
+          {found !== "off" && !nobody && !(found === "done" && hits.count === 0) && (
             <NetworkResults
               state={found}
               shown={hits.shown}
