@@ -33,7 +33,7 @@ use zeroize::Zeroizing;
 /// The plugin's name; the Android class and the iOS binding register under it.
 pub const NAME: &str = "dw-secure-store";
 /// The longest secret the store hands across.
-pub const MAX_SECRET: usize = 64;
+pub const MAX_SECRET: usize = 128;
 
 /// Why a call failed. The store is unchanged by every one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

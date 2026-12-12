@@ -581,9 +581,7 @@ enum OwnedCredential {
 enum CredentialInput {
     Owned(OwnedCredential),
     Device(DevicePrompt),
-    #[cfg_attr(not(test), expect(dead_code, reason = "the app PIN is wired on feat/mobile-pin"))]
     Pin(Zeroizing<String>),
-    #[expect(dead_code, reason = "the app PIN is wired on feat/mobile-pin")]
     Biometric(DevicePrompt),
 }
 
@@ -611,6 +609,7 @@ impl CredentialInput {
         self,
         state: &AppState,
         session: &Arc<NetworkSession>,
+        purposes: &[GrantPurpose],
     ) -> Result<OwnedCredential, AppError> {
         match self {
             Self::Owned(c) => {
@@ -623,7 +622,17 @@ impl CredentialInput {
                 let (passphrase, slot) = device_passphrase(state, session, prompt).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
-            Self::Pin(_) | Self::Biometric(_) => Err(AppError::app(AppCode::PinUnavailable, "the app PIN is not built yet")),
+            Self::Pin(pin) => {
+                let (passphrase, slot) = pin_passphrase(state, session, pin).await?;
+                Ok(OwnedCredential::Device { passphrase, slot })
+            }
+            Self::Biometric(prompt) => {
+                if purposes.iter().any(pin_only) {
+                    return Err(pin_required());
+                }
+                let (passphrase, slot) = pin_biometric_passphrase(state, session, prompt).await?;
+                Ok(OwnedCredential::Device { passphrase, slot })
+            }
         }
     }
 }
@@ -643,10 +652,150 @@ async fn device_slot(
         .await
 }
 
-/// Whether the session's vault is device-protected. An index that can't be
-/// read counts as protected: the caller refuses rather than guess.
+/// Whether the session's vault is device-protected or PIN-protected. An
+/// index that can't be read counts as protected: the caller refuses rather
+/// than guess.
 pub(crate) async fn device_protected(state: &AppState, session: &NetworkSession) -> bool {
-    !matches!(device_slot(state, session).await, Ok(None))
+    !matches!(device_slot(state, session).await, Ok(None)) || !matches!(pin_slot(state, session).await, Ok(None))
+}
+
+/// The PIN slot of the session's vault when it is a PIN wallet
+/// (docs/design/MOBILE-UNLOCK.md, "App PIN").
+async fn pin_slot(state: &AppState, session: &NetworkSession) -> Result<Option<Slot>, AppError> {
+    let vault = session.vault();
+    if !vault.status().encrypted {
+        return Ok(None);
+    }
+    state.device.pin_slot(session.data_dir(), vault.vault_id()).await
+}
+
+/// A PIN wallet: an index that can't be read counts as one.
+async fn is_pin_wallet(state: &AppState, session: &NetworkSession) -> Result<bool, AppError> {
+    match pin_slot(state, session).await {
+        Ok(slot) => Ok(slot.is_some()),
+        Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+fn pin_not_protected() -> AppError {
+    AppError::app(AppCode::PinNotProtected, "this wallet has no app PIN")
+}
+
+fn pin_required() -> AppError {
+    AppError::app(AppCode::PinRequired, "this wallet takes its app PIN here")
+}
+
+/// A new PIN must be `PIN_LENGTH` digits.
+fn check_new_pin(pin: &str) -> Result<(), AppError> {
+    if crate::pin_unlock::well_formed(pin) {
+        Ok(())
+    } else {
+        Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"))
+    }
+}
+
+/// Purposes the PIN itself must grant, never the biometric item: the
+/// recovery phrase and keys, Wipe, and changing the credential.
+fn pin_only(purpose: &GrantPurpose) -> bool {
+    matches!(
+        purpose,
+        GrantPurpose::RevealSecret | GrantPurpose::ChangeCredential | GrantPurpose::Wipe
+    )
+}
+
+/// One counted PIN attempt (`pin_unlock::attempt`), then the PIN wallet's
+/// passphrase and its PIN slot. The last failed attempt destroys the seal
+/// and the biometric item too.
+async fn pin_passphrase(
+    state: &AppState,
+    session: &NetworkSession,
+    pin: Zeroizing<String>,
+) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
+    let (secret, slot) = pin_secret(state, session, pin).await?;
+    Ok((secret.passphrase(), slot))
+}
+
+/// [`pin_passphrase`]'s secret itself.
+async fn pin_secret(
+    state: &AppState,
+    session: &NetworkSession,
+    pin: Zeroizing<String>,
+) -> Result<(DeviceSecret, Slot), AppError> {
+    let slot = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
+    if !crate::pin_unlock::well_formed(&pin) {
+        return Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"));
+    }
+    match state.device.pin_attempt(&slot, pin).await {
+        Ok(secret) => Ok((secret, slot)),
+        Err(e) => {
+            if e.code_str() == AppCode::PinDestroyed.as_str()
+                && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
+            {
+                tracing::warn!(error = %f, "the PIN's biometric item was not removed");
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The PIN wallet's passphrase behind the system biometric prompt. A key
+/// the OS invalidated (a new fingerprint or face) goes, and the answer is
+/// `app.pin_biometric_changed`; a cancelled prompt counts no PIN attempt.
+async fn pin_biometric_passphrase(
+    state: &AppState,
+    session: &NetworkSession,
+    prompt: DevicePrompt,
+) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
+    let pin = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
+    if state.device.pin_state(&pin).await?.destroyed {
+        if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
+            tracing::warn!(error = %f, "the PIN's biometric item was not removed");
+        }
+        return Err(AppError::app(
+            AppCode::PinDestroyed,
+            "the PIN is gone: restore with the recovery phrase",
+        ));
+    }
+    let vault = session.vault();
+    let slot = state
+        .device
+        .slot(session.data_dir(), SlotKind::PinBiometric, vault.vault_id())
+        .await?
+        .ok_or_else(|| AppError::app(AppCode::PinBiometricUnavailable, "no biometric item"))?;
+    match state.device.read_pin_biometric(&slot, prompt).await {
+        Ok(secret) => Ok((secret.passphrase(), slot)),
+        Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+            if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
+                tracing::warn!(error = %f, "an invalidated PIN biometric item was not removed");
+            }
+            Err(AppError::app(AppCode::PinBiometricChanged, "the biometric item was invalidated"))
+        }
+        Err(e) if e.code_str() == AppCode::DeviceUnlockUnavailable.as_str() => {
+            Err(AppError::app(AppCode::PinBiometricUnavailable, e.message))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether `passphrase` opens the session's vault, changing nothing: one
+/// KDF run, which the vault's throttle counts as any typed attempt when it
+/// is wrong.
+async fn check_opens(session: &Arc<NetworkSession>, passphrase: Zeroizing<Vec<u8>>) -> Result<(), AppError> {
+    session
+        .vault_op(move |v| v.check_passphrase_change(&passphrase, &passphrase).map(|_| ()))
+        .await
+        .map_err(AppError::from)
+}
+
+/// What a PIN wallet never keeps, left by a conversion that stopped before
+/// it removed them: the device slot it came from, and slot B with its key.
+/// The caller holds `state.device.changes()`.
+async fn forget_pin_leftovers(state: &AppState, session: &Arc<NetworkSession>) {
+    if session.vault().status().quick_unlock_enrolled {
+        biometric_off(state, session).await;
+    }
+    forget_device(state, session, &[SlotKind::Device, SlotKind::Biometric]).await;
 }
 
 fn not_protected() -> AppError {
@@ -661,6 +810,9 @@ fn not_protected() -> AppError {
 /// against the device unlock's own throttle. An index that can't be read
 /// refuses it too, as [`device_protected`] does.
 pub(crate) async fn refuse_typed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    if is_pin_wallet(state, session).await? {
+        return Err(pin_required());
+    }
     match device_slot(state, session).await? {
         Some(_) => Err(AppError::app(
             AppCode::DeviceUnlockRequired,
@@ -677,9 +829,50 @@ async fn device_passphrase(
     session: &NetworkSession,
     prompt: DevicePrompt,
 ) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
+    if is_pin_wallet(state, session).await? {
+        return Err(pin_required());
+    }
     let slot = device_slot(state, session).await?.ok_or_else(not_protected)?;
     let secret = state.device.read(&slot, prompt).await?;
     Ok((secret.passphrase(), slot))
+}
+
+/// Unlocks the session's vault with the passphrase a device, PIN or
+/// biometric slot released, as `unlock_with_device` does. The caller holds
+/// `state.device.changes()` from the read to here.
+async fn unlock_with_secret(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+    passphrase: Zeroizing<Vec<u8>>,
+    slot: Slot,
+    mixing_only: bool,
+) -> Result<LockStatus, AppError> {
+    let vault_id = slot.vault_id.clone();
+    let scope = if mixing_only {
+        UnlockScope::MixingOnly
+    } else {
+        UnlockScope::Full
+    };
+    let status = session
+        .vault_op(move |v| {
+            if v.vault_id().as_ref() != Some(&vault_id) {
+                return Err(dw_vault::VaultError::CredentialRequired);
+            }
+            v.unlock(&passphrase, scope)
+        })
+        .await;
+    match status {
+        Ok(status) => {
+            let kind = SlotKind::of(&slot.label).unwrap_or(SlotKind::Device);
+            if state.device.settled(session).is_ok()
+                && let Err(e) = state.device.mark_superseding(session.data_dir(), kind, &slot, false).await
+            {
+                tracing::warn!(error = %e, "the slot stays marked");
+            }
+            Ok(status.into())
+        }
+        Err(e) => Err(stale_device_slot(state, session, &slot, e.into()).await),
+    }
 }
 
 /// The network's vault no longer uses these slots (a vault replaced it, it
@@ -694,7 +887,7 @@ async fn forget_device(state: &AppState, session: &NetworkSession, kinds: &[Slot
     }
 }
 
-const ALL_SLOTS: &[SlotKind] = &[SlotKind::Device, SlotKind::Biometric];
+const ALL_SLOTS: &[SlotKind] = &[SlotKind::Device, SlotKind::Biometric, SlotKind::Pin, SlotKind::PinBiometric];
 
 /// Biometric unlock is off: slot B goes from the vault and its key from the
 /// store. The caller holds `state.device.changes()`.
@@ -740,7 +933,15 @@ async fn stale_device_slot(state: &AppState, session: &NetworkSession, slot: &Sl
     if e.code_str() != VaultCode::WrongPassphrase.as_str() {
         return e;
     }
-    match state.device.forget_superseded(session.data_dir(), SlotKind::Device, slot).await {
+    let kind = SlotKind::of(&slot.label).unwrap_or(SlotKind::Device);
+    let forgot = state.device.forget_superseded(session.data_dir(), kind, slot).await;
+    if kind == SlotKind::Pin
+        && matches!(forgot, Ok(true))
+        && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
+    {
+        tracing::warn!(error = %f, "the PIN's biometric item was not removed");
+    }
+    match forgot {
         Ok(true) => AppError::app(
             AppCode::DeviceUnlockNotProtected,
             "the device secret no longer opens this wallet: it asks for its passphrase",
@@ -1302,7 +1503,7 @@ commands! {
         let wallet = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
         let purpose = GrantPurpose::from(purpose);
         let session = state.session().await?;
-        let credential = credential.resolve(&state, &session).await?;
+        let credential = credential.resolve(&state, &session, &[purpose]).await?;
         let mut grants = issue_grants(&state, session, &[purpose], credential, move |v, credential| {
             v.authorize(purpose, wallet.as_ref().map(|w| &w.0), credential)
                 .map(|g| vec![g])
@@ -1343,7 +1544,7 @@ commands! {
         let session = state.session().await?;
         let dashpay = session.dashpay(wallet);
         let cap = dashpay.platform_send_grant(operation.clone()).await?;
-        let credential = credential.resolve(&state, &session).await?;
+        let credential = credential.resolve(&state, &session, &[]).await?;
         let purpose = GrantPurpose::PlatformOp {
             max_duffs: cap.max_duffs,
             max_credits: cap.max_credits,
@@ -1392,7 +1593,7 @@ commands! {
         let purposes: Vec<GrantPurpose> = purposes.into_iter().map(Into::into).collect();
         let issue = purposes.clone();
         let session = state.session().await?;
-        let credential = credential.resolve(&state, &session).await?;
+        let credential = credential.resolve(&state, &session, &purposes).await?;
         let grants = issue_grants(&state, session, &purposes, credential, move |v, credential| {
             v.authorize_set(&issue, wallet.as_ref().map(|w| &w.0), credential)
         })
@@ -1537,7 +1738,7 @@ commands! {
         let credential = CredentialInput::from(credential);
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        let credential = credential.resolve(&state, &session).await?;
+        let credential = credential.resolve(&state, &session, &[GrantPurpose::Wipe]).await?;
         let device = credential.device_slot().cloned();
         let status = session
             .revoking_vault_op(RevokeCause::Lock, move |v| {
@@ -1742,7 +1943,7 @@ commands! {
         let lost = match (recovered, session.vault().vault_id()) {
             (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
                 state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
-                forget_device(&state, &session, &[SlotKind::Biometric]).await;
+                forget_device(&state, &session, &[SlotKind::Biometric, SlotKind::Pin, SlotKind::PinBiometric]).await;
                 result?
             }
             (Err(e), _) if may_have_written(&e) => {
@@ -1836,6 +2037,11 @@ commands! {
     #[facade("NetworkSession::vault_op", "Vault::unlock_quick", "Vault::remove_quick_unlock")]
     fn unlock_with_biometrics(state, mixing_only: bool, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
+        if is_pin_wallet(&state, &session).await? {
+            let _changes = state.device.changes().await;
+            let (passphrase, slot) = pin_biometric_passphrase(&state, &session, prompt).await?;
+            return unlock_with_secret(&state, &session, passphrase, slot, mixing_only).await;
+        }
         let vault = session.vault();
         let slot = state
             .device
@@ -1886,6 +2092,304 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         biometric_off(&state, &session).await;
+        forget_device(&state, &session, &[SlotKind::PinBiometric]).await;
+        device_unlock_status_of(&state, &session).await
+    }
+
+    /// Creates a PIN wallet's vault and leaves it unlocked
+    /// (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
+    /// the vault's passphrase, sealed under `pin` in a device-bound store
+    /// entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+    #[facade("NetworkSession::vault_op", "Vault::create")]
+    fn create_vault_with_pin(state, pin: String) -> LockStatus {
+        let pin = Zeroizing::new(pin);
+        check_new_pin(&pin)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        if session.vault().vault_id().is_some() {
+            return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
+        }
+        let dir = session.data_dir().to_owned();
+        let secret = DeviceSecret::generate()?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, false).await?;
+        drop(pin);
+        let passphrase = secret.passphrase();
+        drop(secret);
+        let created = session
+            .vault_op(move |v| v.create(Some(&passphrase)))
+            .await
+            .map_err(AppError::from);
+        let status = match (created, session.vault().vault_id()) {
+            (result, Some(vault_id)) => {
+                state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+                result?
+            }
+            (Err(e), None) if may_have_written(&e) => {
+                tracing::warn!(error = %e, "the vault write failed; its PIN slot stays pending");
+                state.device.hold_unsettled(&session);
+                return Err(e);
+            }
+            (result, None) => {
+                state.device.abandon(&dir, SlotKind::Pin, label).await;
+                result?;
+                return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
+            }
+        };
+        if let Err(e) = session.adopt_signing_window_default().await {
+            tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
+        }
+        Ok(status.into())
+    }
+
+    /// Unlocks a PIN wallet: one counted attempt (`app.pin_wrong`,
+    /// `app.pin_wait`, `app.pin_destroyed`), then `unlock` (or
+    /// `unlockMixingOnly`) with the secret the PIN released.
+    #[facade("NetworkSession::vault_op", "Vault::unlock")]
+    fn unlock_with_pin(state, pin: String, mixing_only: bool) -> LockStatus {
+        let pin = Zeroizing::new(pin);
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        let (passphrase, slot) = pin_passphrase(&state, &session, pin).await?;
+        let status = unlock_with_secret(&state, &session, passphrase, slot, mixing_only).await?;
+        forget_pin_leftovers(&state, &session).await;
+        Ok(status)
+    }
+
+    /// Change PIN: the current PIN (counted as any attempt), then the same
+    /// secret sealed under `newPin`. The vault does not change.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn change_pin(state, old_pin: String, new_pin: String) -> DeviceUnlockStatus {
+        let old = Zeroizing::new(old_pin);
+        let new = Zeroizing::new(new_pin);
+        check_new_pin(&new)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        let (secret, slot) = pin_secret(&state, &session, old).await?;
+        state.device.reseal_pin(&slot, &secret, &new).await?;
+        drop(secret);
+        device_unlock_status_of(&state, &session).await
+    }
+
+    /// "Use a passphrase" on a PIN wallet: the PIN (counted), then the
+    /// vault's passphrase changes from the secret to `newPassphrase` (as
+    /// `changePassphrase` does, revoking every lease), and the PIN and
+    /// biometric items go.
+    #[facade(
+        "NetworkSession::change_passphrase",
+        "Vault::check_passphrase_change",
+        "Vault::apply_passphrase_change"
+    )]
+    fn pin_to_passphrase(state, pin: String, new_passphrase: String) -> LockStatus {
+        let pin = Zeroizing::new(pin);
+        let new = Zeroizing::new(new_passphrase.into_bytes());
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        let (old, slot) = pin_passphrase(&state, &session, pin).await?;
+        let dir = session.data_dir().to_owned();
+        let was_marked = state.device.mark_superseding(&dir, SlotKind::Pin, &slot, true).await?;
+        let mut status = match session.change_passphrase(old, new).await {
+            Ok(status) => status,
+            Err(e) => {
+                let e = AppError::from(e);
+                if may_have_written(&e) {
+                    state.device.hold_unsettled(&session);
+                    return Err(e);
+                }
+                if !was_marked
+                    && let Err(u) = state.device.mark_superseding(&dir, SlotKind::Pin, &slot, false).await
+                {
+                    tracing::warn!(error = %u, "the PIN slot stays marked");
+                    return Err(e);
+                }
+                return Err(stale_device_slot(&state, &session, &slot, e).await);
+            }
+        };
+        forget_device(&state, &session, &[SlotKind::Pin, SlotKind::PinBiometric, SlotKind::Device]).await;
+        if status.quick_unlock_enrolled {
+            biometric_off(&state, &session).await;
+            status = session.vault().status();
+        }
+        Ok(status.into())
+    }
+
+    /// "Set a PIN" on a passphrase wallet: the typed passphrase changes to a
+    /// new secret sealed under `newPin` (revoking every lease). The PIN slot
+    /// is written first, marked, so an interrupted change leaves the wallet
+    /// a passphrase wallet; biometric unlock (slot B) goes with the
+    /// passphrase.
+    #[facade(
+        "NetworkSession::change_passphrase",
+        "Vault::check_passphrase_change",
+        "Vault::apply_passphrase_change"
+    )]
+    fn passphrase_to_pin(state, passphrase: String, new_pin: String) -> LockStatus {
+        let old = Zeroizing::new(passphrase.into_bytes());
+        let pin = Zeroizing::new(new_pin);
+        check_new_pin(&pin)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        refuse_typed(&state, &session).await?;
+        let vault_id = session
+            .vault()
+            .vault_id()
+            .filter(|_| session.vault().status().encrypted)
+            .ok_or_else(|| AppError::from(EngineError::from(dw_vault::VaultError::NotEncrypted)))?;
+        check_opens(&session, old.clone()).await?;
+        let dir = session.data_dir().to_owned();
+        let secret = DeviceSecret::generate()?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, true).await?;
+        drop(pin);
+        let status = match session.change_passphrase(old, secret.passphrase()).await {
+            Ok(status) => status,
+            Err(e) => {
+                let e = AppError::from(e);
+                if may_have_written(&e) {
+                    tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending");
+                    state.device.hold_unsettled(&session);
+                } else {
+                    state.device.abandon(&dir, SlotKind::Pin, label).await;
+                }
+                return Err(e);
+            }
+        };
+        drop(secret);
+        if status.quick_unlock_enrolled {
+            biometric_off(&state, &session).await;
+        }
+        state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+        forget_device(&state, &session, &[SlotKind::Device, SlotKind::Biometric]).await;
+        Ok(session.vault().status().into())
+    }
+
+    /// "Set a PIN" on a device-protected wallet: the system prompt releases
+    /// its secret, which is then sealed under `newPin`; the device slot
+    /// goes. The vault does not change.
+    #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
+    fn device_to_pin(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
+        let pin = Zeroizing::new(new_pin);
+        check_new_pin(&pin)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        if is_pin_wallet(&state, &session).await? {
+            return Err(pin_required());
+        }
+        let slot = device_slot(&state, &session).await?.ok_or_else(not_protected)?;
+        let secret = state.device.read(&slot, prompt).await?;
+        if let Err(e) = check_opens(&session, secret.passphrase()).await {
+            return Err(stale_device_slot(&state, &session, &slot, e).await);
+        }
+        let dir = session.data_dir().to_owned();
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, false).await?;
+        drop((pin, secret));
+        state.device.commit(&dir, SlotKind::Pin, label, slot.vault_id.clone()).await;
+        forget_device(&state, &session, &[SlotKind::Device]).await;
+        device_unlock_status_of(&state, &session).await
+    }
+
+    /// Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`
+    /// whose new vault's passphrase is a new secret sealed under `pin`. The
+    /// replaced vault's slots go once the new vault exists.
+    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    fn recover_with_pin(state, wallet_id: String, mnemonic: String, bip39_passphrase: String, pin: String) -> VaultRecovery {
+        let mnemonic = Zeroizing::new(mnemonic.into_bytes());
+        let bip39_passphrase = Zeroizing::new(bip39_passphrase.into_bytes());
+        let pin = Zeroizing::new(pin);
+        check_new_pin(&pin)?;
+        let id = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        session.wallet_info(&id)?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        let dir = session.data_dir().to_owned();
+        let (previous, unread) = match pin_slot(&state, &session).await {
+            Ok(previous) => (previous, None),
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+                (None, state.device.index_bytes(&dir, SlotKind::Pin).await?)
+            }
+            Err(e) => return Err(e),
+        };
+        let before = session.vault().vault_id();
+        let secret = DeviceSecret::generate()?;
+        let label = match state
+            .device
+            .create_pin(&dir, previous, before.as_deref(), &secret, &pin, false)
+            .await
+        {
+            Ok(label) => label,
+            Err(e) => {
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
+                }
+                return Err(e);
+            }
+        };
+        drop(pin);
+        let recovered = session
+            .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
+            .await
+            .map_err(AppError::from);
+        drop(secret);
+        let lost = match (recovered, session.vault().vault_id()) {
+            (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
+                state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+                forget_device(&state, &session, &[SlotKind::Device, SlotKind::Biometric, SlotKind::PinBiometric]).await;
+                result?
+            }
+            (Err(e), _) if may_have_written(&e) => {
+                tracing::warn!(error = %e, "the recovery's vault write failed; its PIN slot stays pending");
+                state.device.hold_unsettled(&session);
+                return Err(e);
+            }
+            (result, _) => {
+                state.device.abandon(&dir, SlotKind::Pin, label).await;
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
+                }
+                result?;
+                return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
+            }
+        };
+        Ok(VaultRecovery {
+            status: session.vault().status().into(),
+            wallets_without_secrets: lost.iter().map(hex::encode).collect(),
+        })
+    }
+
+    /// A PIN wallet's biometric item on or off. Both take the PIN (counted);
+    /// on then shows the system biometric prompt and keeps the wallet's
+    /// secret behind a strong biometric only, invalidated by a new
+    /// enrollment.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn set_pin_biometric(state, pin: String, on: bool, prompt: DevicePrompt) -> DeviceUnlockStatus {
+        let pin = Zeroizing::new(pin);
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        let (secret, slot) = pin_secret(&state, &session, pin).await?;
+        let dir = session.data_dir().to_owned();
+        if on {
+            let availability = state.device.availability().await?;
+            if !availability.biometrics {
+                return Err(AppError::app(AppCode::PinBiometricUnavailable, "no strong biometric is enrolled"));
+            }
+            let previous = state
+                .device
+                .slot(&dir, SlotKind::PinBiometric, Some(slot.vault_id.clone()))
+                .await
+                .ok()
+                .flatten();
+            let label = state
+                .device
+                .create(&dir, SlotKind::PinBiometric, previous, None, &secret, prompt)
+                .await?;
+            state.device.commit(&dir, SlotKind::PinBiometric, label, slot.vault_id.clone()).await;
+        } else {
+            forget_device(&state, &session, &[SlotKind::PinBiometric]).await;
+        }
+        drop(secret);
         device_unlock_status_of(&state, &session).await
     }
 

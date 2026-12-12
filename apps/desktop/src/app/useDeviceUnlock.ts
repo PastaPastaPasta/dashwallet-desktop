@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { DeviceUnlockStatus } from "../api/generated/types";
-import { useBackend, useLockStatus } from "../api/queries";
+import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 
@@ -12,7 +12,7 @@ export function useDeviceUnlockQuery(enabled = true) {
   const backend = useBackend();
   const lock = useLockStatus(enabled).data;
   return useQuery({
-    queryKey: ["deviceUnlock", lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
+    queryKey: [keys.deviceUnlock[0], lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
     queryFn: async (): Promise<DeviceUnlockStatus | null> => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
     staleTime: 0,
     enabled,
