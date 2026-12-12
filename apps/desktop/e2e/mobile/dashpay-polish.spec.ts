@@ -460,6 +460,8 @@ test("App Connect's custom end date is the app's date picker on a phone, its lim
   const field = page.getByTestId("connect-expiry-date");
   await expect(field).toHaveJSProperty("tagName", "BUTTON");
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  // No label holds the field: its sheet opens inside it, where a tap would re-activate the field.
+  await expect(page.locator("label").filter({ has: field })).toHaveCount(0);
   await pickDate(page, "connect-expiry-date", "2026-11-20");
   await expect(field).toHaveAttribute("data-value", "2026-11-20");
   await expect(page.getByTestId("connect-expiry-problem")).toHaveText("");

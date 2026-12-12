@@ -3801,6 +3801,8 @@ The shapes are in §3. What they mean, where the name does not say:
     no authoritative time once the wallet has a boundary (every wallet after its first bring-up here): it is
     stored read, whether a restore's names pass listed it (each pass raises the boundary to its start) or the
     wallet registered it (its flow and the profile announce it) (wave 6, 2026-12-12; closes DEC-114 (4)'s residual).
+    Disclosed: a name another install of the same seed registers is undated here too and is stored read with no
+    announcement; cosmetic, as the bell never notifies a name.
     A row's `at` is the event's authoritative time where it has one (seconds), else the write's own time.
   - **declared residual (DEC-114, unchanged by DEC-125):** an old event other than a name with no authoritative
     time may show as unread once. It is cosmetic: no trust decision or money movement depends on read state, and

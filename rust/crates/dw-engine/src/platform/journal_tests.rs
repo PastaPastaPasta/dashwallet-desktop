@@ -388,7 +388,8 @@ fn row_identities_signal_and_journal_usernames() {
 
     // The next snapshot carries the same name: nothing new. A second name,
     // and the first one held again after it left, are new events. A name
-    // with no marketplace row has no authoritative time: news (DEC-114).
+    // with no marketplace row has no authoritative time: news (DEC-114; no
+    // boundary yet).
     h.feed(identities(vec![identity(
         ME,
         Some(0),

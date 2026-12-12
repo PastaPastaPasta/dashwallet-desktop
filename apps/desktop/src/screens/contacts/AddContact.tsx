@@ -115,6 +115,8 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   useEffect(() => () => model.cancelScreen(), [model]);
 
   const scan = model.scan;
+  // A phone's pasted link has no link panel: its progress and refusal show as a scan's do.
+  const phoneStatus = scanStatus(scan) ?? (scan.kind === "verifying" && scan.source === "link" && !link ? AddText.verifying : null);
   const linkState = (scan.kind === "verifying" || scan.kind === "failed") && scan.source === "link" ? scan : null;
   const candidate = stale ? null : model.candidate;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -176,12 +178,12 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
               </div>
             }
           />
-          {scanStatus(scan) && (
+          {phoneStatus && (
             <p className="add-contact-scan-status" role="status" data-testid="add-contact-scan-status">
-              {scanStatus(scan)}
+              {phoneStatus}
             </p>
           )}
-          {scan.kind === "failed" && scan.source === "scan" && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
+          {scan.kind === "failed" && (scan.source === "scan" || (scan.source === "link" && !link)) && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
           {showCode && <MyCodeSheet walletId={ctx.walletId} onClose={() => setShowCode(false)} />}
         </div>
       ) : (

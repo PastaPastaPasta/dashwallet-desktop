@@ -14,6 +14,7 @@ import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
+import { useCompact } from "../../app/layout";
 import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
@@ -277,7 +278,9 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           </button>
         </div>
         {flow.expiryMode === "custom" && (
-          <label className="form-field connect-expiry-custom">
+          // A window's label focuses its date input; a phone's field opens a sheet, which a label
+          // must not hold.
+          <ExpiryField className="form-field connect-expiry-custom">
             <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiryCustomLabel")}</span>
             <DateField
               label={t("dashpay.connect.expiryCustomLabel")}
@@ -291,7 +294,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
               describedBy={`${id}-expiry-problem`}
               onChange={(v) => flow.setCustomExpiryDate(v)}
             />
-          </label>
+          </ExpiryField>
         )}
       </div>
       <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">
@@ -552,4 +555,8 @@ export function AppConnectSheet({
       <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
     </SheetErrorBoundary>
   );
+}
+
+function ExpiryField({ className, children }: { className: string; children: ReactNode }) {
+  return useCompact() ? <div className={className}>{children}</div> : <label className={className}>{children}</label>;
 }

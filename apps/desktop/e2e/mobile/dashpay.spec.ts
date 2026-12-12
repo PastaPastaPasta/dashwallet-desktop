@@ -98,8 +98,14 @@ test("Add contact on a phone takes a pasted DashPay code or QR image in its sear
   await paste({ image: `dashpay://user?id=${IDENTITY.marta}&username=marta` });
   await expect(page.getByTestId("add-contact-name")).toHaveText("Marta");
   await expect(page.getByTestId("add-contact-source")).toHaveText("From a QR code");
+  // A link that can't be verified says so where the user looks, with nothing left in the field.
+  await paste({ text: `dashpay://user?id=${"1".repeat(44)}&username=nobody` });
+  await expect(page.getByTestId("add-contact-scan-error")).toBeVisible();
+  await expect(field).toHaveValue("");
+  // Typing the word is a search, not a code.
+  await field.fill("dashpay");
+  await expect(field).toHaveValue("dashpay");
   // A plain name is still a search.
-  await paste({ text: "mal" });
   await field.fill("mal");
   await expect(page.getByTestId("add-contact-hit").first()).toBeVisible();
   await noOverflow(page);
