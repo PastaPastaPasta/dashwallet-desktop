@@ -13,6 +13,7 @@ import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncD
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival } from "../components/emptyStates";
@@ -1016,6 +1017,24 @@ export function useDustProtection() {
 export function useSpendUnconfirmedChange() {
   const b = useBackend();
   return useQuery({ queryKey: keys.spendUnconfirmedChange, queryFn: () => b.spendUnconfirmedChange() });
+}
+
+/** The wallet's unconfirmed Dash as a normal payment sees it. With "Spend unconfirmed funds" on
+ * (the default; owner ruling 2026-12-12) it is `spendable`: the engine's Available and Max count it.
+ * Off, it is `confirming`, and a refusal it would cover says it is still confirming. */
+export function usePaymentPending(walletId: string): { spendable: number; confirming: number } {
+  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const on = useSpendUnconfirmedChange().data !== false;
+  return on ? { spendable: pending, confirming: 0 } : { spendable: 0, confirming: pending };
+}
+
+/** What a normal payment spends of confirmed or InstantSend-locked Dash (`usePlainSpendable` less the
+ * unconfirmed Dash it may count): the bound of the moves that need final coins (Transfer, Mixing).
+ * `undefined` while unread. */
+export function useConfirmedPlainSpendable(walletId: string): number | undefined {
+  const plain = usePlainSpendable(walletId).data;
+  const pending = usePaymentPending(walletId).spendable;
+  return plain === undefined ? undefined : Math.max(0, plain - pending);
 }
 
 /** Node facts (the data directory); read again each time a tab that shows them opens. */

@@ -94,14 +94,14 @@ test("Send: the field says what it takes; a recipient docks the keypad with the 
   await expect(page.getByTestId("amount-keypad")).toBeVisible();
   await expect(page.getByTestId("pay-amount")).toBeFocused();
   await expect(page.getByTestId("pay-amount-other-zero")).toHaveText("$0.00");
-  await expect(page.getByTestId("pay-available")).toHaveText("30.19 tDASH available");
+  await expect(page.getByTestId("pay-available")).toHaveText("30.39 tDASH available");
   await expect(page.locator(".pay-available-pending")).toBeHidden();
   await expect(page.getByTestId("pay-from-value")).toContainText("Dash");
   await key(page, "0.25");
   await expect(page.getByTestId("pay-amount-other")).toHaveText(fiatText(25_000_000, PRICE, "USD", "en-US")!);
   // From already shows the balance: no "available" line repeats it on a phone.
   await expect(page.getByTestId("pay-available")).toBeHidden();
-  await expect(page.getByTestId("pay-from-fold")).toContainText("30.19 tDASH");
+  await expect(page.getByTestId("pay-from-fold")).toContainText("30.39 tDASH");
   expect(await horizontalOverflow(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -47,6 +47,8 @@ export const pay = {
     absurdFee: "The fee is absurdly high.",
     absurdFeeAmount: "A fee of {fee} is considered an absurdly high fee.",
     txTooLarge: "The transaction is too large. Send a smaller amount, or choose fewer coins.",
+    /** The payment would spend Dash at the end of too long a chain of unconfirmed payments: the network refuses it. */
+    tooLongChain: "This payment spends Dash from too many payments that are still confirming. Try again after the next block.",
     invalidChangeAddress: "The custom change address is not valid.",
     watchOnly: "This is a watch-only wallet: it cannot sign payments.",
     vaultLocked: "The wallet is locked. Unlock it to send.",

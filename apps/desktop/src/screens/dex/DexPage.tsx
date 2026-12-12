@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { isAppError } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
-import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpendable } from "../../api/queries";
+import { keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -29,7 +29,7 @@ import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDepos
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
-import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
+import { pendingShortfall } from "../../format/spendable";
 import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
@@ -850,7 +850,7 @@ export function SellFlow({
   const locked = useLockStatus().data?.state === "locked";
   const client = useQueryClient();
   const spendable = usePlainSpendable(walletId).data;
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const pending = usePaymentPending(walletId).confirming;
   const [maxInput, setMaxInput] = useState(prefillBanner?.max ? { text: amountText, budget: prefillBanner.maxBudget ?? null } : null);
 
   const asset = useMemo(() => resolveCatalogAsset(assets, assetId), [assets, assetId]);

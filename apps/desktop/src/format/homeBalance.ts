@@ -164,12 +164,14 @@ export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
  * to the confirmed balance (Core capped at what a plain spend can
  * take, where that is known). Without a status nothing is known to be
  * fully mixed: the CoinJoin accounts' balance shows as Mixing.
+ * `spendablePending`: the unconfirmed Dash `plainSpendable` may count (a normal payment's, with
+ * "Spend unconfirmed funds" on): Pay's Dash wallet then offers up to it on top of the confirmed.
  */
-export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpendable?: number) {
+export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpendable?: number, spendablePending = 0) {
   const mixed = status ? Math.min(balance.confirmed, Math.max(0, status.balances.mixedBalance)) : 0;
   const mixing = Math.min(Math.max(0, status ? status.balances.mixingBalance : balance.coinjoin), balance.confirmed - mixed);
   const used = !!status && (mixed > 0 || mixing > 0 || status.balances.used || status.state !== "idle");
-  const core = Math.max(0, Math.min(balance.confirmed - mixed - mixing, plainSpendable ?? balance.confirmed));
+  const core = Math.max(0, Math.min(balance.confirmed + spendablePending - mixed - mixing, plainSpendable ?? balance.confirmed));
   return { core, mixing: mixing > 0 ? mixing : ("absent" as const), mixed: used ? mixed : ("absent" as const) };
 }
 
