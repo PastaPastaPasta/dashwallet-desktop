@@ -38,7 +38,7 @@ export type OnboardingStep =
 
 export type OnboardingFlow = "create" | "restore" | "file" | "hardware";
 
-type DeviceApi = Pick<Backend, "trezorAccount" | "importWatchOnly">;
+type DeviceApi = Pick<Backend, "trezorAccount" | "importTrezorAccount">;
 
 /** One word chip on the verify screen. */
 export interface VerifyChip {
@@ -563,7 +563,7 @@ export class OnboardingModel extends Model {
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
       const id = this.flow === "hardware"
-        ? await this.device!.importWatchOnly(this.account!.xpub, { name: "Trezor", birthHeight: 0, lookahead: null })
+        ? await this.device!.importTrezorAccount(this.account!.xpub)
         : await this.api.importWallet(phrase!, this.#bip39, {
             name: null,
             birthHeight: this.options.birthHeight,

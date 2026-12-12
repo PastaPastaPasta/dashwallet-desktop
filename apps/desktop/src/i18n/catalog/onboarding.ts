@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
     restoreOnly:
-      "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
+      "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     restoreOnlyAdd:
-      "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
+      "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     restoreFile: "Restore from a file",
@@ -222,7 +222,7 @@ export const onboarding = {
     wallet_not_found: "This wallet is not open.",
     shielded_spend_unresolved: "DashPay Desktop doesn't know yet whether a Shielded payment from this wallet went through, so closing the wallet now would lose track of it. This usually clears on its own once the payment is confirmed. You can still quit DashPay Desktop.",
     last_startup_wallet: "At least one wallet opens at start.",
-    restore_only: "Nothing was added. Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase.",
+    restore_only: "Nothing was added. Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase.",
     invalid_xpub: "This is not an extended public key (tpub or xpub) of this network.",
     not_implemented: "DashPay Desktop cannot do this yet.",
     io: "The file could not be read or written.",

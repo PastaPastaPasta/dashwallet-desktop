@@ -876,8 +876,16 @@ export function trezorAccount(): Promise<TrezorAccount> {
   return invoke<TrezorAccount>("trezor_account");
 }
 
+export function importTrezorAccount(xpub: string): Promise<string> {
+  return invoke<string>("import_trezor_account", { xpub });
+}
+
 export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
   return invoke<null>("trezor_verify_address", { walletId, address });
+}
+
+export function trezorMessageSupported(message: string): Promise<boolean> {
+  return invoke<boolean>("trezor_message_supported", { message });
 }
 
 export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
@@ -4734,7 +4742,9 @@ export type CommandArgs = {
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
   trezor_account: {  };
+  import_trezor_account: { xpub: string };
   trezor_verify_address: { walletId: string; address: string };
+  trezor_message_supported: { message: string };
   trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
@@ -5267,7 +5277,9 @@ export type CommandResults = {
   create_wallet: CreatedWallet;
   import_wallet: string;
   trezor_account: TrezorAccount;
+  import_trezor_account: string;
   trezor_verify_address: null;
+  trezor_message_supported: boolean;
   trezor_sign_message: string;
   import_watch_only: string;
   remove_wallet: null;
@@ -5802,7 +5814,9 @@ export const COMMANDS: Record<CommandName, string> = {
   create_wallet: "wallets",
   import_wallet: "wallets",
   trezor_account: "wallets",
+  import_trezor_account: "wallets",
   trezor_verify_address: "wallets",
+  trezor_message_supported: "wallets",
   trezor_sign_message: "wallets",
   import_watch_only: "wallets",
   remove_wallet: "wallets",
