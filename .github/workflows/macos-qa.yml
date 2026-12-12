@@ -42,6 +42,11 @@ permissions:
   contents: read
   attestations: read
 
+# Every run spends from the one testnet fixture wallet: one run at a time, never cancelled midway.
+concurrency:
+  group: macos-qa-testnet-fixture
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash
