@@ -1,0 +1,56 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl, trackPageErrors } from "./helpers";
+
+// No mixing session running, a normal payment may spend the CoinJoin denominations after the ordinary coins
+// (not fully mixed, then fully mixed): Send's Dash wallet holds what Max sends, the engine's maxSpendable.
+
+const PAYEE = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+const digits = (s: string) => Math.round(Number(s.replace(/[^\d.]/g, "")) * 1e8);
+
+/** What the wallet's ordinary (non-CoinJoin) coins hold, in duffs. */
+const plainCoins = (page: Page) =>
+  page.evaluate(() => window.__dwFixture!.world.wallets[0].coins.filter((c) => c.spendable && !c.reserved && !c.userLocked && !c.coinjoinDenominated && c.coinjoinRounds === null).reduce((sum, c) => sum + c.amount, 0));
+
+async function stopMixing(page: Page) {
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await page.getByTestId("coinjoin-action").click();
+  await page.getByTestId("coinjoin-stop-confirm").click();
+  await expect(page.locator("[data-testid=coinjoin-status]")).toHaveAttribute("data-state", "off");
+}
+
+test("stopped mixing: From, Available and Max agree, and a payment above the plain coins goes through", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await stopMixing(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-address").fill(PAYEE);
+  const from = page.getByTestId("pay-from-core-balance");
+  await expect(from).toHaveText(/\d/);
+  await page.getByTestId("pay-max").click();
+  await expect(page.getByTestId("pay-amount")).not.toHaveValue("");
+  const max = digits(await page.getByTestId("pay-amount").inputValue());
+  const available = digits(await page.getByTestId("pay-available").innerText());
+  const shown = digits(await from.innerText());
+  expect(shown).toBe(available);
+  expect(max).toBeLessThanOrEqual(available);
+  expect(available - max).toBeLessThan(10_000);
+  const plain = await plainCoins(page);
+  expect(max).toBeGreaterThan(plain);
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  if (await page.getByTestId("pay-confirm-passphrase").count()) await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("while mixing, the Dash wallet leaves the CoinJoin coins alone", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  const plain = await plainCoins(page);
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText(/\d/);
+  expect(digits(await page.getByTestId("pay-from-core-balance").innerText())).toBeLessThanOrEqual(plain);
+});

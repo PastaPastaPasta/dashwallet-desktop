@@ -351,9 +351,9 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
   rescanHeld(world);
   const reach = source.kind === "any" && world.settings.spendUnconfirmedChange;
   const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || (reach && isFreeUnconfirmed(u)));
-  const picked = pickCoins(world, coins, source);
+  const picked = pickCoins(world, wallet, coins, source);
   return source.kind === "any"
-    ? picked.toSorted((a, b) => autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
+    ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
     : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
@@ -370,11 +370,16 @@ const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutp
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
 
-function pickCoins(world: World, coins: Utxo[], source: CoinSource): Utxo[] {
+/** A normal payment's rounds: the ordinary coins, then (no mixing session running) the CoinJoin
+ * denominations not fully mixed, then the fully mixed (dw-engine send/mod.rs, coins.rs). */
+const denomRound = (u: Utxo) => (isSendAccount(u) ? 0 : isFullyMixed(u) ? 2 : 1);
+
+function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: CoinSource): Utxo[] {
   switch (source.kind) {
-    // A normal payment leaves the CoinJoin account's coins, mixed or still mixing, alone.
+    // A normal payment leaves the CoinJoin account's coins alone while a session mixes them; idle, it may
+    // spend them after the ordinary coins.
     case "any":
-      return coins.filter(isSendAccount);
+      return (world.coinjoin.mixers[wallet.summary.walletId]?.state ?? "idle") === "idle" ? coins : coins.filter(isSendAccount);
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":
