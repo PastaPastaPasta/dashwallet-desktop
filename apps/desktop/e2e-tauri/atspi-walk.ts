@@ -472,10 +472,10 @@ async function main() {
       coinjoin: [["settings: restore CoinJoin defaults", tid("settings-coinjoin-restore"), "settings-coinjoin-restore-sheet"]],
       backups: [
         ["settings: back up wallet", tid("settings-backup"), "settings-backup-sheet"],
-        ["settings: export keys", tid("settings-export"), "settings-export-sheet"],
         ["settings: import keys", tid("settings-import-keys"), "settings-import-keys-sheet"],
         ["settings: import file", tid("settings-import-file"), "settings-import-file-sheet"],
       ],
+      advanced: [["settings: export keys", tid("settings-export"), "settings-export-sheet"]],
     };
     const settingsTabs = {
       general: "settings-display",

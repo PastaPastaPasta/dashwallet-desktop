@@ -468,7 +468,7 @@ for (const theme of THEMES) {
   });
 }
 
-const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "about", "exportSheet"];
+const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "advanced", "about", "exportSheet"];
 
 for (const theme of THEMES) {
   for (const view of SETTINGS) {
