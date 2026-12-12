@@ -14,9 +14,8 @@ async function restoreOptions(page: Page) {
   await expect(input).toBeFocused();
   await page.keyboard.type(MAIN_PHRASE);
   await expect(page.getByTestId("restore-valid")).toHaveText("The recovery phrase is valid.");
-  await page.getByTestId("restore-continue").click();
-  await expect(page.getByTestId("onboarding-restoreOptions")).toBeVisible();
-  await expect(page.getByTestId("restore-bip39")).toBeFocused();
+  await page.getByTestId("restore-advanced").click();
+  await page.getByTestId("restore-bip39").focus();
   await expect(page.getByTestId("restore-scan-genesis")).toBeChecked();
   return errors;
 }
@@ -27,8 +26,8 @@ const option = (page: Page, text: string) => scanStart(page).locator("label").fi
 test("the scan start is a labelled group with no legend, and the step is as tall as its content", async ({ page }) => {
   await restoreOptions(page);
   await expect(scanStart(page)).toBeVisible();
-  await expect(page.locator("[data-testid=onboarding-restoreOptions] legend")).toHaveCount(0);
-  const gap = await page.getByTestId("onboarding-restoreOptions").evaluate((body) => body.getBoundingClientRect().bottom - body.lastElementChild!.getBoundingClientRect().bottom);
+  await expect(page.locator("[data-testid=restore-options] legend")).toHaveCount(0);
+  const gap = await page.getByTestId("restore-options").evaluate((body) => body.getBoundingClientRect().bottom - body.lastElementChild!.getBoundingClientRect().bottom);
   expect(Math.abs(gap)).toBeLessThan(1);
 });
 
@@ -111,7 +110,11 @@ test("a restore from the first block warns that it is slow, and a missing date i
   await page.getByTestId("restore-date").focus();
   await page.getByTestId("restore-date").blur();
   await expect(page.getByRole("alert")).toHaveText("Enter a valid wallet creation date, or choose The beginning.");
+  await page.getByTestId("restore-advanced").click();
+  await expect(page.getByTestId("restore-date")).toBeHidden();
+  await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByTestId("restore-finish")).toBeDisabled();
+  await page.getByTestId("restore-advanced").click();
   await expect(slow).toHaveCount(0);
   await page.getByTestId("restore-date").fill("2023-02-28");
   await expect(page.getByRole("alert")).toHaveCount(0);
