@@ -505,7 +505,7 @@ test("the first mix-an-amount start explains CoinJoin, then starts from the expl
 test("mix an amount says plainly what the mixer cannot take, and starts nothing", async ({ page }) => {
   const errors = await openPage(page, "funded");
   await page.getByTestId("mix-amount-amount").fill("0.001");
-  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mix whole Dash, such as 1.00000000 tDASH.");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mix whole Dash, such as 2.00000000 tDASH.");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
   await page.getByTestId("mix-amount-amount").fill("1");
   await expect(page.getByTestId("mix-amount-line")).toHaveText("You need at least 2.00000000 tDASH to mix.");

@@ -697,8 +697,6 @@ export function useWalletCatchUp(walletId: string) {
   return { arrival, recheck };
 }
 
-/** What Home's balance line needs of this wallet's sync: its catch-up, read errors whatever is
- * still cached, and the first-read and new-block quiet, which end on a timer of their own. */
 /** The device is offline, or SPV has run with no peer for `NO_PEERS_MS`. */
 export function useNoConnection(sync: SyncStatus | null | undefined): boolean {
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
@@ -725,6 +723,8 @@ export function useNoConnection(sync: SyncStatus | null | undefined): boolean {
   return !online || (ends !== null && now >= ends);
 }
 
+/** What Home's balance line needs of this wallet's sync: its catch-up, read errors whatever is
+ * still cached, and the first-read and new-block quiet, which end on a timer of their own. */
 export function useHeroSync(walletId: string): HeroSync {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);

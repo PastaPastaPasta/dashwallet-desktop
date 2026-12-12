@@ -6,6 +6,8 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { pendingCoreDuffs } from "../../format/spendable";
+import { corePools } from "../../format/homeBalance";
+import { useCompact } from "../../app/layout";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
@@ -51,9 +53,13 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
-  // Stopped, what CoinJoin held is part of Dash again (Home counts it there): the page says so.
-  const held = status ? Math.max(0, status.balances.mixingBalance) + Math.max(0, status.balances.mixedBalance) : 0;
-  const stoppedHere = status?.state === "idle" && view.state !== "disabled" && held > 0 ? (masked ?? amount(held)) : null;
+  // Stopped, a phone's Home counts what CoinJoin held as Dash (homeBalance's fold): the page says so,
+  // with Home's figure.
+  const compact = useCompact();
+  const balance = useBalance(walletId).data;
+  const split = balance && status ? corePools(balance, status) : null;
+  const held = split ? (split.mixing === "absent" ? 0 : split.mixing) + (split.mixed === "absent" ? 0 : split.mixed) : 0;
+  const stoppedHere = compact && status?.state === "idle" && view.state !== "disabled" && held > 0 ? (masked ?? amount(held)) : null;
   const caveat = lockNote && (
     <div className="coinjoin-caveats">
       <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">

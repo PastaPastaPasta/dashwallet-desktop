@@ -84,24 +84,31 @@ export function mixAmountCheck(
   if (status.unavailable?.kind === "watchOnly") return { text: t("coinjoin.watchOnly") };
   if (status.state === "stopping") return { text: t("coinjoin.mixAmount.stopping") };
   const usable = mixableCore(coreDuffs, status);
-  if (pending > 0 && amountDuffs >= limits.minMixingBalance && amountDuffs <= targetRoom(status, mixingTargetCap(settings, limits, othersMixing))) {
+  // The target is whole Dash, at least `minAmountDash`: an amount that is not whole, or a cover under
+  // that floor, makes the engine round the target up past what was typed, so it is refused. Fully
+  // mixed and unfinished coins already in CoinJoin count toward the cover (their fraction may still
+  // round the target up by less than one Dash).
+  const wholeDown = (duffs: number) => Math.floor(duffs / DUFFS_PER_DASH) * DUFFS_PER_DASH;
+  const wholeUp = (duffs: number) => Math.ceil(duffs / DUFFS_PER_DASH) * DUFFS_PER_DASH;
+  const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
+  const earmark = plainEarmark(status);
+  const minimum = wholeUp(Math.max(limits.minMixingBalance, limits.minAmountDash * DUFFS_PER_DASH - stock - earmark));
+  if (amountDuffs % DUFFS_PER_DASH !== 0) {
+    const most = wholeDown(usable);
+    const near = most >= minimum ? Math.min(Math.max(wholeUp(amountDuffs), minimum), most) : minimum;
+    return { text: t("coinjoin.mixAmount.wholeDash", { amount: fmt(near) }) };
+  }
+  if (pending > 0 && amountDuffs >= minimum && amountDuffs <= targetRoom(status, mixingTargetCap(settings, limits, othersMixing))) {
     const confirming = pendingShortfall(amountDuffs, usable, pending, fmt);
     if (confirming) return { text: confirming };
   }
   if (usable <= 0) return { text: t("coinjoin.mixAmount.noCore") };
-  // The target is whole Dash, at least `minAmountDash`: an amount that is not whole, or a cover under
-  // that floor, would mix more than was typed, so it is refused.
-  const wholeUp = (duffs: number) => Math.ceil(duffs / DUFFS_PER_DASH) * DUFFS_PER_DASH;
-  if (amountDuffs % DUFFS_PER_DASH !== 0) return { text: t("coinjoin.mixAmount.wholeDash", { amount: fmt(wholeUp(amountDuffs)) }) };
-  const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
-  const earmark = plainEarmark(status);
-  const minimum = wholeUp(Math.max(limits.minMixingBalance, limits.minAmountDash * DUFFS_PER_DASH - stock - earmark));
   if (amountDuffs < minimum) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(minimum) }) };
-  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(usable) }) };
+  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(wholeDown(usable)) }) };
   const coverDuffs = stock + earmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {
-    return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(targetRoom(status, limits.maxAmountDash)) }) };
+    return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(wholeDown(targetRoom(status, limits.maxAmountDash))) }) };
   }
   const fitted = Math.max(limits.minAmountDash, coverDash);
   const targetDash = status.state === "mixing" ? Math.max(settings.targetAmountDash, fitted) : fitted;

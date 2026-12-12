@@ -70,3 +70,23 @@ test("Home's frequent contacts need three to show, and each name is whole", asyn
   expect(await names.count()).toBeGreaterThanOrEqual(3);
   for (const name of await names.all()) expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test("a balance that cannot be read yet is not waited for: watch-only, mixing-only and locked Shielded accounts leave the total at once", async ({ page }) => {
+  for (const scenario of ["shielded-watch-only", "shielded-mixing-only", "shielded-locked"]) {
+    await openPhone(page, scenario);
+    await settle(page);
+    const hero = page.getByTestId("hero-amount").or(page.getByTestId("lock-screen"));
+    await expect(hero.first()).toBeVisible();
+    if (await page.getByTestId("hero-amount").isVisible()) await expect(page.getByTestId("hero-amount"), scenario).not.toHaveAttribute("data-settling");
+  }
+});
+
+test("the total waits 30 s at most for a read that does not answer, then shows what is known", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const hero = page.getByTestId("hero-amount");
+  await expect(hero).toHaveAttribute("data-settling", "");
+  await page.clock.runFor(31_000);
+  await expect(hero).not.toHaveAttribute("data-settling");
+  await expect(hero).toHaveText(/\d/);
+});

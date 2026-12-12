@@ -131,18 +131,24 @@ for (const size of SIZES)
   for (const screen of SCREENS)
     test(`${size.name}: every overlay ${screen.name} opens sits inside the screen and its safe areas`, async ({ page }, info) => {
       test.skip(info.project.name !== size.project);
-      test.setTimeout(240_000);
+      test.setTimeout(360_000);
       await page.setViewportSize({ width: size.width, height: size.height });
       const failures: string[] = [];
       const checked: string[] = [];
-      const reopen = async () => {
+      let reopen = async () => {
         await openPhone(page, screen.scenario, "light", `${size.insets}${screen.extra ?? ""}`, size.os);
         await settle(page);
         await screen.open(page);
         await settle(page);
       };
+      const base = new Set<string>();
+      const reopenScreen = reopen;
+      reopen = async () => {
+        await reopenScreen();
+        base.clear();
+        for (const o of await overlays(page, new Set())) base.add(o.key);
+      };
       await reopen();
-      const base = new Set((await overlays(page, new Set())).map((o) => o.key));
       const names = await markControls(page, screen.root);
       if (process.env.DW_GATE_LOG) console.log(`${screen.name} controls: ${names.join(" | ")}`);
       // Rows of one kind (history rows, contacts) open the same overlay: three of each are pressed.

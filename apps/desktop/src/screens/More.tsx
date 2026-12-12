@@ -22,7 +22,7 @@ import { walletAvatarLetter } from "../format/walletName";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
-import { FailedLink, LinkOpener, releaseVersion, SupportSheet } from "./settings/About";
+import { FailedLink, fullBuild, LinkOpener, SupportSheet, versionWithCommit } from "./settings/About";
 
 export interface MoreProps {
   wallet: WalletSummary | undefined;
@@ -240,11 +240,11 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     {
       id: "help-version",
       title: t("settings.about.version"),
-      value: releaseVersion(launch.buildVersion),
+      value: versionWithCommit(launch.buildVersion),
       icon: ICONS.info,
       tone: "gray",
       kind: "action",
-      run: () => void copyWithToast(launch.buildVersion),
+      run: () => void copyWithToast(fullBuild(launch.buildVersion)),
     },
   ];
 

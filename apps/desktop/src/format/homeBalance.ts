@@ -57,6 +57,9 @@ export interface HeroReading {
   offline?: boolean;
 }
 
+/** How long Home's total waits, per wallet and run, for a Shielded or Platform balance still being read. */
+export const HERO_SETTLE_MS = 30_000;
+
 /** How long SPV may run with no peer before the hero says there is no connection. */
 export const NO_PEERS_MS = 15_000;
 

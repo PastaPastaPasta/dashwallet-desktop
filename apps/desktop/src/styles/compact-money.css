@@ -1799,7 +1799,7 @@
 }
 
 /* The label's words take no line, so Max centres on the amount itself. */
-[data-layout="compact"] .transfer-amount-row > .form-field > * {
+[data-layout="compact"] .transfer-amount-row > .form-field > :not(.amount-display) {
   line-height: var(--dw-type-body-line);
 }
 

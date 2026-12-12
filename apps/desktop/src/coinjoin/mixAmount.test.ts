@@ -101,8 +101,11 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
     expect(mixAmountCheck(5 * COIN, 50 * COIN, status(), settings(5), LIMITS, fmt, true)).toMatchObject({ ok: { targetDash: 5 } });
   });
 
-  it("takes whole Dash only, and no less than makes the engine's smallest target: never more mixes than was typed", () => {
-    expect(mixAmountCheck(COIN / 100, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(COIN)}.` });
+  it("takes whole Dash only, and no less than makes the engine's smallest target; each refusal names an amount it takes", () => {
+    expect(mixAmountCheck(COIN / 100, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(2 * COIN)}.` });
+    expect(mixAmountCheck(30.5 * COIN, 30.19 * COIN, status({ plainMixable: 30.19 * COIN }), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(30 * COIN)}.` });
+    expect(mixAmountCheck(31 * COIN, 30.19 * COIN, status({ plainMixable: 30.19 * COIN }), settings(), LIMITS, fmt)).toEqual({ text: `Not enough Dash: ${fmt(30 * COIN)} available to mix.` });
+    expect(mixAmountCheck(COIN / 2, 5 * COIN, status(), settings(), LIMITS, fmt, false, COIN)).toEqual({ text: `Mix whole Dash, such as ${fmt(2 * COIN)}.` });
     expect(mixAmountCheck(2.5 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Mix whole Dash, such as ${fmt(3 * COIN)}.` });
     expect(mixAmountCheck(COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `You need at least ${fmt(2 * COIN)} to mix.` });
     // Coins already in CoinJoin count toward the smallest target.

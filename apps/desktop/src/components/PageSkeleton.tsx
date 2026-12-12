@@ -8,7 +8,6 @@ import "./page-skeleton.css";
 
 export type SkeletonShape = "page" | "home" | "activity" | "contacts" | "more";
 
-
 function Rows({ count, round = false, testId }: { count: number; round?: boolean; testId?: string }) {
   return (
     <div className="page-skeleton-card card-l1" data-testid={testId}>

@@ -31,7 +31,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -187,6 +187,25 @@ function HeroSyncPill({ line, running, percent }: { line: string; running: boole
   );
 }
 
+// When each wallet's total first waited for a balance, this run: it waits once, `HERO_SETTLE_MS` at most.
+const settleStarts = new Map<string, number>();
+
+/** Home's total waits (a skeleton, no number) while `waiting`, for at most `HERO_SETTLE_MS` per wallet
+ * and run: never a number that jumps up as the last balance arrives, nor a skeleton that stays. */
+function useSettling(walletId: string, waiting: boolean): boolean {
+  const now = Date.now();
+  if (waiting && !settleStarts.has(walletId)) settleStarts.set(walletId, now);
+  const start = settleStarts.get(walletId);
+  const ends = waiting && start !== undefined ? start + HERO_SETTLE_MS : null;
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (ends === null || ends <= Date.now()) return;
+    const timer = setTimeout(() => wake((n) => n + 1), ends - Date.now() + 1);
+    return () => clearTimeout(timer);
+  }, [ends]);
+  return ends !== null && now < ends;
+}
+
 function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
@@ -203,7 +222,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
-  const settling = !!home && (shielded === "loading" || platform === "loading");
+  // A Shielded account that cannot be read until something else happens (a full unlock, a watch-only
+  // wallet), or no network, is not waited for.
+  const account = useShieldedStatus(walletId).data?.account;
+  const shieldedWaits = shielded === "loading" && account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
+  const settling = useSettling(walletId, !!home && !hero.offline && (shieldedWaits || platform === "loading"));
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
@@ -227,15 +250,12 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         {syncLine}
       </span>
       <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
-      {settling ? (
-        <div className="hero-amount hero-settling" data-testid="hero-amount" data-settling="" role="img" aria-label={tr("common.loading")}>
-          <span className="hero-skeleton" />
-        </div>
-      ) : home && digits ? (
+      {home && digits ? (
         <button
           type="button"
-          className="hero-amount"
+          className={settling ? "hero-amount hero-settling" : "hero-amount"}
           data-testid="hero-amount"
+          data-settling={settling ? "" : undefined}
           title={toggleLabel}
           onPointerDown={(e) => {
             if (!shown.shortens || e.pointerType === "mouse") return;
@@ -259,7 +279,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             ui.set({ discreet: !discreet });
           }}
         >
-          <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
+          {settling ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
         </button>
       ) : (
         <div className="hero-amount hero-unknown" data-testid="hero-amount" title={tr("home.hero.unavailableTitle")}>
