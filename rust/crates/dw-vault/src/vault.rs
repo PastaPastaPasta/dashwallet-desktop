@@ -708,8 +708,8 @@ impl Inner {
 
     /// Installs a data key with `scope`; bumps the epoch when the state changes.
     fn install_key(&mut self, dek: Key32, scope: UnlockScope, ops: &EpochGuard<'_>) {
+        let changed = self.dek.is_none() || self.scope != scope || self.device_unlocked;
         self.device_unlocked = false;
-        let changed = self.dek.is_none() || self.scope != scope;
         self.mixing_dek = None;
         self.dek = Some(dek);
         self.scope = scope;
@@ -1053,6 +1053,8 @@ impl Vault {
                 state: LockState::NoVault,
                 encrypted: false,
                 quick_unlock_enrolled: false,
+                legacy_quick_unlock: false,
+                device_unlocked: false,
                 failed_attempts: 0,
                 retry_after_secs: None,
                 wallets_with_secrets: Vec::new(),
@@ -1065,6 +1067,8 @@ impl Vault {
             state: Self::state_of(inner),
             encrypted: f.slot_p.is_some(),
             quick_unlock_enrolled: f.slot_b.is_some(),
+            legacy_quick_unlock: f.slot_b.as_ref().is_some_and(|slot| slot.device.is_none()),
+            device_unlocked: inner.device_unlocked,
             failed_attempts: f.throttle.failed_attempts,
             retry_after_secs: retry_after(&f.throttle, self.now()),
             wallets_with_secrets: f
@@ -1096,10 +1100,14 @@ impl Vault {
 
     /// Current lock state. In-memory read; also drops expired grants.
     pub fn lock_state(&self) -> LockState {
+        self.lock_state_with_origin().0
+    }
+
+    pub fn lock_state_with_origin(&self) -> (LockState, bool) {
         let now = self.now();
         let mut inner = self.inner();
         inner.drop_expired_grants(now);
-        Self::state_of(&inner)
+        (Self::state_of(&inner), inner.device_unlocked)
     }
 
     /// Drops expired grants and the keys they hold. [`Self::status`],
@@ -1512,7 +1520,7 @@ impl Vault {
             salt: salt.to_vec(),
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
         });
-        let retired = device::label(&next);
+        let retired = device::enrollment(&next);
         if retired.is_some() {
             next.slot_b = None;
         }
@@ -1755,10 +1763,18 @@ impl Vault {
             )));
         }
         match credential {
-            Credential::Device => self.authorize_quick_unlock(purposes, wallet, None),
-            Credential::QuickUnlock(wrap_key) => {
-                self.authorize_quick_unlock(purposes, wallet, Some(wrap_key))
+            Credential::Device => {
+                let total = device::approval_total(purposes)?;
+                let (key, epoch) = self.prompt_device(false)?;
+                self.authorize_quick_unlock(purposes, wallet, &key[..], Some(epoch), total)
             }
+            Credential::QuickUnlock(wrap_key) => self.authorize_quick_unlock(
+                purposes,
+                wallet,
+                wrap_key,
+                None,
+                device::approval_total(purposes)?,
+            ),
             Credential::Passphrase(pw) => {
                 let writer = self.writer();
                 let (dek, _) = self.check_passphrase(&writer, pw)?;
@@ -1874,24 +1890,10 @@ impl Vault {
         &self,
         purposes: &[GrantPurpose],
         wallet: Option<&WalletId>,
-        wrap_key: Option<&[u8]>,
+        key: &[u8],
+        epoch: Option<u64>,
+        total: u64,
     ) -> Result<Vec<AuthGrant>, VaultError> {
-        // The sum saturates at `u64::MAX`, above every spending limit.
-        let mut total = 0u64;
-        for purpose in purposes {
-            let value = purpose
-                .quick_unlock_value()
-                .ok_or(VaultError::CredentialRequired)?;
-            total = total.saturating_add(value);
-        }
-        let device;
-        let (key, epoch) = match wrap_key {
-            Some(bytes) => (bytes, None),
-            None => {
-                device = self.prompt_device(false)?;
-                (&device.0[..], Some(device.1))
-            }
-        };
         let mut inner = self.inner();
         let dek = self.open_quick_key(&mut inner, key, epoch, total)?;
         let full_in_memory = inner.dek.is_some() && inner.scope == UnlockScope::Full;
@@ -3265,7 +3267,7 @@ impl Vault {
         let enrolled_at = self.now();
         // The new slot B key is a credential for the data key: it is made
         // and released in one gated operation.
-        let retired = device::label(&next);
+        let retired = device::enrollment(&next);
         self.gated(VaultError::Locked, |op| {
             let dek = self.key_for(op, &token)?;
             let floor = self.inner().policy_floor;
@@ -3308,7 +3310,7 @@ impl Vault {
         let _prompt = self.device_prompt()?;
         let writer = self.writer();
         let mut next = self.file_copy(&writer)?;
-        let retired = device::label(&next);
+        let retired = device::enrollment(&next);
         if next.slot_b.take().is_some() {
             self.persist(&writer, next)?;
         }
@@ -3692,7 +3694,7 @@ impl Vault {
         // What is left unsealed shows in `status()` (D26).
         self.sync_links_after_key(&dek, &vault_id);
         drop(writer);
-        self.retire_device(device::label(&old));
+        self.retire_device(device::enrollment(&old));
         self.try_retire_slot_o();
         Ok(lost)
     }
@@ -3766,7 +3768,7 @@ impl Vault {
         }
         drop(links);
         drop(writer);
-        self.retire_device(device::label(&current));
+        self.retire_device(device::enrollment(&current));
         if let Some(o) = current.slot_o
             && let Ok(service) = <[u8; 32]>::try_from(o.service.as_slice())
             && let Err(e) = self.shared.config.os_store.delete(&service, &o.label)

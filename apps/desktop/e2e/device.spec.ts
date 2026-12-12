@@ -20,6 +20,18 @@ async function confirm(page: Page, id: string) {
   await page.getByTestId(`${id}-submit`).click();
 }
 
+async function lockEnrolled(page: Page, legacy = false) {
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((old) => {
+    const world = window.__dwFixture!.world;
+    world.deviceProvider = "Touch ID";
+    world.lastPassphraseAt = Math.floor(Date.now() / 1000);
+    world.lock = { ...world.lock, quickUnlockEnrolled: true, legacyQuickUnlock: old };
+  }, legacy);
+  await page.getByTestId("toolbar-lock").click();
+  await page.getByTestId("lock-field").waitFor();
+}
+
 async function review(page: Page) {
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(PAYEE);
@@ -67,11 +79,11 @@ for (const theme of THEMES) {
       await expect(send).toBeEnabled();
       await capture(page, theme, "pay-confirm", `${name}-send`);
       if (name === "mac") {
-        await page.evaluate(() => window.__dwFixture!.fail("authorize", "call"));
+        await page.evaluate(() => { window.__dwFixture!.world.deviceProvider = undefined; });
         await send.click();
         await expect(page.getByTestId("pay-confirm-error")).toContainText("passphrase");
         await capture(page, theme, "pay-confirm", "send-denied");
-        await page.evaluate(() => window.__dwFixture!.fail("authorize", null));
+        await page.evaluate(() => { window.__dwFixture!.world.deviceProvider = "Touch ID"; });
       }
       await send.click();
       await expect(page.getByTestId("pay-result-sent")).toBeVisible();
@@ -93,6 +105,14 @@ for (const theme of THEMES) {
     await expect(toggle).not.toBeChecked();
     await capture(page, theme, "settings-device-sheet", "setup-failed");
     await page.evaluate(() => window.__dwFixture!.fail("enroll_quick_unlock", null));
+    for (const [code, message] of [["vault.attestation_unsupported", "requires TPM attestation"], ["vault.attestation_failed", "Try again later"]] as const) {
+      await page.evaluate((error) => { window.__dwFixture!.world.deviceAttestationError = error; }, code);
+      await confirm(page, "settings-device");
+      await expect(page.getByTestId("settings-device-error")).toContainText(message);
+      await expect(toggle).not.toBeChecked();
+      await capture(page, theme, "settings-device-sheet", code.slice(6));
+    }
+    await page.evaluate(() => { window.__dwFixture!.world.deviceAttestationError = undefined; });
     await confirm(page, "settings-device");
     await expect(toggle).toBeChecked();
     await page.getByTestId("settings-change-passphrase").click();
@@ -111,6 +131,41 @@ for (const theme of THEMES) {
     await capture(page, theme, "settings-payments", "window");
     await page.getByTestId("settings-payment-auth").click();
     await capture(page, theme, "settings-payment-auth-sheet", "turn-on");
+  });
+
+  test(`legacy enrollment can be removed but cannot unlock, ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme));
+    await lockEnrolled(page, true);
+    await expect(page.getByTestId("lock-device")).toHaveCount(0);
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-field").press("Enter");
+    await security(page);
+    await expect(page.getByTestId("settings-quick-unlock")).toContainText("older setup");
+    await capture(page, theme, "settings-unlocking", "legacy");
+    await page.getByTestId("settings-device-toggle").click();
+    await expect(page.getByTestId("settings-device-toggle")).not.toBeChecked();
+    await expect(page.getByTestId("settings-quick-unlock")).toContainText("Touch ID");
+  });
+
+  test(`identity discovery offers a passphrase after device unlock, ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-identity-unsettled", theme));
+    await lockEnrolled(page);
+    await page.getByTestId("lock-device").click();
+    await expect(page.getByTestId("dashpay-card-action")).toHaveText("Enter passphrase");
+    await capture(page, theme, "dashpay-card");
+    await page.getByTestId("dashpay-card-action").click();
+    await confirm(page, "unlock-sheet");
+    await expect(page.getByTestId("unlock-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("dashpay-card")).not.toContainText("Enter passphrase");
+  });
+
+  test(`device unlock leaves a ready payment for Finish, ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("two-step-ready-auto", theme));
+    await lockEnrolled(page);
+    await page.getByTestId("lock-device").click();
+    await expect(page.getByTestId("pay-routes")).toContainText("wallet passphrase");
+    await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
+    await capture(page, theme, "pay-routes");
   });
 
   test(`an unencrypted wallet cannot enroll, ${theme}`, async ({ page }) => {

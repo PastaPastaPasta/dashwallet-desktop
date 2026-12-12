@@ -74,6 +74,8 @@ codes! {
         MixingOnly = "vault.mixing_only",
         NoSecret = "vault.no_secret",
         QuickUnlockUnavailable = "vault.quick_unlock_unavailable",
+        AttestationUnsupported = "vault.attestation_unsupported",
+        AttestationFailed = "vault.attestation_failed",
         QuickUnlockLimitExceeded = "vault.quick_unlock_limit_exceeded",
         PassphraseStale = "vault.passphrase_stale",
         NotEmpty = "vault.not_empty",
@@ -117,6 +119,8 @@ impl From<VaultError> for AppError {
             V::MixingOnly => (VaultCode::MixingOnly.into(), None),
             V::NoSecret => (VaultCode::NoSecret.into(), None),
             V::QuickUnlockUnavailable => (VaultCode::QuickUnlockUnavailable.into(), None),
+            V::AttestationUnsupported => (VaultCode::AttestationUnsupported.into(), None),
+            V::AttestationFailed => (VaultCode::AttestationFailed.into(), None),
             V::QuickUnlockLimitExceeded { limit_duffs } => (
                 VaultCode::QuickUnlockLimitExceeded.into(),
                 Some(ErrorData::Limit { duffs: limit_duffs }),

@@ -212,7 +212,12 @@ export function ConfirmSheet({
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
-  const device = useDeviceApproval(prompt === "passphrase" && policyKnown ? coveredAmount : null);
+  const device = useDeviceApproval(prompt !== "passphrase" || !policyKnown ? null
+    : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: total }]
+    : acceptQuote.isSuccess ? [
+      { kind: "platformOp", maxDuffs: acceptQuote.data.maxDuffs, maxCredits: acceptQuote.data.maxCredits },
+      { kind: "spend", maxDuffs: total },
+    ] : null);
   // The policy loads after the sheet opened: once it asks for nothing, Cancel takes the focus,
   // so Return does not send (U-03 D4). The passphrase field focuses itself when it appears.
   const cancel = useRef<HTMLButtonElement>(null);
@@ -277,7 +282,7 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (withDevice) {
+      if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
         attempt.release();
         setAskAnyway(true);
         setError(t(hasCode(e, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed"));

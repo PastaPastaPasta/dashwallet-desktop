@@ -299,6 +299,7 @@ export interface Backend {
   /** The spend limit and whether the post-unlock signing window is open. */
   quickUnlockPolicy(): Promise<QuickUnlockPolicy>;
   quickUnlockProvider(): Promise<string | null>;
+  deviceApprovalEligible(purposes: GrantPurposeSpec[]): Promise<boolean>;
   enrollQuickUnlock(grantId: string): Promise<LockStatus>;
   removeQuickUnlock(): Promise<LockStatus>;
   unlockWithDevice(): Promise<LockStatus>;

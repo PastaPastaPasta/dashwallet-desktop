@@ -10,14 +10,26 @@ mod platform;
 
 pub use platform::available;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceError {
+    Unavailable,
+    AttestationUnsupported,
+    AttestationFailed,
+}
+
 fn valid(label: &str) -> bool {
     label.len() == 64 && label.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-pub fn derive(dir: &Path, label: &str, enroll: bool) -> Option<Zeroizing<[u8; 32]>> {
+pub fn derive(dir: &Path, label: &str, enroll: bool) -> Result<Zeroizing<[u8; 32]>, DeviceError> {
     if !valid(label) {
-        return None;
+        return Err(DeviceError::Unavailable);
     }
+    #[cfg(target_os = "macos")]
+    {
+        platform::derive(dir, label, enroll).ok_or(DeviceError::Unavailable)
+    }
+    #[cfg(windows)]
     platform::derive(dir, label, enroll)
 }
 
@@ -47,7 +59,7 @@ mod tests {
         let initial = derive(dir.path(), &label, true).expect("enroll");
         let opened = derive(dir.path(), &label, false);
         assert!(remove(dir.path(), &label));
-        assert!(opened.is_some_and(|key| key == initial));
-        assert!(derive(dir.path(), &label, false).is_none());
+        assert!(opened.is_ok_and(|key| key == initial));
+        assert!(derive(dir.path(), &label, false).is_err());
     }
 }

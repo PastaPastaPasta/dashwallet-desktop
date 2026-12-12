@@ -52,6 +52,7 @@ struct Device {
     keys: Mutex<HashMap<String, Zeroizing<[u8; 32]>>>,
     during_prompt: Mutex<Option<Vault>>,
     deny: std::sync::atomic::AtomicBool,
+    removal_fails: std::sync::atomic::AtomicBool,
 }
 
 impl dw_vault::DeviceAuth for Device {
@@ -63,7 +64,7 @@ impl dw_vault::DeviceAuth for Device {
         &self,
         _: &Path,
         label: &str,
-        enroll: bool,
+        operation: dw_vault::DeviceOperation,
     ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
         if let Some(vault) = self.during_prompt.lock().unwrap().take() {
             vault.lock();
@@ -72,7 +73,7 @@ impl dw_vault::DeviceAuth for Device {
             return Err(VaultError::QuickUnlockUnavailable);
         }
         let mut keys = self.keys.lock().unwrap();
-        if enroll {
+        if operation == dw_vault::DeviceOperation::Enroll {
             let bytes = hex::decode(label).unwrap().try_into().unwrap();
             assert!(
                 keys.insert(label.to_string(), Zeroizing::new(bytes))
@@ -85,6 +86,9 @@ impl dw_vault::DeviceAuth for Device {
     }
 
     fn remove(&self, _: &Path, label: &str) -> Result<(), VaultError> {
+        if self.removal_fails.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(VaultError::QuickUnlockUnavailable);
+        }
         self.keys.lock().unwrap().remove(label);
         Ok(())
     }
@@ -107,6 +111,51 @@ fn device_vault(fixture: &Fixture, device: &Arc<Device>) -> Vault {
 }
 
 #[test]
+fn failed_retirement_retries_after_reopening_without_touching_the_new_enrollment() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    device
+        .removal_fails
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(!vault.remove_quick_unlock().unwrap().quick_unlock_enrolled);
+    vault
+        .enroll_device(&change_credential_grant(&vault))
+        .unwrap();
+    assert_eq!(device.keys.lock().unwrap().len(), 2);
+    drop(vault);
+    let vault = with_device(&fixture, &device);
+    device
+        .removal_fails
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(vault.device_available());
+    assert_eq!(device.keys.lock().unwrap().len(), 1);
+    vault.unlock_device().unwrap();
+}
+
+#[test]
+fn device_eligibility_uses_the_sealed_policy_without_prompting() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    device.deny.store(true, std::sync::atomic::Ordering::SeqCst);
+    let cap = DEFAULT_QUICK_UNLOCK_SPEND_LIMIT;
+    assert!(vault.device_approval_eligible(&[spend(cap)]));
+    assert!(!vault.device_approval_eligible(&[spend(cap), spend(1)]));
+    assert!(!vault.device_approval_eligible(&[GrantPurpose::IdentityScan]));
+    fixture.clock.rewind_wall(1);
+    assert!(!vault.device_approval_eligible(&[spend(1)]));
+    fixture.clock.advance(1);
+    vault
+        .enroll_quick_unlock(&change_credential_grant(&vault))
+        .unwrap();
+    assert!(vault.status().legacy_quick_unlock);
+    assert!(!vault.device_approval_eligible(&[spend(1)]));
+    vault.remove_quick_unlock().unwrap();
+    assert!(!vault.status().legacy_quick_unlock);
+}
+
+#[test]
 fn device_unlock_preserves_backups_but_never_grants_ambient_authority() {
     let fixture = Fixture::new();
     let device = Arc::new(Device::default());
@@ -117,9 +166,18 @@ fn device_unlock_preserves_backups_but_never_grants_ambient_authority() {
     assert_eq!(vault.unlock_device().unwrap().state, LockState::Unlocked);
     assert!(!vault.signing_window_open());
     assert_eq!(vault.quick_unlock_policy().last_passphrase_at, Some(T0));
-    vault
+    let bundle = vault
         .backup_bundle(&wallet(1), None, b"{}", b"hdr")
         .unwrap();
+    let destination = Fixture::new();
+    let restored = destination.open();
+    restored.create(None).unwrap();
+    let (recovered, payload) = restored
+        .open_backup_bundle(&bundle, Some(PASS), None, b"hdr")
+        .unwrap();
+    assert_eq!(&payload[..], b"{}");
+    assert_eq!(&recovered.seed[..], &secret(1).seed[..]);
+    assert_eq!(&recovered.mnemonic[..], &secret(1).mnemonic[..]);
     for purpose in [
         GrantPurpose::IdentityScan,
         GrantPurpose::RevealSecret,

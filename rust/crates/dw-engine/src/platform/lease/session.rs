@@ -608,7 +608,7 @@ impl NetworkSession {
     /// [`Self::vault_gate`] for auto-lock: keeps the key for mixing while a
     /// wallet mixes toward its target.
     fn auto_lock_gate(&self) -> VaultStatus {
-        let before = self.vault.lock_state();
+        let before = self.vault.lock_state_with_origin();
         let status = if self.mixing_toward_target() {
             self.vault.lock_for_mixing()
         } else {
@@ -709,7 +709,7 @@ impl NetworkSession {
     /// One lock request's vault gate: ends the epoch and every grant issued
     /// before it (E0-03 `Vault::lock`).
     fn vault_gate(&self) -> VaultStatus {
-        let before = self.vault.lock_state();
+        let before = self.vault.lock_state_with_origin();
         let status = self.vault.lock();
         self.platform.note_lock();
         self.emit_lock_state_change(before);
@@ -777,7 +777,7 @@ impl NetworkSession {
             let out = this
                 .rt
                 .spawn_blocking(move || {
-                    let before = gate.vault.lock_state();
+                    let before = gate.vault.lock_state_with_origin();
                     let out = f(&gate.vault, checked);
                     gate.emit_lock_state_change(before);
                     gate.leases.observe_epoch(gate.vault.epoch());

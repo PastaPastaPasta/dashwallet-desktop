@@ -12,6 +12,9 @@ use dw_vault::{Credential, GrantPurpose, KdfParams, KdfPolicy, MemoryOsStore, Va
 use key_wallet::Utxo;
 use zeroize::Zeroizing;
 
+#[path = "../../tests/common/device_auth.rs"]
+mod device_auth;
+
 use super::psbt::{PsbtFailure, PsbtSignability};
 use super::test_support::{FOREIGN, pay, send_failure};
 use super::*;
@@ -49,6 +52,7 @@ fn fixture_on(network: DashNetwork, encrypted: bool) -> Fixture {
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: Arc::new(MemoryOsStore::new()),
+                device_auth: Some(Arc::new(device_auth::TestDevice)),
                 ..VaultConfig::default()
             },
         },

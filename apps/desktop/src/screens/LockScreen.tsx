@@ -115,7 +115,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const t = useT();
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
   const status = useLockStatus().data;
-  const provider = useQuickUnlockProvider(status?.quickUnlockEnrolled === true).data;
+  const enrolled = status?.quickUnlockEnrolled === true && !status.legacyQuickUnlock;
+  const provider = useQuickUnlockProvider(enrolled).data;
   const mixingContinues = status?.mixingContinues === true;
   const backend = useBackend();
   const model = useLockModel(backend);
@@ -188,7 +189,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           >
             {model.working ? t("lock.unlocking") : t("lock.unlock")}
           </DashButton>
-          {status?.quickUnlockEnrolled && provider && !mixingOnly && !disabled && (
+          {enrolled && provider && !mixingOnly && !disabled && (
             <DashButton type="button" variant="tintedWhite" fill size="large" data-testid="lock-device" disabled={model.working || blocked}
               onClick={() => { setPassphrase(""); void model.device(() => backend.unlockWithDevice()); }}>
               {t("settings.security.deviceUse", { provider })}

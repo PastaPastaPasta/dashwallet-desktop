@@ -508,6 +508,12 @@ pub struct LockStatus {
     pub encrypted: bool,
     /// Quick unlock (slot B) is enrolled.
     pub quick_unlock_enrolled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub legacy_quick_unlock: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub device_unlocked: bool,
     pub failed_attempts: u32,
     /// Seconds until the next passphrase attempt is accepted, when throttled.
     pub retry_after_secs: Option<u64>,
@@ -539,6 +545,8 @@ impl From<VaultStatus> for LockStatus {
             state,
             encrypted,
             quick_unlock_enrolled,
+            legacy_quick_unlock,
+            device_unlocked,
             failed_attempts,
             retry_after_secs,
             wallets_with_secrets,
@@ -550,6 +558,8 @@ impl From<VaultStatus> for LockStatus {
             state: state.into(),
             encrypted,
             quick_unlock_enrolled,
+            legacy_quick_unlock,
+            device_unlocked,
             failed_attempts,
             retry_after_secs,
             wallets_with_secrets: wallets_with_secrets.iter().map(hex::encode).collect(),
@@ -795,6 +805,8 @@ mod tests {
             state: LockState::Locked,
             encrypted: true,
             quick_unlock_enrolled: false,
+            legacy_quick_unlock: false,
+            device_unlocked: false,
             failed_attempts: 0,
             retry_after_secs: None,
             wallets_with_secrets: vec![],

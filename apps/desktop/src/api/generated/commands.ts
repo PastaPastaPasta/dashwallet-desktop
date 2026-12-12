@@ -743,6 +743,10 @@ export function quickUnlockProvider(): Promise<string | null> {
   return invoke<string | null>("quick_unlock_provider");
 }
 
+export function deviceApprovalEligible(purposes: Array<GrantPurposeSpec>): Promise<boolean> {
+  return invoke<boolean>("device_approval_eligible", { purposes });
+}
+
 export function enrollQuickUnlock(grantId: string): Promise<LockStatus> {
   return invoke<LockStatus>("enroll_quick_unlock", { grantId });
 }
@@ -4759,6 +4763,7 @@ export type CommandArgs = {
   revoke_grant: { grantId: string };
   reveal_mnemonic: { walletId: string; grantId: string };
   quick_unlock_provider: {  };
+  device_approval_eligible: { purposes: Array<GrantPurposeSpec> };
   enroll_quick_unlock: { grantId: string };
   unlock_with_device: {  };
   remove_quick_unlock: {  };
@@ -5302,6 +5307,7 @@ export type CommandResults = {
   revoke_grant: null;
   reveal_mnemonic: RevealedMnemonic;
   quick_unlock_provider: string | null;
+  device_approval_eligible: boolean;
   enroll_quick_unlock: LockStatus;
   unlock_with_device: LockStatus;
   remove_quick_unlock: LockStatus;
@@ -5847,6 +5853,7 @@ export const COMMANDS: Record<CommandName, string> = {
   revoke_grant: "vault",
   reveal_mnemonic: "vault",
   quick_unlock_provider: "vault",
+  device_approval_eligible: "vault",
   enroll_quick_unlock: "vault",
   unlock_with_device: "vault",
   remove_quick_unlock: "vault",
@@ -6442,6 +6449,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "vault.mixing_only",
   "vault.no_secret",
   "vault.quick_unlock_unavailable",
+  "vault.attestation_unsupported",
+  "vault.attestation_failed",
   "vault.quick_unlock_limit_exceeded",
   "vault.passphrase_stale",
   "vault.not_empty",

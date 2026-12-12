@@ -2,22 +2,29 @@ use super::{
     BackupKek, GrantKind, Inner, Key32, LockState, PASSPHRASE_MAX_AGE_SECS, UnlockScope, Vault,
     VaultError, VaultFile, VaultStatus, crypto, file, open_policy, retry_after, verify_manifest,
 };
-use crate::file::DeviceSlot;
+use crate::{DeviceOperation, GrantPurpose, file::DeviceSlot};
 use sha2::{Digest, Sha256};
 use std::sync::MutexGuard;
 use zeroize::Zeroizing;
 
-fn device_label(file: &VaultFile, generation: &[u8; 16]) -> String {
+fn device_label(network: &str, id: &[u8; 32]) -> String {
     let mut hash = Sha256::new();
     hash.update(b"DashPay Desktop/device/v1");
-    hash.update(file::slot_b_aad(&file.vault_id, &file.network));
-    hash.update(generation);
+    hash.update(file::slot_b_aad(&id[..16], network));
+    hash.update(&id[16..]);
     hex::encode(hash.finalize())
 }
 
-pub(super) fn label(file: &VaultFile) -> Option<String> {
+fn device_id(file: &VaultFile, generation: &[u8; 16]) -> Option<[u8; 32]> {
+    let mut id = [0; 32];
+    id[..16].copy_from_slice(file.vault_id.get(..16)?);
+    id[16..].copy_from_slice(generation);
+    Some(id)
+}
+
+pub(super) fn enrollment(file: &VaultFile) -> Option<[u8; 32]> {
     let device = file.slot_b.as_ref()?.device.as_ref()?;
-    Some(device_label(file, &device.generation))
+    device_id(file, &device.generation)
 }
 
 fn device_aad(
@@ -59,6 +66,37 @@ fn check_throttle(file: &VaultFile, now: u64) -> Result<(), VaultError> {
     Ok(())
 }
 
+pub(super) fn approval_total(purposes: &[GrantPurpose]) -> Result<u64, VaultError> {
+    if purposes.is_empty() {
+        return Err(VaultError::CredentialRequired);
+    }
+    purposes.iter().try_fold(0u64, |total, purpose| {
+        purpose
+            .quick_unlock_value()
+            .map(|value| total.saturating_add(value))
+            .ok_or(VaultError::CredentialRequired)
+    })
+}
+
+impl super::PolicyPayload {
+    fn check_approval(self, now: u64, total: u64) -> Result<(), VaultError> {
+        if !self
+            .last_passphrase_at
+            .is_some_and(|at| at <= now && now - at <= PASSPHRASE_MAX_AGE_SECS)
+        {
+            return Err(VaultError::PassphraseStale);
+        }
+        if total > self.spend_limit_duffs {
+            return Err(VaultError::QuickUnlockLimitExceeded {
+                limit_duffs: self.spend_limit_duffs,
+            });
+        }
+        Ok(())
+    }
+}
+
+const RETIRE_PREFIX: &str = "retire-device-";
+
 impl Vault {
     pub(super) fn device_prompt(&self) -> Result<MutexGuard<'_, ()>, VaultError> {
         self.shared
@@ -67,21 +105,78 @@ impl Vault {
             .map_err(|_| VaultError::QuickUnlockUnavailable)
     }
 
-    pub(super) fn retire_device(&self, label: Option<String>) {
-        if let Some(label) = label
-            && let Some(provider) = &self.shared.config.device_auth
-            && provider.remove(self.dir(), &label).is_err()
+    pub(super) fn retire_device(&self, id: Option<[u8; 32]>) {
+        let Some(id) = id else { return };
+        let label = device_label(&self.shared.tag, &id);
+        if self
+            .shared
+            .config
+            .device_auth
+            .as_ref()
+            .is_some_and(|provider| provider.remove(self.dir(), &label).is_ok())
         {
-            tracing::warn!("could not retire a device credential");
+            return;
+        }
+        let path = self
+            .dir()
+            .join(format!("{RETIRE_PREFIX}{}", hex::encode(id)));
+        if let Err(error) = dw_fs::create_new_owner_only(&path).and_then(|marker| {
+            marker.sync_all()?;
+            #[cfg(unix)]
+            std::fs::File::open(self.dir())?.sync_all()?;
+            Ok(())
+        }) {
+            tracing::warn!(%error, "could not record pending device credential removal");
         }
     }
 
     pub fn device_available(&self) -> bool {
-        self.shared
-            .config
-            .device_auth
-            .as_ref()
-            .is_some_and(|provider| provider.available())
+        let Some(provider) = &self.shared.config.device_auth else {
+            return false;
+        };
+        if let Ok(entries) = std::fs::read_dir(self.dir()) {
+            let current = self.inner().file.as_ref().and_then(enrollment);
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(encoded) = name
+                    .to_str()
+                    .and_then(|name| name.strip_prefix(RETIRE_PREFIX))
+                else {
+                    continue;
+                };
+                let mut id = [0; 32];
+                if hex::decode_to_slice(encoded, &mut id).is_ok()
+                    && current != Some(id)
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && provider
+                        .remove(self.dir(), &device_label(&self.shared.tag, &id))
+                        .is_ok()
+                {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+        provider.available()
+    }
+
+    pub fn device_approval_eligible(&self, purposes: &[GrantPurpose]) -> bool {
+        let Ok(total) = approval_total(purposes) else {
+            return false;
+        };
+        let inner = self.inner();
+        let (Some(file), Some(dek)) = (&inner.file, &inner.dek) else {
+            return false;
+        };
+        let now = self.now();
+        self.shared.config.device_auth.is_some()
+            && file
+                .slot_b
+                .as_ref()
+                .is_some_and(|slot| slot.device.is_some())
+            && check_throttle(file, now).is_ok()
+            && open_policy(file, dek, inner.policy_floor).is_ok_and(|policy| {
+                policy.is_some_and(|policy| policy.check_approval(now, total).is_ok())
+            })
     }
 
     pub fn enroll_device(&self, grant_id: &str) -> Result<VaultStatus, VaultError> {
@@ -94,7 +189,7 @@ impl Vault {
             .ok_or(VaultError::QuickUnlockUnavailable)?;
         self.check_grant(grant_id, GrantKind::ChangeCredential, None)?;
         let generation = crypto::random_array()?;
-        let label = {
+        let id = {
             let inner = self.inner();
             if Self::state_of(&inner) != LockState::Unlocked {
                 return Err(VaultError::Locked);
@@ -103,11 +198,12 @@ impl Vault {
             if file.slot_p.is_none() {
                 return Err(VaultError::NotEncrypted);
             }
-            device_label(file, &generation)
+            device_id(file, &generation).ok_or(VaultError::QuickUnlockUnavailable)?
         };
-        let key = provider.derive(self.dir(), &label, true)?;
+        let label = device_label(&self.shared.tag, &id);
+        let key = provider.derive(self.dir(), &label, DeviceOperation::Enroll)?;
         if let Err(error) = self.publish_quick_key(grant_id, &key, Some(generation)) {
-            self.retire_device(Some(label));
+            self.retire_device(Some(id));
             return Err(error);
         }
         Ok(self.status())
@@ -144,12 +240,13 @@ impl Vault {
             }
             let file = inner.file.as_ref().ok_or(VaultError::NoVault)?;
             check_throttle(file, self.now())?;
-            (
-                label(file).ok_or(VaultError::QuickUnlockUnavailable)?,
-                inner.epoch,
-            )
+            let id = enrollment(file).ok_or(VaultError::QuickUnlockUnavailable)?;
+            (device_label(&self.shared.tag, &id), inner.epoch)
         };
-        Ok((provider.derive(self.dir(), &label, false)?, epoch))
+        Ok((
+            provider.derive(self.dir(), &label, DeviceOperation::Open)?,
+            epoch,
+        ))
     }
 
     pub(super) fn open_quick_key(
@@ -188,17 +285,7 @@ impl Vault {
         let manifest = verify_manifest(file, &dek, inner.high_water)?;
         let policy = open_policy(file, &dek, inner.policy_floor)?.unwrap_or_default();
         inner.high_water = inner.high_water.max(manifest.generation);
-        if !policy
-            .last_passphrase_at
-            .is_some_and(|at| at <= now && now - at <= PASSPHRASE_MAX_AGE_SECS)
-        {
-            return Err(VaultError::PassphraseStale);
-        }
-        if total > policy.spend_limit_duffs {
-            return Err(VaultError::QuickUnlockLimitExceeded {
-                limit_duffs: policy.spend_limit_duffs,
-            });
-        }
+        policy.check_approval(now, total)?;
         Ok(dek)
     }
 
