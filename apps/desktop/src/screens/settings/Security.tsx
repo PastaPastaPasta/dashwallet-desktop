@@ -239,7 +239,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
               {t("settings.security.backUpPhrase")}
             </DashButton>
           ) : (
-            <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+            <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
               {t("settings.security.showPhrase")}
             </DashButton>
           )}

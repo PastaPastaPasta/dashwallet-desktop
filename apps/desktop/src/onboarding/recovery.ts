@@ -139,6 +139,8 @@ export class RecoveryPhraseModel extends Model {
     if (this.encrypted) await this.lock.load();
     if (this.wallets.length === 0) this.#go("unavailable");
     else if (preferred && this.wallets.some((w) => w.walletId === preferred)) this.choose(preferred);
+    // The backup checks the wallet it was opened for, never another one in its place.
+    else if (this.backup) this.#go("unavailable");
     else if (this.wallets.length === 1) this.choose(this.wallets[0].walletId);
     else this.#go("wallet");
   }

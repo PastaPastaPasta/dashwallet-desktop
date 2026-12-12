@@ -156,7 +156,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
         setPadAsked(true);
         if (isPinCredential(secret)) setRefusals((n) => n + 1);
         setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
-        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
+          reportedWait.current = false;
+          setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        }
         return null;
       }
       if (refusal.kind === "needsPassphrase") {

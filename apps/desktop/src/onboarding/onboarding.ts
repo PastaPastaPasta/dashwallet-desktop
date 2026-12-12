@@ -481,7 +481,10 @@ export class OnboardingModel extends Model {
     if (this.busy) return;
     switch (this.step) {
       case "showPhrase":
-        if (this.phone && this.flow === "create") this.#go("backupOffer");
+        if (this.phone && this.flow === "create") {
+          this.phraseWords = [];
+          this.#go("backupOffer");
+        }
         else this.cancel();
         return;
       case "backupOffer":

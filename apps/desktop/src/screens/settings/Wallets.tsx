@@ -57,7 +57,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
           )}
           {/* A phone has each wallet's own Recovery phrase row below. */}
           <RegularOnly>
-            <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+            <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
               {t("settings.wallets.showPhrase")}
             </DashButton>
           </RegularOnly>
@@ -199,7 +199,7 @@ function WalletItem({
             size="small"
             data-testid={`${testId}-phrase`}
             disabled={busy}
-            onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId })}
+            onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId, recoveryBackup: false })}
           >
             {t("settings.wallets.phrase")}
           </DashButton>

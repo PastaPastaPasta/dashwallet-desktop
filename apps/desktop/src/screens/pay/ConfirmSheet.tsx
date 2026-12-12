@@ -349,7 +349,10 @@ export function ConfirmSheet({
         setAskAnyway(true);
         setPadAsked(true);
         setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
-        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
+          reportedWait.current = false;
+          setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        }
       } else if (refusal.kind === "needsPassphrase") {
         attempt.release();
         setAskAnyway(true);
