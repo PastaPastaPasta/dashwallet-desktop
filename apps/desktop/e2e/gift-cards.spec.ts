@@ -511,6 +511,16 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch", async 
   await page.getByTestId("gift-order-ctx-order-1").click();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
+
+  // CTX re-quoted the order: no Pay, the reason, and a way to a new price.
+  await page.evaluate(() => {
+    window.__dwFixture!.world.ctxInvoiceProblem = "changed";
+  });
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toContainText("CTX changed this order's price.");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await page.getByTestId("ctx-new-price").click();
+  await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
 });
 
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {

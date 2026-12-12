@@ -1396,7 +1396,7 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
             return out;
         }
         Some(other) => {
-            collect_extras(other, &mut vec!["redemption_info"], &mut out.extras, 0);
+            let _ = collect_extras(other, &mut vec!["redemption_info"], &mut out.extras, 0);
             return out;
         }
         None => return out,
@@ -1414,10 +1414,13 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
     let raw_pin = map.get("pin").and_then(scalar_text).or_else(|| from_extra("pin"));
     // Bitrefill puts single-field gift card claim codes (e.g. Amazon) into `pin`
     // with `code` absent; promote single-field `pin` to `code` so the UI shows it
-    // as the primary gift card code rather than a secondary PIN.
+    // as the primary gift card code rather than a secondary PIN. A `code` that is
+    // present but not a plain value (several codes) keeps the PIN a PIN.
+    let code_sent = map.contains_key("code") || extra.is_some_and(|e| e.contains_key("code"));
     (out.code, out.pin) = match (raw_code, raw_pin) {
         (Some(c), p) => (Some(c), p),
-        (None, p) => (p, None),
+        (None, p) if !code_sent => (p, None),
+        (None, p) => (None, p),
     };
     out.link = map.get("link").and_then(scalar_text);
     out.instructions = match map.get("instructions") {
@@ -1428,13 +1431,25 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
     .filter(|s| !s.is_empty());
     out.expires = map.get("expiration_date").and_then(scalar_text);
     let format = map.get("barcode_format").and_then(scalar_text);
-    let mut placed: Vec<&str> = vec!["code", "pin", "link", "instructions", "expiration_date"];
+    // A key counts as placed only when its value was read into a field;
+    // anything else (an array of codes, a list of steps) becomes rows.
+    let mut placed: Vec<&str> = [
+        ("code", map.get("code").and_then(scalar_text).is_some()),
+        ("pin", map.get("pin").and_then(scalar_text).is_some()),
+        ("link", out.link.is_some()),
+        ("instructions", out.instructions.is_some()),
+        ("expiration_date", out.expires.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, read)| read.then_some(key))
+    .collect();
     if let Some(value) = map.get("barcode_value").and_then(scalar_text) {
         out.barcode = GiftBarcode::new(format.as_deref().unwrap_or(""), &value);
         if out.barcode.is_some() {
             placed.extend(["barcode_value", "barcode_format"]);
         }
     }
+    let mut complete = true;
     for (key, value) in map {
         let key = key.as_str();
         if placed.contains(&key) {
@@ -1445,12 +1460,18 @@ fn read_redemption(ri: Option<&Value>) -> Redemption {
         {
             for (k, v) in fields {
                 if !used_extra.contains(&k.as_str()) {
-                    collect_extras(v, &mut vec![k.as_str()], &mut out.extras, 0);
+                    complete &= collect_extras(v, &mut vec![k.as_str()], &mut out.extras, 0);
                 }
             }
             continue;
         }
-        collect_extras(value, &mut vec![key], &mut out.extras, 0);
+        complete &= collect_extras(value, &mut vec![key], &mut out.extras, 0);
+    }
+    if !complete {
+        tracing::warn!(
+            rows = out.extras.len(),
+            "Bitrefill redemption fields past the display limit"
+        );
     }
     let unknown: Vec<&str> = map
         .keys()
@@ -1515,28 +1536,33 @@ fn scalar_text(v: &Value) -> Option<String> {
     }
 }
 
+/// Adds `value` as labelled rows; false when the display limits cut some.
+#[must_use]
 fn collect_extras<'a>(
     value: &'a Value,
     path: &mut Vec<&'a str>,
     out: &mut Vec<GiftCardField>,
     depth: usize,
-) {
+) -> bool {
     if out.len() >= MAX_EXTRA_ROWS || depth > MAX_EXTRA_DEPTH {
-        tracing::warn!(depth, rows = out.len(), "Bitrefill redemption fields past the display limit");
-        return;
+        return false;
     }
     match value {
         Value::Object(map) => {
+            let mut complete = true;
             for (k, v) in map {
                 path.push(k.as_str());
-                collect_extras(v, path, out, depth + 1);
+                complete &= collect_extras(v, path, out, depth + 1);
                 path.pop();
             }
+            complete
         }
         Value::Array(items) => {
+            let mut complete = true;
             for item in items {
-                collect_extras(item, path, out, depth + 1);
+                complete &= collect_extras(item, path, out, depth + 1);
             }
+            complete
         }
         scalar => {
             if let Some(value) = scalar_text(scalar) {
@@ -1545,6 +1571,7 @@ fn collect_extras<'a>(
                     value,
                 });
             }
+            true
         }
     }
 }
@@ -2603,6 +2630,7 @@ payment_methods:
         pub const CODE_IN_EXTRA_FIELDS: &str = "invoice_id: inv-h\ninvoice_status: complete\norders[1]:\n  - id: ord-h\n    status: delivered\n    redemption_info:\n      link: \"https://merchant.example/redeem\"\n      extra_fields:\n        code: TESTCODE-77\n        pin: \"0099\"\n";
         pub const UNKNOWN_BARCODE_FORMAT: &str = "invoice_id: inv-i\ninvoice_status: complete\norders[1]:\n  - id: ord-i\n    status: delivered\n    redemption_info:\n      code: \"4000111122223333\"\n      barcode_format: EAN_13\n      barcode_value: \"4006381333931\"\n";
         pub const FOLDED_KEYS: &str = "invoice_id: inv-k\ninvoice_status: complete\norders[2]:\n  - id: ord-k\n    status: delivered\n    redemption_info:\n      code: \"6000123412341234\"\n      extra_fields.pin: \"0482\"\n  - id: ord-l\n    status: delivered\n    redemption_info.pin: \"7710\"\n";
+        pub const ARRAY_VALUES: &str = "invoice_id: inv-m\ninvoice_status: complete\norders[1]:\n  - id: ord-m\n    status: delivered\n    redemption_info:\n      code[2]: XCODE-1,XCODE-2\n      pin: \"0101\"\n      instructions[2]: Step one,Step two\n";
         pub const STRING_REDEMPTION: &str = "invoice_id: inv-j\ninvoice_status: complete\norders[1]:\n  - id: ord-j\n    status: delivered\n    redemption_info: \"Your code is QQ-1234-ZZ. PIN 5521.\"\n";
     }
 
@@ -2629,6 +2657,7 @@ payment_methods:
             ("unknown barcode format", delivered::UNKNOWN_BARCODE_FORMAT, &["4000111122223333", "4006381333931"]),
             ("string redemption_info", delivered::STRING_REDEMPTION, &["QQ-1234-ZZ", "5521"]),
             ("folded keys", delivered::FOLDED_KEYS, &["6000123412341234", "0482", "7710"]),
+            ("array values", delivered::ARRAY_VALUES, &["XCODE-1", "XCODE-2", "0101", "Step one", "Step two"]),
         ];
         let mut lost = Vec::new();
         for (name, body, values) in cases {
@@ -2704,6 +2733,19 @@ payment_methods:
         let cards = delivered_cards(delivered::FOLDED_KEYS);
         assert_eq!((cards[0].code.as_deref(), cards[0].pin.as_deref()), (Some("6000123412341234"), Some("0482")));
         assert_eq!(cards[1].code.as_deref(), Some("7710"), "a lone folded PIN is the code, as unfolded");
+
+        let card = &delivered_cards(delivered::ARRAY_VALUES)[0];
+        assert_eq!((card.code.as_deref(), card.pin.as_deref()), (None, Some("0101")));
+        assert_eq!(card.instructions, None);
+        assert_eq!(
+            sorted(card.extras.clone()),
+            vec![
+                field("Code", "XCODE-1"),
+                field("Code", "XCODE-2"),
+                field("Instructions", "Step one"),
+                field("Instructions", "Step two"),
+            ]
+        );
 
         let card = &delivered_cards(delivered::STRING_REDEMPTION)[0];
         assert_eq!(card.instructions.as_deref(), Some("Your code is QQ-1234-ZZ. PIN 5521."));

@@ -47,8 +47,11 @@ pub(crate) struct GiftCards {
     serial: tokio::sync::Mutex<()>,
     /// Each order's quote window, on the monotonic clock from when its
     /// quote was created: a wall-clock change neither extends nor reopens
-    /// it, and a restart forgets it, so the order needs a new quote.
+    /// it within a run. A restart forgets it; a CTX order then resumes it
+    /// once, for what is left of the window its stored row recorded.
     quotes: Mutex<HashMap<[u8; 32], tokio::time::Instant>>,
+    /// Keys whose quote this run started or resumed: never resumed again.
+    quoted: Mutex<HashSet<[u8; 32]>>,
     tokens: Mutex<HashMap<(WalletScope, String), store::AccessToken>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
@@ -92,6 +95,7 @@ impl Default for GiftCards {
             piggy: OnceLock::new(),
             serial: tokio::sync::Mutex::new(()),
             quotes: Mutex::new(HashMap::new()),
+            quoted: Mutex::new(HashSet::new()),
             tokens: Mutex::new(HashMap::new()),
             migrated: AtomicBool::new(false),
             logos: logo::Logos::new(logo::PIGGY),
@@ -129,6 +133,7 @@ impl GiftCards {
     }
 
     pub(super) fn start_quote_for(&self, key: [u8; 32], secs: u64) {
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
         let now = tokio::time::Instant::now();
         let mut quotes = self.quotes();
         quotes.retain(|_, deadline| *deadline > now);
@@ -137,12 +142,24 @@ impl GiftCards {
 
     /// Reopens an order's quote after a restart lost it, for what is left of
     /// the window the stored order recorded, and never longer than a fresh
-    /// quote's.
+    /// quote's. A key this run already quoted is never reopened, so a
+    /// wall-clock change cannot extend a window.
     fn resume_quote(&self, key: [u8; 32], expires_at: u64) {
+        if self.quoted.lock().unwrap_or_else(|p| p.into_inner()).contains(&key) {
+            return;
+        }
         let left = expires_at.saturating_sub(now()).min(INVOICE_WINDOW_SECS);
-        if left > 0 && self.quote_deadline(&key).is_none() {
+        if left > 0 {
             self.start_quote_for(key, left);
         }
+    }
+
+    /// What a restart forgets: every quote window and CTX draft key.
+    #[cfg(test)]
+    pub(super) fn forget_run(&self) {
+        self.quotes().clear();
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 
     /// The order's quote deadline while it is still open.

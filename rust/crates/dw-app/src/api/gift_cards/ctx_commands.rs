@@ -1593,7 +1593,8 @@ mod tests {
         let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
         let (demo, wallet, key) = ctx_wallet(base);
         reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
-        demo.state().gift_cards.forget_quote(&key);
+        demo.state().gift_cards.forget_run();
+        assert!(demo.state().gift_cards.quote_deadline(&key).is_none());
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!(details["invoiceVerifiable"], true);
         assert!(details["order"]["expiresAt"].as_u64().unwrap() > super::super::now(), "{details}");
@@ -1602,15 +1603,16 @@ mod tests {
             .expect("the pay step opens");
     }
 
-    /// A restart after the stored window closed reopens nothing, and a
-    /// resumed quote never outlasts the stored expiry or a fresh window.
+    /// A restart after the stored window closed reopens nothing; a resumed
+    /// quote never outlasts the stored expiry or a fresh window; a key this
+    /// run already quoted (a wall clock stepped back) is never reopened.
     #[test]
     fn a_resumed_ctx_quote_never_outlasts_the_stored_window() {
         let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
         let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
         let (demo, wallet, key) = ctx_wallet(base);
         let state = demo.state();
-        state.gift_cards.forget_quote(&key);
+        state.gift_cards.forget_run();
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!(details["order"]["expiresAt"], 0, "the stored window closed long ago: {details}");
         assert!(state.gift_cards.quote_deadline(&key).is_none());
@@ -1620,13 +1622,47 @@ mod tests {
         assert!(err.message.contains("expired"), "{}", err.message);
 
         let window = std::time::Duration::from_secs(super::super::INVOICE_WINDOW_SECS);
-        state.gift_cards.resume_quote(key, super::super::now() + 10_000);
-        let deadline = state.gift_cards.quote_deadline(&key).unwrap();
+        let far = ctx_invoice_key("order-far");
+        state.gift_cards.resume_quote(far, super::super::now() + 10_000);
+        let deadline = state.gift_cards.quote_deadline(&far).unwrap();
         assert!(deadline <= tokio::time::Instant::now() + window);
-        let other = ctx_invoice_key("order-2");
-        state.gift_cards.resume_quote(other, super::super::now() + 30);
-        let deadline = state.gift_cards.quote_deadline(&other).unwrap();
+        let near = ctx_invoice_key("order-near");
+        state.gift_cards.resume_quote(near, super::super::now() + 30);
+        let deadline = state.gift_cards.quote_deadline(&near).unwrap();
         assert!(deadline <= tokio::time::Instant::now() + std::time::Duration::from_secs(30));
+
+        let again = ctx_invoice_key("order-again");
+        state.gift_cards.start_quote(again);
+        state.gift_cards.quotes().insert(again, tokio::time::Instant::now());
+        state.gift_cards.resume_quote(again, super::super::now() + 100);
+        assert!(state.gift_cards.quote_deadline(&again).is_none(), "a closed quote of this run stays closed");
+    }
+
+    /// No resume for an order with a recorded payment or one CTX no longer
+    /// reports unpaid.
+    #[test]
+    fn a_ctx_quote_is_not_resumed_once_paid_or_no_longer_unpaid() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+
+        record_payment(&demo, key);
+        state.gift_cards.forget_run();
+        let details = details_json(&demo, wallet).unwrap();
+        assert!(state.gift_cards.quote_deadline(&key).is_none(), "{details}");
+        let views = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert_eq!(views[0].expires_at, 0);
+        assert!(state.gift_cards.quote_deadline(&key).is_none());
+
+        let (base, _server) = mock_ctx(vec![order_json("paid", &uri).leak()]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        reopen_stored_quote(&demo, wallet, Some(regtest_invoice("0.12345678")));
+        state.gift_cards.forget_run();
+        let details = details_json(&demo, wallet).unwrap();
+        assert!(state.gift_cards.quote_deadline(&key).is_none(), "{details}");
     }
 
     /// CTX answered the order read with no Dash payment URL: no pay step,

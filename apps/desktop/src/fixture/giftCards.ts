@@ -441,14 +441,14 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("CTX order unavailable.");
       return {
         order,
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed && !world.ctxInvoiceProblem,
         finished: order.status === "fulfilled" || order.status === "rejected",
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
         barcode: order.paid ? { format: "qr", content: "FIXTURE-CTX-CODE" } : null,
         extras: [],
-        invoiceProblem: null,
+        invoiceProblem: order.status === "unpaid" && !order.paid ? world.ctxInvoiceProblem ?? null : null,
       };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),

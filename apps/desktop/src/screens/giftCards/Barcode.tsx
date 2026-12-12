@@ -119,6 +119,12 @@ export function CardBarcode({ barcode, code, pin }: { barcode: GiftBarcode | nul
                 <code>{pin}</code>
               </div>
             )}
+            {!can && content !== code && (
+              <div className="gift-cashier-line">
+                <span>{t("explore.barcode.content")}</span>
+                <code>{content}</code>
+              </div>
+            )}
             <DashButton variant="filledBlue" size="large" fill data-result-action onClick={() => setShown(false)}>
               {t("explore.barcode.done")}
             </DashButton>

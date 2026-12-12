@@ -149,6 +149,7 @@ export const explore = {
     hint: "Turn your screen brightness up for the scanner.",
     number: "Card number",
     pin: "PIN",
+    content: "Barcode",
     unsupported: "Can't show this barcode. Read the card number to the cashier.",
     label: "Barcode for the gift card",
     done: "Done",
