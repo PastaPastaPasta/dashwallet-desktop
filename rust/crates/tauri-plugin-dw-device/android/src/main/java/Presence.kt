@@ -25,13 +25,10 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     val owner = activity as? LifecycleOwner ?: return
     live = this
     owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-      override fun onStart(owner: LifecycleOwner) {
-        main.removeCallbacks(leftBrowser)
-        ownScreen = false
-        browser = false
-        browserShows = false
-        change(FRONT)
-      }
+      override fun onStart(owner: LifecycleOwner) = back()
+
+      // A tab or chooser closed before the app stopped: the app only resumes.
+      override fun onResume(owner: LifecycleOwner) = back()
 
       override fun onStop(owner: LifecycleOwner) {
         if (activity.isChangingConfigurations) return
@@ -51,6 +48,14 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
         }
       },
     )
+  }
+
+  private fun back() {
+    main.removeCallbacks(leftBrowser)
+    ownScreen = false
+    browser = false
+    browserShows = false
+    change(FRONT)
   }
 
   private fun change(next: String) {

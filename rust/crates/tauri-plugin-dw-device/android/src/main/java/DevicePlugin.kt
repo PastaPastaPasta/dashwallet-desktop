@@ -42,6 +42,8 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.PermissionState
@@ -402,6 +404,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private var tabConnection: CustomTabsServiceConnection? = null
+  private var tabRequest = 0
 
   /**
    * An https page dw-app built (a Buy Dash provider) in a Custom Tab over the app: the user stays
@@ -417,10 +420,16 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     activity.runOnUiThread {
+      val request = ++tabRequest
       var launched = false
-      val launch = { session: CustomTabsSession? ->
+      val launch = launch@{ session: CustomTabsSession? ->
         if (!launched) {
           launched = true
+          // A newer page opens instead of this one.
+          if (request != tabRequest) return@launch invoke.resolve()
+          if ((activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) {
+            return@launch invoke.reject("the app left the screen before the page opened")
+          }
           val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
           runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
             .onSuccess {
