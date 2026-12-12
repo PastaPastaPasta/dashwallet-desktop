@@ -2449,6 +2449,7 @@ mod idle_tests {
         assert!(!receive_scans(&session, None));
         assert!(!receive_scans(&session, Some(3)));
         assert!(receive_scans(&session, Some(4)));
+        session.hub.forget_shielded_failures();
         cancelled_wallet(&engine, &session);
         assert!(
             !receive_scans(&session, Some(5)),
@@ -2458,6 +2459,27 @@ mod idle_tests {
             periodic(&engine, &session, Some(5)),
             "scheduled retry still runs"
         );
+    }
+
+    #[test]
+    fn a_failed_receive_scan_leaves_retries_to_the_periodic_pass() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        loops_started(&session);
+        assert!(receive_scans(&session, Some(4)));
+        assert!(session.hub.shielded_pass_failed(wallet));
+        assert!(
+            !receive_scans(&session, Some(4)),
+            "same growth after failure"
+        );
+        assert!(
+            !receive_scans(&session, Some(5)),
+            "further growth after failure"
+        );
+        assert!(periodic(&engine, &session, Some(5)), "scheduled retry");
+        assert!(receive_scans(&session, Some(6)), "poll after recovery");
     }
 
     #[test]

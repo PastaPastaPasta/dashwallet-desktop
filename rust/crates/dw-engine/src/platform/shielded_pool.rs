@@ -6833,6 +6833,9 @@ async fn pass(
     if let PassTrigger::Receive(count) = trigger {
         let store = coordinator.store().read().await;
         if !store.tree_size().is_ok_and(|size| count > size)
+            || wallets
+                .iter()
+                .any(|&wallet| session.hub.shielded_pass_failed(WalletId(wallet)))
             || !no_pending_redrives(&*store, &wallets)
         {
             return PassRun::Stopped;
