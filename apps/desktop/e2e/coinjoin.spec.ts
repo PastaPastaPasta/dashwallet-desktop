@@ -468,7 +468,7 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(1000);
     await navigate(page, "coinJoin");
     await expect(page.getByTestId("coinjoin-mix-amount")).toBeVisible();
-    await page.getByTestId("mix-amount-amount").fill("2.5");
+    await page.getByTestId("mix-amount-amount").fill("3");
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 3.00000000 tDASH is fully mixed.");
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing may use up to");
     await page.getByTestId("mix-amount-start").click();
@@ -491,7 +491,7 @@ test("the first mix-an-amount start explains CoinJoin, then starts from the expl
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("toolbar").waitFor();
   await navigate(page, "coinJoin");
-  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await page.getByTestId("mix-amount-amount").fill("3");
   await page.getByTestId("mix-amount-start").click();
   await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
   expect(await calls(page)).toEqual([]);
@@ -505,7 +505,10 @@ test("the first mix-an-amount start explains CoinJoin, then starts from the expl
 test("mix an amount says plainly what the mixer cannot take, and starts nothing", async ({ page }) => {
   const errors = await openPage(page, "funded");
   await page.getByTestId("mix-amount-amount").fill("0.001");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("You need at least");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mix whole Dash, such as 2.00000000 tDASH.");
+  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+  await page.getByTestId("mix-amount-amount").fill("1");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("You need at least 2.00000000 tDASH to mix.");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
   await page.getByTestId("mix-amount-amount").fill("100000");
   await expect(page.getByTestId("mix-amount-line")).toContainText("available to mix");
@@ -531,7 +534,7 @@ test("the lock line shows only while the wallet is unlocked for mixing only", as
 test("while mixing, Stop stays beside the amount's Start once an amount is typed", async ({ page }) => {
   const errors = await openPage(page, "coinjoin-mixing");
   await expect(status(page)).toHaveAttribute("data-state", "mixing");
-  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await page.getByTestId("mix-amount-amount").fill("3");
   await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
   await expect(page.getByTestId("coinjoin-action")).toBeEnabled();
   await expect(page.getByTestId("mix-amount-start")).toBeVisible();
@@ -541,7 +544,7 @@ test("while mixing, Stop stays beside the amount's Start once an amount is typed
 
 test("Enter on a mixing level starts nothing, even with an amount Start would take", async ({ page }) => {
   const errors = await openPage(page, "funded");
-  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await page.getByTestId("mix-amount-amount").fill("3");
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
   await page.getByTestId("coinjoin-level-advanced").locator("input").focus();
   await page.keyboard.press("Enter");
@@ -555,7 +558,7 @@ test("with no amount typed, the page says which target Start mixes toward, and n
   const line = page.getByTestId("coinjoin-start-toward");
   // The settings' 1,000 DASH target, capped at what this wallet can mix.
   await expect(line).toHaveText(/^Mixes up to 30\.19698287 tDASH\.$/);
-  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await page.getByTestId("mix-amount-amount").fill("3");
   await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);
 });

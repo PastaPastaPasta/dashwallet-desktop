@@ -70,3 +70,19 @@ test("a sheet whose code arrives late still gives focus back to the row that ope
   await expect(page.getByTestId("tx-detail")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-txid]") !== null)).toBe(true);
 });
+
+test("each tab's skeleton is shaped like its page: Home's band and shortcuts, Activity's days, DashPay's people, More's rows", async ({ page }) => {
+  await page.route(TAB_CHUNK, () => undefined);
+  await openPhone(page, "fiat-contacts", process.env.DW_SKELETON_THEME === "dark" ? "dark" : "light", "&safeTop=47&safeBottom=34");
+  const skeleton = page.getByTestId("page-skeleton");
+  const shapes = { home: "home", activity: "activity", contacts: "contacts", more: "more" } as const;
+  for (const name of ["home", "activity", "contacts", "more"] as const) {
+    if (name !== "home") await page.getByTestId(`tab-${name}`).tap();
+    await expect(skeleton).toHaveAttribute("data-shape", shapes[name]);
+    if (name === "home") {
+      const hero = (await page.getByTestId("page-skeleton-hero").boundingBox())!;
+      expect(hero.width).toBe(page.viewportSize()!.width);
+    }
+    if (process.env.DW_SKELETON_SHOTS) await page.screenshot({ path: `${process.env.DW_SKELETON_SHOTS}/skeleton-${name}.png` });
+  }
+});

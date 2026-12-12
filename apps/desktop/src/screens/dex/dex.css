@@ -51,6 +51,11 @@
   margin: 0;
 }
 
+/* Off mainnet, the way to the network setting: a button of its own size in a window. */
+.dex-panel > [data-testid="dex-network-settings"] {
+  justify-self: start;
+}
+
 .dex-panel-head {
   display: flex;
   align-items: center;

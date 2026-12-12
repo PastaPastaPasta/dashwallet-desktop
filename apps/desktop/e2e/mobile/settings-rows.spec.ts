@@ -134,12 +134,13 @@ test("Wallets: each wallet's rows, and Remove wallet red in a group of its own t
   await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
 });
 
-test("About names the release; the whole build is one tap away to copy; no desktop user agent anywhere", async ({ page }) => {
+test("About names the release and its commit; the whole build is one tap away to copy; no desktop user agent anywhere", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-about");
   const version = page.getByTestId("settings-about-version");
   await expect(version).toContainText(/\d+\.\d+\.\d+/);
   await expect(version).not.toContainText("-dev");
+  await expect(version).toContainText("0.1.0 · 1a2b3c4");
   await version.tap();
   const build = page.getByTestId("settings-about-build");
   await expect(build).toContainText(/\d+\.\d+\.\d+/);

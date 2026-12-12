@@ -201,6 +201,7 @@ URL parameters (`pnpm dev`, `pnpm preview:fixture`, Playwright):
 | `pin=unsupported` | a build that makes no PIN wallets: onboarding, Forgot and Security offer the phone's lock or a passphrase, and the PIN commands refuse (`app.pin_unavailable`) |
 | `backup=pending` | the open wallet was made with "Later": Home's row and Security's entry ask for its recovery phrase and check (`src/app/phraseBackup.ts`) |
 | `coinjoin=on\|off` | with `device=`: the CoinJoin option. A phone has it off by default, as the real app does; a scenario whose wallet mixes or holds mixed coins has it on |
+| `spendUnconfirmed=off` | Settings ▸ Spend unconfirmed funds starts off: Send pays from confirmed and InstantSend-locked Dash only |
 | `phoneLock=biometric\|passcode\|none` | with `device=`: the phone's own lock; `passcode` has no biometric, `none` no secure lock screen (a passphrase wallet only) |
 | `prompt=ok\|cancel\|fail\|lockedOut\|timeout\|hold` | with `device=`: how the phone's system prompts end, in order (repeat it); the last one stays. `hold` waits for `__dwFixture.answerPrompt(...)`; `__dwFixture.setPromptAnswers([...])` changes them later, `world.phone.prompts` counts them |
 | `promptMs=<ms>` | how long a system prompt shows (450 by default) |

@@ -65,6 +65,8 @@ export const coinjoin = {
   vaultLocked: "Unlock the wallet and try again.",
   disabled: "CoinJoin is turned off in Settings ▸ CoinJoin.",
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",
+  /** The CoinJoin page once mixing has stopped: where what it held is now. */
+  page: { inDash: "{amount} is in your Dash balance." },
   explainer: {
     link: "How CoinJoin works",
     title: "How CoinJoin works",
@@ -181,6 +183,8 @@ export const coinjoin = {
     maxCore: "Mixing may use up to {amount}, plus network fees.",
     aboveCore: "Not enough Dash: {amount} available to mix.",
     belowMinimum: "You need at least {amount} to mix.",
+    /** The mixer's target is a whole number of Dash: an amount with decimals is refused. */
+    wholeDash: "Mix whole Dash, such as {amount}.",
     aboveMaximum: "You can mix at most {amount} more.",
     noCore: "No Dash to mix yet.",
     stopping: "Mixing is stopping. Try again in a moment.",

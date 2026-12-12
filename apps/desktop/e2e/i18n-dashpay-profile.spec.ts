@@ -10,6 +10,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 /** Amounts, usernames, the identity id, the fixture's profile text and dates. */
 const DATA = [
   /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^\p{Lu}{1,2}$/u,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
   /^(Alice Liddell|Down the rabbit hole)$/,

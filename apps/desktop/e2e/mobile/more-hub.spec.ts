@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
-// The More hub as a phone app: the profile (or the way to join) first, the everyday group, the
-// wallet's state, then Advanced folded until opened and remembered after; Settings, Tools and Help
-// & support as lists pushed over the hub; one search over all of it. And the top bar's leading slot:
+// The More hub as a phone app: the profile (or the way to join) first, the everyday group with
+// CoinJoin in it, the wallet's state, then Advanced; Settings, Tools, Help & support and Advanced as
+// lists pushed over the hub, nothing opening in place; one search over all of it. And the top bar's leading slot:
 // the profile for one wallet, the switcher only for two or more.
 
 async function noSideways(page: Page) {
@@ -15,20 +15,19 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group, the wallet, Advanced folded; nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with CoinJoin, the wallet, Advanced a row; no Swap on testnet; nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-swap", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.at(-1)).toBe("more-advanced");
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
-  const advanced = page.getByTestId("more-advanced-toggle");
-  await expect(advanced).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("more-coinJoin")).toHaveCount(0);
+  await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-swap")).toHaveCount(0);
   await expect(page.getByTestId("more-tools-psbt")).toHaveCount(0);
   // Every row is a phone's press.
   for (const id of rows) {
@@ -49,27 +48,47 @@ test("the profile card never offers Join while DashPay is still starting, nor fo
   }
 });
 
-test("Advanced opens in one tap, and stays open after a reload", async ({ page }) => {
+test("Advanced is a list pushed over the hub: nothing moves under the row, Back and Tools come back to it", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
-  await page.getByTestId("more-advanced-toggle").tap();
-  await expect(page.getByTestId("more-advanced-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("more-coinJoin")).toBeVisible();
-  await expect(page.getByTestId("more-tools")).toBeVisible();
-  await page.reload();
-  await tab(page, "more");
-  await expect(page.getByTestId("more-advanced-toggle")).toHaveAttribute("aria-expanded", "true");
-  await page.getByTestId("more-advanced-toggle").tap();
-  await page.reload();
-  await tab(page, "more");
-  await expect(page.getByTestId("more-advanced-toggle")).toHaveAttribute("aria-expanded", "false");
+  await settle(page);
+  const before = (await page.getByTestId("more-advanced").boundingBox())!;
+  await page.getByTestId("more-advanced").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Advanced");
+  await expect(page.getByTestId("more-list-advanced").getByTestId("more-tools")).toBeVisible();
+  await expect(page.getByTestId("more-search")).toHaveCount(0);
+  await page.getByTestId("more-tools").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Tools");
+  await page.goBack();
+  await expect(page.getByTestId("more-list-advanced")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("more-search")).toBeVisible();
+  await settle(page);
+  expect(await page.getByTestId("more-advanced").boundingBox()).toEqual(before);
 });
 
-test("a wallet with masternodes starts with Advanced open", async ({ page }) => {
+test("a wallet with masternodes lists them under Advanced, with its badge on the row", async ({ page }) => {
   await openPhone(page, "governance");
   await tab(page, "more");
+  await page.getByTestId("more-advanced").tap();
   await expect(page.getByTestId("more-masternodes")).toBeVisible();
   await expect(page.getByTestId("more-masternodes")).toContainText("Masternodes and governance");
+});
+
+test("Swap is on the hub on mainnet; on testnet search finds it and says it is mainnet only, and its page opens Network settings", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await tab(page, "more");
+  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
+  await openPhone(page);
+  await tab(page, "more");
+  await page.getByTestId("more-search").fill("swap");
+  const row = page.getByTestId("more-results").getByTestId("more-swap");
+  await expect(row).toContainText("Mainnet only");
+  await row.tap();
+  await expect(page.getByTestId("dex-unavailable")).toBeVisible();
+  await expect(page.getByTestId("dex-unavailable")).not.toContainText("▸");
+  await page.getByTestId("dex-network-settings").tap();
+  await expect(page.getByTestId("settings-network")).toBeVisible();
 });
 
 test("search finds what sits under Advanced, in Tools and in Settings", async ({ page }) => {

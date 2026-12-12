@@ -21,6 +21,8 @@ export const home = {
     unreadable: "Can't check sync",
     unknownSyncing: "Syncing balance",
     unknownNotSynced: "Not synced yet",
+    /** No network, or no peer answering: what is shown may be out of date. */
+    offline: "No connection",
   },
   /** The breakdown under the hero: each pool's name and what it is. */
   pools: {

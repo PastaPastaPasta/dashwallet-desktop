@@ -15,13 +15,14 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await openPhone(page);
   await tab(page, "more");
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
-  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
-  await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
-  await expect(page.getByTestId("more-advanced-toggle").locator(".more-row-hint")).toHaveCount(0);
-  await page.getByTestId("more-advanced-toggle").tap();
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
+  await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
+  await expect(page.getByTestId("more-advanced").locator(".more-row-hint")).toHaveCount(0);
+  await page.getByTestId("more-advanced").tap();
   await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt").locator(".more-row-hint")).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByTestId("more-list-advanced")).toBeVisible();
   await page.goBack();
   await page.getByTestId("more-search").fill("ATM");
   await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");

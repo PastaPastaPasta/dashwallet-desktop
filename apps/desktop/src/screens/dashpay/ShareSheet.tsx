@@ -11,6 +11,7 @@ import { useDashPayShell } from "../../api/queries";
 import { useCompact } from "../../app/layout";
 import { headerModel } from "../../dashpay/profile";
 import { MyCode } from "./MyCode";
+import { initials } from "../../contacts/model";
 
 export const SHARE_QR_SIZE = 280;
 
@@ -37,12 +38,12 @@ export function ShareSheet({
 }) {
   useT();
   const compact = useCompact();
-  const initials = who ? (Array.from(who.name ?? who.username)[0] ?? "?").toUpperCase() : "";
+  const letters = who ? initials(who.name ?? who.username) : "";
   const own = (
     <>
       {who && (
         <div className="share-who" data-testid="share-who">
-          <Avatar letters={initials} identity={identity} own />
+          <Avatar letters={letters} identity={identity} own />
           <span className="share-who-text">
             <span className="share-who-name">{who.name ?? `@${who.username}`}</span>
             {who.name && <span className="share-who-username">@{who.username}</span>}
