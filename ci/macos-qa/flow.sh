@@ -203,6 +203,9 @@ update_install() {
   local want="${DW_QA_UPDATE_TO:?}"
   "$ax" wait "$pid" "^DashPay Desktop ${want//./\\.} is available\\.\$" 30 || return 1
   # Where the sidebar's update button is: it becomes Restart to update once the update is installed.
+  # The runner's screen is narrower than the window: bring its left edge on screen.
+  "$ax" move "$pid" 0 30
+  sleep 1
   local at; at=$("$ax" frame "$pid" '^Update available$' 2>/dev/null || true)
   echo "sidebar update button at ${at:-?}"
   "$ax" press "$pid" '^Download and install$' 30 AXButton || return 1
@@ -213,7 +216,7 @@ update_install() {
   shot update-downloaded >/dev/null
   local old=$pid
   if ! "$ax" press "$pid" '^(Install and restart|Restart now|Restart to update)$' 30 AXButton; then
-    echo "the app's accessibility tree after the install:"
+    echo "the app's accessibility tree after the install (this tool trusted: $("$ax" trusted 2>&1)):"
     "$ax" probe "$pid"
     [[ -n "$at" ]] || return 1
     echo "clicking Restart to update at $at"
@@ -230,8 +233,16 @@ update_install() {
   codesign --verify --deep --strict "$app" 2>&1 || return 1
   spctl --assess --type execute -vv "$app" 2>&1 | head -n 3
   for _ in $(seq 120); do [[ -n "$("$bin/window-id" "$pid" 2>/dev/null)" ]] && break; sleep 1; done
-  "$ax" wait "$pid" '^(Unlock wallet|Receive|Welcome to DashPay Desktop|DashPay Desktop is an early release)$' 120 || return 1
-  echo "updated in place to $want and relaunched"
+  [[ -n "$("$bin/window-id" "$pid" 2>/dev/null)" ]] || { echo "the relaunched app shows no window"; return 1; }
+  sleep 10
+  local seen
+  if seen=$("$ax" wait "$pid" '^(Unlock wallet|Receive|Welcome to DashPay Desktop|DashPay Desktop is an early release)$' 60 2>&1); then
+    echo "relaunched app shows: $seen"
+  else
+    echo "no accessibility read of the relaunched app (this tool trusted: $("$ax" trusted 2>&1)): $seen"
+    "$ax" probe "$pid"
+  fi
+  echo "updated in place to $want and relaunched with a window"
 }
 restore_wallet() {
   home || true

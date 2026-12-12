@@ -17,6 +17,7 @@
 //   ax syswindows                            on-screen windows of other processes (system prompts)
 //   ax frame PID REGEX                       the screen centre "x y" of the first match
 //   ax click X Y                             a left click at a screen point
+//   ax move PID X Y                          move the app's first window
 //   ax probe PID                             what the app exposes: window count, focused window, menu bar
 import AppKit
 import ApplicationServices
@@ -240,6 +241,12 @@ case "frame":
     if let v = attr(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
     if let v = attr(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &z) }
     print("\(Int(p.x + z.width / 2)) \(Int(p.y + z.height / 2))")
+case "move":
+    let app = AXUIElementCreateApplication(pid)
+    guard let w = (attr(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { die("no window") }
+    var p = CGPoint(x: Double(a[3])!, y: Double(a[4])!)
+    let err = AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+    print("moved the window to \(Int(p.x)) \(Int(p.y)) (\(err.rawValue))")
 case "probe":
     let app = AXUIElementCreateApplication(pid)
     var v: AnyObject?
