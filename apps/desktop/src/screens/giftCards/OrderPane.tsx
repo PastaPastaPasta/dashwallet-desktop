@@ -1,16 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBackHandler } from "../../app/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillOrder, CtxOrder, GiftBarcode, GiftCardField, GiftOrder, NetworkInfo } from "../../api/generated/types";
+import type { BitrefillOrder, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
-import { CopyDashButton } from "../../components/copy";
-import { CopyValue } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { ProviderIdentity } from "./ProviderIdentity";
-import { CardBarcode } from "./Barcode";
+import { expiryText, OrderDetails, OrderNextStep, RedeemCard, type RedeemCardProps } from "./RedeemCard";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
@@ -209,96 +207,16 @@ function OrderHeader({
   );
 }
 
-function VoucherCard({
-  code,
-  codeLabel,
-  pin,
-  pinLabel,
-  claimHost,
-  onOpenClaim,
-  barcode,
-  extras = [],
-}: {
-  code: string | null;
-  codeLabel: string;
-  pin: string | null;
-  pinLabel: string;
-  claimHost: string | null;
-  onOpenClaim?: () => void;
-  barcode?: GiftBarcode | null;
-  extras?: GiftCardField[];
-}) {
-  const t = useT();
-  return (
-    <div className="gift-voucher-ticket">
-      <div className="gift-voucher-divider" aria-hidden="true" />
-      <div className="gift-voucher-body">
-        <CardBarcode barcode={barcode} code={code} pin={pin} />
-        {code && (
-          <div className="gift-code-block">
-            <span className="gift-code-label">{codeLabel}</span>
-            <div className="gift-code-well">
-              <code className="gift-code-value">{code}</code>
-            </div>
-            <CopyDashButton
-              text={code}
-              variant="filledBlue"
-              size="medium"
-              className="gift-cta-full"
-              data-testid="gift-copy-code"
-            >
-              {t("giftCards.copyCode")}
-            </CopyDashButton>
-          </div>
-        )}
-        {pin && (
-          <div className="gift-pin-block">
-            <div className="gift-pin-info">
-              <span className="gift-code-label">{pinLabel}</span>
-              <code className="gift-pin-value">{pin}</code>
-            </div>
-            <CopyDashButton text={pin} variant="tintedGray" size="small" data-testid="gift-copy-pin">
-              {t("giftCards.copyPin")}
-            </CopyDashButton>
-          </div>
-        )}
-        {extras.map((field, i) => (
-          <div key={i} className="gift-pin-block" data-testid="gift-extra-field">
-            <div className="gift-pin-info">
-              <span className="gift-code-label">{field.label}</span>
-              <code className="gift-pin-value gift-extra-value">{field.value}</code>
-            </div>
-            <CopyDashButton text={field.value} variant="tintedGray" size="small">
-              {t("giftCards.copyField", { label: field.label })}
-            </CopyDashButton>
-          </div>
-        ))}
-        {claimHost && onOpenClaim && (
-          <DashButton
-            variant={code ? "tintedGray" : "filledBlue"}
-            size={code ? "small" : "medium"}
-            className="gift-cta-full"
-            onClick={onOpenClaim}
-          >
-            {t("giftCards.redeem", { host: claimHost })}
-          </DashButton>
-        )}
-      </div>
-    </div>
-  );
+function VoucherCard(props: RedeemCardProps) {
+  return <RedeemCard {...props} />;
 }
 
-function OrderMeta({ orderId }: { orderId: string }) {
-  const t = useT();
-  return (
-    <div className="gift-order-meta">
-      <span className="gift-order-meta-label">{t("giftCards.orderId")}</span>
-      <CopyValue value={orderId} label={t("giftCards.orderId")} mono />
-    </div>
-  );
+function OrderMeta({ orderId, children }: { orderId: string; children?: ReactNode }) {
+  return <OrderDetails orderId={orderId}>{children}</OrderDetails>;
 }
 
 function OrderFooter({
+  refreshable = true,
   refreshing,
   onRefresh,
   canDelete,
@@ -307,6 +225,7 @@ function OrderFooter({
   fallbackError,
   onDelete,
 }: {
+  refreshable?: boolean;
   refreshing: boolean;
   onRefresh: () => void;
   canDelete: boolean;
@@ -368,9 +287,11 @@ function OrderFooter({
         </div>
       ) : (
         <div className="gift-actions gift-actions-spread">
-          <DashButton variant="tintedGray" size="small" disabled={refreshing || deleting} onClick={onRefresh}>
-            {t("giftCards.refresh")}
-          </DashButton>
+          {refreshable && (
+            <DashButton variant="tintedGray" size="small" disabled={refreshing || deleting} onClick={onRefresh}>
+              {t("giftCards.refresh")}
+            </DashButton>
+          )}
           {canDelete && (
             <DashButton
               variant="plainRed"
@@ -409,6 +330,8 @@ export interface OrderPaneProps {
   piggyCatalogReady: boolean;
   onClose: () => void;
   onBuyAgain: (merchantKey: string) => void;
+  /** Stores, searched for a merchant this order names but the catalog no longer has. */
+  onFindStore?: (name: string) => void;
 }
 
 export function OrderPane(props: OrderPaneProps) {
@@ -432,6 +355,7 @@ function PiggyOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
+  onFindStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -546,6 +470,19 @@ function PiggyOrderPane({
               ? "muted"
               : "pending";
 
+  // Refresh while the card is on its way; once it is there (or cancelled), Delete waits in Details.
+  const footer = (
+    <OrderFooter
+      refreshable={!isFinished}
+      refreshing={info.isFetching}
+      onRefresh={() => void info.refetch()}
+      canDelete={canDelete}
+      requiresConfirm={() => !isSafeOneClick()}
+      paidWarning={paidWarning}
+      fallbackError={t("giftCards.providerError")}
+      onDelete={deleteOrder}
+    />
+  );
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
@@ -593,6 +530,7 @@ function PiggyOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="gift-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.invoicePending")}</p>
+                <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.name ? title : ""} label={t("giftCards.newPrice")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
               </div>
             )}
           {!inGraceWindow && details.status === "processing" && (
@@ -612,17 +550,17 @@ function PiggyOrderPane({
               <p className="field-hint">
                 {t(isExpiredUnpaid ? "giftCards.expired" : "giftCards.invoicePending")}
               </p>
-              {isExpiredUnpaid && matchedMerchant && (
-                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(matchedMerchant.key)}>
-                  {t("giftCards.buyAgain")}
-                </DashButton>
-              )}
+              <OrderNextStep
+                merchantKey={matchedMerchant?.key}
+                name={details.order.name ? title : ""}
+                label={t(isExpiredUnpaid ? "giftCards.buyAgain" : "giftCards.newPrice")}
+                onBuyAgain={onBuyAgain}
+                onFindStore={onFindStore}
+              />
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
-            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
-              {t("giftCards.buyAgain")}
-            </DashButton>
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
+            <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.name ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
           )}
           {details.status === "complete" &&
             (details.cards.some((c) => c.code || c.pin || c.claimHost || c.barcode || c.extras.length > 0) ? (
@@ -645,19 +583,11 @@ function PiggyOrderPane({
               </div>
             ))}
           {claimError && <p className="form-problem" role="alert">{claimError}</p>}
-          <OrderMeta orderId={details.order.id} />
+          <OrderMeta orderId={details.order.id}>{isFinished && footer}</OrderMeta>
         </>
       )}
 
-      <OrderFooter
-        refreshing={info.isFetching}
-        onRefresh={() => void info.refetch()}
-        canDelete={canDelete}
-        requiresConfirm={() => !isSafeOneClick()}
-        paidWarning={paidWarning}
-        fallbackError={t("giftCards.providerError")}
-        onDelete={deleteOrder}
-      />
+      {!isFinished && footer}
     </aside>
   );
 }
@@ -673,6 +603,7 @@ function CtxOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
+  onFindStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -781,6 +712,19 @@ function CtxOrderPane({
               ? "muted"
               : "pending";
 
+  // Refresh while the card is on its way; once it is there (or cancelled), Delete waits in Details.
+  const footer = (
+    <OrderFooter
+      refreshable={!isFinished}
+      refreshing={info.isFetching}
+      onRefresh={() => void info.refetch()}
+      canDelete={canDelete}
+      requiresConfirm={() => !isSafeOneClick()}
+      paidWarning={paidWarning}
+      fallbackError={t("giftCards.ctx.providerError")}
+      onDelete={deleteOrder}
+    />
+  );
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
@@ -832,11 +776,14 @@ function CtxOrderPane({
                         ? t("giftCards.ctx.invoiceMissing")
                         : t("giftCards.ctx.invoicePending")}
                 </p>
-                {details.invoiceProblem !== null && matchedMerchant && (
-                  <DashButton variant="tintedBlue" size="small" data-testid="ctx-new-price" onClick={() => onBuyAgain(matchedMerchant.key)}>
-                    {t("giftCards.ctx.newPrice")}
-                  </DashButton>
-                )}
+                <OrderNextStep
+                  merchantKey={matchedMerchant?.key}
+                  name={details.order.merchantName ? title : ""}
+                  label={t("giftCards.newPrice")}
+                  onBuyAgain={onBuyAgain}
+                  onFindStore={onFindStore}
+                  testId="ctx-new-price"
+                />
               </div>
             )}
           {!inGraceWindow && details.order.status === "paid" && (
@@ -855,17 +802,11 @@ function CtxOrderPane({
             isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
-              {matchedMerchant && (
-                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(matchedMerchant.key)}>
-                  {t("giftCards.buyAgain")}
-                </DashButton>
-              )}
+              <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
-            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
-              {t("giftCards.buyAgain")}
-            </DashButton>
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
+            <OrderNextStep merchantKey={matchedMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
           )}
           {details.order.status === "fulfilled" &&
             (details.cardNumber || details.cardPin || details.redeemUrl || details.barcode || details.extras.length > 0 ? (
@@ -885,19 +826,11 @@ function CtxOrderPane({
               </div>
             ))}
           {claimError && <p className="form-problem" role="alert">{claimError}</p>}
-          <OrderMeta orderId={details.order.id} />
+          <OrderMeta orderId={details.order.id}>{isFinished && footer}</OrderMeta>
         </>
       )}
 
-      <OrderFooter
-        refreshing={info.isFetching}
-        onRefresh={() => void info.refetch()}
-        canDelete={canDelete}
-        requiresConfirm={() => !isSafeOneClick()}
-        paidWarning={paidWarning}
-        fallbackError={t("giftCards.ctx.providerError")}
-        onDelete={deleteOrder}
-      />
+      {!isFinished && footer}
     </aside>
   );
 }
@@ -913,6 +846,7 @@ function BitrefillOrderPane({
   piggyCatalogReady,
   onClose,
   onBuyAgain,
+  onFindStore,
 }: OrderPaneProps) {
   const t = useT();
   const b = useBackend();
@@ -1029,6 +963,19 @@ function BitrefillOrderPane({
               ? "muted"
               : "pending";
 
+  // Refresh while the card is on its way; once it is there (or cancelled), Delete waits in Details.
+  const footer = (
+    <OrderFooter
+      refreshable={!isFinished}
+      refreshing={info.isFetching}
+      onRefresh={() => void info.refetch()}
+      canDelete={canDelete}
+      requiresConfirm={() => !isSafeOneClick()}
+      paidWarning={paidWarning}
+      fallbackError={t("giftCards.bitrefill.providerError")}
+      onDelete={deleteOrder}
+    />
+  );
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
@@ -1075,6 +1022,7 @@ function BitrefillOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
+                <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.newPrice")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
               </div>
             )}
           {!inGraceWindow && details.order.status === "processing" && (
@@ -1093,40 +1041,27 @@ function BitrefillOrderPane({
             isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
-              {exactMerchant && (
-                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(exactMerchant.key)}>
-                  {t("giftCards.buyAgain")}
-                </DashButton>
-              )}
+              <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && exactMerchant && (
-            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(exactMerchant.key)}>
-              {t("giftCards.buyAgain")}
-            </DashButton>
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
+            <OrderNextStep merchantKey={exactMerchant?.key} name={details.order.merchantName ? title : ""} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onFindStore={onFindStore} />
           )}
           {details.order.status === "complete" &&
             (details.cards.some((c) => c.code || c.pin || c.claimHost || c.instructions || c.barcode || c.expires || c.extras.length > 0) ? (
               details.cards.map((card, i) => (
                 <div key={`${orderId}-${i}`} className="gift-bitrefill-card">
-                  {(card.code || card.pin || card.claimHost || card.barcode || card.expires || card.extras.length > 0) && (
-                    <VoucherCard
-                      code={card.code}
-                      codeLabel={t("giftCards.claimCode")}
-                      pin={card.pin}
-                      pinLabel={t("giftCards.pin")}
-                      claimHost={card.claimHost}
-                      onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
-                      barcode={card.barcode}
-                      extras={card.expires ? [{ label: t("giftCards.expires"), value: card.expires }, ...card.extras] : card.extras}
-                    />
-                  )}
-                  {card.instructions && (
-                    <div className="gift-instructions" data-testid="gift-instructions">
-                      <span className="gift-code-label">{t("giftCards.instructions")}</span>
-                      <p className="field-hint">{card.instructions}</p>
-                    </div>
-                  )}
+                  <VoucherCard
+                    code={card.code}
+                    codeLabel={t("giftCards.claimCode")}
+                    pin={card.pin}
+                    pinLabel={t("giftCards.pin")}
+                    claimHost={card.claimHost}
+                    onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
+                    barcode={card.barcode}
+                    extras={card.expires ? [{ label: t("giftCards.expires"), value: expiryText(card.expires) }, ...card.extras] : card.extras}
+                    instructions={card.instructions}
+                  />
                 </div>
               ))
             ) : (
@@ -1135,19 +1070,11 @@ function BitrefillOrderPane({
               </div>
             ))}
           {claimError && <p className="form-problem" role="alert">{claimError}</p>}
-          <OrderMeta orderId={details.order.id} />
+          <OrderMeta orderId={details.order.id}>{isFinished && footer}</OrderMeta>
         </>
       )}
 
-      <OrderFooter
-        refreshing={info.isFetching}
-        onRefresh={() => void info.refetch()}
-        canDelete={canDelete}
-        requiresConfirm={() => !isSafeOneClick()}
-        paidWarning={paidWarning}
-        fallbackError={t("giftCards.bitrefill.providerError")}
-        onDelete={deleteOrder}
-      />
+      {!isFinished && footer}
     </aside>
   );
 }

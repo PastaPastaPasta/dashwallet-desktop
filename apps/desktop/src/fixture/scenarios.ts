@@ -226,6 +226,8 @@ export interface World {
   ctxGiftCards?: CtxSaved;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
+  bitrefillNoBarcode?: boolean;
 }
 
 /** A vault grant: single use (`used` once redeemed or revoked); `ownKey` when it was issued

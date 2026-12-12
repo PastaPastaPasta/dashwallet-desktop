@@ -89,13 +89,16 @@ export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: str
 
 // ------------------------------------------------------------------ badges
 
-/** "Dash accepted" or "Gift card", and the discount when there is one. */
-export function MerchantBadges({ m }: { m: Pick<MerchantSummary, "payment" | "discountBps"> }) {
+/** What applies to a merchant: "Dash accepted", "Gift card" (from the directory or a provider's
+ * live offer), and the best saving. */
+export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<MerchantSummary, "payment" | "discountBps"> | null; gift?: boolean; discountBps?: number }) {
   const t = useT();
+  const saving = discountBps ?? m?.discountBps ?? 0;
   return (
     <span className="explore-badges">
-      {m.payment === "dash" ? <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span> : <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
-      {m.discountBps > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(m.discountBps) })}</span>}
+      {m?.payment === "dash" && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
+      {(gift || m?.payment === "giftCard") && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
+      {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(saving) })}</span>}
     </span>
   );
 }
@@ -159,16 +162,27 @@ export function useExploreSpot(): ExploreSpot | null {
   );
 }
 
-/** "Near Chicago, Illinois · Change", or the prompt to set a place. */
-export function LocationBar({ current, onChange, testId }: { current: ExploreSpot | null; onChange: () => void; testId: string }) {
+/** One line over the list: the place it is near ("Chicago, Illinois"), which opens the place
+ * sheet, and how many it lists. Online, the count alone. Always one line tall, counted or not, so
+ * nothing moves when the count arrives. */
+export function LocationBar({ current, place = true, count, onChange, testId }: { current: ExploreSpot | null; place?: boolean; count: string | null; onChange: () => void; testId: string }) {
   const t = useT();
+  if (!place)
+    return (
+      <p className="explore-location is-count" aria-live="polite" data-testid={`${testId}-count`}>
+        {count}
+      </p>
+    );
   return (
     <button type="button" className="explore-location" data-testid={testId} onClick={onChange}>
       <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
-      <span className="explore-location-text">
-        {current ? t("explore.location.near", { place: current.label ?? t("explore.location.yourLocation") }) : t("explore.location.title")}
-      </span>
-      <span className="explore-location-change">{t("explore.location.change")}</span>
+      <span className="explore-location-text">{current ? (current.label ?? t("explore.location.yourLocation")) : t("explore.location.title")}</span>
+      {count && (
+        <span className="explore-location-count" aria-live="polite" data-testid={`${testId}-count`}>
+          {count}
+        </span>
+      )}
+      <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
     </button>
   );
 }

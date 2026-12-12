@@ -12,7 +12,7 @@ export type ThemeChoice = ThemeName | null;
 /** Settings' tabs (U-04 D1). */
 export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
 /** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
-export type ExploreTabId = "spend" | "giftCards" | "atms" | "buy";
+export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** Pay's two ways (DASHPAY §4): to a contact, or to an address. */
 

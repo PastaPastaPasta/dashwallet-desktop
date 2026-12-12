@@ -1,7 +1,6 @@
 export const explore = {
   tabs: {
     spend: "Stores",
-    giftCards: "Gift cards",
     atms: "ATMs",
     buy: "Buy Dash",
   },
@@ -51,8 +50,7 @@ export const explore = {
     clear: "Clear search",
   },
   location: {
-    near: "Near {place}",
-    yourLocation: "your location",
+    yourLocation: "Your location",
     change: "Change",
     title: "Where are you?",
     useMine: "Use my location",
@@ -146,13 +144,7 @@ export const explore = {
   barcode: {
     show: "Show to cashier",
     title: "Show this to the cashier",
-    hint: "Turn your screen brightness up for the scanner.",
-    number: "Card number",
-    pin: "PIN",
-    content: "Barcode",
-    unsupported: "Can't show this barcode. Read the card number to the cashier.",
     label: "Barcode for the gift card",
-    done: "Done",
   },
   units: {
     km: "{n} km",

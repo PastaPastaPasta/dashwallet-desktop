@@ -34,7 +34,6 @@ const LOOKS: Record<ShortcutId, Look> = {
   payContact: { vector: "payContact", tone: "green", glyph: <path d="M9.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 19c.6-3 2.8-4.5 5.5-4.5S14.4 16 15 19M16 8.5h5m-2-2 2 2-2 2" /> },
   requestAmount: { vector: "request", tone: "green", glyph: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M6 19h12" /> },
   swap: { vector: "swap", tone: "lightBlue", glyph: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" /> },
-  explore: { vector: "giftCard", tone: "orange", glyph: <path d="M4 9.5h16v3H4ZM5.5 12.5h13v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1ZM12 9.5v11M12 9.5C10.6 6.3 7 5.6 7 7.6c0 1.4 2.4 1.9 5 1.9Zm0 0c1.4-3.2 5-3.9 5-1.9 0 1.4-2.4 1.9-5 1.9Z" /> },
   stores: { vector: "store", tone: "blue", glyph: <path d="M3.5 9.5h17l-1.7 9.3a1.5 1.5 0 0 1-1.5 1.2H6.7a1.5 1.5 0 0 1-1.5-1.2ZM8.5 9.5l2.5-5.5M15.5 9.5 13 4M9 13.5v3M12 13.5v3M15 13.5v3" /> },
   atms: { vector: "atm", tone: "green", glyph: <path d="M5.5 4h13a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 14.5V20h10v-5.5M9.5 9.25h5" /> },
   buyDash: { vector: "buyDash", tone: "lightBlue", glyph: <path d="M5.25 5.5h13.5A2.25 2.25 0 0 1 21 7.75v8.5a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 16.25v-8.5A2.25 2.25 0 0 1 5.25 5.5ZM3 10h18M6.5 14.75h4" /> },
@@ -62,13 +61,11 @@ function ShortcutIcon({ id }: { id: ShortcutId }) {
 /** What decides which destinations this wallet has, read the way the shell reads it. */
 function useShortcutContext(walletId: string, network: NetworkInfo, shielded: boolean): ShortcutContext {
   const compact = useCompact();
-  const explore = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName) || s.prefs.ctxGiftCardsNetworks.includes(network.dirName) || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName));
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const status = useDashPayShell(walletId).status;
   const lock = useLockStatus();
   return {
     compact,
-    explore,
     walletConnect,
     joined: status !== undefined && !sidebarJoins(status),
     canLock: lock.data?.encrypted === true,
@@ -113,8 +110,6 @@ function useRun(actions: ShortcutActions) {
         return focusRequestAmount();
       case "swap":
         return navigate("swap");
-      case "explore":
-        return openExplore("giftCards");
       case "stores":
         return openExplore("spend");
       case "atms":

@@ -224,7 +224,6 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
     },
   ];
   const products: Product[] = [
-    { id: "giftCards", icon: "giftCard", tone: "reward", title: t("explore.tabs.giftCards"), run: () => openExplore("giftCards") },
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },

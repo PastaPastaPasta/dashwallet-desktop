@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
 
-const base: ShortcutContext = { compact: false, explore: false, walletConnect: false, joined: false, canLock: false, shielded: false };
+const base: ShortcutContext = { compact: false, walletConnect: false, joined: false, canLock: false, shielded: false };
 const phone: ShortcutContext = { ...base, compact: true };
-const everything: ShortcutContext = { compact: true, explore: true, walletConnect: true, joined: true, canLock: true, shielded: true };
+const everything: ShortcutContext = { compact: true, walletConnect: true, joined: true, canLock: true, shielded: true };
 
 describe("Home's shortcuts", () => {
   it("shows what the bar always showed to a wallet that chose nothing", () => {
@@ -13,16 +13,21 @@ describe("Home's shortcuts", () => {
   });
 
   it("offers a destination only where this build and this wallet have it", () => {
-    expect(available(base)).not.toContain("explore");
+    expect(available(base)).not.toContain("walletConnect");
     expect(available(base)).not.toContain("payContact");
     expect(available(base)).not.toContain("lock");
     expect(available(everything)).toEqual(SHORTCUTS.map((s) => s.id));
   });
 
   it("keeps the saved order and fills a slot whose destination is gone from the defaults", () => {
-    expect(shownShortcuts(["explore", "activity", "lock", "coinJoin"], everything)).toEqual(["explore", "activity", "lock", "coinJoin"]);
-    // Explore turned off, Lock unavailable (no passphrase): their slots take the next defaults.
-    expect(shownShortcuts(["explore", "activity", "lock", "coinJoin"], phone)).toEqual(["activity", "coinJoin", "receive", "send"]);
+    expect(shownShortcuts(["walletConnect", "activity", "lock", "coinJoin"], everything)).toEqual(["walletConnect", "activity", "lock", "coinJoin"]);
+    // WalletConnect off, Lock unavailable (no passphrase): their slots take the next defaults.
+    expect(shownShortcuts(["walletConnect", "activity", "lock", "coinJoin"], phone)).toEqual(["activity", "coinJoin", "receive", "send"]);
+  });
+
+  it("opens a saved Gift cards shortcut as Stores, where gift cards are, once", () => {
+    expect(shownShortcuts(["explore", "activity"], base)).toEqual(["stores", "activity", "receive", "send"]);
+    expect(shownShortcuts(["explore", "stores", "activity"], base)).toEqual(["stores", "activity", "receive", "send"]);
   });
 
   it("skips ids this build does not know (a newer build's, a removed one) and duplicates", () => {

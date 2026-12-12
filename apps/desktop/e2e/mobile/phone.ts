@@ -141,3 +141,37 @@ export async function backUpNow(page: Page) {
   if (await now.isVisible()) await now.tap();
   await phrase.waitFor();
 }
+
+/** Spend & buy ▸ Stores ▸ My gift cards ▸ Accounts: signs up to PiggyCards, then back on Stores
+ * listing every scope. The setting is turned on first (Settings ▸ General). */
+export async function giftSignInOnPhone(page: Page) {
+  await page.getByTestId("explore-scope-all").tap();
+  await page.getByTestId("explore-my-cards").tap();
+  await page.getByTestId("gift-accounts-toggle").tap();
+  await page.getByLabel("First name").fill("Fixture");
+  await page.getByLabel("Last name").fill("Buyer");
+  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await page.getByRole("button", { name: "Send email code" }).tap();
+  await page.getByLabel("Email code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify email" }).tap();
+  await page.getByTestId("piggy-account-panel").getByRole("button", { name: "Sign out" }).waitFor();
+  await page.getByTestId("gift-accounts-drawer").getByRole("button", { name: "Close", exact: true }).tap();
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("explore-merchants").waitFor();
+}
+
+/** Starts buying a merchant's gift card on a phone: its Stores row, then its card's Buy (a
+ * merchant only a provider lists opens its purchase at once). */
+export async function openGiftOnPhone(page: Page, key: string) {
+  await page.locator(`[data-testid="explore-merchant-row"][data-gift-key="${key}"]`).tap();
+  const pane = page.getByTestId("gift-purchase-pane");
+  const buy = page.getByTestId("explore-merchant-sheet").getByTestId("explore-buy-gift-card");
+  await expect(pane.or(buy)).toBeVisible();
+  if (!(await pane.isVisible())) {
+    await expect(buy).toBeEnabled();
+    await buy.tap();
+  }
+  await expect(pane).toBeVisible();
+}

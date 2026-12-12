@@ -204,7 +204,7 @@ test("the money sheet moves your Dash first, then spends and buys it; titles onl
   const sheet = page.getByTestId("money-sheet");
   await sheet.waitFor();
   expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-send", "money-receive", "money-scan", "money-transfer"]);
-  expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
+  expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
   await expect(page.getByTestId("money-scan")).toHaveText("Scan");
   await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");
   await expect(sheet).not.toContainText(/Explore|Between your/);
@@ -220,10 +220,10 @@ test("the money sheet moves your Dash first, then spends and buys it; titles onl
 test("a product in the money sheet opens its own tab of Spend & buy in one tap", async ({ page }) => {
   await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
   await page.getByTestId("tab-money").tap();
-  expect(await ids(page, "money-products")).toEqual(["money-giftCards", "money-stores", "money-atms", "money-buy", "money-swap"]);
+  expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
   await page.getByTestId("money-sheet").locator(".sheet-close").tap();
   await expect(page.getByTestId("money-sheet")).toHaveCount(0);
-  for (const [id, tab] of [["money-atms", "ATMs"], ["money-buy", "Buy Dash"], ["money-giftCards", "Gift cards"], ["money-stores", "Stores"]] as const) {
+  for (const [id, tab] of [["money-atms", "ATMs"], ["money-buy", "Buy Dash"], ["money-stores", "Stores"]] as const) {
     await page.getByTestId("tab-money").tap();
     await page.getByTestId(id).tap();
     await expect(page.getByTestId("page-explore")).toBeVisible();
@@ -238,7 +238,9 @@ test("Home's shortcut editor offers the spend and buy products", async ({ page }
   await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
   await page.getByTestId("shortcut-edit").tap();
   const editor = page.getByTestId("shortcut-editor");
-  for (const name of ["Gift cards", "Stores", "ATMs", "Buy Dash"]) await expect(editor.getByText(name, { exact: true })).toHaveCount(1);
+  for (const name of ["Stores", "ATMs", "Buy Dash"]) await expect(editor.getByText(name, { exact: true })).toHaveCount(1);
+  // Gift cards are merchants in Stores: no entry of their own.
+  await expect(editor.getByText("Gift cards", { exact: true })).toHaveCount(0);
   await expect(editor).not.toContainText("Explore");
 });
 

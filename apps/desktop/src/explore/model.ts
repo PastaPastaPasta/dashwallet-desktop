@@ -1,8 +1,9 @@
 // Explore's pure parts: distance units and labels, the radius steps, discounts as percentages, the
 // list queries a screen state stands for, and the Buy Dash providers.
 
-import type { AtmFilter, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter } from "../api/generated/types";
+import type { AtmFilter, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter, ProviderOffer } from "../api/generated/types";
 import { systemRegionLocale } from "../i18n";
+import type { UnifiedMerchant } from "../screens/giftCards/model";
 
 export type DistanceUnit = "km" | "mi";
 
@@ -112,4 +113,19 @@ export const BUY_OPTIONS: readonly BuyOption[] = [
 export function sellerId(provider: string): "ctx" | "piggy" | "bitrefill" | null {
   const p = provider.toLowerCase();
   return p === "ctx" ? "ctx" : p === "piggycards" ? "piggy" : p === "bitrefill" ? "bitrefill" : null;
+}
+
+/** A provider merchant's offers as seller rows: CTX's best, PiggyCards' and Bitrefill's (which
+ * names its saving only at checkout). */
+export function liveSellers(m: UnifiedMerchant): ProviderOffer[] {
+  const out: ProviderOffer[] = [];
+  if (m.ctxOffers.length > 0)
+    out.push({
+      provider: "CTX",
+      discountBps: Math.max(...m.ctxOffers.map((o) => o.discountBps)),
+      denominations: m.ctxOffers.some((o) => o.min !== null && o.max !== null) ? "min-max" : "fixed",
+    });
+  if (m.piggy) out.push({ provider: "PiggyCards", discountBps: m.piggy.summary?.discountBps ?? 0, denominations: m.piggy.summary?.hasRange ? "min-max" : m.piggy.summary ? "fixed" : "" });
+  if (m.bitrefill) out.push({ provider: "Bitrefill", discountBps: 0, denominations: "" });
+  return out;
 }

@@ -59,14 +59,17 @@ afterEach(() => {
 });
 
 describe("gift card provider labels", () => {
-  it("names CTX and PiggyCards with their bundled logos, and Bitrefill by name", () => {
+  it("says the seller once: the CTX logo alone, words wherever there is a sentence", () => {
+    const ctxMark = render(createElement(ProviderIdentity, { provider: "ctx" }));
+    expect(ctxMark).toMatch(/<img src="[^"]*ctx\.svg"[^>]*alt="CTX"/);
+    expect(text(ctxMark).trim()).toBe("");
     const ctx = render(createElement(ProviderIdentity, { provider: "ctx", context: "soldBy" }));
     expect(text(ctx)).toContain("Sold by CTX");
-    expect(ctx).toMatch(/<img src="[^"]*ctx\.svg"/);
+    expect(ctx).not.toContain("<img");
     const piggy = render(createElement(ProviderIdentity, { provider: "piggy", context: "paymentGoesTo" }));
     expect(text(piggy)).toContain("Payment goes to PiggyCards");
-    expect(piggy).toMatch(/<img src="[^"]*piggycards\.svg"/);
-    for (const html of [ctx, piggy]) expect(html).not.toMatch(/src="(https?:)?\/\//);
+    expect(piggy).not.toContain("<img");
+    expect(ctxMark).not.toMatch(/src="(https?:)?\/\//);
     const bitrefill = render(createElement(ProviderIdentity, { provider: "bitrefill" }));
     expect(text(bitrefill)).toContain("Bitrefill");
     expect(bitrefill).not.toContain("<img");

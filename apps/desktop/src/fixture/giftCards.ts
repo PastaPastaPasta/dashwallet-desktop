@@ -67,7 +67,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     minMinor: 1500,
     maxMinor: 25_000,
     stepMinor: 100,
-    instructions: "Open Pixel Arcade and choose Redeem a code.",
+    instructions: "Cashier, please scan the QR code.",
   },
   "amazon_de-germany": {
     id: "amazon_de-germany",
@@ -568,7 +568,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
               pin: "4321",
               claimHost: order.claimHost,
               instructions: order.instructions,
-              barcode: { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
+              barcode: world.bitrefillNoBarcode ? null : { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
               expires: null,
               extras: [],
             }]

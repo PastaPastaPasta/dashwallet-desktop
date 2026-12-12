@@ -53,12 +53,6 @@
   overflow-wrap: anywhere;
 }
 
-.gift-barcode-qr-placeholder {
-  display: block;
-  border-radius: var(--dw-radius-small);
-  background: var(--dw-c-gray300-alpha20);
-}
-
 .gift-cashier {
   display: flex;
   flex-direction: column;
@@ -93,4 +87,90 @@
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* A bought card at the till: the code first and large, then one-line rows. */
+.gift-redeem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.gift-redeem-code {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.gift-redeem-code .gift-barcode-paper {
+  padding: var(--dw-space-l);
+}
+
+.gift-redeem-code .gift-barcode-box {
+  max-width: 100%;
+}
+
+.gift-redeem-switch {
+  align-self: center;
+}
+
+.gift-redeem-rows,
+.gift-order-details-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.gift-redeem-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  min-height: 44px;
+  padding: var(--dw-space-xs) 0;
+  border: 0;
+  border-bottom: 1px solid var(--dw-role-separator);
+  background: none;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+.gift-redeem-row:last-child {
+  border-bottom: 0;
+}
+
+.gift-redeem-row.is-link {
+  cursor: pointer;
+}
+
+.gift-redeem-label {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+}
+
+.gift-redeem-row.is-link .gift-redeem-label {
+  color: var(--dw-role-text-primary);
+}
+
+.gift-redeem-row .copy-value {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.gift-redeem-chevron {
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-title3-size);
+}
+
+.gift-redeem-instructions {
+  white-space: pre-line;
+}
+
+.gift-order-details {
+  margin-top: var(--dw-space-s);
 }

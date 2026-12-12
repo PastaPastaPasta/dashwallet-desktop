@@ -1,69 +1,91 @@
 // Spend & buy (the money sheet's products and More on a phone, the sidebar on a desktop): Stores,
-// Gift cards, ATMs and Buy Dash, one page that adapts to the window. The merchant and ATM tabs read the directory Dash
-// Core Group publishes, downloaded when Explore first opens (ExploreGate).
+// ATMs and Buy Dash, one page that adapts to the window. Stores is the one list of places to
+// spend, gift cards included; the merchant and ATM tabs read the directory Dash Core Group
+// publishes, downloaded when the page first opens (ExploreGate). My gift cards opens over Stores.
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
+import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { ui, useUi, type ExploreTabId } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
 import { checkedThisRun, exploreRemoved, setExploreRemoved } from "../../explore/removed";
 import { useT } from "../../i18n";
+import { MyGiftCards } from "../giftCards/GiftCards";
 import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
 import { BuyDashTab } from "./BuyDash";
-import { giftCardsOn, GiftCardsTab } from "./GiftCardsTab";
+import { giftCardsOn } from "./giftAutoOn";
 import { EXPLORE_ICONS, Glyph20 } from "./parts";
 import { SpendTab } from "./Spend";
 import "./explore.css";
 
-type ExploreTab = ExploreTabId;
-const TABS: ExploreTab[] = ["spend", "giftCards", "atms", "buy"];
+const TABS: ExploreTabId[] = ["spend", "atms", "buy"];
 
 // The tab lasts while the app runs: Back returns to it, unless a product's link asks for its own.
-// The first time, someone who already turned gift cards on lands on them.
-let lastTab: ExploreTab | null = null;
-
-/** Opens Explore's Gift cards tab searching for `name` (a merchant's "Buy a gift card"). */
-export type OpenGiftCards = (name: string) => void;
+let lastTab: ExploreTabId | null = null;
 
 export function ExplorePage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
-  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
+  const compact = useCompact();
   const requested = useUi((s) => s.exploreTab);
-  const [tab, setTabState] = useState<ExploreTab>(() => (lastTab = requested ?? lastTab ?? (giftOn ? "giftCards" : "spend")));
-  const [giftSearch, setGiftSearch] = useState<{ name: string; n: number } | null>(null);
-  const setTab = (next: ExploreTab) => {
+  const [tab, setTabState] = useState<ExploreTabId>(() => (lastTab = requested ?? lastTab ?? "spend"));
+  const [myCards, setMyCards] = useState(false);
+  // "Find in Stores" from an order: Stores opens again, searched for the order's merchant.
+  const [find, setFind] = useState<{ text: string; run: number } | null>(null);
+  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
+  const setTab = (next: ExploreTabId) => {
     lastTab = next;
     setTabState(next);
   };
-  // A merchant's "Buy a gift card" opens the tab searching for it; choosing the tab yourself
-  // does not repeat an older search.
-  const selectTab = (next: ExploreTab) => {
-    if (next === tab) return;
-    setGiftSearch((g) => (g ? { name: "", n: g.n + 1 } : g));
-    setTab(next);
-  };
-  const openGiftCards: OpenGiftCards = (name) => {
-    setGiftSearch((g) => ({ name, n: (g?.n ?? 0) + 1 }));
-    setTab("giftCards");
-  };
   useEffect(() => {
     if (!requested) return;
-    selectTab(requested);
+    setMyCards(false);
+    setTab(requested);
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
+  useSubPage(compact && myCards, t("giftCards.myCards"), () => setMyCards(false));
+  // The handed-over search is used once: Stores, opened again later, starts empty.
+  useEffect(() => {
+    if (find?.text && tab === "spend" && !myCards) setFind((f) => f && { ...f, text: "" });
+  }, [find?.text, tab, myCards]);
   const net = network.dirName;
+  if (myCards)
+    return (
+      <Page route="explore">
+        <DashButton variant="tintedGray" size="small" className="explore-my-cards-back" data-testid="explore-my-cards-back" onClick={() => setMyCards(false)}>
+          ← {t("giftCards.backToMerchants")}
+        </DashButton>
+        <MyGiftCards
+          wallet={wallet}
+          network={network}
+          onFindStore={(text) => {
+            setFind((f) => ({ text, run: (f?.run ?? 0) + 1 }));
+            setMyCards(false);
+            setTab("spend");
+          }}
+        />
+      </Page>
+    );
   return (
     <Page route="explore">
-      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={selectTab} testId="explore-tabs">
+      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs">
         {tab === "spend" && (
-          <ExploreGate net={net}>
-            <SpendTab net={net} onGiftCards={openGiftCards} />
+          <ExploreGate
+            net={net}
+            aside={
+              giftOn && (
+                <DashButton variant="tintedGray" size="small" data-testid="explore-gate-my-cards" onClick={() => setMyCards(true)}>
+                  {t("giftCards.myCards")}
+                </DashButton>
+              )
+            }
+          >
+            <SpendTab key={find?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} initialText={find?.text} />
           </ExploreGate>
         )}
-        {tab === "giftCards" && <GiftCardsTab key={giftSearch?.n ?? 0} wallet={wallet} network={network} search={giftSearch?.name || undefined} />}
         {tab === "atms" && (
           <ExploreGate net={net}>
             <AtmsTab net={net} />
@@ -85,8 +107,15 @@ function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncEr
 /** The directory's states before a list can show: downloading (it starts by itself), failed, or
  * deleted in Settings (then a button brings it back); and once it is here, the lists with a footer
  * that says how old it is and, behind its ⓘ, who sees what. */
-function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
+function ExploreGate({ net, aside, children }: { net: string; aside?: ReactNode; children: ReactNode }) {
   const t = useT();
+  // Gift cards bought stay reachable while the directory is away (deleted, failing, downloading).
+  const withAside = (screen: ReactNode) => (
+    <>
+      {screen}
+      {aside && <div className="explore-gate-aside">{aside}</div>}
+    </>
+  );
   const status = useExploreStatus(net);
   const sync = useExploreSync(net);
   const consent = useExploreConsent(net);
@@ -112,7 +141,7 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
   }, [starts, net]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s && status.isError)
-    return (
+    return withAside(
       <section className="explore-setup card-l1" data-testid="explore-status-failed" role="alert">
         <h2 className="explore-setup-title">{t("explore.setup.unreadableTitle")}</h2>
         <p>{t("explore.errors.generic")}</p>
@@ -126,7 +155,7 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
   if (!s) return <div className="explore-gate-placeholder" aria-busy="true" />;
 
   if (!s.consented && !removed && consent.isError)
-    return (
+    return withAside(
       <section className="explore-setup card-l1" data-testid="explore-sync-failed" role="alert">
         <h2 className="explore-setup-title">{t("explore.setup.failedTitle")}</h2>
         <div className="explore-setup-actions">
@@ -137,7 +166,7 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
       </section>
     );
   if (!s.consented && removed)
-    return (
+    return withAside(
       <section className="explore-setup card-l1" data-testid="explore-setup" aria-labelledby="explore-setup-title">
         <span className="explore-setup-art" aria-hidden="true">
           <Glyph20 className="explore-setup-glyph">{EXPLORE_ICONS.store}</Glyph20>
@@ -159,7 +188,7 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
   if (!s.installed) {
     const failed = !sync.isPending && (sync.isError || s.lastError !== null);
     if (failed)
-      return (
+      return withAside(
         <section className="explore-setup card-l1" data-testid="explore-sync-failed" role="alert">
           <h2 className="explore-setup-title">{t("explore.setup.failedTitle")}</h2>
           <p>{t(syncErrorKey(sync.isError ? "offline" : s.lastError))}</p>
@@ -170,7 +199,7 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
           </div>
         </section>
       );
-    return (
+    return withAside(
       <section className="explore-setup card-l1" data-testid="explore-syncing" role="status">
         <span className="spinner explore-setup-spinner" aria-hidden="true" />
         <h2 className="explore-setup-title">{t("explore.setup.downloading")}</h2>

@@ -1,19 +1,29 @@
-// One merchant: how it takes Dash, its gift card sellers and discounts, and its locations nearest
-// first, each with directions and a call. The primary action pays in Dash or buys a gift card.
+// One merchant: how it takes Dash, its gift card sellers and discounts (the providers' live offers
+// when one sells it, else the directory's), and its locations nearest first, each with directions
+// and a call. The actions pay in Dash and buy a gift card, which starts here.
 
 import type { Coord, MerchantDetail, ProviderOffer } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { discountText, sellerId } from "../../explore/model";
+import { discountText, liveSellers, sellerId } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
 import ctxLogo from "../giftCards/assets/ctx.svg";
-import piggyLogo from "../giftCards/assets/piggycards.svg";
-import type { OpenGiftCards } from "./ExplorePage";
+import type { UnifiedMerchant } from "../giftCards/model";
 import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
-export function MerchantDetailView({ net, id, at, onGiftCards, inSheet = false }: { net: string; id: string; at: Coord | null; onGiftCards: OpenGiftCards; inSheet?: boolean }) {
+/** What buying a gift card can do for a merchant: its live offer, PiggyCards' sign-in when that is
+ * the missing step, or wait while the providers' lists load. */
+export interface GiftActions {
+  offer: UnifiedMerchant | null;
+  loading: boolean;
+  /** Offered when PiggyCards sells this merchant and its account is not signed in. */
+  piggySignIn: (() => void) | null;
+  onBuy: (m: UnifiedMerchant) => void;
+}
+
+export function MerchantDetailView({ net, id, at, gift, inSheet = false }: { net: string; id: string; at: Coord | null; gift: GiftActions; inSheet?: boolean }) {
   const t = useT();
   const detail = useMerchant(net, id, at);
   if (detail.isPending)
@@ -30,15 +40,20 @@ export function MerchantDetailView({ net, id, at, onGiftCards, inSheet = false }
         <p className="explore-muted">{detail.isError ? t("explore.list.failed") : t("explore.merchant.notFound")}</p>
       </div>
     );
-  return <Detail net={net} d={detail.data} onGiftCards={onGiftCards} inSheet={inSheet} />;
+  return <Detail net={net} d={detail.data} gift={gift} inSheet={inSheet} />;
 }
 
-function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDetail; onGiftCards: OpenGiftCards; inSheet: boolean }) {
+function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gift: GiftActions; inSheet: boolean }) {
   const t = useT();
   const distance = useDistance();
   const m = d.summary;
   const nearest = d.locations[0] ?? null;
   const dash = m.payment === "dash";
+  const offer = gift.offer;
+  // The live offers, and the directory's word for a seller they lack (PiggyCards before sign-in).
+  const live = offer ? liveSellers(offer) : [];
+  const sellers = [...live, ...d.providers.filter((p) => !live.some((l) => sellerId(l.provider) === sellerId(p.provider)))];
+  const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -51,7 +66,7 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
             {kindLine}
             {nearest?.distanceKm != null && ` · ${t("explore.merchant.away", { distance: distance(nearest.distanceKm) ?? "" })}`}
           </p>
-          <MerchantBadges m={m} />
+          <MerchantBadges m={m} gift={offer !== null} discountBps={Math.max(m.discountBps, offer?.bestDiscountBps ?? 0)} />
         </div>
       </header>
 
@@ -65,13 +80,11 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
         testId="explore-detail-actions"
       />
 
-      {d.providers.length > 0 && <Sellers providers={d.providers} />}
+      {sellers.length > 0 && <Sellers providers={sellers} />}
 
-      <section className="explore-detail-section">
-        <h3>{nearest?.distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
-        {d.locations.length === 0 ? (
-          <p className="explore-muted">{t("explore.merchant.noLocations")}</p>
-        ) : (
+      {d.locations.length > 0 && (
+        <section className="explore-detail-section">
+          <h3>{nearest?.distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
           <ul className="explore-locations" role="list" data-testid="explore-locations">
             {d.locations.map((l) => (
               <li key={l.id} className="explore-location-row">
@@ -84,20 +97,34 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      <ActionBar className="explore-detail-cta">
-        {dash ? (
-          <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => navigate("pay")}>
-            {t("explore.merchant.payNow")}
-          </DashButton>
-        ) : (
-          <DashButton variant="filledBlue" size="large" fill data-testid="explore-buy-gift-card" onClick={() => onGiftCards(m.name)}>
-            {t("explore.merchant.buyGiftCard")}
-          </DashButton>
-        )}
-      </ActionBar>
+      {(dash || offer || gift.loading || piggySignIn) && (
+        <ActionBar className="explore-detail-cta">
+          {dash && (
+            <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => navigate("pay")}>
+              {t("explore.merchant.payNow")}
+            </DashButton>
+          )}
+          {offer ? (
+            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={() => gift.onBuy(offer)}>
+              {t("explore.merchant.buyGiftCard")}
+            </DashButton>
+          ) : piggySignIn ? (
+            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-piggy-sign-in" onClick={piggySignIn}>
+              {t("giftCards.piggySignIn")}
+            </DashButton>
+          ) : (
+            !dash &&
+            gift.loading && (
+              <DashButton variant="filledBlue" size="large" fill data-testid="explore-buy-gift-card" disabled>
+                {t("explore.merchant.buyGiftCard")}
+              </DashButton>
+            )
+          )}
+        </ActionBar>
+      )}
     </div>
   );
 }
@@ -117,7 +144,7 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
             <li key={p.provider} className={`explore-seller${p.provider === best ? " is-best" : ""}`} data-testid="explore-seller">
               <span className="explore-seller-name">
                 <SellerMark provider={p.provider} />
-                <span className="explore-muted explore-seller-kind">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>
+                {p.denominations && <span className="explore-muted explore-seller-kind">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>}
               </span>
               <span className="explore-seller-end">
                 {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
@@ -131,14 +158,11 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
   );
 }
 
-/** A seller's mark: CTX's logo is its name; PiggyCards' sits beside it. */
+/** A seller, said once: CTX's logo is its name (and carries it for screen readers); the others
+ * by name. */
 function SellerMark({ provider }: { provider: string }) {
+  const t = useT();
   const id = sellerId(provider);
-  if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt="CTX" />;
-  return (
-    <span className="explore-seller-mark">
-      {id === "piggy" && <img src={piggyLogo} className="explore-seller-logo" alt="" />}
-      {id === "piggy" ? "PiggyCards" : provider}
-    </span>
-  );
+  if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt={t("giftCards.ctxName")} />;
+  return <span className="explore-seller-mark">{id === "piggy" ? t("giftCards.piggyName") : id === "bitrefill" ? t("giftCards.bitrefillName") : provider}</span>;
 }

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { THEMES } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
+import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle } from "./phone";
 
 // The expert screens on a phone (Tools, Masternodes, Governance, CoinJoin, Swap, WalletConnect and
 // the gift-card merchant page), light and dark, at both phone widths. DW_ADV_SHOTS=<dir> writes
@@ -57,16 +57,8 @@ async function buyAmount(p: Page) {
 async function giftSignIn(p: Page) {
   await turnOn(p, "settings-gift-cards-piggycards");
   await fromMore(p, "explore");
-  await p.getByLabel("First name").fill("Fixture");
-  await p.getByLabel("Last name").fill("Buyer");
-  await p.getByLabel("US state").selectOption("CA");
-  await p.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
-  await p.getByLabel("I accept the PiggyCards terms and conditions").check();
-  await p.getByRole("button", { name: "Send email code" }).tap();
-  await p.getByLabel("Email code", { exact: true }).fill("123456");
-  await p.getByRole("button", { name: "Verify email" }).tap();
-  await p.getByTestId("gift-merchant-hudson market").waitFor();
-  await p.getByTestId("gift-merchant-hudson market").tap();
+  await giftSignInOnPhone(p);
+  await openGiftOnPhone(p, "hudson market");
   await p.getByTestId("gift-amount-2500").waitFor();
 }
 
