@@ -43,7 +43,7 @@
 
 /* No double-tap zoom anywhere, the page's root included (a phone app also fixes its viewport's
    scale: app/device.ts). */
-html[data-layout="compact"] {
+[data-layout="compact"]:root {
   touch-action: manipulation;
 }
 
