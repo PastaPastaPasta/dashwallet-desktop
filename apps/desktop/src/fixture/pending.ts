@@ -554,7 +554,9 @@ function cancelQuote(ctx: Ctx, walletId: string, of: string): PlatformCancelQuot
  * the wallet's own. */
 function recipient(world: Ctx["world"], p: PlatformWorld, to: string): string {
   const network = world.launch.network.dirName;
-  const t = to.trim();
+  const typed = to.trim();
+  // As the engine: a bech32m address is held and answered in its canonical lower case.
+  const t = /^t?dash1/i.test(typed) ? typed.toLowerCase() : typed;
   const refuse = (reason: string) => fail("credits.recipient_invalid", `recipient invalid: ${reason}`, { kind: "reason", reason });
   const c = classifyAddress(network, t);
   if (c.kind === "core" || c.kind === "shielded") throw refuse(c.kind);

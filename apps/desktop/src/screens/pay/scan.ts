@@ -86,9 +86,11 @@ export class PayScanModel extends Model {
     this.#go({ kind: "idle" });
   }
 
-  /** The form went away: nothing pending may fill it, and a picker still open is closed. */
+  /** The form went away, or is hidden: nothing pending may fill it, and a picker still open is
+   * closed. A read it drops leaves the scanner idle for when the form shows again. */
   dispose() {
     this.#stop();
+    if (this.state.kind === "reading" || this.state.kind === "capturing") this.#go({ kind: "idle" });
   }
 
   /** Drops the request under way (a waiting screen capture too). */
