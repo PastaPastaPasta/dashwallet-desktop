@@ -74,6 +74,7 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
 /** What a row shows beyond its record (U-03 D14). Counterparty attribution (DP3-02) names the
  * contact through `txTitle`, and a named contact's avatar leads the row (DP3-07 D1). */
 export interface RowDecor {
+  internalTransfer?: boolean;
   title?: string;
   leading?: ReactNode;
   /** The row's source, as a tag beside the time (Platform rows among the Core ones). */
@@ -92,13 +93,14 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
-  const shown = shownAmount(row.amount, row.txType);
+  const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
+  const shown = shownAmount(row.amount, type);
   const amount = ctx.display.compact(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
-    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(row.txType, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
+    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
   const body = (
     <>
       {leading}

@@ -31,7 +31,7 @@ use dpp::system_data_contracts::dashpay_contract;
 use dpp::util::hash::hash_double;
 use dpp::version::PlatformVersion;
 use dpp::version::fee::FeeVersion;
-use dw_uri::connect::{AppConnectRequest, Bounds, ConnectUri, EncPurpose, Level};
+use dw_uri::connect::{Age, AppConnectRequest, Bounds, ConnectUri, EncPurpose, Level};
 use dw_vault::app_connect::AppKey;
 use dw_vault::{GrantKind, GrantPurpose, SignerError, SignerScope, VaultSigner};
 use platform_wallet::PlatformWallet;
@@ -1197,16 +1197,15 @@ fn scope(bounds: &Bounds, facts: &RequestFacts) -> ConnectScope {
     }
 }
 
-/// The request's age against the proved block time and the wallet clock
-/// (#887): it must be fresh by both, so a block time that lags lets no
-/// stale request through.
+/// Either clock can expire a request (#887). Judge future skew by the wallet
+/// clock when available: idle Platform blocks can be over three minutes apart.
 fn check_age(
     request: &AppConnectRequest,
     block_time_ms: u64,
     wallet_now_ms: Option<u64>,
 ) -> Result<(), ConnectError> {
-    let fresh = |at| request.age(at) == dw_uri::connect::Age::Fresh;
-    if fresh(block_time_ms) && wallet_now_ms.is_none_or(fresh) {
+    let now_ms = wallet_now_ms.unwrap_or(block_time_ms);
+    if request.age(now_ms) == Age::Fresh && request.age(block_time_ms) != Age::Stale {
         Ok(())
     } else {
         Err(ConnectError::Stale)

@@ -1520,12 +1520,32 @@ fn an_answered_request_is_refused() {
 }
 
 #[test]
-fn an_old_or_future_request_is_stale() {
-    let f = Fixture::new();
-    *f.net.block_time.lock().unwrap() = NOW + 11 * 60 * 1000;
-    assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
-    *f.net.block_time.lock().unwrap() = NOW - 4 * 60 * 1000;
-    assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
+fn a_fresh_request_between_platform_blocks_can_be_approved() {
+    let fixture = Fixture::new();
+    let link = devnet(request());
+    let block_time = link.request.created_at_ms - 141_238;
+    *fixture.net.block_time.lock().unwrap() = block_time;
+    assert_eq!(fixture.sheet(&link).unwrap().block_time_ms, block_time);
+    let choice = Fixture::choice();
+    let grant = fixture.quoted_grant(&link, &choice);
+    fixture.approve(&link, &choice, &grant).unwrap();
+}
+
+#[test]
+fn block_time_enforces_expiry_and_checks_future_skew_without_a_wallet_clock() {
+    let request = request();
+    let created = request.created_at_ms;
+    let expired = created + 10 * 60 * 1000 + 1;
+    let behind = created - 2 * 60 * 1000 - 1;
+    assert_eq!(
+        check_age(&request, expired, Some(NOW)),
+        Err(ConnectError::Stale)
+    );
+    assert_eq!(check_age(&request, behind, None), Err(ConnectError::Stale));
+    assert_eq!(
+        check_age(&request, behind, Some(behind)),
+        Err(ConnectError::Stale)
+    );
 }
 
 /// #887: the request must also be fresh by the wallet clock, so a block

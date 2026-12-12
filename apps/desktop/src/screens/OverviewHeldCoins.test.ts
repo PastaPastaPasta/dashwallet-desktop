@@ -48,15 +48,15 @@ async function home(confirmed: number, mixed: number, spendable: number) {
 }
 
 it("keeps a coin the user locked in Core and in the total", async () => {
-  expect(await home(3 * COIN, 0, 2 * COIN)).toMatchObject({ core: "3.00", mixed: undefined, hero: "3.00000000" });
+  expect(await home(3 * COIN, 0, 2 * COIN)).toMatchObject({ core: undefined, mixed: undefined, hero: "3.00000000" });
 });
 
 it("keeps a coin a pending send reserved in Core and in the total", async () => {
-  expect(await home(3 * COIN, 0, 2.5 * COIN)).toMatchObject({ core: "3.00", hero: "3.00000000" });
+  expect(await home(3 * COIN, 0, 2.5 * COIN)).toMatchObject({ core: undefined, hero: "3.00000000" });
 });
 
 it("keeps trusted change in Core and in the total while unconfirmed change can't be spent", async () => {
-  expect(await home(3 * COIN, 0, 2.6 * COIN)).toMatchObject({ core: "3.00", hero: "3.00000000" });
+  expect(await home(3 * COIN, 0, 2.6 * COIN)).toMatchObject({ core: undefined, hero: "3.00000000" });
 });
 
 it("splits the confirmed balance into Core and Mixed, which add up to it, while a plain coin is locked", async () => {

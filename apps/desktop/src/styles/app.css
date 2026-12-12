@@ -1730,12 +1730,18 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   align-items: center;
-  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line) + var(--hero-tile-action));
+  height: calc(var(--hero-base) + var(--hero-held-line) + var(--hero-tile-action));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) 0;
   background: var(--dw-role-hero);
   color: var(--dw-role-text-on-hero);
+  --hero-base: var(--dw-layout-hero-height);
   --hero-held-line: 0px;
   --hero-tile-action: 0px;
+}
+
+/* No breakdown strip (every pool empty, or Core alone): the band's shorter height. */
+.hero-band:has(.hero[data-no-strip]) {
+  --hero-base: var(--dw-layout-hero-height-hidden);
 }
 
 /* A tile's own action row (Resume mixing): one small button's height, kept while mixing can stop or resume. */
@@ -1802,7 +1808,7 @@ select.verbatim,
 
 /* MP-01: the fiat row under the hero amount; the band grows by its line only while it shows. */
 .hero-band:has(.hero-fiat) {
-  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
+  height: calc(var(--hero-base) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
 }
 
 .hero-held {

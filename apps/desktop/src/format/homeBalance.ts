@@ -1,6 +1,7 @@
 // Home totals confirmed and pending (unconfirmed) Core, spendable Shielded and movable Platform
-// funds. The breakdown keeps supported pools visible through zero balances, loading and failed
-// reads. Pending Core funds stay out of spendable balances in `corePools`.
+// funds. The breakdown shows a pool while it holds funds, has something pending or held, or is
+// loading or failed; an empty pool drops out. Pending Core funds stay out of spendable balances in
+// `corePools`.
 
 import type { PlatformActivity, Balances, CoinJoinStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
@@ -209,6 +210,11 @@ export function shieldedDetails(hold: ShieldedHold | null, fmt: (duffs: number) 
   return parts.join(t("home.core.separator"));
 }
 
+/** A Platform move in or out is still pending, or the activity read failed so one cannot be ruled out. */
+export function platformBusy(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): boolean {
+  return block === "failed" || block === "pending" || hasPendingMove(activity) || !!activity?.some(isPendingPlatformCredit);
+}
+
 export function platformSubtitle(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): string {
   if (block === "failed") return t("home.platform.unverified");
   const outgoing = block === "pending" || hasPendingMove(activity);
@@ -232,8 +238,14 @@ const poolRow = (pool: Pool) => ({
 
 export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixing"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
-export function breakdownRows(pools: HomeBalance["pools"]) {
-  return POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+/** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`
+ * says it has something pending or held, and no strip for Core alone with nothing to say. Discreet
+ * mode shows every pool the wallet has. */
+export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}, discreet = false) {
+  const rows = POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+  if (discreet) return rows;
+  const shown = rows.filter(({ pool }) => pools[pool] !== 0 || !!busy[pool]);
+  return shown.length === 1 && shown[0].pool === "core" && !busy.core ? [] : shown;
 }
 
 /**
