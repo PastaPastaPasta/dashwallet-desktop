@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openActivity, openPhone, settle } from "./phone";
+import { confirmPrompt, openActivity, openPhone, settle } from "./phone";
 
 // Details on a phone open as their own sheet: the confirm's (exact fee and total, how the fee was
 // set) and a transaction's (id, raw transaction, inputs and outputs). Opening and closing them moves
@@ -54,4 +54,70 @@ test("a transaction's Details open over it; the amount, the notes and Details st
   await expect(sheet).toHaveCount(0);
   await settle(page);
   expect(await boxes(page, ids)).toEqual(before);
+});
+
+/** Shielded → Dash wallet, 0.5, through to its review. */
+async function transferReview(page: Page, project: string) {
+  await openPhone(page, "funded", "light", "", os(project));
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-to").tap();
+  await page.getByTestId("transfer-picker-core").tap();
+  await page.getByTestId("transfer-amount").tap();
+  for (const k of "0.5") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await page.getByTestId("transfer-continue").tap();
+  await page.getByTestId("shielded-go").waitFor();
+  await settle(page);
+}
+
+/** Every element with a test id in the sheet, and where it is. */
+const sheetBoxes = (page: Page, sheet: string) =>
+  page.getByTestId(sheet).locator("[data-testid]").evaluateAll((els) =>
+    els.filter((e) => e.getClientRects().length > 0).map((e) => {
+      const r = e.getBoundingClientRect();
+      return `${e.getAttribute("data-testid")} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+    }),
+  );
+
+test("a review's fees are one line, short, and open in their own sheet; nothing on the review moves", async ({ page }, info) => {
+  await transferReview(page, info.project.name);
+  const fees = page.getByTestId("shielded-quote-fees");
+  await expect(fees.locator(".detail-label")).toHaveText("Fees");
+  await expect(page.getByTestId("shielded-quote-fees-total")).toHaveText(/^≈ 0\.\d{1,4} tDASH$/);
+  await expect(page.getByTestId("shielded-quote-total")).toHaveText(/^≈ 0\.\d{2,4} tDASH$/);
+  await expect(page.getByTestId("shielded-quote-receive")).toHaveText("0.50 tDASH");
+  // One line: every piece of the row on the same top.
+  expect(new Set(await fees.locator(".detail-label, bdi").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top / 8))))).toHaveProperty("size", 1);
+  const before = await sheetBoxes(page, "transfer-sheet");
+  await fees.tap();
+  const parts = page.getByTestId("shielded-quote-fees-sheet");
+  await expect(parts).toBeVisible();
+  await expect(parts.getByTestId("shielded-quote-fee")).toHaveText(/^0\.\d{8} tDASH$/);
+  expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
+  await parts.getByRole("button", { name: "Close" }).tap();
+  await expect(parts).toHaveCount(0);
+  await settle(page);
+  expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
+});
+
+test("a result is its mark, its words and Done; the fees are under Details, which opens over it", async ({ page }, info) => {
+  await transferReview(page, info.project.name);
+  await page.getByTestId("shielded-go").tap();
+  await confirmPrompt(page, "grant-sheet");
+  await page.locator("[data-result-success]").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("shielded-outcome-fee-line")).toHaveCount(0);
+  await expect(page.locator("[data-result-success]")).not.toContainText(/about \d+\.\d{5,}/i);
+  const before = await sheetBoxes(page, "transfer-sheet");
+  await page.getByTestId("shielded-details").tap();
+  const sheet = page.getByTestId("shielded-details-sheet");
+  await expect(sheet.getByTestId("shielded-outcome-fee-line")).toBeVisible();
+  expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
+  await sheet.getByRole("button", { name: "Close" }).tap();
+  await expect(sheet).toHaveCount(0);
+  await settle(page);
+  expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
 });

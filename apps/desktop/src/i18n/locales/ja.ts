@@ -40,6 +40,8 @@ export const ja: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "受取人が受け取る金額（最低）",
   "transfer.review.rows.from": "送金元",
   "transfer.review.rows.to": "送金先",
+  "transfer.review.rows.fee": "手数料",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "手数料",
   "transfer.review.rows.fees.about": "手数料（約）",
   "transfer.review.rows.fees.atMost": "手数料（最大）",

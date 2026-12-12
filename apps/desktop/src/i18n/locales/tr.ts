@@ -40,6 +40,8 @@ export const tr: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "Alıcının alacağı tutar, en az",
   "transfer.review.rows.from": "Gönderen",
   "transfer.review.rows.to": "Alıcı",
+  "transfer.review.rows.fee": "Ücret",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "Ücretler",
   "transfer.review.rows.fees.about": "Ücretler, yaklaşık",
   "transfer.review.rows.fees.atMost": "Ücretler, en fazla",

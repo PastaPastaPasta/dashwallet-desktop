@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { CREDITS_PER_DUFF } from "../api/pending";
+import { device } from "../app/device";
 import { useT } from "../i18n";
+import { Chevron } from "./adaptive";
 import { CopyValue, DetailRow } from "./detail";
+import { usePhoneAmount, type PhoneAmount } from "./phoneAmount";
+import { Sheet } from "./sheet";
 import "./transfer-summary.css";
 
 /** While `open`: Escape (wherever focus is, unless another dialog over this one has it) closes it and gives
@@ -146,6 +150,8 @@ export interface FeeLineData {
   label: string;
   total: bigint;
   parts: readonly { label: string; duffs: bigint; testId?: string }[];
+  /** The total's bound (a phone says it by the figure, not the label); exact when absent. */
+  bound?: FeeBound;
 }
 
 /** A fee that was paid, in duffs, as a fees line. */
@@ -161,32 +167,102 @@ export function confirmedFees(owner: object, key: unknown): FeeLineData | null {
 }
 
 /** One line with every fee: a single fee under its own label; more than one under "Fees", the breakdown a
- * click (or Enter or Space) away. The breakdown opens over the rows above the line, so nothing moves: Escape
- * (wherever focus is), a press outside or focus leaving closes it, and Escape gives focus back to the line.
- * `cover`: it covers everything above the line in the dialog, so no text shows cut at its edge. */
-export function FeeLine({ line, duffs, testId, cover = false }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string; cover?: boolean }) {
+ * click (or Enter or Space) away. In a window the breakdown opens over the rows above the line, so nothing
+ * moves: Escape (wherever focus is), a press outside or focus leaving closes it, and Escape gives focus back
+ * to the line. A phone opens it as its own sheet. */
+export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
+  const phone = usePhoneAmount();
+  return phone ? <PhoneFeeLine line={line} duffs={duffs} short={phone} testId={testId} /> : <WindowFeeLine line={line} duffs={duffs} testId={testId} />;
+}
+
+/** A phone's figure for `duffs` of `bound`: short, with "≈" where it is an estimate or drops digits; a limit
+ * exactly, as its label says "up to". */
+export function phoneFigure(duffs: number, bound: FeeBound, short: PhoneAmount, exact: (duffs: number) => string, approx: (amount: string) => string): string {
+  if (bound === "atMost") return exact(duffs);
+  const s = short(duffs);
+  return bound === "about" || !s.exact ? approx(s.text) : s.text;
+}
+
+/** Every fee of `line` exactly, and their total: a phone's Fees sheet, and its result's Details. */
+export function FeeParts({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
+  const many = line.parts.length > 1;
+  return (
+    <dl className="detail-list card-l1 review-summary-rows review-fee-sheet-parts" data-testid={testId}>
+      {line.parts.map((part) => (
+        <div key={part.label} className="detail-row">
+          <dt className="detail-label">{part.label}</dt>
+          <dd className="detail-value"><bdi dir="ltr" data-testid={part.testId}>{duffs(Number(part.duffs))}</bdi></dd>
+        </div>
+      ))}
+      {many && (
+        <div className="detail-row review-summary-total">
+          <dt className="detail-label">{line.label}</dt>
+          <dd className="detail-value"><bdi dir="ltr">{duffs(Number(line.total))}</bdi></dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/** A phone's fees line: one row, "Fee" or "Fees" and the total short; with more than one fee, a chevron
+ * that opens them in their own sheet, so nothing on the screen under it moves. */
+function PhoneFeeLine({ line, duffs, short, testId }: { line: FeeLineData; duffs: (duffs: number) => string; short: PhoneAmount; testId: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const bound = line.bound ?? "exact";
+  const many = line.parts.length > 1;
+  const label = bound === "atMost" ? line.label : many ? t("transfer.review.rows.fees.exact") : t("transfer.review.rows.fee");
+  const value = phoneFigure(Number(line.total), bound, short, duffs, (amount) => t("transfer.review.approx", { amount }));
+  return (
+    <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`} data-phone="">
+      <dt className="detail-label">{label}</dt>
+      <dd className="detail-value">
+        {many ? (
+          <>
+            <button
+              type="button"
+              className="review-fee-open"
+              data-testid={`${testId}-fees-toggle`}
+              aria-haspopup="dialog"
+              aria-label={t("transfer.review.feesLine", { label, amount: value })}
+              onClick={() => {
+                device.haptic("selection");
+                setOpen(true);
+              }}
+            >
+              <bdi dir="ltr" data-testid={`${testId}-fees-total`}>{value}</bdi>
+              <Chevron className="details-sheet-row-chevron" />
+            </button>
+            {open && (
+              <Sheet title={t("transfer.review.rows.fees.exact")} width="small" testId={`${testId}-fees-sheet`} onClose={() => setOpen(false)}>
+                <FeeParts line={line} duffs={duffs} testId={`${testId}-fees-parts`} />
+              </Sheet>
+            )}
+          </>
+        ) : (
+          <bdi dir="ltr" data-testid={line.parts[0]?.testId}>{value}</bdi>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/** A window's fees line: the breakdown a click away, over the rows above it. */
+function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
   const t = useT();
   const id = useId();
   const [open, setOpen] = useState(false);
-  const row = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const shown = (v: bigint) => duffs(Number(v));
   const single = line.parts.length === 1 ? line.parts[0] : null;
-  const [room, setRoom] = useState(0);
   useDismiss(open, setOpen, anchor, toggle);
-  const measure = useCallback(() => {
-    if (!cover || !row.current) return;
-    const visible = roomAbove(row.current).visible;
-    setRoom((prev) => (Math.abs(prev - visible) < 0.5 ? prev : visible));
-  }, [cover]);
-  useMeasure(measure, row);
   useEffect(() => {
     if (open) popover.current?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
   return (
-    <div ref={row} className="detail-row review-summary-fees" data-testid={`${testId}-fees`}>
+    <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`}>
       <dt className="detail-label">{line.label}</dt>
       <dd className="detail-value" ref={anchor}>
         {single ? (
@@ -196,7 +272,7 @@ export function FeeLine({ line, duffs, testId, cover = false }: { line: FeeLineD
             <button ref={toggle} type="button" className="review-fee-toggle" data-testid={`${testId}-fees-toggle`} aria-expanded={open} aria-controls={`${id}-parts`} aria-label={t("transfer.review.feesLine", { label: line.label, amount: shown(line.total) })} onClick={() => setOpen(!open)}>
               <bdi dir="ltr" data-testid={`${testId}-fees-total`}>{shown(line.total)}</bdi>
             </button>
-            <div ref={popover} id={`${id}-parts`} className="review-fee-popover" role="group" aria-label={line.label} tabIndex={-1} hidden={!open} data-cover={cover || undefined} style={cover ? roomStyle(room) : undefined} data-testid={`${testId}-fees-parts`}>
+            <div ref={popover} id={`${id}-parts`} className="review-fee-popover" role="group" aria-label={line.label} tabIndex={-1} hidden={!open} data-testid={`${testId}-fees-parts`}>
               <dl className="review-fee-parts">
                 {line.parts.map((part) => (
                   <div key={part.label} className="detail-row review-fee-part">
@@ -246,13 +322,23 @@ export function ReviewSummary({
   remember?: { owner: object; key: unknown };
 }) {
   const t = useT();
+  const phone = usePhoneAmount();
   const d = reviewDuffs(taken, fees.map((f) => f.credits), received);
   const shown = (v: bigint) => duffs(Number(v));
+  // A phone says what arrives short where the caption bounds it, and the total as its fees line does.
+  const hero = (v: bigint) => {
+    if (!phone) return shown(v);
+    const s = phone(Number(v));
+    return receivedBound === "exact" && !s.exact ? shown(v) : s.text;
+  };
+  const total = (v: bigint) => (phone ? phoneFigure(Number(v), takenBound, phone, duffs, (amount) => t("transfer.review.approx", { amount })) : shown(v));
+  const totalLabel = phone && takenBound !== "atMost" ? "transfer.review.rows.total" : takenBound === "about" ? "transfer.review.rows.totalAbout" : takenBound === "atMost" ? "transfer.review.rows.totalAtMost" : "transfer.review.rows.total";
   const who = recipient ? "recipient" : "you";
   const line: FeeLineData = {
     label: fees.length === 1 ? fees[0].label : t(`transfer.review.rows.fees.${feesBound(fees)}`),
     total: d.feesTotal,
     parts: fees.map((f, i) => ({ label: f.label, duffs: d.fees[i], testId: f.testId })),
+    bound: feesBound(fees),
   };
   const lineKey = `${line.label}|${line.total}|${line.parts.map((p) => `${p.label}:${p.duffs}`).join(",")}`;
   useEffect(() => {
@@ -264,7 +350,7 @@ export function ReviewSummary({
       <div className="review-summary-hero">
         <p className="review-summary-caption">{t(`transfer.review.hero.${who}.${receivedBound}`)}</p>
         <p className="review-summary-amount">
-          <bdi dir="ltr" data-testid={receivedId}>{shown(d.received)}</bdi>
+          <bdi dir="ltr" data-testid={receivedId}>{hero(d.received)}</bdi>
         </p>
       </div>
       <dl className="detail-list card-l1 review-summary-rows" data-testid={`${testId}-rows`}>
@@ -278,8 +364,8 @@ export function ReviewSummary({
         {details}
         {fees.length > 0 && <FeeLine line={line} duffs={duffs} testId={testId} />}
         <div className="detail-row review-summary-total">
-          <dt className="detail-label">{t(takenBound === "about" ? "transfer.review.rows.totalAbout" : takenBound === "atMost" ? "transfer.review.rows.totalAtMost" : "transfer.review.rows.total")}</dt>
-          <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{shown(d.taken)}</bdi></dd>
+          <dt className="detail-label">{t(totalLabel)}</dt>
+          <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{total(d.taken)}</bdi></dd>
         </div>
       </dl>
     </section>

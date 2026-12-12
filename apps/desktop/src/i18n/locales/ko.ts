@@ -40,6 +40,8 @@ export const ko: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "수신자가 받을 금액(최소)",
   "transfer.review.rows.from": "보내는 곳",
   "transfer.review.rows.to": "받는 곳",
+  "transfer.review.rows.fee": "수수료",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "수수료",
   "transfer.review.rows.fees.about": "수수료(약)",
   "transfer.review.rows.fees.atMost": "수수료(최대)",

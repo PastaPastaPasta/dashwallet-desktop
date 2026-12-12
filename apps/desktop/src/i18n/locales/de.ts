@@ -40,6 +40,8 @@ export const de: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "Der Empfänger erhält mindestens",
   "transfer.review.rows.from": "Von",
   "transfer.review.rows.to": "An",
+  "transfer.review.rows.fee": "Gebühr",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "Gebühren",
   "transfer.review.rows.fees.about": "Gebühren, etwa",
   "transfer.review.rows.fees.atMost": "Gebühren, bis zu",

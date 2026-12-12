@@ -40,6 +40,8 @@ export const ar: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "سيستلم المستلم على الأقل",
   "transfer.review.rows.from": "من",
   "transfer.review.rows.to": "إلى",
+  "transfer.review.rows.fee": "الرسم",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "الرسوم",
   "transfer.review.rows.fees.about": "الرسوم، تقريبًا",
   "transfer.review.rows.fees.atMost": "الرسوم، حتى",

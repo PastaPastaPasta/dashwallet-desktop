@@ -105,26 +105,12 @@
   outline: none;
 }
 
-/* Over a result's summary the breakdown covers everything above the fees line, its parts at the bottom by
- * the line, so no text above shows cut at its edge. */
-.review-fee-popover[data-cover] {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  block-size: max(0px, calc(var(--room, 0px) - var(--dw-space-xxs)));
-  overflow: auto;
-}
-
 .review-fee-popover[hidden] {
   display: none;
 }
 
 .review-fee-parts {
   margin: 0;
-}
-
-.review-fee-popover[data-cover] > .review-fee-parts {
-  margin-block-start: auto;
 }
 
 .transfer-summary-disclosure {

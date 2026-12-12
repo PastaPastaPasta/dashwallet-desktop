@@ -40,6 +40,8 @@ export const zh: Record<string, Message> = {
   "transfer.review.hero.recipient.atLeast": "收款人将至少收到",
   "transfer.review.rows.from": "从",
   "transfer.review.rows.to": "到",
+  "transfer.review.rows.fee": "手续费",
+  "transfer.review.approx": "≈ {amount}",
   "transfer.review.rows.fees.exact": "手续费",
   "transfer.review.rows.fees.about": "手续费（约）",
   "transfer.review.rows.fees.atMost": "手续费（最多）",
