@@ -4,7 +4,6 @@ use std::sync::Arc;
 pub(crate) fn provider() -> Option<Arc<dyn DeviceAuth>> {
     #[cfg(any(windows, target_os = "macos"))]
     if !cfg!(any(test, feature = "selftest"))
-        && cfg!(any(windows, feature = "verify-touch-id"))
         && (!cfg!(debug_assertions) || std::env::var("DW_TEST_DEVICE_AUTH").as_deref() == Ok("1"))
     {
         return Some(Arc::new(Native));

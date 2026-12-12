@@ -573,7 +573,9 @@ commands! {
     }
 
     /// One proof-verified fetch of the DPNS system contract: DAPI, TLS, the
-    /// quorum context and proof verification end to end.
+    /// quorum keys and proof verification end to end. Needs SPV running
+    /// (`spv_not_running` at once) and waits for its masternode sync, up to
+    /// two minutes.
     #[facade("NetworkSession::platform_status")]
     fn platform_status(state) -> PlatformReachability {
         Ok(state.session().await?.platform_status().await?.into())

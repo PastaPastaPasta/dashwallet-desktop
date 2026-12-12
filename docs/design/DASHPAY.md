@@ -245,7 +245,9 @@ The layered provider's policy (`platform/trust.rs`):
 2. **The trusted HTTPS service is never consulted for quorum keys** (owner's ruling, 2026-12-12; it replaced a
    read-only fallback before masternode sync). Before SPV has synced, Platform reads wait for SPV while it runs (rule
    3's bounded wait) and fail at once while it does not; the DashPay bring-up, which runs before SPV starts, runs
-   again at masternode sync. Platform **writes wait** until SPV has synced (§3.7).
+   again at masternode sync. Masternode sync counts for one SPV run: a stop or restart in the session (Repair's
+   reset) opens the window again until the new run syncs, and runs an unanswered bring-up again then. Platform
+   **writes wait** until SPV has synced (§3.7).
 3. **An unknown quorum never falls back.** Trying another DAPI node does not help, because every
    node's proof cites the same quorum. "Unknown" usually means SPV is behind a quorum that just formed, or has pruned
    an old one. So the engine waits a bounded time (default 2 minutes) for SPV to catch up, or rebuilds the lookup
@@ -270,9 +272,10 @@ The layered provider's policy (`platform/trust.rs`):
      from another wallet is a no-op), so wallet A's flag covers an identity wallet B relies on; a verified re-fetch of
      an identity clears its rows in every wallet. Contact-request and DPNS rows are per wallet there and are cleared
      by the owning wallet's re-fetch.
-6. **Contracts and the activation height** may still come from the trusted provider; the SDK verifies contract
-   fetches through proofs as well. Both are local to it (system contracts compiled in, the activation height a
-   constant); it makes no request for them, but it must have been built, which resolves its host name.
+6. **Contracts and the activation height** come from the build itself (system contracts compiled in, contracts the
+   SDK registered, the activation height a constant), with no request; the SDK verifies contract fetches through
+   proofs as well. A default session never builds the trusted provider: it resolves no host name and fetches no
+   quorum list. Only the developer toggle builds it, and then fetches its quorum lists.
 
 **Status (2026-12-12): strict mode is the default on every platform** (`TrustMode::Enforcing`, `trust.rs`
 `DEFAULT_MODE`). dash-spv at the pin checks each masternode-list diff against its block's coinbase (#1200, fixing

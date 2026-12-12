@@ -147,7 +147,7 @@ export interface World {
   /** Another wallet's own DashPay state, by wallet id; a wallet not here shares `dashpay`. */
   dashpayOf?: Record<string, DashPayWorld>;
   /** The session's quorum source and the developer toggle (E0-10b; DP6-03). The default is the
-   * degraded mode's `trusted` (DEC-168). */
+   * strict mode's `spv`; `dashpay-info-degraded` shows the degraded mode's `trusted` (DEC-168). */
   trust: { source: QuorumSource; trustedOnly: boolean };
   leases: Lease[];
   /** The vault grants `authorize` issued since the last lock or unlock (each revokes them all). */

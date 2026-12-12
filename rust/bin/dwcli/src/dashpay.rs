@@ -243,7 +243,9 @@ pub struct Common {
     #[arg(long, global = true)]
     wallet: Option<String>,
     /// Start SPV, and with it the DashPay bring-up, before the command, and
-    /// stop it after.
+    /// stop it after. A command that reads Platform needs it: proofs verify
+    /// only with quorum keys SPV verified (`platform.context_unavailable`
+    /// without it).
     #[arg(long, global = true)]
     spv: bool,
 }

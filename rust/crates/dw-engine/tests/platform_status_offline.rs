@@ -48,12 +48,22 @@ fn platform_status_reports_an_unreachable_dapi_and_a_closed_session() {
         .unwrap();
 
     // A current-thread runtime without a reactor: the call must hop onto the
-    // engine runtime for the SDK's networking to work at all.
+    // engine runtime for the SDK's networking to work at all. Without SPV a
+    // default session refuses before any request (`spv_not_running`); the
+    // developer toggle (debug builds) needs no SPV, so the call reaches DAPI.
     let bare = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let err = bare.block_on(session.platform_status()).unwrap_err();
-    assert!(matches!(err, EngineError::Sdk(_)), "{err:?}");
+    if cfg!(debug_assertions) {
+        engine
+            .block_on(session.set_trusted_quorums_only(true))
+            .unwrap();
+        let err = bare.block_on(session.platform_status()).unwrap_err();
+        assert!(matches!(err, EngineError::Sdk(_)), "{err:?}");
+    } else {
+        let err = bare.block_on(session.platform_status()).unwrap_err();
+        assert!(matches!(err, EngineError::SpvNotRunning), "{err:?}");
+    }
 
     engine
         .block_on(engine.close_network(DashNetwork::Regtest))

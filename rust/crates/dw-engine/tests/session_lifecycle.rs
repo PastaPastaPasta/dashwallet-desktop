@@ -677,3 +677,147 @@ fn the_trusted_only_toggle_survives_a_reopen() {
     assert!(!open().trusted_quorums_only().unwrap());
     engine.block_on(engine.shutdown()).unwrap();
 }
+
+/// A quorum service that counts the connections made to it and answers
+/// each with a 404.
+struct CountingService {
+    url: String,
+    connections: Arc<std::sync::atomic::AtomicUsize>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CountingService {
+    fn start() -> Self {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (count, stopped) = (Arc::clone(&connections), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            while !stopped.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        count.fetch_add(1, Ordering::SeqCst);
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(1)));
+                        let _ = stream.read(&mut [0u8; 4096]);
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                        );
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
+        });
+        Self {
+            url,
+            connections,
+            stop,
+        }
+    }
+
+    fn connections(&self) -> usize {
+        self.connections.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Drop for CountingService {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Strict trust (DASHPAY §2.2): a default session asks the trusted quorum
+/// service for nothing, at open, with SPV running or after it stops; its
+/// Platform context needs no service. The developer toggle does ask it.
+#[test]
+fn a_default_session_never_contacts_the_trusted_service() {
+    let service = CountingService::start();
+    let dir = dw_testutil::private_tempdir();
+    let engine = new_engine(dir.path(), Arc::new(Recorder::default()));
+    let opts = SessionOptions {
+        quorum_url: Some(service.url.clone()),
+        ..local_opts()
+    };
+    let s = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, opts))
+        .unwrap();
+    create_vault(&engine, &s, false);
+    engine.block_on(s.create_wallet(12)).unwrap();
+    engine.block_on(s.start_spv()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while s.spv_state().unwrap() != dw_engine::SpvState::Running {
+        assert!(std::time::Instant::now() < deadline, "SPV did not start");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    engine.block_on(s.stop_spv()).unwrap();
+    assert!(s.platform_context_ready());
+    assert!(
+        s.warnings()
+            .unwrap()
+            .iter()
+            .all(|w| w.code != dw_engine::WarningCode::PlatformContextUnavailable),
+        "{:?}",
+        s.warnings()
+    );
+    assert_eq!(
+        service.connections(),
+        0,
+        "the trusted service was contacted"
+    );
+
+    if cfg!(debug_assertions) {
+        engine.block_on(s.set_trusted_quorums_only(true)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while service.connections() == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the toggle did not reach the service"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        engine.block_on(s.set_trusted_quorums_only(false)).unwrap();
+    }
+    drop(s);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// `platform_status` (`dwcli platform-status`) verifies its proof only with
+/// a quorum key SPV verified: without SPV it refuses at once, asking no node.
+#[test]
+fn platform_status_needs_spv() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = new_engine(dir.path(), Arc::new(Recorder::default()));
+    let s = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, local_opts()))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let refused = engine.block_on(s.platform_status()).unwrap_err();
+    assert!(matches!(refused, EngineError::SpvNotRunning), "{refused:?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+
+    // Plain regtest: SPV keeps no masternode list, so it refuses at once
+    // rather than waiting for a sync that never comes.
+    if std::env::var_os("DWD_REGTEST_MASTERNODES").is_none() {
+        engine.block_on(s.start_spv()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while s.spv_state().unwrap() != dw_engine::SpvState::Running {
+            assert!(std::time::Instant::now() < deadline, "SPV did not start");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let started = std::time::Instant::now();
+        let refused = engine.block_on(s.platform_status()).unwrap_err();
+        assert!(
+            matches!(&refused, EngineError::Spv(m) if m.contains("masternode list")),
+            "{refused:?}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        engine.block_on(s.stop_spv()).unwrap();
+    }
+    drop(s);
+    engine.block_on(engine.shutdown()).unwrap();
+}

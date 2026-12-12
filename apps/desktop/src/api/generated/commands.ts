@@ -1510,7 +1510,9 @@ export function setPlatformCadence(cadence: PlatformPacing): Promise<null> {
 
 /**
  * One proof-verified fetch of the DPNS system contract: DAPI, TLS, the
- * quorum context and proof verification end to end.
+ * quorum keys and proof verification end to end. Needs SPV running
+ * (`spv_not_running` at once) and waits for its masternode sync, up to
+ * two minutes.
  */
 export function platformStatus(): Promise<PlatformReachability> {
   return invoke<PlatformReachability>("platform_status");

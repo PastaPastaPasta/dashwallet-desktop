@@ -94,7 +94,8 @@ Keep separate wallets in one app, switch between them from the toolbar and choos
 ## Security and backups
 
 - **Recovery phrase:** Write down your 12- or 24-word recovery phrase, verify it during setup and keep a copy offline. The phrase restores your wallet, DashPay identity and balances, but it does not restore imported masternode keys or shared-masternode standby files.
-- **Passphrase lock and auto-lock:** Protect the vault with a passphrase or your operating system's secret store where supported, and configure auto-lock plus the payment authorization spending limit in **Settings → Security**. (Touch ID and Windows Hello unlock are not in 1.0.)
+- **Passphrase lock and auto-lock:** Protect the vault with a passphrase or your operating system's secret store where supported, and configure auto-lock plus the payment authorization spending limit in **Settings → Security**.
+- **Quick unlock:** With a passphrase-protected wallet, turn on Touch ID on a supported Mac or Windows Hello on a supported PC in **Settings → Security → Unlocking**. Each device approval covers one payment, including fees. Set the spending limit to 0 to use quick unlock only for opening the wallet.
 - **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades. Automatic backups are on by default and keep the last 10 for each wallet; change how many to keep in **Settings → Backups → Automatic backups**. You can also import a Dash Core wallet here.
 - **Dash Core export:** **Settings → Advanced → Export for Dash Core** writes an unencrypted file (`wallet.dat`, `dumpwallet`, or `importdescriptors` JSON) containing private keys.
 - **Security status:** No security review has been completed yet. Use small amounts only, and check the [1.0 release notes](docs/release/1.0.0-notes.md#off-on-mainnet-in-10) for features that stay off on mainnet.
