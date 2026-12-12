@@ -46,7 +46,6 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
     const c = wallet.coins[0];
     const coin = (vout: number, amount: number, extra: object) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }), coin(2, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 })];
-    // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
     w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
@@ -465,7 +464,6 @@ test("ROW73 a payment of all the normal funds shows no refusal behind its result
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }), coin(2, 100_001_000, { coinjoinDenominated: true, coinjoinRounds: 1 })];
     const b = wallet.summary.balances!;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: 150_001_000, total: b.total - b.confirmed + 150_001_000 } };
-    // Mixing with its target already met: no plain coin is earmarked for it, so the Dash wallet keeps them.
     w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",

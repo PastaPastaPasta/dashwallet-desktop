@@ -379,7 +379,8 @@ function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: C
     // A normal payment leaves the CoinJoin account's coins alone while a session mixes them; idle, it may
     // spend them after the ordinary coins.
     case "any":
-      return (world.coinjoin.mixers[wallet.summary.walletId]?.state ?? "idle") === "idle" ? coins : coins.filter(isSendAccount);
+      // A restored BIP44 denomination is the send account's own coin (coins.rs `denomination_round`).
+      return (world.coinjoin.mixers[wallet.summary.walletId]?.state ?? "idle") === "idle" ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":
