@@ -558,6 +558,7 @@ for (const theme of THEMES) {
 const SHOT = { animations: "disabled", caret: "hide" } as const;
 
 const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
+  joined: { scenario: "dashpay-registered", ready: "join-share" },
   join: { scenario: "dashpay-no-identity", ready: "join-cost" },
   // C-funding F16: neither balance can pay.
   "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },

@@ -219,8 +219,9 @@ collapsed to its icon rail; over onboarding and the lock screen, which have no s
 Every page uses one shared outer content column centred in the pane with a single max-width (`960 px`,
 `pageMaxWidth`), header included, across Home, Pay, Receive, Activity, Contacts, CoinJoin,
 Masternodes, Tools, Explore, Marketplace, Swap, Profile, Notifications, Settings and Join DashPay. Inside that
-column, focused forms and wizards keep a tighter inner measure centred on the same centre — Pay's form card
-and Shielded send bar cap at `contentMaxWidth` (`760 px`), Join DashPay's registration and claim cards cap at
+column, focused forms and wizards keep a tighter inner measure centred on the same centre — Pay's form card,
+Shielded send bar and the DashPay landing panel cap at `contentMaxWidth` (`760 px`). The DashPay landing
+heading aligns with that panel. Join DashPay's registration and claim cards cap at
 `formMaxWidth` (`640 px`), and Settings keeps its cards at `960 px` while capping horizontal label-and-control
 rows at `formMaxWidth` (`640 px`, aligned with the hints) so controls stay near their labels. When the
 sidebar collapses the pane widens and every page's column re-centres at the same width and centre. Sheets,

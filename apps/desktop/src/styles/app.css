@@ -4085,12 +4085,10 @@ select.verbatim,
 }
 
 .receive-columns > .receive-card {
-  background: linear-gradient(to bottom, var(--dw-role-accent-tint), transparent 75%), var(--dw-role-card);
   text-align: center;
 }
 
 .receive-columns > .receive-card .qr {
-  box-shadow: var(--dw-shadow-card);
   border-radius: var(--dw-radius-standard);
 }
 
@@ -6051,15 +6049,43 @@ button.bell-row-open:focus-visible {
   margin-top: var(--dw-space-l);
 }
 
-.notifications .bell-section {
-  padding: var(--dw-layout-card-padding) var(--dw-space-xs) var(--dw-space-sm);
+.notifications > .bell-section,
+.inbox-history {
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
+.notifications .bell-section {
+  padding: var(--dw-space-l) var(--dw-space-s) var(--dw-space-s);
+  gap: var(--dw-space-s);
+}
+
+.inbox-history .bell-section + .bell-section {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
 .notifications .bell-section-title,
 .notifications .bell-more {
-  padding-inline: var(--dw-space-transaction-row-horizontal);
+  padding-inline: var(--dw-space-m);
+}
+
+.notifications .bell-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+.inbox-count {
+  padding-inline: var(--dw-space-s);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-callout-medium-weight);
 }
 
 .notifications .bell-more {
@@ -6067,11 +6093,70 @@ button.bell-row-open:focus-visible {
 }
 
 .notifications .bell-row-open {
-  padding: var(--dw-space-xs) var(--dw-space-transaction-row-horizontal);
+  gap: var(--dw-space-m);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  padding-inline-start: var(--dw-space-xl);
+  border-radius: var(--dw-radius-standard);
+}
+
+.notifications .bell-row + .bell-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.notifications .contact-avatar {
+  flex: none;
+  width: var(--dw-space-xxxl);
+  height: var(--dw-space-xxxl);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-callout-medium-weight);
+}
+
+.notifications .bell-dot {
+  inset-inline-start: var(--dw-space-xxs);
+}
+
+.notifications .bell-row-text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.notifications .bell-row:not(.has-actions) .bell-row-text {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  min-height: var(--dw-space-xxxl);
+}
+
+.notifications .bell-row:is(.is-new, .has-actions) .bell-row-title {
+  font-weight: var(--dw-type-callout-medium-weight);
+}
+
+.notifications .bell-row-open > .bell-row-sub,
+.notifications .bell-row:not(.has-actions) .bell-row-sub {
+  margin: 0;
+  text-align: end;
+  flex-shrink: 0;
+  max-width: 45%;
+  font-variant-numeric: tabular-nums;
 }
 
 .notifications .contact-row-actions {
-  padding-inline-end: var(--dw-space-transaction-row-horizontal);
+  padding-inline-end: var(--dw-space-m);
+}
+
+@media (max-width: 1100px) {
+  .notifications .bell-row:not(.has-actions) .bell-row-text {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--dw-space-xxs);
+  }
+
+  .notifications .bell-row:not(.has-actions) .bell-row-sub {
+    text-align: start;
+    max-width: none;
+  }
 }
 
 /* ------------------------------------------------------------------ DashPay status (DP1-08) */
@@ -6179,27 +6264,35 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-s);
 }
 
-.join-intro,
 .join-shielded-readiness {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-m);
   margin-bottom: var(--dw-layout-section-gap);
-  padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
 
-.join-intro-headline,
-.join-shielded-readiness-title {
+.join-shielded-readiness summary {
+  padding: var(--dw-space-l) var(--dw-space-xxl);
+  font-weight: var(--dw-type-callout-medium-weight);
+  cursor: pointer;
+}
+
+.join-shielded-readiness .join-line {
+  display: block;
+  margin-top: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-weight: var(--dw-type-body-weight);
+}
+
+.join-intro-headline {
   margin: 0;
-  font-size: var(--dw-type-title3-medium-size);
-  font-weight: var(--dw-type-title3-medium-weight);
-  line-height: var(--dw-type-title3-medium-line);
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
 }
 
 .join-shielded-checks {
-  margin: 0;
-  padding-inline-start: var(--dw-space-l);
+  margin: 0 var(--dw-space-xxl);
+  padding: 0 0 var(--dw-space-m);
+  list-style: none;
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
@@ -6208,7 +6301,6 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.join-intro-pitch,
 .about-dashpay-intro {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -6216,7 +6308,6 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-callout-line);
 }
 
-.join-features,
 .about-dashpay-list {
   display: flex;
   flex-direction: column;
@@ -6226,7 +6317,6 @@ button.bell-row-open:focus-visible {
   list-style: none;
 }
 
-.join-feature,
 .about-dashpay-list > li {
   display: flex;
   flex-direction: column;
@@ -6249,19 +6339,131 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.join-shielded-check + .join-shielded-check {
-  margin-block-start: var(--dw-space-xxs);
+.join-shielded-check {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: var(--dw-space-m);
+  padding-block: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
 }
 
 .join-shielded-check-state {
-  margin-inline-start: var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+}
+
+.join-shielded-readiness .field-hint {
+  padding: 0 var(--dw-space-xxl) var(--dw-space-l);
 }
 
 .join-readiness {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
-  margin-bottom: var(--dw-layout-section-gap);
+}
+
+.page-joinDashPay .top-intro:has(+ .join-readiness),
+.join-readiness,
+.join-links,
+.join-shielded-readiness {
+  max-width: var(--dw-layout-content-max-width);
+  margin-inline: auto;
+}
+
+.join-readiness.card-l1 {
+  padding: var(--dw-space-xxl);
+  border-radius: var(--dw-radius-card);
+}
+
+.join-intro {
+  margin-bottom: var(--dw-space-m);
+  padding-bottom: var(--dw-space-xl);
+  border-bottom: 1px solid var(--dw-role-separator);
+}
+
+.join-member .profile-name {
+  font-weight: var(--dw-type-title3-weight);
+}
+
+.join-features,
+.join-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dw-space-l);
+  margin: var(--dw-space-xl) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.join-icon {
+  width: var(--dw-space-xxxl);
+  height: var(--dw-space-xxxl);
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.join-feature,
+.join-shortcuts button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xxs);
+  overflow-wrap: anywhere;
+}
+
+.join-feature-title {
+  margin-top: var(--dw-space-s);
+  font-weight: var(--dw-type-callout-medium-weight);
+}
+
+.join-member .profile-header {
+  align-items: center;
+  gap: var(--dw-space-l);
+  padding: 0;
+}
+
+.join-shortcuts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.join-shortcuts button {
+  position: relative;
+  padding: var(--dw-space-l);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  text-align: start;
+}
+
+.join-shortcuts button::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--dw-space-l) * 2);
+  inset-inline-end: var(--dw-space-xl);
+  width: var(--dw-space-s);
+  height: var(--dw-space-s);
+  border-block-start: 2px solid var(--dw-role-text-secondary);
+  border-inline-end: 2px solid var(--dw-role-text-secondary);
+  transform: rotate(45deg);
+}
+
+.join-shortcuts button:dir(rtl)::after {
+  transform: rotate(-45deg);
+}
+
+.join-shortcuts button:enabled:is(:hover, :focus-visible) {
+  background: var(--dw-role-accent-tint);
+  border-color: var(--dw-role-accent);
+}
+
+.join-shortcuts button:disabled {
+  opacity: 0.6;
 }
 
 .join-readiness .dashpay-card {
@@ -6294,7 +6496,9 @@ button.bell-row-open:focus-visible {
 .join-links {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: var(--dw-space-m);
+  padding-block: var(--dw-space-l);
 }
 
 /* DP1-09: the registration wizard and a registration's screens, on the Join page. */

@@ -14,7 +14,7 @@ const DATA = [
   /^(t?DASH)$/,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
-  /^Bob Builder$/,
+  /^(Bob Builder|Alice Liddell)$/,
   /^[a-z]+\.[a-z_]+$/,
   /^›$/,
   /^https?:\/\/\S+$/,

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContactList, DashPayEventInfo, DashPayEventPage } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
-import { eventLink, eventText, feedOf, namesFrom, newestId, popoverCut } from "./model";
+import { eventLink, eventText, feedOf, inbox, namesFrom, newestId, popoverCut } from "./model";
 
 const BOB = "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN";
 const UNKNOWN = "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm";
@@ -91,6 +91,19 @@ describe("the feed of an opening", () => {
     // An event arriving while open is new too.
     expect(feedOf([page({ new: [ev(4)], earlier: reread.earlier })], unreadAtOpen).fresh.map((e) => e.id)).toEqual([4, 3, 2]);
     expect(newestId(page({}))).toBeNull();
+  });
+
+  it("pairs only the latest inbound event with a waiting request and preserves history", () => {
+    const request = ev(5, { kind: "requestReceived" });
+    const fresh = [ev(6, { kind: "paymentReceived" }), request, ev(4, { kind: "requestReceived", contact: UNKNOWN })];
+    const earlier = [ev(3), ev(2, { kind: "requestReceived" })];
+    const pending = list.sections[0].contacts;
+    const grouped = inbox({ pending, fresh, earlier });
+    expect(grouped.requests.get(BOB)).toEqual({ event: request, fresh: true });
+    expect(grouped.fresh).toEqual([fresh[0], fresh[2]]);
+    expect(grouped.earlier).toEqual(earlier);
+    expect(inbox({ pending, fresh: [], earlier }).requests.get(BOB)).toEqual({ event: earlier[1], fresh: false });
+    expect(inbox({ pending: [], fresh, earlier }).fresh).toEqual(fresh);
   });
 
   it("cuts the popover at five rows and counts the rest", () => {
