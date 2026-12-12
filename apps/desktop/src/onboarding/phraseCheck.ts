@@ -19,16 +19,20 @@ export function shuffled<T>(items: T[], random: () => number): T[] {
   return out;
 }
 
-/** Phrase positions (0-based, ascending) to ask, and the chips to pick them from. */
-export function drawChallenge(words: string[], random: () => number): { challenge: number[]; chips: VerifyChip[] } {
+/** Phrase positions (0-based, ascending) to ask, and the chips to pick them from. `asked`: the
+ * positions dw-app chose for its check (src/phrase_backup.rs); without them, four at random. */
+export function drawChallenge(words: string[], random: () => number, asked?: number[]): { challenge: number[]; chips: VerifyChip[] } {
+  const given = asked?.filter((i) => Number.isInteger(i) && i >= 0 && i < words.length);
   const positions = shuffled(
     words.map((_, i) => i),
     random,
   );
   const size = Math.min(4, words.length);
-  const challenge = positions.slice(0, size).sort((a, b) => a - b);
-  const asked = new Set(challenge.map((i) => words[i]));
-  const decoys = [...new Set(positions.slice(size).map((i) => words[i]).filter((w) => !asked.has(w)))].sort().slice(0, 2);
+  const picked = given && given.length > 0 ? new Set(given) : null;
+  const challenge = picked ? [...picked].sort((a, b) => a - b) : positions.slice(0, size).sort((a, b) => a - b);
+  if (picked) positions.sort((a, b) => Number(picked.has(b)) - Number(picked.has(a)));
+  const askedWords = new Set(challenge.map((i) => words[i]));
+  const decoys = [...new Set(positions.slice(challenge.length).map((i) => words[i]).filter((w) => !askedWords.has(w)))].sort().slice(0, 2);
   const chipWords = shuffled([...challenge.map((i) => words[i]), ...decoys], random);
   return { challenge, chips: chipWords.map((word, id) => ({ id, word, used: false })) };
 }

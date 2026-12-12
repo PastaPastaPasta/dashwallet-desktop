@@ -281,6 +281,11 @@ codes! {
         PinRejected = "app.pin_rejected",
         /// This build or device has no app PIN (no hardware key store).
         PinUnavailable = "app.pin_unavailable",
+        /// The secure store says the PIN's key was permanently invalidated
+        /// (on Android, the screen lock was removed): the PIN can never open
+        /// the wallet again. Nothing was deleted; a biometric item may still
+        /// open it, and the recovery phrase always does. Never a wrong PIN.
+        PinInvalidated = "app.pin_invalidated",
     }
 }
 

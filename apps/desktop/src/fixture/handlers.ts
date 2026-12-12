@@ -18,7 +18,7 @@
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus } from "./phone";
 import { isPinCredential, isWellFormedPin, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
+import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
@@ -689,6 +689,24 @@ function walletSummaryOf(world: World, w: World["wallets"][number]) {
 
 /** Adds the wallet of `phrase` (`NetworkSession::import_wallet`): a phrase of a watch-only wallet
  * gives it its keys back; one of a wallet with keys is `wallet_already_exists`. */
+/** The fixture's phrase checks (dw-app src/phrase_backup.rs): fixed positions, so tests can answer. */
+function phraseChecks(world: World) {
+  return (world.phraseChecks ??= { generated: {}, tickets: {}, next: 1 });
+}
+
+function issuePhraseCheck(world: World, phrase: string, walletId: string | null): PhraseCheck {
+  const checks = phraseChecks(world);
+  const count = phrase.split(" ").length;
+  const positions = [1, 4, 7, 10].map((p) => (p * count) / 12).map(Math.floor);
+  const ticket = `fixture-check-${checks.next++}`;
+  checks.tickets[ticket] = { phrase, positions, walletId };
+  return { ticket, positions };
+}
+
+export function recordPhraseBackup(world: World, walletId: string, state: "verified" | "pending") {
+  world.phraseBackups = { ...world.phraseBackups, [walletId]: state };
+}
+
 function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
   const { world } = ctx;
   if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
@@ -712,6 +730,11 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
   }
   world.phrases[walletId] = normalized;
   world.lock = { ...world.lock, walletsWithSecrets: [...new Set([...world.lock.walletsWithSecrets, walletId])].sort() };
+  // Checked when generated here, "Later" when generated and not checked, a restore otherwise.
+  const generated = phraseChecks(world).generated;
+  const checked = generated[normalized];
+  delete generated[normalized];
+  recordPhraseBackup(world, walletId, checked === false ? "pending" : "verified");
   ctx.emit(existing ? { kind: "walletLoadChanged", network, walletId, loaded: true } : { kind: "walletCreated", network, walletId });
   return walletId;
 }
@@ -1022,7 +1045,31 @@ export const HANDLERS: Handlers = {
   generate_mnemonic: ({ wordCount, language }, { world }) => {
     if (world.restored) throw restoreOnly();
     if (language !== "english" || (wordCount !== 12 && wordCount !== 24)) throw fail("invalid_argument", "the fixture makes English phrases of 12 or 24 words");
-    return wordCount === 12 ? CREATED_12 : CREATED_24;
+    const phrase = wordCount === 12 ? CREATED_12 : CREATED_24;
+    phraseChecks(world).generated[phrase] = false;
+    return phrase;
+  },
+  phrase_backups: (_, { world }) => Object.entries(world.phraseBackups ?? {}).map(([walletId, state]) => ({ walletId, state })),
+  check_new_phrase: ({ phrase }, { world }) => {
+    const normalized = normalizePhrase(phrase);
+    if (!(normalized in phraseChecks(world).generated)) throw fail("invalid_argument", "not a phrase this app generated");
+    return issuePhraseCheck(world, normalized, null);
+  },
+  confirm_phrase_backup: ({ ticket, words }, { world }) => {
+    const checks = phraseChecks(world);
+    const check = checks.tickets[ticket];
+    delete checks.tickets[ticket];
+    if (!check) throw fail("invalid_argument", "no such phrase check");
+    const all = check.phrase.split(" ");
+    if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i].trim().toLowerCase())) throw fail("invalid_argument", "the words do not match the phrase");
+    if (check.walletId) recordPhraseBackup(world, check.walletId, "verified");
+    else checks.generated[check.phrase] = true;
+    return null;
+  },
+  adopt_phrase_backup: ({ walletId, backedUp }, { world }) => {
+    const now = world.phraseBackups?.[walletId] ?? (backedUp ? "verified" : "pending");
+    recordPhraseBackup(world, walletId, now);
+    return now;
   },
   check_mnemonic: ({ phrase }) => checkPhrase(phrase),
   reveal_mnemonic: ({ walletId, grantId }, { world }) => {
@@ -1030,12 +1077,13 @@ export const HANDLERS: Handlers = {
     useGrant(world, grantId);
     const phrase = world.phrases[walletId];
     if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
-    return { phrase, bip39Passphrase: "" };
+    return { phrase, bip39Passphrase: "", check: issuePhraseCheck(world, phrase, walletId) };
   },
   recover_with_mnemonic: ({ walletId, mnemonic, newPassphrase }, ctx) => {
     const { world } = ctx;
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (world.phrases[walletId] !== normalizePhrase(mnemonic)) throw fail("vault.recovery_mismatch", "the phrase does not derive this wallet");
+    recordPhraseBackup(world, walletId, "verified");
     const walletsWithoutSecrets = world.lock.walletsWithSecrets.filter((w) => w !== walletId);
     for (const w of world.wallets)
       if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };

@@ -357,6 +357,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       useGrant(world, grantId);
       world.wallets = world.wallets.filter((x) => x.summary.walletId !== walletId);
       delete world.phrases[walletId];
+      if (world.phraseBackups) delete world.phraseBackups[walletId];
       world.lock = { ...world.lock, walletsWithSecrets: world.lock.walletsWithSecrets.filter((id) => id !== walletId) };
       world.settings.closed = world.settings.closed.filter((id) => id !== walletId);
       world.settings.notAtStartup = world.settings.notAtStartup.filter((id) => id !== walletId);

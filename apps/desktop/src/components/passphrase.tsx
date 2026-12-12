@@ -219,6 +219,7 @@ export function PinPrompt({
         disabled={disabled || busy || countdown !== null || rechecking}
         biometric={bio ? key : null}
         status={error}
+        attemptsLeft={status?.pinAttemptsLeft}
         waitSecs={countdown}
         verifying
       />

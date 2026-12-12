@@ -251,6 +251,7 @@ export function PinPadView({
   disabled = false,
   biometric,
   status,
+  attemptsLeft,
   waitSecs,
   verifying = false,
 }: {
@@ -263,6 +264,8 @@ export function PinPadView({
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
   status?: string | null;
+  /** The phone's attempts left once few remain: said in the line when `status` says nothing. */
+  attemptsLeft?: number | null;
   /** A wait's seconds left: in the status line, said at its start and at coarse steps. */
   waitSecs?: number | null;
 }) {
@@ -270,7 +273,7 @@ export function PinPadView({
     <div className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} waitSecs={waitSecs} wrong={verifying && entry.refused} />
+      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -327,11 +330,25 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
 }
 
 /** The line under the dots, where the eye is after the dots shake: "Wrong PIN", another refusal, or
- * a wait ("Try again in 5:59"); either with the attempts left once few remain (`status`). The wait
+ * a wait ("Try again in 5:59"); either with the attempts left once few remain (`status`, else the
+ * phone's `attemptsLeft`, so the warning is there before the last attempt too). The wait
  * is a timer a screen reader does not read out each second: the same words are said when it starts
  * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
-export function PinStatus({ testId, status, waitSecs, wrong = false }: { testId: string; status?: string | null; waitSecs?: number | null; wrong?: boolean }) {
+export function PinStatus({
+  testId,
+  status: given,
+  attemptsLeft,
+  waitSecs,
+  wrong = false,
+}: {
+  testId: string;
+  status?: string | null;
+  attemptsLeft?: number | null;
+  waitSecs?: number | null;
+  wrong?: boolean;
+}) {
   const t = useT();
+  const status = given ?? (attemptsLeft != null ? t("lock.pin.attemptsLeft", { count: attemptsLeft }) : null);
   const wait = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
   const shown = wait && status ? t("lock.pin.waitAnd", { wait, left: status }) : wait;
   const said = useRef<{ step: number; text: string } | null>(null);

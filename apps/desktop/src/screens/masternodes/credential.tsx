@@ -44,6 +44,8 @@ export interface Credential {
   error: string | null;
   setError: (e: string | null) => void;
   waitSecs: number;
+  /** The PIN's attempts left once few remain, before the last one destroys it (the phone's). */
+  attemptsLeft: number | null;
   /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again). Throws
    * what is not the vault's credential refusal. */
   authorize: (purpose: GrantPurposeSpec) => Promise<AuthGrant | null>;
@@ -197,6 +199,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     error,
     setError,
     waitSecs,
+    attemptsLeft: status?.pinAttemptsLeft ?? null,
     authorize,
   };
 }
@@ -234,6 +237,7 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
       disabled={busy || c.waitSecs > 0 || c.rechecking}
       biometric={c.pinBiometric ? key : null}
       status={c.error}
+      attemptsLeft={c.attemptsLeft}
       waitSecs={c.waitSecs > 0 ? c.waitSecs : null}
       verifying
     />

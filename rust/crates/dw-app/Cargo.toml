@@ -84,6 +84,10 @@ argon2 = { version = "=0.5.3", features = ["zeroize"] }
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 # The boot clock the PIN's waits run on (src/pin_unlock.rs).
 libc = "0.2"
+# The recovery phrase's backup check (src/phrase_backup.rs): keyed word hashes, compared in constant time.
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "=2.6.1"
 hex = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

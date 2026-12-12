@@ -722,6 +722,7 @@ export function ConfirmSheet({
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
+            attemptsLeft={unlockStatus?.pinAttemptsLeft}
             waitSecs={retryAt !== null ? waitSecs : null}
             verifying
           />

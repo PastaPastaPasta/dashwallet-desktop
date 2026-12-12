@@ -199,6 +199,9 @@ import type {
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
+  PhraseBackup,
+  PhraseBackupEntry,
+  PhraseCheck,
   Place,
   PlatformActivity,
   PlatformAddressBalance,
@@ -756,6 +759,40 @@ export function revokeGrant(grantId: string): Promise<null> {
  */
 export function revealMnemonic(walletId: string, grantId: string): Promise<RevealedMnemonic> {
   return invoke<RevealedMnemonic>("reveal_mnemonic", { walletId, grantId });
+}
+
+/**
+ * Each wallet's recovery-phrase backup as recorded here
+ * (src/phrase_backup.rs); a wallet not listed has no record yet and
+ * counts as not backed up. Works while locked.
+ */
+export function phraseBackups(): Promise<Array<PhraseBackupEntry>> {
+  return invoke<Array<PhraseBackupEntry>>("phrase_backups");
+}
+
+/**
+ * The written-down check for a phrase `generateMnemonic` handed out in
+ * this run of the app; any other phrase is refused.
+ */
+export function checkNewPhrase(phrase: string): Promise<PhraseCheck> {
+  return invoke<PhraseCheck>("check_new_phrase", { phrase });
+}
+
+/**
+ * The words at the check's positions. Right: a revealed wallet's phrase
+ * is recorded as backed up, a generated one as checked for
+ * `importWallet`. A check is used once, right or wrong.
+ */
+export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<null> {
+  return invoke<null>("confirm_phrase_backup", { ticket, words });
+}
+
+/**
+ * The renderer's earlier record, taken once per wallet: recorded only
+ * for a wallet with none. The record in force comes back.
+ */
+export function adoptPhraseBackup(walletId: string, backedUp: boolean): Promise<PhraseBackup> {
+  return invoke<PhraseBackup>("adopt_phrase_backup", { walletId, backedUp });
 }
 
 /**
@@ -5014,6 +5051,10 @@ export type CommandArgs = {
   authorize_set: { purposes: Array<GrantPurposeSpec>; walletId: string | null; credential: CredentialSpec };
   revoke_grant: { grantId: string };
   reveal_mnemonic: { walletId: string; grantId: string };
+  phrase_backups: {  };
+  check_new_phrase: { phrase: string };
+  confirm_phrase_backup: { ticket: string; words: Array<string> };
+  adopt_phrase_backup: { walletId: string; backedUp: boolean };
   enroll_quick_unlock: { grantId: string };
   remove_quick_unlock: {  };
   quick_unlock_policy: {  };
@@ -5571,6 +5612,10 @@ export type CommandResults = {
   authorize_set: Array<AuthGrant>;
   revoke_grant: null;
   reveal_mnemonic: RevealedMnemonic;
+  phrase_backups: Array<PhraseBackupEntry>;
+  check_new_phrase: PhraseCheck;
+  confirm_phrase_backup: null;
+  adopt_phrase_backup: PhraseBackup;
   enroll_quick_unlock: string;
   remove_quick_unlock: LockStatus;
   quick_unlock_policy: QuickUnlockPolicy;
@@ -6130,6 +6175,10 @@ export const COMMANDS: Record<CommandName, string> = {
   authorize_set: "vault",
   revoke_grant: "vault",
   reveal_mnemonic: "vault",
+  phrase_backups: "vault",
+  check_new_phrase: "vault",
+  confirm_phrase_backup: "vault",
+  adopt_phrase_backup: "vault",
   enroll_quick_unlock: "vault",
   remove_quick_unlock: "vault",
   quick_unlock_policy: "vault",
@@ -6704,6 +6753,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.pin_not_protected",
   "app.pin_rejected",
   "app.pin_unavailable",
+  "app.pin_invalidated",
   "invalid_config",
   "invalid_argument",
   "network_not_open",

@@ -154,6 +154,10 @@ export class IpcBackend implements Backend {
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
+  phraseBackups = cmd.phraseBackups;
+  checkNewPhrase = cmd.checkNewPhrase;
+  confirmPhraseBackup = cmd.confirmPhraseBackup;
+  adoptPhraseBackup = cmd.adoptPhraseBackup;
   recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
     isPinCredential(newPassphrase)
       ? this.#pin(

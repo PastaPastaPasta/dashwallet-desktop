@@ -11,7 +11,7 @@ import { navigate, ui, useUi } from "../app/ui";
 import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
-import { dismissPhraseBackupRow, usePhraseBackupRow, usePhraseNotBackedUp } from "../app/phraseBackup";
+import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
@@ -430,16 +430,24 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
-/** A wallet made with "Later": one quiet row that opens the phrase and its check; dismissed, it
- * stays in Security until the phrase is checked. */
+/** A wallet whose phrase was never backed up (made with "Later"): one quiet row that opens the
+ * phrase and its check. Put away, it comes back in a day while the wallet holds funds; on an empty
+ * wallet it stays away until the wallet holds funds. Security keeps the entry until the phrase is checked. */
 function PhraseBackupRow({ walletId }: { walletId: string }) {
   const tr = useT();
+  const b = useBackend();
   const compact = useCompact();
-  const shown = usePhraseBackupRow(walletId);
-  if (!shown) return null;
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const balance = useBalance(walletId);
+  const row = usePhraseBackupRowState(walletId);
+  const funded = (balance.data?.total ?? 0) > 0;
+  const now = b.now().getTime();
+  const wallet = wallets.data?.find((w) => w.walletId === walletId);
+  if (!phraseNotBackedUp(facts, wallet) || !phraseBackupRowShown(row, funded, now)) return null;
   const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
   const dismiss = (
-    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => dismissPhraseBackupRow(walletId)}>
+    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => putOffPhraseBackupRow(walletId, funded, now)}>
       <VectorIcon name="close" size={16} />
     </button>
   );
@@ -481,7 +489,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const phraseDue = usePhraseNotBackedUp(walletId);
+  // A phrase never backed up has its own row (PhraseBackupRow); this one is the backup file's.
+  const phraseDue = phraseNotBackedUp(usePhraseBackups(), wallet);
   const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (

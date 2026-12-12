@@ -65,6 +65,9 @@ type Api = Pick<
   | "revokeGrant"
   | "revealMnemonic"
   | "recoverWithMnemonic"
+  | "phraseBackups"
+  | "checkNewPhrase"
+  | "confirmPhraseBackup"
 >;
 
 export class FakeWorld implements Api {
@@ -102,6 +105,37 @@ export class FakeWorld implements Api {
   revealErrors: AppError[] = [];
   /** Holds `revealMnemonic` until it settles (a sheet closing mid-reveal). */
   revealGate: Promise<void> | null = null;
+  /** dw-app's backup record by wallet (src/phrase_backup.rs), the generated phrases (true once
+   * checked) and the checks handed out. */
+  backups = new Map<string, "verified" | "pending">();
+  generatedPhrases = new Map<string, boolean>();
+  phraseTickets = new Map<string, { phrase: string; positions: number[]; walletId: string | null }>();
+
+  #issue(phrase: string, walletId: string | null) {
+    const count = phrase.split(" ").length;
+    const positions = [1, 4, 7, 10].map((p) => Math.floor((p * count) / 12));
+    const ticket = `check-${this.phraseTickets.size + 1}`;
+    this.phraseTickets.set(ticket, { phrase, positions, walletId });
+    return { ticket, positions };
+  }
+
+  phraseBackups = async () => [...this.backups].map(([walletId, state]) => ({ walletId, state }));
+
+  checkNewPhrase = async (phrase: string) => {
+    if (!this.generatedPhrases.has(phrase)) throw appError("invalid_argument");
+    return this.#issue(phrase, null);
+  };
+
+  confirmPhraseBackup = async (ticket: string, words: string[]) => {
+    const check = this.phraseTickets.get(ticket);
+    this.phraseTickets.delete(ticket);
+    if (!check) throw appError("invalid_argument");
+    const all = check.phrase.split(" ");
+    if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i])) throw appError("invalid_argument");
+    if (check.walletId) this.backups.set(check.walletId, "verified");
+    else this.generatedPhrases.set(check.phrase, true);
+    return null;
+  };
 
   now = () => this.clock;
 
@@ -152,6 +186,7 @@ export class FakeWorld implements Api {
     await this.generateGate;
     const scripted = this.generateErrors.shift();
     if (scripted) throw scripted;
+    this.generatedPhrases.set(this.generated, false);
     return this.generated;
   };
 
@@ -177,6 +212,9 @@ export class FakeWorld implements Api {
     if (scripted) throw scripted;
     if (this.status.state === "locked" || this.status.state === "noVault") throw appError(this.status.state === "locked" ? "vault.locked" : "vault.no_vault");
     this.status = { ...this.status, walletsWithSecrets: [...this.status.walletsWithSecrets, NEXT_WALLET].sort() };
+    const checked = this.generatedPhrases.get(mnemonic);
+    this.generatedPhrases.delete(mnemonic);
+    this.backups.set(NEXT_WALLET, checked === false ? "pending" : "verified");
     return NEXT_WALLET;
   };
 
@@ -197,7 +235,7 @@ export class FakeWorld implements Api {
     if (scripted) throw scripted;
     const phrase = this.phrases.get(walletId);
     if (!phrase) throw appError("vault.no_secret");
-    return { phrase, bip39Passphrase: "" };
+    return { phrase, bip39Passphrase: "", check: this.#issue(phrase, walletId) };
   };
 
   recoverWithMnemonic = async (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) => {
@@ -205,6 +243,7 @@ export class FakeWorld implements Api {
     const scripted = this.recoverErrors.shift();
     if (scripted) throw scripted;
     if (this.phrases.get(walletId) !== mnemonic) throw appError("vault.recovery_mismatch");
+    this.backups.set(walletId, "verified");
     const walletsWithoutSecrets = this.status.walletsWithSecrets.filter((w) => w !== walletId);
     this.status = status({ walletsWithSecrets: [walletId] });
     this.passphrase = newPassphrase;
