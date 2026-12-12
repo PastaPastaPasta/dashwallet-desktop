@@ -33,7 +33,6 @@ import {
   marginText,
   mineRow,
   needsMyVote,
-  netRange,
   nodeName,
   numbersRows,
   paneNote,
@@ -129,11 +128,11 @@ describe("times", () => {
 describe("the clock card", () => {
   it("counts down to the estimated cutoff while voting is open", () => {
     const c = clockView(INFO, NOW, L);
-    expect(c.title).toBe("About 1 day 7 hours left to vote for the Oct 10 payout");
-    expect(c.sub).toMatch(/^Next payout Oct 10, around \d{1,2} [AP]M$/);
+    expect(c.title).toBe("About 1 day 7 hours left to vote");
+    expect(c.sub).toBeNull();
     expect(c.statusBar).toBe("Oct 10 votes: about 1 d 7 h left");
     expect(c.labels[1]).toBe("cutoff Oct 7");
-    expect(c.labels[0]).toMatch(/ · last payout$/);
+    expect(c.labels[0]).toMatch(/^Sep \d{1,2}$/);
     // The tip and the cutoff on the cycle's bar.
     expect(c.done).toBeCloseTo(((2_372_666 - (2_375_048 - 16_616)) / 16_616) * 100, 5);
     expect(c.cutoff).toBeCloseTo(((2_373_386 - (2_375_048 - 16_616)) / 16_616) * 100, 5);
@@ -153,18 +152,18 @@ describe("the clock card", () => {
     const late = NOW + 60 * 24 * 3600;
     const [last, , next] = clockView(INFO, late, L).labels;
     expect(next).toBe("Oct 10");
-    expect(last).toBe("Sep 11 · last payout");
+    expect(last).toBe("Sep 11");
     // Seconds before an estimate with thousands of blocks still to come: the same.
     const nearly = INFO.clock.superblockEta - 10;
-    expect(clockView(INFO, nearly, L).labels[0]).toBe("Sep 11 · last payout");
+    expect(clockView(INFO, nearly, L).labels[0]).toBe("Sep 11");
   });
 });
 
 describe("the budget card", () => {
   it("shows the exact budget before sync and the estimate after", () => {
     const before = governanceInfo(newGovernanceWorld());
-    expect(budgetView(before, undefined, L)).toEqual({ title: "Budget for Oct 10", synced: null, budget: 6_018 * COIN });
-    const v = budgetView(INFO, ROWS, L);
+    expect(budgetView(before, undefined)).toEqual({ title: "Budget", synced: null, budget: 6_018 * COIN });
+    const v = budgetView(INFO, ROWS);
     expect(v.synced).toMatchObject({ allocated: 1_500 * COIN, passing: 1, overCount: 1, overAmount: 220 * COIN });
     expect(v.synced!.passingPct).toBeCloseTo((1_500 / 6_018) * 100, 5);
   });
@@ -194,9 +193,8 @@ describe("the list", () => {
   it("states the margin to the funding line, with the range on a close call", () => {
     expect(marginText(row("dash-incubator-nov"), 357)).toBe("about +414 over");
     expect(marginText(row("dashcon-2027-venue"), 357)).toBe("about 692 short");
-    expect(marginText(row("alt-wallet-hardening"), 357)).toBe("about 6 short; −18 to +6");
+    expect(marginText(row("alt-wallet-hardening"), 357)).toBe("about 6 short");
     expect(marginText(row("old-website-redesign"), 357)).toBeNull();
-    expect(netRange(row("alt-wallet-hardening").tally)).toEqual([339, 363]);
   });
 
   it("draws the vote bar in percent of the weight", () => {

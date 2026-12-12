@@ -1084,8 +1084,8 @@ export function SellFlow({
                 </label>
                 <span className="dex-field-avail">
                   <span className="dex-balance-split">
-                    {spendable !== undefined && <span>{t("pay.form.availableLine", { label: t("pay.available.any"), amount: shown.full(spendable), unit: shown.name })}</span>}
-                    {pending > 0 && <span>{t("common.pendingAmount", { amount: shown.withUnit(pending) })}</span>}
+                    {spendable !== undefined && <span>{t("pay.form.availableLine", { label: t("pay.available.any"), amount: shown.phone ? shown.brief(spendable) : shown.full(spendable), unit: shown.name })}</span>}
+                    {pending > 0 && <span>{t("common.pendingAmount", { amount: shown.phone ? `${shown.brief(pending)} ${shown.name}` : shown.withUnit(pending) })}</span>}
                   </span>
                   <DashButton {...keepsKeypad} variant="tintedBlue" size="small" aria-busy={max.isPending} disabled={!asset || asset.halted || locked || wallet.watchOnly || max.isPending} onClick={fillMax}>
                     {t("pay.form.max")}

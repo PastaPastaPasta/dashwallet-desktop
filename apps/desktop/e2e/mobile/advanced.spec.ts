@@ -159,6 +159,8 @@ test("Information and Peers show what the wallet knows, without rows that only s
   await expect(page.getByTestId("information-network")).toContainText("Testnet");
   await expect(page.getByTestId("information-network")).not.toContainText("Local Addresses");
   await expect(page.getByTestId("tools-information")).not.toContainText("Requires full-node");
+  await expect(page.getByTestId("tools-information")).not.toContainText("User Agent");
+  await expect(page.getByTestId("information-dashpay")).toHaveCount(0);
   await page.goBack();
   await fromMore(page, "tools-peers");
   await page.getByTestId("peers-table").waitFor();

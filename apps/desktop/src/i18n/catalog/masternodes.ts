@@ -55,7 +55,7 @@ export const masternodes = {
     minutesAgo: { one: "{count} min ago", other: "{count} min ago" },
     hoursAgo: { one: "{count} hour ago", other: "{count} hours ago" },
     clock: {
-      lastPayout: "{date} · last payout",
+      lastPayout: "{date}",
       cycleStart: "cycle start",
       cutoff: "cutoff {date}",
       block: "block {height}",
@@ -63,22 +63,21 @@ export const masternodes = {
         "Votes before about block {cutoff} count for the {payout} payout at block {next}.",
       dueTitle: "Payout due now ({block})",
       dueSub: "The {payout} payout is being made now.",
-      openTitle: "About {left} left to vote for the {payout} payout",
-      openSub: "Next payout {payout}, around {hour}",
+      openTitle: "About {left} left to vote",
       /** The status bar's item. */
       statusBar: "{payout} votes: about {left} left",
       lateTitle: "Votes now may be too late for the {payout} payout",
       lateSub: "Payout in about {left}.",
     },
     budget: {
-      title: "Budget for {date}",
+      title: "Budget",
       passing: {
         one: "{allocated} of {budget} to {count} proposal",
         other: "{allocated} of {budget} to {count} proposals",
       },
       over: {
-        one: "{count} more passes the vote but doesn't fit ({amount})",
-        other: "{count} more pass the vote but don't fit ({amount})",
+        one: "{count} more over budget ({amount})",
+        other: "{count} more over budget ({amount})",
       },
       available: "{amount} available",
       afterSync: "What passing proposals take shows after sync",
@@ -108,7 +107,6 @@ export const masternodes = {
     /** How far a proposal is over or short of the funding line: `margin` is a signed number of votes. */
     marginOver: "about {margin} over",
     marginShort: "about {margin} short",
-    marginRange: "{margin}; {low} to {high}",
     /** The part of an ask after its amount: "once", "× 3 payments". */
     once: "once",
     times: { one: "× {count} payment", other: "× {count} payments" },
@@ -748,7 +746,6 @@ export const masternodes = {
       where: "Where is the {amount} Dash collateral?",
       intro: "The collateral stays yours. Spending it ends the masternode.",
       fundNew: "Send it from this wallet",
-      fundNewText: "Moves {amount} Dash to a new address in this wallet, with the registration.",
       available: "Available: {amount}",
       existing: "Use a {amount} Dash output already in this wallet",
       noCoins: "This wallet has no unspent output of exactly {amount} Dash.",

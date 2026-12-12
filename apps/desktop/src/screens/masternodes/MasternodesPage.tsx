@@ -272,7 +272,7 @@ function ClockCard({ info, shown, synced }: { info: GovernanceInfo; shown: Displ
         <h2 className="mg-clock-title" data-testid="governance-clock-title">
           {clock.title}
         </h2>
-        <p className="mg-clock-sub">{clock.sub}</p>
+        {clock.sub && <p className="mg-clock-sub">{clock.sub}</p>}
         <div className="mg-cycle" aria-hidden="true">
           <div className="mg-cycle-done" style={{ width: `${clock.done}%` }} />
           <span className="mg-cycle-mark" style={{ left: `${clock.cutoff}%` }} />
