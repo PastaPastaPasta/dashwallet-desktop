@@ -97,7 +97,7 @@ export class ContactActions extends Model {
    * (D7) and the `username` the user found them by (a search hit's or a link's), which the
    * contact shows from then on. Their request was already in: they are contacts now. */
   send(contact: string, name: string, scan: string | null, username: string | null = null): Promise<ActionOutcome | null> {
-    return this.#run("send", contact, ["contacts", "search"], async () => {
+    return this.#run("send", contact, ["contacts", "search"], undefined, async () => {
       const done = await this.#withPlatformGrant({ kind: "sendRequest" }, (grant) => this.api.dashpaySendRequest(this.walletId, this.identity, contact, scan, username, grant.id));
       if (!done) return null;
       return done.kind === "established" ? { text: t("contacts.actions.established", { name }), established: true } : t("contacts.actions.sent", { name });
@@ -105,9 +105,10 @@ export class ContactActions extends Model {
   }
 
   /** Accepts `contact`'s request (D3): it sends the reverse request under a grant. Already
-   * contacts (another surface or device accepted first) is what was asked for. */
-  accept(contact: string, name: string): Promise<ActionOutcome | null> {
-    return this.#run("accept", contact, ["contacts"], async () => {
+   * contacts (another surface or device accepted first) is what was asked for. `settle` runs once
+   * it went through, before the lists re-read: the screen's moment (a check, the row leaving). */
+  accept(contact: string, name: string, settle?: () => Promise<void>): Promise<ActionOutcome | null> {
+    return this.#run("accept", contact, ["contacts"], settle, async () => {
       try {
         const done = await this.#withPlatformGrant({ kind: "acceptRequest" }, (grant) => this.api.dashpayAcceptRequest(this.walletId, this.identity, contact, grant.id));
         return done ? t("contacts.actions.established", { name }) : null;
@@ -120,7 +121,7 @@ export class ContactActions extends Model {
 
   /** Ignores `contact`'s request (D5): free, reversible from Hidden. */
   ignore(contact: string): Promise<ActionOutcome | null> {
-    return this.#run("ignore", contact, ["contacts"], async () => {
+    return this.#run("ignore", contact, ["contacts"], undefined, async () => {
       await this.api.dashpayIgnoreContact(this.walletId, this.identity, contact);
       return t("contacts.actions.ignored");
     });
@@ -128,7 +129,7 @@ export class ContactActions extends Model {
 
   /** Unignores `contact` (D5); the cached network search is read again (D6). */
   unignore(contact: string): Promise<ActionOutcome | null> {
-    return this.#run("unignore", contact, ["contacts", "search"], async () => {
+    return this.#run("unignore", contact, ["contacts", "search"], undefined, async () => {
       await this.api.dashpayUnignoreContact(this.walletId, this.identity, contact);
       return t("contacts.actions.unignored");
     });
@@ -136,7 +137,7 @@ export class ContactActions extends Model {
 
   /** Saves `contact`'s private details, publishing them under a grant (D7). */
   saveDetails(contact: string, details: PrivateContactDetails): Promise<ActionOutcome | null> {
-    return this.#run("details", contact, ["contacts"], async () => {
+    return this.#run("details", contact, ["contacts"], undefined, async () => {
       const state = await this.#withPlatformGrant({ kind: "publishPrivateDetails" }, async (grant) => {
         try {
           return await this.api.dashpaySetPrivateDetails(this.walletId, this.identity, contact, details, grant.id);
@@ -151,7 +152,7 @@ export class ContactActions extends Model {
 
   /** Adds the identity's DashPay keys (D10). */
   enable(): Promise<ActionOutcome | null> {
-    return this.#run("enable", null, ["identities"], async () => {
+    return this.#run("enable", null, ["identities"], undefined, async () => {
       const done = await this.#withPlatformGrant({ kind: "enableDashPayKeys" }, async (grant) => {
         try {
           await this.api.dashpayEnableKeys(this.walletId, this.identity, grant.id);
@@ -184,7 +185,7 @@ export class ContactActions extends Model {
   }
 
   /** One action at a time: its outcome, or `null` when it was cancelled or another one runs. */
-  async #run(kind: ActionKind, contact: string | null, refresh: Refresh[], act: () => Promise<string | { text: string; established: boolean } | null>): Promise<ActionOutcome | null> {
+  async #run(kind: ActionKind, contact: string | null, refresh: Refresh[], settle: (() => Promise<void>) | undefined, act: () => Promise<string | { text: string; established: boolean } | null>): Promise<ActionOutcome | null> {
     if (this.busy) return null;
     this.running = { kind, contact };
     this.outcome = null;
@@ -201,6 +202,8 @@ export class ContactActions extends Model {
       this.outcome = outcome;
       this.changed();
     }
+    // The next action is free while the moment plays; the lists re-read after it.
+    if (outcome?.ok && settle) await settle().catch(() => undefined);
     // A refusal re-reads too: it may say another surface or device acted first.
     if (outcome || this.shortfall !== null) this.refresh(refresh);
     return outcome;

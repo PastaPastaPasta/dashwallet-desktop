@@ -10463,3 +10463,109 @@ html:not([data-layout="compact"]) .compact-only {
 .phrase-input-head {
   display: contents;
 }
+
+/* Accepting a contact request, in place: the control keeps its box while its label gives way to a
+   ring; the ring closes into a check on a success green; the new contact's row fades in. Transform
+   and opacity only, except the leaving row's one height collapse (RequestButtons). */
+.accept-button {
+  position: relative;
+}
+
+.accept-mark {
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  margin: auto;
+  opacity: 0;
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.accept-button:not([data-phase="idle"]) .accept-label {
+  visibility: hidden;
+}
+
+.accept-button:not([data-phase="idle"]) .accept-mark {
+  opacity: 1;
+}
+
+.accept-button.dash-button-filledBlue:disabled:not([data-phase="idle"]) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  opacity: 1;
+}
+
+.accept-button.dash-button-filledBlue[data-phase="done"]:disabled {
+  background: var(--dw-role-success);
+  transition: background-color 200ms ease-out;
+}
+
+.accept-mark-ring {
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: 40;
+  transform-origin: 12px 12px;
+}
+
+.accept-button[data-phase="accepting"] .accept-mark-ring {
+  animation: accept-spin 800ms linear infinite;
+}
+
+.accept-button[data-phase="done"] .accept-mark-ring {
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition: stroke-dashoffset 160ms ease-out, opacity 120ms ease-out 160ms;
+}
+
+.accept-mark-check {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+}
+
+.accept-button[data-phase="done"] .accept-mark-check {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 180ms ease-out 140ms;
+}
+
+.contact-row[data-arriving] {
+  animation: contact-arrive 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes accept-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes contact-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes contact-arrive-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .accept-button[data-phase="accepting"] .accept-mark-ring {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+  }
+
+  .accept-button[data-phase="done"] :is(.accept-mark-ring, .accept-mark-check) {
+    transition: opacity 120ms linear;
+  }
+
+  .contact-row[data-arriving] {
+    animation-name: contact-arrive-fade;
+  }
+}

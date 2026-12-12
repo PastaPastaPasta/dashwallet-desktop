@@ -127,7 +127,7 @@ describe("the welcome moment (R9)", () => {
     expect(html).not.toContain("share-who-username");
     expect(html).toContain('data-testid="add-contact-my-qr"');
     expect(html).toContain(LINK);
-    expect(html).toContain("Copy Link");
+    expect(html).toContain("Copy link");
   });
 });
 

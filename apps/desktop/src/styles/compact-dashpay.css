@@ -1821,3 +1821,159 @@
 [data-layout="compact"] .overflow-row.is-danger {
   color: var(--dw-role-danger);
 }
+
+/* ------------------------------------------------------------------ My code (one presentation) */
+
+/* The user's own code, wherever a phone shows it: who, the code in Receive's white tile with the
+   Dash mark, Share as the one full-width action. */
+[data-layout="compact"] .my-code {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-l);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-space-xl) var(--dw-space-l) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  text-align: center;
+}
+
+[data-layout="compact"] .my-code-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .my-code-who > .contact-avatar {
+  width: 72px;
+  height: 72px;
+  margin-bottom: var(--dw-space-xs);
+  font-size: var(--dw-type-title2-size);
+}
+
+[data-layout="compact"] .my-code-name {
+  margin: 0;
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+}
+
+[data-layout="compact"] .my-code-username,
+[data-layout="compact"] .my-code-message {
+  max-width: 32ch;
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .my-code-edit {
+  position: absolute;
+  inset-block-start: var(--dw-space-xs);
+  inset-inline-end: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .my-code-edit svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .my-code-tile .qr,
+[data-layout="compact"] .my-code-tile .qr-placeholder {
+  display: block;
+  width: min(62vw, 240px) !important; /* overrides QrPlaceholder's inline size */
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--dw-radius-card);
+  box-shadow: 0 0 0 1px var(--dw-role-separator), var(--dw-shadow-floating);
+}
+
+[data-layout="compact"] .my-code-share {
+  align-self: stretch;
+  gap: var(--dw-space-xs);
+  min-height: 50px;
+}
+
+[data-layout="compact"] .my-code-share-glyph {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* My Profile: one list of rows under the block. Inside a row's sheet, its card is the sheet: no
+   second title, no card on the sheet, no hover tip. */
+[data-layout="compact"] .profile-rows {
+  margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .fold-sheet :is(.profile-details, .profile-credits, .profile-tokens) {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .fold-sheet .profile-credits-head,
+[data-layout="compact"] .fold-sheet .profile-tokens > .card-title,
+[data-layout="compact"] .fold-sheet [data-testid="profile-credits-estimate"],
+[data-layout="compact"] .info-tip-bubble {
+  display: none;
+}
+
+[data-layout="compact"] .profile-rows .fold-row-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Add a contact: the field, then Scan and My QR side by side, then what the search finds. */
+[data-layout="compact"] .add-contact-ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .add-contact-ways > .qr-sources {
+  display: contents;
+}
+
+[data-layout="compact"] .add-contact-ways .dash-button {
+  width: 100%;
+  min-height: var(--compact-tap);
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .add-contact-scan-status {
+  margin: var(--dw-space-s) 0 0;
+  color: var(--dw-role-text-secondary);
+  text-align: center;
+}
+
+/* In a sheet, the code needs no card of its own. */
+[data-layout="compact"] .sheet .my-code {
+  margin: 0;
+  padding: 0 0 var(--dw-space-s);
+  background: transparent;
+}
+
+/* The round Accept: its tick gives way to the ring while it runs. */
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .accept-button:not([data-phase="idle"])::before {
+  visibility: hidden;
+}
+
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .accept-button:not([data-phase="idle"]):disabled {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  opacity: 1;
+}
+
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .accept-button[data-phase="done"]:disabled {
+  background: var(--dw-role-success);
+}

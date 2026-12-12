@@ -13,10 +13,12 @@ import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../a
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { device } from "../../app/device";
-import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
+import { FoldOnPhone } from "../../components/adaptive";
+import { RoundIconButton } from "../../components/RoundIconButton";
+import { useCompact } from "../../app/layout";
 import { InsetGroup } from "../../components/InsetGroup";
 import { CopyValue, DetailRow } from "../../components/detail";
-import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
+import { canAddUsername, creditBalance, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
 import { profileAvatarKey, useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
 import { useStatusInputs } from "../../dashpay/queries";
@@ -39,15 +41,11 @@ import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard"
 import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
-import { MyQrTab } from "../contacts/AddContact";
 import { ShareSheet } from "./ShareSheet";
 import { ConnectAppSheet } from "./ConnectAppSheet";
+import { MyCode } from "./MyCode";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 import { TokensCard } from "./TokensCard";
-
-/** The "add me" code on a phone's identity card: scannable across a table, small enough to leave
- * the balance in view. */
-const PROFILE_QR_SIZE = 176;
 
 /** Opens DP1-09's credits path for `identity` on the Join page; `instant` refuses a contested
  * label (D13). `label` prefills the field (Try again with a temporary name that failed). */
@@ -132,13 +130,6 @@ export function ProfileHeader({
           {h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : h.username}
         </p>
         {h.message && <p className="profile-message">{h.message}</p>}
-        {canShare && (
-          <CompactOnly>
-            <div className="profile-qr" data-testid="profile-qr">
-              <MyQrTab walletId={walletId} identity={main.identity} qrSize={PROFILE_QR_SIZE} username={main.mainName} footer={false} />
-            </div>
-          </CompactOnly>
-        )}
         {h.names === "none" && contest === null && (
           <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
             {PROFILE_COPY.chooseName}
@@ -186,8 +177,9 @@ export function ProfileHeader({
   );
 }
 
-export function ProfileDetails({ walletId, main, contest }: { walletId: string; main: IdentitySummary; contest: string | null }) {
-  const tr = useT();
+/** Usernames and the DashPay ID. `usernamesOnly`: a phone's Usernames sheet (its page has a Details row). */
+export function ProfileDetails({ walletId, main, contest, usernamesOnly = false }: { walletId: string; main: IdentitySummary; contest: string | null; usernamesOnly?: boolean }) {
+  useT();
   const b = useBackend();
   const [picking, setPicking] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -276,16 +268,8 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
             </div>
           )}
         </DetailRow>
-        <RegularOnly>{identity}</RegularOnly>
+        {!usernamesOnly && identity}
       </dl>
-      {/* A phone keeps the ID out of the profile: Details opens it in a sheet. */}
-      <CompactOnly>
-        <InsetGroup className="profile-details-more">
-          <FoldOnPhone title={tr("common.details")} testId="profile-details-more">
-            <dl className="detail-list">{identity}</dl>
-          </FoldOnPhone>
-        </InsetGroup>
-      </CompactOnly>
     </section>
   );
 }
@@ -514,6 +498,93 @@ function Outcomes({ walletId, identity, date }: { walletId: string; identity: st
   );
 }
 
+const PENCIL = (
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M3.5 16.5h3.2l9-9a2.3 2.3 0 0 0-3.2-3.2l-9 9v3.2ZM11.5 5.5l3 3" />
+  </svg>
+);
+
+const CHEVRON = (
+  <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+    <path d="m7.5 4 6 6-6 6" />
+  </svg>
+);
+
+/** A phone's My Profile: the identity block (the code, Share, a quiet Edit) and one list of rows,
+ * Usernames, the DashPay balance (short; the exact figure and its actions in its sheet), Connect an
+ * app, Tokens and Details. */
+function PhoneProfile({
+  walletId,
+  network,
+  main,
+  contest,
+  model,
+  credits,
+  tokens,
+  onEdit,
+}: {
+  walletId: string;
+  network: NetworkInfo;
+  main: IdentitySummary;
+  contest: ContestRef | null;
+  model: CreditsModel;
+  credits: ReactNode;
+  tokens: ReactNode;
+  onEdit: () => void;
+}) {
+  const tr = useT();
+  const b = useBackend();
+  const costs = useCostTable(walletId);
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const [connecting, setConnecting] = useState(false);
+  const h = headerModel(main, contest?.label ?? null);
+  const C = PROFILE_COPY.credits;
+  const balance = main.balance === null ? null : creditBalance(main.balance, costs.data, discreet, (duffs) => `${shown.brief(duffs)} ${shown.name}`, shown.masked());
+  const note = model.warning?.title ?? model.pending[0]?.title ?? model.stuck[0]?.title ?? null;
+  return (
+    <>
+      <MyCode
+        walletId={walletId}
+        main={main}
+        testId="profile-header"
+        edit={<RoundIconButton label={PROFILE_COPY.editProfile} icon={PENCIL} data-testid="profile-edit" onClick={onEdit} />}
+      >
+        {h.names === "none" && contest === null && (
+          <DashButton variant="tintedBlue" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
+            {PROFILE_COPY.chooseName}
+          </DashButton>
+        )}
+      </MyCode>
+      <InsetGroup className="profile-rows" testId="profile-rows">
+        <FoldOnPhone title={PROFILE_COPY.usernames} value={h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : null} testId="profile-usernames-row">
+          <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} usernamesOnly />
+        </FoldOnPhone>
+        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr">{balance}</bdi>} note={note} testId="profile-balance-row">
+          {credits}
+        </FoldOnPhone>
+        <button type="button" className="fold-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>
+          <span className="fold-row-text">
+            <span className="fold-row-title">{tr("dashpay.connect.entry.open")}</span>
+          </span>
+          {CHEVRON}
+        </button>
+        <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
+          {tokens}
+        </FoldOnPhone>
+        <FoldOnPhone title={tr("common.details")} testId="profile-details-more">
+          <dl className="detail-list">
+            <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
+              <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+            </DetailRow>
+          </dl>
+        </FoldOnPhone>
+      </InsetGroup>
+      {connecting && <ConnectAppSheet network={network.dirName} returnFocus={() => document.querySelector<HTMLElement>('[data-testid="profile-connect-app"]')} onClose={() => setConnecting(false)} />}
+    </>
+  );
+}
+
 function Ready({ walletId, network, main, contest, inputs }: { walletId: string; network: NetworkInfo; main: IdentitySummary; contest: ContestRef | null; inputs: StatusInputs }) {
   useT();
   const b = useBackend();
@@ -537,27 +608,47 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   });
   const rows = new Map((pending.data ?? []).map((p) => [p.txid, p]));
   const editor = useEditor(walletId);
+  const compact = useCompact();
+  const credits = (
+    <Credits
+      model={model}
+      flow={flow}
+      rows={rows}
+      inputs={inputs}
+      onTopUp={() => flow.begin(main.identity)}
+      withdraw={{
+        button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} />,
+        rows: <RecentWithdrawals flow={withdraw} walletId={walletId} identity={main.identity} costs={costs.data} amount={inputs.amount} date={inputs.date} />,
+      }}
+    />
+  );
+  const tokens = <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date }} />;
+  const sheets = (
+    <>
+      <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
+      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
+      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
+    </>
+  );
+  // A phone composes the page as one identity block and one list of rows, each opening its sheet.
+  if (compact)
+    return (
+      <>
+        <PhoneProfile walletId={walletId} network={network} main={main} contest={contest} model={model} credits={credits} tokens={tokens} onEdit={() => editor.begin(main.identity, main.profile)} />
+        {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
+        <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
+        {sheets}
+      </>
+    );
   return (
     <>
       <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
       <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
-      <Credits
-        model={model}
-        flow={flow}
-        rows={rows}
-        inputs={inputs}
-        onTopUp={() => flow.begin(main.identity)}
-        withdraw={{
-          button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} />,
-          rows: <RecentWithdrawals flow={withdraw} walletId={walletId} identity={main.identity} costs={costs.data} amount={inputs.amount} date={inputs.date} />,
-        }}
-      />
+      {credits}
       <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
-      <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date }} />
-      <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
-      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
-      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
+      {tokens}
+      {sheets}
     </>
   );
 }

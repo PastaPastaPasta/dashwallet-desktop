@@ -247,12 +247,11 @@ test.describe("My Profile", () => {
   test("Tokens with none listed is one row with Add token, and no paragraph about what Platform cannot list", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
-    const tokens = page.getByTestId("profile-tokens");
+    await page.getByTestId("profile-tokens-row").tap();
+    const tokens = page.getByTestId("profile-tokens-row-sheet").getByTestId("profile-tokens");
     await expect(tokens).toHaveAttribute("data-state", "empty");
     await expect(page.getByTestId("tokens-why")).toHaveCount(0);
-    const add = (await page.getByTestId("tokens-add").boundingBox())!;
-    const title = (await tokens.locator(".card-title").boundingBox())!;
-    expect(add.y).toBeLessThan(title.y + title.height);
+    await expect(page.getByTestId("tokens-add")).toBeVisible();
     expect((await tokens.boundingBox())!.height).toBeLessThan(120);
   });
 });

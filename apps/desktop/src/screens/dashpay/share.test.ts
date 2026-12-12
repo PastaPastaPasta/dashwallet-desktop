@@ -90,7 +90,7 @@ describe("Share username on My Profile (PRODUCT #12)", () => {
     expect(html).toMatch(new RegExp(`<svg[^>]*width="${SHARE_QR_SIZE}"[^>]*data-testid="add-contact-qr"`));
     expect(SHARE_QR_SIZE).toBeGreaterThanOrEqual(240);
     expect(html).toContain(LINK);
-    expect(html).toContain("Copy Link");
+    expect(html).toContain("Copy link");
   });
 
   it("shows no link read for another name than the one the sheet names", () => {

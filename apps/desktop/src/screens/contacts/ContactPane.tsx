@@ -24,6 +24,7 @@ import { useModel } from "../../onboarding/model";
 import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { RowChips } from "./ContactList";
+import { AcceptMark, useAcceptMoment } from "./RequestButtons";
 import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afterAction";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
@@ -177,6 +178,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
     toast(o, false);
     if (o?.ok) arm(offer.kind);
   };
+  const accepted = useAcceptMoment();
   const pay = () => navigate("pay", { payContact: { walletId: pane.walletId, identity: pane.identity, contact: c.contact } });
   let buttons;
   let note: string | null = null;
@@ -190,11 +192,15 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
           <DashButton
             key="accept"
             variant="filledBlue"
+            className="accept-button"
             data-testid="contact-accept"
-            disabled={busy || offer.acceptBlocked !== null}
-            onClick={() => void actions.accept(c.contact, shownName(c)).then(done)}
+            data-phase={accepted.done ? "done" : actions.isRunning("accept", c.contact) ? "accepting" : "idle"}
+            aria-label={accepted.done || actions.isRunning("accept", c.contact) ? t("contacts.request.accepting") : undefined}
+            disabled={busy || offer.acceptBlocked !== null || accepted.done}
+            onClick={() => void actions.accept(c.contact, shownName(c), () => accepted.moment(null, c.contact)).then(done)}
           >
-            {actions.isRunning("accept", c.contact) ? t("contacts.request.accepting") : t("contacts.request.accept")}
+            <span className="accept-label">{t("contacts.request.accept")}</span>
+            <AcceptMark />
           </DashButton>
           <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null} onClick={pay}>
             {t("contacts.pane.acceptPay")}

@@ -214,7 +214,7 @@ export const contacts = {
     noUsername: "Your username is not registered yet, so there is no link to share.",
     usernameUpdating: "Your username is being updated…",
     qrLabel: "Your DashPay QR code",
-    copyLink: "Copy Link",
+    copyLink: "Copy link",
   },
   eligibility: {
     isSelf: "This is you.",

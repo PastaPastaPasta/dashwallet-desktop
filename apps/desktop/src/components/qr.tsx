@@ -44,15 +44,26 @@ export function QrPlaceholder({ size, label, testId, showLabel = false }: { size
 }
 
 /** `text` at error correction level H (30% of the code may be lost), its UTF-8 bytes in byte mode,
- * as payment links are read. */
+ * as payment links are read. A text whose level-H code has an alignment pattern in its centre (no
+ * room for the mark) is drawn at the highest lower level (Q, then M) that leaves room: the mark
+ * covers under 6% of the code, within what each level recovers (qrMarked.test.ts reads it back). */
 export function markedMatrix(text: string): QrMatrix {
-  const q = qrcode(0, "H");
-  q.addData(String.fromCharCode(...new TextEncoder().encode(text)), "Byte");
-  q.make();
-  const size = q.getModuleCount();
-  const modules: boolean[] = [];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) modules.push(q.isDark(y, x));
-  return { size, modules };
+  const at = (level: "H" | "Q" | "M") => {
+    const q = qrcode(0, level);
+    q.addData(String.fromCharCode(...new TextEncoder().encode(text)), "Byte");
+    q.make();
+    const size = q.getModuleCount();
+    const modules: boolean[] = [];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) modules.push(q.isDark(y, x));
+    return { size, modules };
+  };
+  const high = at("H");
+  if (markSpan(high.size)) return high;
+  for (const level of ["Q", "M"] as const) {
+    const lower = at(level);
+    if (markSpan(lower.size)) return lower;
+  }
+  return high;
 }
 
 /** The centres of a code's alignment patterns, by version (ISO/IEC 18004 Annex E); every pair of
