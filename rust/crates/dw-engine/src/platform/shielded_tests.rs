@@ -3855,8 +3855,7 @@ fn a_scanned_receive_has_no_time_but_its_commitment() {
 /// Ruling M2b: an unspent own note rests whatever row the library files it
 /// under, as platform-wallet's scan derives them: a shield from another
 /// device of a wallet that has spent (a `SelfTransfer`, not incoming), and a
-/// payment in the same batch as an own operation (no row of its own). What
-/// the incoming rows name was seen in the first scan (restored).
+/// payment in the same batch as an own operation.
 #[test]
 fn every_unspent_own_note_rests_whatever_row_it_has() {
     use platform_wallet::wallet::shielded::{
@@ -3901,13 +3900,19 @@ fn every_unspent_own_note_rests_whatever_row_it_has() {
         },
         &[(change.cmx, [0xAA; 32])].into_iter().collect(),
     );
-    assert!(batched.new_entries.is_empty(), "{batched:?}");
+    assert_eq!(batched.confirmations, [([0xAA; 32], 7)]);
+    assert_eq!(batched.new_entries.len(), 1);
+    let receipt = &batched.new_entries[0];
+    assert_eq!(receipt.kind, Kind::Received);
+    assert_eq!(receipt.note_cmxs, [theirs.cmx]);
+    assert_eq!(receipt.amount, theirs.value);
 
     let fx = Fixture::new(0);
     for (rows, fresh) in [(from_device, shield), (batched.new_entries, theirs)] {
         let restored = (rows.iter())
             .filter(|e| e.direction == Direction::In)
             .flat_map(|e| e.note_cmxs.iter().map(|cmx| (*cmx, 0)))
+            .filter(|(cmx, _)| *cmx != fresh.cmx)
             .collect();
         let lib = Arc::new(FakeShielded {
             notes: vec![fresh],

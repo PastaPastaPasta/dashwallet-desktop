@@ -73,8 +73,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const filter: HistoryFilter = { categories: category.categories, text: text || null, sort: order, ...range, ...(minAmount ? { minAmount } : {}) };
   const history = useHistory(walletId, filter, PAGE_SIZE);
   const routeFilter = useUi((s) => s.activityFilter);
-  // Platform-address and Shielded activity join the list under "All" with no search text (they
-  // have no type to filter by, and nothing to search); Table mode is the Core columns.
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const coreRows = useMemo(() => {
@@ -89,14 +87,19 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     [shieldedStatus.data, shieldedStatus.isError],
   );
   const decorate = (row: TxRow): RowDecor => decorateActivityRow(row, pendingShields, dexOrders);
+  const listSources = mode === "list" && !text && !routeFilter;
+  const showAll = listSources && category.id === "all";
+  const showReceipts = listSources && category.id === "received";
   const extra = useMemo(() => {
+    if (!showAll && !showReceipts) return [];
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
-    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
-  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
-  const withExtra = mode === "list" && category.id === "all" && !text && !routeFilter;
+    const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
+    if (showReceipts) return pool.filter((row) => row.category === "received");
+    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...pool];
+  }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const { rows, extraShown } = useMemo(
-    () => activityList(coreRows, !!history.hasNextPage, withExtra ? extra : [], { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
-    [withExtra, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
+    [coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || routeFilter !== null;
   const routeLoading = routeFilter !== null && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
@@ -114,9 +117,9 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extraShown.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
-  const optional = withExtra
+  const optional = showAll || showReceipts
     ? ([
-        { query: platform as Retryable, source: optionalHistorySource(platform, platformCount) },
+        { query: platform as Retryable, source: showAll ? optionalHistorySource(platform, platformCount) : null },
         { query: shielded as Retryable, source: optionalHistorySource(shielded, shieldedCount) },
       ].filter((x): x is { query: Retryable; source: ListSource } => x.source !== null))
     : [];
