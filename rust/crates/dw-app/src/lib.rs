@@ -9,6 +9,7 @@ pub mod api;
 pub mod bridge;
 pub mod codegen;
 pub mod coverage;
+mod device;
 pub mod dto;
 pub mod error;
 #[cfg(test)]
@@ -424,7 +425,11 @@ pub fn run() {
     if updates::build_has_updater(context.config()) {
         base = base.plugin(updates::plugin());
     }
-    let app = app_builder(base, launch, started, dw_vault::VaultConfig::default())
+    let vault = dw_vault::VaultConfig {
+        device_auth: device::provider(),
+        ..Default::default()
+    };
+    let app = app_builder(base, launch, started, vault)
         .menu(shell::menu::build)
         .on_menu_event(shell::menu::handle)
         .build(context)

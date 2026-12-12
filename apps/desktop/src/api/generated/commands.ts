@@ -732,19 +732,20 @@ export function revealMnemonic(walletId: string, grantId: string): Promise<Revea
   return invoke<RevealedMnemonic>("reveal_mnemonic", { walletId, grantId });
 }
 
-/**
- * Enrols the biometric slot (IOS-011) and returns the 32-byte wrap key,
- * base64, for the host to keep in the OS biometric store. Needs an
- * encrypted vault and a `changeCredential` grant. Only macOS has such
- * a store today; elsewhere `vault.quick_unlock_unavailable`.
- */
-export function enrollQuickUnlock(grantId: string): Promise<string> {
-  return invoke<string>("enroll_quick_unlock", { grantId });
+export function quickUnlockProvider(): Promise<string | null> {
+  return invoke<string | null>("quick_unlock_provider");
+}
+
+export function enrollQuickUnlock(grantId: string): Promise<LockStatus> {
+  return invoke<LockStatus>("enroll_quick_unlock", { grantId });
+}
+
+export function unlockWithDevice(): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_device");
 }
 
 /**
  * Deletes the biometric slot. Idempotent; the spending limit is kept.
- * The host deletes its OS item.
  */
 export function removeQuickUnlock(): Promise<LockStatus> {
   return invoke<LockStatus>("remove_quick_unlock");
@@ -4693,7 +4694,9 @@ export type CommandArgs = {
   authorize_set: { purposes: Array<GrantPurposeSpec>; walletId: string | null; credential: CredentialSpec };
   revoke_grant: { grantId: string };
   reveal_mnemonic: { walletId: string; grantId: string };
+  quick_unlock_provider: {  };
   enroll_quick_unlock: { grantId: string };
+  unlock_with_device: {  };
   remove_quick_unlock: {  };
   quick_unlock_policy: {  };
   payment_authentication: {  };
@@ -5219,7 +5222,9 @@ export type CommandResults = {
   authorize_set: Array<AuthGrant>;
   revoke_grant: null;
   reveal_mnemonic: RevealedMnemonic;
-  enroll_quick_unlock: string;
+  quick_unlock_provider: string | null;
+  enroll_quick_unlock: LockStatus;
+  unlock_with_device: LockStatus;
   remove_quick_unlock: LockStatus;
   quick_unlock_policy: QuickUnlockPolicy;
   payment_authentication: boolean;
@@ -5747,7 +5752,9 @@ export const COMMANDS: Record<CommandName, string> = {
   authorize_set: "vault",
   revoke_grant: "vault",
   reveal_mnemonic: "vault",
+  quick_unlock_provider: "vault",
   enroll_quick_unlock: "vault",
+  unlock_with_device: "vault",
   remove_quick_unlock: "vault",
   quick_unlock_policy: "vault",
   payment_authentication: "vault",

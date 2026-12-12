@@ -89,6 +89,7 @@ async fn side(seed_byte: u8, id_byte: u8) -> Side {
         os_store: Arc::new(MemoryOsStore::new()),
         clock: Arc::new(SystemClock),
         grant_ttl_secs: 120,
+        device_auth: None,
     };
     let vault = Vault::open(
         dir.path().join("vault"),

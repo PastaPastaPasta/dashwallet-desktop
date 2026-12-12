@@ -68,6 +68,7 @@ fn signer(
         os_store: Arc::new(MemoryOsStore::new()),
         clock: Arc::new(SystemClock),
         grant_ttl_secs: 120,
+        device_auth: None,
     };
     let v = Vault::open(dir.path().join("vault"), network, "dp1-01", config).unwrap();
     v.create(None).unwrap();

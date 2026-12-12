@@ -1,12 +1,12 @@
 // Settings ▸ Security (UX-SPEC §4.13, QT-111, QT-113, IOS-011…016, IOS-108, IOS-109): the
 // vault's encryption and passphrase, Show Recovery Phrase and Forgot passphrase (U-02's), quick
-// unlock (not yet, D11), auto lock (D12), payment authentication (D13), autohide (D14) and the
+// unlock, auto lock (D12), payment authentication (D13), autohide (D14) and the
 // wipe (D16).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { LockStatus } from "../../api/generated/types";
-import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -14,11 +14,12 @@ import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { LockModel } from "../../onboarding/lock";
 import { PassphraseText } from "../../onboarding/passphrase";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./General";
-import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard } from "./parts";
 
 type SecuritySheet = "encrypt" | "change" | "wipe" | null;
 
@@ -69,12 +70,7 @@ export function SecurityTab() {
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
-        <NotYetRow
-          testId="settings-quick-unlock"
-          title={t("settings.security.quickUnlock")}
-          label={SecurityText.quickUnlockUnavailable}
-          why={SecurityText.quickUnlockWhy}
-        />
+        <DeviceUnlock status={status} />
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}
@@ -131,12 +127,86 @@ export function SecurityTab() {
         <ChangePassphraseSheet
           onClose={(done) => {
             setSheet(null);
-            if (done) setNotice(SecurityText.passphraseChanged);
+            if (done) {
+              setNotice(status?.quickUnlockEnrolled ? `${SecurityText.passphraseChanged} ${t("settings.security.deviceDisabled")}` : SecurityText.passphraseChanged);
+              void lock.refetch();
+            }
           }}
         />
       )}
       {sheet === "wipe" && <WipeSheet onClose={() => setSheet(null)} />}
     </>
+  );
+}
+
+function DeviceUnlock({ status }: { status?: LockStatus }) {
+  const t = useT();
+  const backend = useBackend();
+  const client = useQueryClient();
+  const provider = useQuickUnlockProvider();
+  const [lock] = useState(() => new LockModel(backend));
+  useLockTimer(lock);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const enrolled = status?.quickUnlockEnrolled === true;
+  const busy = saving || lock.working;
+  const change = async (passphrase?: string) => {
+    if (busy) return;
+    setError(null);
+    let grant: string | undefined;
+    if (passphrase !== undefined) {
+      const ok = await lock.attempt(passphrase, async (pass) => {
+        grant = (await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: pass })).id;
+      });
+      if (!ok || !grant) return;
+      if (!mounted.current) return void backend.revokeGrant(grant).catch(() => {});
+    }
+    setSaving(true);
+    try {
+      if (grant) await backend.enrollQuickUnlock(grant);
+      else await backend.removeQuickUnlock();
+      setOpen(false);
+    } catch {
+      if (grant) void backend.revokeGrant(grant).catch(() => {});
+      setError(t(grant ? "settings.security.deviceSetupFailed" : "settings.security.deviceFailed"));
+    } finally {
+      await client.invalidateQueries({ queryKey: keys.lockStatus });
+      setSaving(false);
+    }
+  };
+  const name = provider.data;
+  return (
+    <div data-testid="settings-quick-unlock">
+      {name || enrolled ? (
+        <label className="checkbox-row">
+          <input type="checkbox" data-testid="settings-device-toggle" checked={enrolled}
+            disabled={busy || (!enrolled && (!status?.encrypted || status.state !== "unlocked"))}
+            onChange={() => {
+              if (enrolled) return void change();
+              setError(null);
+              setOpen(true);
+              void lock.load();
+            }} />
+          {name ? t("settings.security.deviceUse", { provider: name }) : t("settings.security.quickUnlock")}
+        </label>
+      ) : <span className="settings-row-title">{t("settings.security.quickUnlock")}</span>}
+      <Hint>{provider.isPending ? "…" : !name ? SecurityText.quickUnlockUnavailable : !status?.encrypted ? SecurityText.encryptFirst : t("settings.security.deviceHint")}</Hint>
+      {!open && <Problem text={error} testId="settings-device-error" />}
+      {open && name && (
+        <Sheet title={t("settings.security.deviceEnable", { provider: name })} width="small" testId="settings-device-sheet" closable={!busy} onClose={() => { setOpen(false); setError(null); }}>
+          <p className="sheet-text">{t("settings.security.deviceSetup", { provider: name })}</p>
+          {name === "Windows Hello" && <p className="sheet-text">{t("settings.security.helloSetup")}</p>}
+          <PassphrasePrompt testId="settings-device" error={lock.message ?? error} busy={busy} disabled={lock.blocked}
+            submitLabel={t("settings.security.turnOn")} onSubmit={change} />
+        </Sheet>
+      )}
+    </div>
   );
 }
 

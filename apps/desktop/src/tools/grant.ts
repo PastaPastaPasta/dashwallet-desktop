@@ -13,7 +13,7 @@ type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAu
 
 /** What a grant is asked for: a vault purpose, or the quoted Platform send `operation`, whose
  * `platformOp` grant the engine sizes from the quote and binds to it: the only grant that send takes. */
-export type GrantAsk = GrantPurposeSpec | { kind: "platformSend"; operation: string };
+export type GrantAsk = GrantPurposeSpec | { kind: "platformSend"; operation: string; credits?: string };
 
 /** Payments and Platform spends follow "Require authentication for every payment" (E0-13 D11);
  * an App Connect sign-in takes the passphrase every time, never the unlock in memory; the rest
@@ -91,14 +91,16 @@ export class GrantModel extends Model {
     }
   }
 
-  /** One passphrase attempt for the pending request; `true` once it was granted. */
-  async submit(passphrase: string): Promise<boolean> {
+  async submit(passphrase: string | null): Promise<boolean> {
     const request = this.pending;
     if (!request) return false;
     let grant: AuthGrant | null = null;
-    const ok = await this.lock.attempt(passphrase, async (p) => {
-      grant = await this.#issue(request.purpose, request.walletId, { kind: "passphrase", passphrase: p });
-    });
+    const issue = async (credential: CredentialSpec) => {
+      grant = await this.#issue(request.purpose, request.walletId, credential);
+    };
+    const ok = passphrase === null
+      ? await this.lock.device(() => issue({ kind: "quickUnlock" }))
+      : await this.lock.attempt(passphrase, (typed) => issue({ kind: "passphrase", passphrase: typed }));
     if (!grant) return ok;
     // Cancelled (or another request began) while the passphrase was checked: this grant has
     // no taker, so it is dropped, never handed to the next request.

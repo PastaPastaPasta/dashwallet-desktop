@@ -281,9 +281,10 @@ test.describe("Security", () => {
     expect(await world(page, (w) => w.lock.state)).toBe("noVault");
   });
 
-  test("quick unlock is not yet, and says who brings it (D7)", async ({ page }) => {
+  test("quick unlock stays unavailable without an enrolled device provider (D7)", async ({ page }) => {
     await settings(page, "security");
     await expect(page.getByTestId("settings-quick-unlock")).toContainText("Not available on this computer");
+    await expect(page.getByTestId("settings-device-toggle")).toHaveCount(0);
   });
 });
 

@@ -14,6 +14,19 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("revokes a device grant if the wallet changed during confirmation", async () => {
+    const { api, calls } = fakeVault();
+    const grants = new GrantModel(api);
+    const answer = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    const submitted = grants.submit(null);
+    grants.cancel();
+    expect(await submitted).toBe(false);
+    expect(await answer).toBeNull();
+    expect(calls.authorize[0].credential).toEqual({ kind: "quickUnlock" });
+    expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
   it("asks for a Platform send's grant by its operation, behind the payment passphrase", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
