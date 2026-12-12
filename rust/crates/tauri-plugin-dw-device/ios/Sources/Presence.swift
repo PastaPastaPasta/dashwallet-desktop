@@ -70,6 +70,9 @@ extension DevicePlugin {
   @objc func presenceAway() {
     away = true
     restoreBrightness()
+    // The renderer places it again for its button on return; nothing pastes while away.
+    pasteControl?.removeFromSuperview()
+    pasteControl = nil
     send("away")
   }
 
@@ -214,12 +217,15 @@ extension DevicePlugin {
   /// 20 s of permission, location services off).
   @objc public func locate(_ invoke: Invoke) {
     DispatchQueue.main.async {
-      let once = LocateOnce { [weak self] reply in
+      // One fix at a time: an earlier call still waiting answers "unavailable" now.
+      self.locating?.cancel()
+      var once: LocateOnce?
+      once = LocateOnce { [weak self] reply in
         invoke.resolve(reply)
-        self?.locating = nil
+        if let self, self.locating === once { self.locating = nil }
       }
       self.locating = once
-      once.start()
+      once?.start()
     }
   }
 }
@@ -263,8 +269,20 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
 
   func start() {
     manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-    // The delegate hears the current authorization at once (iOS 14+), which starts the fix.
-    manager.delegate = self
+    // Location services off for the whole phone: the app's own setting cannot help. Asked off the
+    // main thread, which the check may hold up.
+    DispatchQueue.global(qos: .userInitiated).async {
+      let on = CLLocationManager.locationServicesEnabled()
+      DispatchQueue.main.async {
+        guard on else { return self.finish(["kind": "unavailable"]) }
+        // The delegate hears the current authorization at once (iOS 14+), which starts the fix.
+        self.manager.delegate = self
+      }
+    }
+  }
+
+  func cancel() {
+    finish(["kind": "unavailable"])
   }
 
   private func finish(_ value: [String: Any]) {

@@ -214,37 +214,76 @@ fn suspended(app: &AppHandle<Wry>) {
     }
     // iOS sends `Suspended` for a Face ID prompt or a system alert as well:
     // there the plugin's presence events tell leaving apart ([`presence`]).
-    if cfg!(not(target_os = "ios")) {
+    if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
         went_away(app);
     }
 }
 
-/// The user left the app: Auto-Lock's clock starts.
+/// The user left the app: Auto-Lock's clock starts. The clock changes where
+/// the lifecycle event arrives (the main thread), so the events' order holds;
+/// the rest runs off that thread.
 fn went_away(app: &AppHandle<Wry>) {
     let since = now_ms();
     BACKGROUND_SINCE.store(since, Ordering::SeqCst);
+    COVERED_SINCE.store(0, Ordering::SeqCst);
     send_presence(app, super::Presence::Away, None);
-    let Some(secs) = auto_lock_secs(app) else {
-        return;
-    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let Some(secs) = auto_lock_secs(&app) else {
+            return;
+        };
         tokio::time::sleep(Duration::from_secs(secs)).await;
         if BACKGROUND_SINCE.load(Ordering::SeqCst) != since {
             return;
         }
-        // Back in front without a `Resumed` (iOS after Control Center): not a background.
-        let device = app.clone();
-        let active = tauri::async_runtime::spawn_blocking(move || {
-            device.dw_device().foreground().unwrap_or(false)
-        })
-        .await
-        .unwrap_or(false);
-        if active {
-            let _ = BACKGROUND_SINCE.compare_exchange(since, 0, Ordering::SeqCst, Ordering::SeqCst);
-            return;
+        // Android: back in front without a `Resumed` is not a background. iOS
+        // sends `away` only from the background, and its return clears the clock.
+        if cfg!(not(target_os = "ios")) {
+            let device = app.clone();
+            let active = tauri::async_runtime::spawn_blocking(move || {
+                device.dw_device().foreground().unwrap_or(false)
+            })
+            .await
+            .unwrap_or(false);
+            if active {
+                let _ =
+                    BACKGROUND_SINCE.compare_exchange(since, 0, Ordering::SeqCst, Ordering::SeqCst);
+                return;
+            }
         }
         lock(&app, "auto-lock deadline in the background").await;
+    });
+}
+
+/// The plugin's presence events drive Auto-Lock (iOS, once their listener
+/// is in place); otherwise `Suspended` and `Resumed` do.
+static PRESENCE_EVENTS: AtomicBool = AtomicBool::new(false);
+
+/// When a system surface began to cover the app (iOS `covered`); 0: not covered.
+static COVERED_SINCE: AtomicU64 = AtomicU64::new(0);
+/// A system surface over the app is not leaving it, up to this long (or the
+/// Auto-Lock setting, if longer): Control Center or Notification Center held
+/// open, or a call screen, still lock in the end, also with "Immediately".
+/// The app's own biometric prompts give up after 120 s.
+const COVERED_LIMIT_SECS: u64 = 180;
+
+/// A system surface covers the app (iOS): not time away, up to
+/// [`COVERED_LIMIT_SECS`].
+fn covered(app: &AppHandle<Wry>) {
+    let since = now_ms();
+    COVERED_SINCE.store(since, Ordering::SeqCst);
+    send_presence(app, super::Presence::Covered, None);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(secs) = auto_lock_secs(&app) else {
+            return;
+        };
+        tokio::time::sleep(Duration::from_secs(secs.max(COVERED_LIMIT_SECS))).await;
+        if COVERED_SINCE.load(Ordering::SeqCst) == since
+            && BACKGROUND_SINCE.load(Ordering::SeqCst) == 0
+        {
+            lock(&app, "covered past its limit").await;
+        }
     });
 }
 
@@ -257,7 +296,7 @@ fn resumed(app: &AppHandle<Wry>) {
     // Back from the share sheet or the app a file was shared to: it has had
     // the file.
     forget_shared_if_staying(app);
-    if cfg!(not(target_os = "ios")) {
+    if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
         came_back(app);
     }
 }
@@ -267,6 +306,7 @@ fn resumed(app: &AppHandle<Wry>) {
 /// it, with how long the user was away.
 fn came_back(app: &AppHandle<Wry>) {
     let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
+    COVERED_SINCE.store(0, Ordering::SeqCst);
     let away_ms = (since != 0).then(|| now_ms().saturating_sub(since));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -296,7 +336,8 @@ fn send_presence(app: &AppHandle<Wry>, state: super::Presence, away_ms: Option<u
 /// clock: only time in the background counts, never a Face ID prompt, a
 /// permission alert or Control Center over the app. The system Paste
 /// button's text goes to the renderer the same way. Both arrive on the main
-/// thread: the work moves off it.
+/// thread, in order: the clocks change there, and anything that waits runs off
+/// it.
 fn presence(app: &AppHandle<Wry>) {
     let handle = app.clone();
     let heard = app.dw_device().on_presence(move |state| {
@@ -304,15 +345,16 @@ fn presence(app: &AppHandle<Wry>) {
         if cfg!(not(target_os = "ios")) {
             return;
         }
-        let handle = handle.clone();
-        tauri::async_runtime::spawn_blocking(move || match state {
+        match state {
             Native::Away => went_away(&handle),
             Native::Front => came_back(&handle),
-            Native::Covered => send_presence(&handle, super::Presence::Covered, None),
-        });
+            Native::Covered => covered(&handle),
+        }
     });
-    if let Err(e) = heard {
-        eprintln!("dw-lifecycle: presence not followed: {e}");
+    match heard {
+        // Without them Auto-Lock keeps to `Suspended`/`Resumed`.
+        Ok(()) => PRESENCE_EVENTS.store(cfg!(target_os = "ios"), Ordering::SeqCst),
+        Err(e) => eprintln!("dw-lifecycle: presence not followed: {e}"),
     }
     let handle = app.clone();
     let heard = app.dw_device().on_pasted(move |text| {
