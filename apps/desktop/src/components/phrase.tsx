@@ -137,7 +137,7 @@ export function PhraseInput({
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
   const [pasteNote, setPasteNote] = useState(false);
-  // A phone marks the words not in the word list in place and counts the words: no sentence.
+  // A phone also marks the words not in the word list in place, and counts the words.
   const compact = useCompact();
   const count = text.split(/\s+/u).filter(Boolean).length;
   const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);
@@ -234,8 +234,7 @@ export function PhraseInput({
             {t("components.phrase.pasteEmpty")}
           </p>
         ) : problem ? (
-          // A phone marks unknown words in the field: the sentence is for screen readers only.
-          <p className={unknown.length > 0 ? "sr-only" : "form-problem"} data-testid={`${testId}-problem`}>
+          <p className="form-problem" data-testid={`${testId}-problem`}>
             {problem}
           </p>
         ) : entry.valid && entry.coreOnly ? (

@@ -159,6 +159,23 @@ describe("onboarding with a PIN", () => {
     expect(model.keepsVaultChoice).toBe(false);
   });
 
+  it("a Face ID asked for is turned on after the wallet is added, and also when adding it fails", async () => {
+    for (const fails of [false, true]) {
+      const { world, api, enrolled } = phoneWorld();
+      const model = new OnboardingModel(api, "testnet", { random: seeded(42n), now: () => new Date(world.clock) });
+      await model.startCreate();
+      await model.choosePin(PIN, true);
+      world.passphrase = pinCredential(PIN);
+      await model.answerBiometric(true);
+      model.confirmWrittenDown();
+      if (fails) world.importErrors = [appError("storage", null, "disk full")];
+      await solve(model);
+      expect(model.step).toBe(fails ? "failed" : "done");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(enrolled).toEqual([pinCredential(PIN)]);
+    }
+  });
+
   it("Not now makes the wallet with the PIN alone", async () => {
     const { world, api, enrolled } = phoneWorld();
     const model = new OnboardingModel(api, "testnet", { random: seeded(42n), now: () => new Date(world.clock) });

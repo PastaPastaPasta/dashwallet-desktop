@@ -7,7 +7,7 @@ export const es: Record<string, Message> = {
   "shell.status.connecting": "Conectando…", "shell.status.upToDate": "Actualizado", "shell.status.offline": "Sin conexión", "shell.status.synced": "Sincronizado", "shell.toolbar.wallet": "Billetera", "shell.toolbar.lockWallet": "Bloquear billetera",
   "app.file.dialog": "No se pudo mostrar el diálogo de archivos.", "app.file.read": "No se pudo leer el archivo.", "app.file.write": "No se pudo guardar el archivo.",
   "app.errorBoundary.checkActivity": "Ver Actividad", "app.errorBoundary.transferMessage": "Algo salió mal al mostrar esta transferencia. Consulta Actividad para ver si se envió.", "app.errorBoundary.lockFailed": "No se pudo bloquear la billetera. Intenta bloquearla de nuevo antes de continuar.",
-  "onboarding.phrase.wordCount": "Las frases de recuperación tienen 12, 15, 18, 21 o 24 palabras.", "onboarding.phrase.unknownWords": { one: "La palabra {words} no está en la lista.", other: "Las palabras {words} no están en la lista." }, "onboarding.forgot.title": "Restablecer contraseña", "onboarding.unfinished.title": "Transferencias sin terminar",
+  "onboarding.phrase.wordCount": "Las frases de recuperación tienen 12, 15, 18, 21 o 24 palabras.", "onboarding.forgot.title": "Restablecer contraseña", "onboarding.unfinished.title": "Transferencias sin terminar",
   "pay.coins.fee": "Comisión de transacción", "pay.coins.recommended": "Recomendada", "pay.coins.custom": "Personalizada", "pay.coins.targetLabel": "Objetivo de tiempo de confirmación",
   "transfer.outcome.sentToWallet": "Enviado a la billetera Dash",
   "transfer.outcome.toWallet": "Tu billetera Dash recibirá {amount}.",

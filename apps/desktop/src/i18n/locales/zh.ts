@@ -7,7 +7,7 @@ export const zh: Record<string, Message> = {
   "shell.status.connecting": "正在连接…", "shell.status.upToDate": "已是最新", "shell.status.offline": "离线", "shell.status.synced": "已同步", "shell.toolbar.wallet": "钱包", "shell.toolbar.lockWallet": "锁定钱包",
   "app.file.dialog": "无法显示文件对话框。", "app.file.read": "无法读取文件。", "app.file.write": "无法保存文件。",
   "app.errorBoundary.checkActivity": "查看活动", "app.errorBoundary.transferMessage": "显示此转账时出现问题。请前往“活动”查看是否已发送。", "app.errorBoundary.lockFailed": "无法锁定钱包。继续前请重试锁定。",
-  "onboarding.phrase.wordCount": "恢复短语包含 12、15、18、21 或 24 个单词。", "onboarding.phrase.unknownWords": { one: "单词 {words} 不在单词列表中。", other: "单词 {words} 不在单词列表中。" }, "onboarding.forgot.title": "重置密码", "onboarding.unfinished.title": "未完成的转账",
+  "onboarding.phrase.wordCount": "恢复短语包含 12、15、18、21 或 24 个单词。", "onboarding.forgot.title": "重置密码", "onboarding.unfinished.title": "未完成的转账",
   "pay.coins.fee": "交易手续费", "pay.coins.recommended": "推荐", "pay.coins.custom": "自定义", "pay.coins.targetLabel": "确认时间目标",
   "transfer.outcome.sentToWallet": "已发送至 Dash 钱包",
   "transfer.outcome.toWallet": "您的 Dash 钱包将收到 {amount}。",

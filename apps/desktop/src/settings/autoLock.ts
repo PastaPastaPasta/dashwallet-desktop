@@ -1,5 +1,6 @@
-// Auto lock (IOS-015, U-04 D12): after the chosen time without keyboard, pointer or wheel input
-// in the window, the vault locks as the Lock button locks it, except that mixing goes on while a
+// Auto lock (IOS-015, U-04 D12): on a computer after the chosen time without keyboard, pointer or
+// wheel input in the window; on a phone after that long away from the app, never in front
+// (app/appPresence.ts). The vault locks as the Lock button locks it, except that mixing goes on while a
 // wallet mixes (dw-engine `auto_lock_vault`). Armed only while an encrypted vault holds its key
 // (E0-04 §4.8: armed only while the key is held); a
 // screen showing a flow's progress is not activity, so it does not hold the lock off.

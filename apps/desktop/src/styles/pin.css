@@ -75,6 +75,16 @@
   text-align: center;
 }
 
+.pin-status.is-problem {
+  color: var(--dw-role-danger);
+}
+
+/* On the lock screen's blue the hero's own white reads; red would not. */
+.pin-lock-hero .pin-status.is-problem {
+  color: inherit;
+  font-weight: 600;
+}
+
 /* The keys read as the money keypad's (compact-money.css `.amount-keypad`): flat digits, a tint while
    pressed, per OS from app.css's `--keypad-key-*`. */
 .pin-keys {
@@ -398,8 +408,9 @@ html .lock-screen[data-unlock="pin"] {
 .phrase-mark {
   background: none;
   color: transparent;
-  text-decoration: underline wavy var(--dw-role-danger);
-  text-decoration-thickness: 1.5px;
+  /* Solid, not wavy: the phone's own spelling underline is wavy or dotted, and this one is ours. */
+  text-decoration: underline solid var(--dw-role-danger);
+  text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
 

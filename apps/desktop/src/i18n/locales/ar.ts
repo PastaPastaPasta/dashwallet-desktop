@@ -7,7 +7,7 @@ export const ar: Record<string, Message> = {
   "shell.status.connecting": "جارٍ الاتصال…", "shell.status.upToDate": "محدّث", "shell.status.offline": "غير متصل", "shell.status.synced": "تمت المزامنة", "shell.toolbar.wallet": "المحفظة", "shell.toolbar.lockWallet": "قفل المحفظة",
   "app.file.dialog": "تعذر عرض مربع حوار الملفات.", "app.file.read": "تعذر قراءة الملف.", "app.file.write": "تعذر حفظ الملف.",
   "app.errorBoundary.checkActivity": "التحقق من النشاط", "app.errorBoundary.transferMessage": "حدث خطأ أثناء عرض هذا التحويل. تحقق من النشاط لمعرفة ما إذا كان قد أُرسل.", "app.errorBoundary.lockFailed": "تعذر قفل المحفظة. حاول القفل مرة أخرى قبل المتابعة.",
-  "onboarding.phrase.wordCount": "تتكون عبارات الاسترداد من 12 أو 15 أو 18 أو 21 أو 24 كلمة.", "onboarding.phrase.unknownWords": { one: "الكلمة {words} ليست في قائمة الكلمات.", other: "الكلمات {words} ليست في قائمة الكلمات." }, "onboarding.forgot.title": "إعادة تعيين عبارة المرور", "onboarding.unfinished.title": "التحويلات غير المكتملة",
+  "onboarding.phrase.wordCount": "تتكون عبارات الاسترداد من 12 أو 15 أو 18 أو 21 أو 24 كلمة.", "onboarding.forgot.title": "إعادة تعيين عبارة المرور", "onboarding.unfinished.title": "التحويلات غير المكتملة",
   "pay.coins.fee": "رسوم المعاملة", "pay.coins.recommended": "موصى به", "pay.coins.custom": "مخصص", "pay.coins.targetLabel": "الوقت المستهدف للتأكيد",
   "transfer.outcome.sentToWallet": "تم الإرسال إلى محفظة Dash",
   "transfer.outcome.toWallet": "ستتلقى محفظة Dash الخاصة بك مبلغ {amount}.",

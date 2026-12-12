@@ -1254,9 +1254,11 @@
 
 /* Restore: the phrase field with Paste beside its label; the suggestions keep one reserved row under
    it, and dock above the keyboard while it is up. */
+/* The verdict line sits right under the field, in the suggestions' row while they are not in the
+   flow (none, or over the keyboard); the last row always keeps a line, so a verdict moves nothing. */
 [data-layout="compact"] .phrase-input {
   display: grid;
-  grid-template-rows: auto calc(var(--compact-tap) + var(--dw-space-xs)) auto;
+  grid-template-rows: auto calc(var(--compact-tap) + var(--dw-space-xs)) minmax(var(--dw-type-footnote-line), auto);
   gap: var(--dw-space-xs);
 }
 
@@ -1292,6 +1294,16 @@
 
 [data-layout="compact"] .phrase-input > [aria-live] {
   grid-row: 3;
+}
+
+[data-layout="compact"] .phrase-input:not(:has(> .phrase-suggestions)) > [aria-live],
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phrase-input > [aria-live] {
+  grid-row: 2;
+  align-self: start;
+}
+
+[data-layout="compact"] .phrase-input > [aria-live] > .form-problem {
+  margin: 0;
 }
 
 [data-layout="compact"] .phrase-suggestion {

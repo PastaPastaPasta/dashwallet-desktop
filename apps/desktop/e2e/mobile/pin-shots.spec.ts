@@ -305,6 +305,86 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    name: "50-lock-wrong-pin",
+    extra: "&prompt=cancel",
+    go: async (p) => {
+      await toLock(p);
+      await enterPin(p, "lock-pin", "000000");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "51-lock-wrong-few-left",
+    extra: "&prompt=cancel&pinFailed=6",
+    go: async (p) => {
+      await p.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+      await toLock(p);
+      await enterPin(p, "lock-pin", "000000");
+      await p.waitForTimeout(800);
+    },
+  },
+  {
+    name: "52-review-wrong-pin",
+    scenario: "fiat",
+    extra: "&unlock=pin-nobio",
+    go: async (p) => {
+      await toReview(p);
+      await enterPin(p, "pay-confirm-pin", "000000");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "53-change-pin-wrong",
+    go: async (p) => {
+      await toSecurity(p);
+      await p.getByTestId("settings-change-pin").tap();
+      await enterPin(p, "settings-pin", "000000");
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "54-restore-two-unknown",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-input").fill("abandon zzzz ability able yyyy above ");
+      await p.getByTestId("restore-input").blur();
+      await p.waitForTimeout(500);
+    },
+  },
+  {
+    name: "55-restore-advanced-date",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-advanced").tap();
+      await p.getByTestId("restore-scan-date").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  { name: "56-welcome-android", device: "android", scenario: "no-wallet-mainnet", go: (p) => p.getByTestId("onboarding-create").waitFor() },
+  {
+    name: "57-welcome-advanced-android",
+    device: "android",
+    scenario: "no-wallet-mainnet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-advanced").tap();
+      await p.waitForTimeout(400);
+    },
+  },
+  {
+    name: "58-create-fingerprint-android",
+    device: "android",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await create(p);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await enterPin(p, "onboarding-pin", FIXTURE_PIN_DIGITS);
+      await p.getByTestId("onboarding-biometric-yes").waitFor();
+    },
+  },
+  { name: "59-security-android", device: "android", go: toSecurity },
+  {
     name: "43-backup-offer-android",
     device: "android",
     scenario: "no-wallet",

@@ -14,8 +14,10 @@ export const components = {
   /** The app PIN's pad (components/PinPad.tsx). */
   pin: {
     entered: "{count} of {total} entered",
-    /** Said (not shown) after a refused PIN: the dots shake for the eye. */
+    /** Under the dots after a refused PIN, as they shake. */
     wrong: "Wrong PIN",
+    /** The same, once few attempts remain: `left` is "2 attempts left". */
+    wrongLeft: "Wrong PIN · {left}",
     pad: "PIN pad",
     delete: "Delete",
   },

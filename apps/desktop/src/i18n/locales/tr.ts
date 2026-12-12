@@ -7,7 +7,7 @@ export const tr: Record<string, Message> = {
   "shell.status.connecting": "Bağlanıyor…", "shell.status.upToDate": "Güncel", "shell.status.offline": "Çevrimdışı", "shell.status.synced": "Senkronize edildi", "shell.toolbar.wallet": "Cüzdan", "shell.toolbar.lockWallet": "Cüzdanı kilitle",
   "app.file.dialog": "Dosya iletişim kutusu gösterilemedi.", "app.file.read": "Dosya okunamadı.", "app.file.write": "Dosya kaydedilemedi.",
   "app.errorBoundary.checkActivity": "Etkinlik’i kontrol et", "app.errorBoundary.transferMessage": "Bu aktarım gösterilirken bir sorun oluştu. Gönderilip gönderilmediğini görmek için Etkinlik’i kontrol edin.", "app.errorBoundary.lockFailed": "Cüzdan kilitlenemedi. Devam etmeden önce tekrar kilitlemeyi deneyin.",
-  "onboarding.phrase.wordCount": "Kurtarma ifadeleri 12, 15, 18, 21 veya 24 kelimeden oluşur.", "onboarding.phrase.unknownWords": { one: "{words} kelimesi kelime listesinde yok.", other: "{words} kelimeleri kelime listesinde yok." }, "onboarding.forgot.title": "Parolayı sıfırla", "onboarding.unfinished.title": "Tamamlanmamış aktarımlar",
+  "onboarding.phrase.wordCount": "Kurtarma ifadeleri 12, 15, 18, 21 veya 24 kelimeden oluşur.", "onboarding.forgot.title": "Parolayı sıfırla", "onboarding.unfinished.title": "Tamamlanmamış aktarımlar",
   "pay.coins.fee": "İşlem ücreti", "pay.coins.recommended": "Önerilen", "pay.coins.custom": "Özel", "pay.coins.targetLabel": "Onay süresi hedefi",
   "transfer.outcome.sentToWallet": "Dash cüzdanına gönderildi",
   "transfer.outcome.toWallet": "Dash cüzdanınıza {amount} ulaşacak.",

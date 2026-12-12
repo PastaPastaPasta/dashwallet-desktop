@@ -3,18 +3,22 @@
 
 import { useState, type ReactNode } from "react";
 import { useCompact } from "../app/layout";
-import { VectorIcon } from "./icons/vector";
+import { ActionOnPhone } from "./adaptive";
+import { VectorIcon, type VectorName } from "./icons/vector";
 import { Sheet } from "./sheet";
 
 export function AdvancedDisclosure({
   testId,
   summary,
   className = "onboarding-advanced",
+  icon,
   children,
 }: {
   testId: string;
   summary: string;
   className?: string;
+  /** Among a list of rows: a phone draws it as one of them, with this icon. */
+  icon?: VectorName;
   /** The options; a function gets the sheet's close, for a choice that leaves the step. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }) {
@@ -31,10 +35,16 @@ export function AdvancedDisclosure({
     );
   return (
     <>
-      <button type="button" className="advanced-link" data-testid={testId} onClick={() => setOpen(true)}>
-        {summary}
-        <VectorIcon name="chevronRight" size={16} />
-      </button>
+      {icon ? (
+        <ActionOnPhone icon={icon} tone="gray" variant="tintedGray" data-testid={testId} onClick={() => setOpen(true)}>
+          {summary}
+        </ActionOnPhone>
+      ) : (
+        <button type="button" className="advanced-link" data-testid={testId} onClick={() => setOpen(true)}>
+          {summary}
+          <VectorIcon name="chevronRight" size={16} />
+        </button>
+      )}
       {open && (
         <Sheet title={summary} width="small" testId={`${testId}-sheet`} onClose={close}>
           <div className="advanced-sheet">{body}</div>
