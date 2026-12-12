@@ -1,9 +1,12 @@
 //! Platform reachability check (`dwcli platform-status`): one proof-verified
 //! fetch of the DPNS system contract. It exercises DAPI, TLS (including a
 //! custom CA), the quorum context and proof verification end to end, with no
-//! wallet or identity involved.
+//! wallet or identity involved. Its proof verifies only with a quorum key
+//! SPV verified, so it needs SPV running and waits for this run's masternode
+//! sync, up to [`MASTERNODE_SYNC_WAIT`].
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use dash_sdk::platform::Fetch;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
@@ -12,6 +15,9 @@ use dpp::prelude::DataContract;
 use dpp::system_data_contracts::SystemDataContract;
 
 use crate::{EngineError, NetworkSession};
+
+/// How long the check waits for SPV's masternode sync.
+const MASTERNODE_SYNC_WAIT: Duration = Duration::from_secs(120);
 
 /// What the DPNS fetch proved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,11 +36,16 @@ pub struct PlatformStatus {
 impl NetworkSession {
     /// Fetches the DPNS data contract with proof verification. Runs on the
     /// engine runtime, so proof descent gets its 8 MiB stack whatever thread
-    /// the caller polls from.
+    /// the caller polls from. With SPV not running it fails at once
+    /// (`spv_not_running`); otherwise it first waits for this run's
+    /// masternode sync, up to [`MASTERNODE_SYNC_WAIT`].
     pub async fn platform_status(self: &Arc<Self>) -> Result<PlatformStatus, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            if this.trust.requires_spv() {
+                this.trust.wait_synced(MASTERNODE_SYNC_WAIT).await?;
+            }
             let sdk = this.manager()?.sdk_arc();
             let id = SystemDataContract::DPNS.id();
             let contract = DataContract::fetch(&sdk, id).await?.ok_or_else(|| {

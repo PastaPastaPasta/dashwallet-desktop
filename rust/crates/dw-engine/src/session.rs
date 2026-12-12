@@ -728,12 +728,13 @@ impl NetworkSession {
             tokio::task::spawn_blocking(move || crate::governance::sync::load_enabled(&db)).await?
         };
 
+        // Built only when a trusted-only session asks it for a key: a strict
+        // session never resolves or contacts the trusted service.
         let context = Arc::new(LazyTrustedContext::new(
             network.core_network(),
             network.devnet_name().map(str::to_string),
             opts.quorum_url.clone(),
         ));
-        init_quorum_context(&context, &network, sink.as_ref()).await?;
 
         let trust = TrustProvider::new(
             trust::DEFAULT_MODE,
@@ -749,7 +750,7 @@ impl NetworkSession {
         };
         #[cfg(test)]
         if !opts.before_masternode_sync {
-            trust.note_masternodes_synced();
+            trust.sync_every_run();
         }
         let trust = Arc::new(trust);
         let allowed = trust.trusted_only_allowed();
@@ -757,13 +758,17 @@ impl NetworkSession {
             let appdb = Arc::clone(&appdb);
             tokio::task::spawn_blocking(move || read_trusted_only(&appdb, allowed)).await?
         });
+        if !trust.requires_spv() {
+            init_quorum_context(&context, &network, sink.as_ref()).await?;
+        }
         let protocol = Arc::new(crate::platform::protocol::ProtocolRuntime::default());
         let sdk = build_sdk(
             &network,
             &opts,
             sdk_options,
             SharedContext {
-                trusted: Arc::clone(&context),
+                local: Arc::default(),
+                network: network.core_network(),
                 trust: Arc::clone(&trust),
             },
             (!opts.no_platform).then(|| protocol.observer()),
@@ -1421,9 +1426,24 @@ impl NetworkSession {
                 .is_some()
     }
 
-    /// Whether the trusted quorum provider has been constructed.
+    /// Whether proofs have their quorum context: always in a strict session,
+    /// which takes no key from the trusted service; otherwise once the
+    /// trusted quorum provider has been constructed.
     pub fn platform_context_ready(&self) -> bool {
-        self.context.is_ready()
+        self.trust.requires_spv() || self.context.is_ready()
+    }
+
+    /// Builds the trusted quorum provider and fetches its quorum lists, in
+    /// the background: the developer toggle was turned on.
+    pub(crate) fn warm_trusted_context(&self) {
+        let (context, network, sink) = (
+            Arc::clone(&self.context),
+            self.network.clone(),
+            Arc::clone(&self.sink),
+        );
+        self.rt.spawn(async move {
+            let _ = init_quorum_context(&context, &network, sink.as_ref()).await;
+        });
     }
 
     pub(crate) fn not_open(&self) -> EngineError {
@@ -2176,7 +2196,11 @@ mod tests {
             Arc::new(NoEvents),
             DashNetwork::Regtest,
         ));
-        let context = SharedContext { trusted, trust };
+        let context = SharedContext {
+            local: Arc::default(),
+            network: dashcore::Network::Regtest,
+            trust,
+        };
         let opts = SessionOptions {
             dapi_addresses: vec!["http://127.0.0.1:1".into()],
             ..opts

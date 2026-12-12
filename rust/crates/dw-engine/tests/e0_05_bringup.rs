@@ -477,7 +477,23 @@ fn a_locked_vault_defers_the_bring_up_to_the_unlock() {
         )
         .unwrap();
     f.wait_startup(&id, StartupStatus::Starting, Duration::from_secs(5));
-    f.wait_unanswered(&id, CREATED_HERE_BUDGET + Duration::from_secs(3));
+    // The locked run's `finished_at` stays while the unlock's runs: its end
+    // is the incomplete notice the locked run did not send.
+    let deadline = Instant::now() + CREATED_HERE_BUDGET + Duration::from_secs(3);
+    let ended = loop {
+        let notices = f.rec.notices(NoticeCode::DashPayStartupIncomplete);
+        if !notices.is_empty() {
+            break notices;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the unlock's bring-up did not end"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert!(ended[0].contains(&id.to_string()), "{ended:?}");
+    f.assert_unanswered(&id);
     f.engine.block_on(f.engine.shutdown()).unwrap();
 }
 

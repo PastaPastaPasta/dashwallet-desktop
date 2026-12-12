@@ -380,16 +380,23 @@ impl NetworkSession {
                         this.kick_protocol_refresh();
                     }
                     // The first look reruns what a bring-up before sync left
-                    // unanswered; later ones only what still awaits a rerun.
-                    let rerun = |s: StartupStatus| {
-                        if looks == 0 { s.is_incomplete() } else { s.awaits_rerun() && s != StartupStatus::NotRun }
+                    // unanswered; later ones only what still awaits a rerun,
+                    // or left identity indexes unanswered behind contact
+                    // work that outranks that status.
+                    let rerun = |s: &DashPayStartup| {
+                        if looks == 0 {
+                            s.startup.is_incomplete()
+                        } else {
+                            (s.startup.awaits_rerun() && s.startup != StartupStatus::NotRun)
+                                || s.identity_scan_incomplete
+                        }
                     };
                     if looks == 0 {
                         looking = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
                     }
                     let mut ids = Vec::new();
                     for id in manager.wallet_ids().await.into_iter().map(WalletId) {
-                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(s.startup));
+                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(&s));
                         if unanswered && looking.contains(&id) {
                             ids.push(id);
                         }

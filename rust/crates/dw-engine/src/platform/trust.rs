@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use dash_context_provider::{ContextProvider, ContextProviderError};
 use dashcore::sml::llmq_entry_verification::LLMQEntryVerificationStatus;
 use platform_wallet::SpvRuntime;
+use rs_sdk_trusted_context_provider::LocalContextResolver;
 use tokio::sync::watch;
 
 use super::provenance::Provenance;
@@ -60,6 +61,8 @@ pub(crate) const UNKNOWN_QUORUM_WAIT: Duration = Duration::from_secs(120);
 /// a failed proof on other nodes, which cite the same quorum.
 const FAILED_CLOSED_FOR: Duration = Duration::from_secs(30);
 const SPV_POLL: Duration = Duration::from_secs(1);
+/// Polls in a row that find SPV's run loop ended before a wait gives up.
+const STOPPED_POLLS: u32 = 2;
 /// One SPV lookup; a lookup that takes longer counts as `Unanswered`.
 const SPV_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Cached `Verified` keys; the cache is cleared when it reaches this size.
@@ -129,12 +132,22 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// SPV's quorum lookup (platform-wallet's `SpvRuntime` in a session).
 pub(crate) trait SpvQuorums: Send + Sync + 'static {
     fn lookup(&self, quorum_type: u32, quorum_hash: [u8; 32], height: u32) -> BoxFuture<SpvAnswer>;
+
+    /// SPV's run loop still runs: `false` once it failed on its own, or
+    /// while a start or stop holds the client (never waits).
+    fn running(&self) -> bool {
+        true
+    }
 }
 
 /// platform-wallet's SPV lookup (platform#5366). Weak: see the module doc.
 pub(crate) struct RuntimeQuorums(pub(crate) Weak<SpvRuntime>);
 
 impl SpvQuorums for RuntimeQuorums {
+    fn running(&self) -> bool {
+        self.0.upgrade().is_some_and(|spv| spv.is_running())
+    }
+
     fn lookup(&self, quorum_type: u32, quorum_hash: [u8; 32], height: u32) -> BoxFuture<SpvAnswer> {
         let spv = self.0.upgrade();
         Box::pin(async move {
@@ -223,8 +236,12 @@ pub(crate) struct TrustProvider {
     /// SPV and provenance, attached once the wallet manager exists. Until
     /// then no fallback can be served (the latch cannot be set).
     attached: OnceLock<Attached>,
-    /// SPV's masternode state has synced in this session. Sticky (rule 3).
+    /// This SPV run's masternode state has synced (rule 2). Cleared when
+    /// SPV starts or stops: a run's quorums are its own to verify.
     synced: watch::Sender<bool>,
+    /// Tests: every run counts as synced (sessions opened past sync).
+    #[cfg(test)]
+    every_run_synced: AtomicBool,
     /// SPV runs now: a quorum it has not verified may still be verified.
     spv_running: Arc<AtomicBool>,
     /// The height this SPV run's synced masternode list reached; 0 before.
@@ -254,6 +271,8 @@ impl TrustProvider {
             trusted,
             attached: OnceLock::new(),
             synced: watch::Sender::new(false),
+            #[cfg(test)]
+            every_run_synced: AtomicBool::new(false),
             spv_running: Arc::default(),
             list_height: AtomicU32::new(0),
             unknown_quorum_wait: UNKNOWN_QUORUM_WAIT,
@@ -322,16 +341,30 @@ impl TrustProvider {
         self.trusted_only.load(Ordering::SeqCst)
     }
 
-    /// SPV's masternode phase is done. Idempotent; never undone.
+    /// This SPV run's masternode phase is done. Idempotent within the run.
     pub(crate) fn note_masternodes_synced(&self) {
         self.synced
             .send_if_modified(|s| !std::mem::replace(s, true));
     }
 
-    /// SPV started or stopped. A run's synced list height is its own.
+    /// Tests: the session opened past masternode sync, for every SPV run.
+    #[cfg(test)]
+    pub(crate) fn sync_every_run(&self) {
+        self.every_run_synced.store(true, Ordering::SeqCst);
+        self.note_masternodes_synced();
+    }
+
+    /// SPV started or stopped. A run's synced list height and masternode
+    /// sync are its own.
     pub(crate) fn note_spv_running(&self, running: bool) {
         self.list_height.store(0, Ordering::SeqCst);
         self.spv_running.store(running, Ordering::SeqCst);
+        #[cfg(test)]
+        if self.every_run_synced.load(Ordering::SeqCst) {
+            return;
+        }
+        self.synced
+            .send_if_modified(|s| std::mem::replace(s, false));
     }
 
     /// SPV's synced masternode list reached `height`.
@@ -343,7 +376,34 @@ impl TrustProvider {
         *self.synced.borrow()
     }
 
-    /// Watches masternode sync: `true` once done, never `false` again.
+    /// Waits for this SPV run's masternode sync, up to `limit`: at once
+    /// `SpvNotRunning` while SPV is not running or once it stops.
+    pub(crate) async fn wait_synced(&self, limit: Duration) -> Result<(), crate::EngineError> {
+        let mut synced = self.subscribe_synced();
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            if !self.spv_running.load(Ordering::SeqCst) {
+                return Err(crate::EngineError::SpvNotRunning);
+            }
+            if *synced.borrow_and_update() {
+                return Ok(());
+            }
+            let waited = tokio::time::timeout_at(
+                deadline.min(tokio::time::Instant::now() + SPV_POLL),
+                synced.changed(),
+            )
+            .await;
+            if waited.is_err() && tokio::time::Instant::now() >= deadline {
+                return Err(crate::EngineError::Sdk(format!(
+                    "SPV's masternode sync did not finish within {} s",
+                    limit.as_secs()
+                )));
+            }
+        }
+    }
+
+    /// Watches this SPV run's masternode sync: `true` once done, `false`
+    /// again when SPV stops or starts.
     pub(crate) fn subscribe_synced(&self) -> watch::Receiver<bool> {
         self.synced.subscribe()
     }
@@ -464,13 +524,15 @@ impl TrustProvider {
             },
             (TrustMode::Enforcing, SpvAnswer::Verified(key)) => Ok(Served::by_spv(key)),
             // SPV's synced list reaches the proof's height and has no such
-            // quorum: the node is behind or on another chain (trust-spike
-            // §2's stale evonodes). Another node may answer; waiting won't.
+            // quorum. A node behind or on another chain cites one (trust-spike
+            // §2's stale evonodes), but dash-spv at our pin also misses a
+            // quorum mined between the lists it kept (rust-dashcore#1557):
+            // unavailable at once, which asks another node and bans none.
             (TrustMode::Enforcing, SpvAnswer::Absent)
                 if self.spv_running.load(Ordering::SeqCst)
                     && height <= self.list_height.load(Ordering::SeqCst) =>
             {
-                Err(ContextProviderError::InvalidQuorum(format!(
+                Err(ContextProviderError::QuorumSourceUnavailable(format!(
                     "quorum {} cited at height {height} is not in SPV's masternode lists",
                     hex::encode(quorum_hash)
                 )))
@@ -546,13 +608,20 @@ impl TrustProvider {
         let limit = self.spv_lookup_timeout;
         let verified = block_on(async move {
             let deadline = tokio::time::Instant::now() + wait;
+            // A run loop that ended on its own verifies nothing more; one
+            // reading is not enough, as a start or stop holds the client.
+            let mut stopped_polls = 0;
             loop {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 let lookup = spv.lookup(quorum.0, quorum.1, height);
                 if let SpvAnswer::Verified(key) = bounded(lookup, limit.min(left)).await {
                     return Some(key);
                 }
-                if tokio::time::Instant::now() + poll > deadline || !waits() {
+                stopped_polls = if spv.running() { 0 } else { stopped_polls + 1 };
+                if tokio::time::Instant::now() + poll > deadline
+                    || !waits()
+                    || stopped_polls >= STOPPED_POLLS
+                {
                     return None;
                 }
                 tokio::time::sleep(poll).await;
@@ -715,10 +784,12 @@ fn multi_thread_handle() -> Option<tokio::runtime::Handle> {
 }
 
 /// Handle given to `SdkBuilder::with_context_provider`: quorum keys from the
-/// layered provider, contracts, token configurations and the activation
-/// height from the trusted service (rule 6).
+/// layered provider; contracts, token configurations and the activation
+/// height from what this build holds (rule 6), with no network: a strict
+/// session never contacts the trusted service.
 pub(crate) struct SharedContext {
-    pub(crate) trusted: Arc<LazyTrustedContext>,
+    pub(crate) local: Arc<LocalContextResolver>,
+    pub(crate) network: dashcore::Network,
     pub(crate) trust: Arc<TrustProvider>,
 }
 
@@ -728,22 +799,18 @@ impl ContextProvider for SharedContext {
         id: &dpp::prelude::Identifier,
         platform_version: &dpp::version::PlatformVersion,
     ) -> Result<Option<Arc<dpp::prelude::DataContract>>, ContextProviderError> {
-        self.trusted
-            .provider()?
-            .get_data_contract(id, platform_version)
+        self.local.data_contract(id, platform_version)
     }
 
     fn register_data_contract(&self, contract: Arc<dpp::prelude::DataContract>) {
-        if let Ok(p) = self.trusted.provider() {
-            p.register_data_contract(contract);
-        }
+        self.local.add_known_data_contract(contract);
     }
 
     fn get_token_configuration(
         &self,
         token_id: &dpp::prelude::Identifier,
     ) -> Result<Option<dpp::data_contract::TokenConfiguration>, ContextProviderError> {
-        self.trusted.provider()?.get_token_configuration(token_id)
+        Ok(self.local.token_configuration(token_id))
     }
 
     fn get_quorum_public_key(
@@ -759,7 +826,9 @@ impl ContextProvider for SharedContext {
     fn get_platform_activation_height(
         &self,
     ) -> Result<dpp::prelude::CoreBlockHeight, ContextProviderError> {
-        self.trusted.provider()?.get_platform_activation_height()
+        Ok(dash_context_provider::platform_activation_height(
+            self.network,
+        ))
     }
 }
 
@@ -793,6 +862,9 @@ impl crate::NetworkSession {
         })
         .await?;
         self.trust.set_trusted_only(on);
+        if self.trust.trusted_only() {
+            self.warm_trusted_context();
+        }
         Ok(())
     }
 }

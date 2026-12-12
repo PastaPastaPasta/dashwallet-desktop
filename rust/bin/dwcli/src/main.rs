@@ -188,8 +188,10 @@ enum Command {
         #[command(subcommand)]
         cmd: NetworkCmd,
     },
-    /// Fetch and verify the DPNS contract from DAPI: checks the endpoints,
-    /// TLS (`--ca-cert`), the quorum context and proofs. Needs no wallet.
+    /// Start SPV, fetch and verify the DPNS contract from DAPI once SPV's
+    /// masternode list has synced (proofs verify only with quorum keys SPV
+    /// verified), stop SPV: checks the endpoints, TLS (`--ca-cert`), the
+    /// quorum keys and proofs. Needs no wallet.
     PlatformStatus,
     /// Start SPV, wait until the condition holds, print the sync state and
     /// the wallets, stop SPV. Without `--txid` / `--min-height` it waits
@@ -388,6 +390,26 @@ fn txids_seen(
         }
     }
     Ok(true)
+}
+
+/// How long `platform-status` waits for SPV to run.
+const PLATFORM_STATUS_SPV_START: Duration = Duration::from_secs(60);
+
+/// `platform-status`: SPV runs for the check (the engine waits for its
+/// masternode sync) and is stopped after it, whatever the check's outcome.
+fn platform_status(engine: &Engine, session: &Arc<NetworkSession>) -> Result<(), EngineError> {
+    let fetched = pay::ensure_spv_running(engine, session, PLATFORM_STATUS_SPV_START)
+        .map_err(EngineError::Spv)
+        .and_then(|()| engine.block_on(session.platform_status()));
+    let stopped = teardown::stop_spv(session, false);
+    let s = fetched?;
+    stopped?;
+    println!(
+        "dpns_contract id={} version={} owner={}",
+        s.dpns_contract_id, s.dpns_contract_version, s.dpns_contract_owner
+    );
+    println!("protocol_version {}", s.protocol_version);
+    Ok(())
 }
 
 fn sync(
@@ -636,13 +658,7 @@ fn run_command(
         Command::Network { .. } => Err(EngineError::InvalidArgument(
             "`network` opens no session".into(),
         )),
-        Command::PlatformStatus => engine.block_on(session.platform_status()).map(|s| {
-            println!(
-                "dpns_contract id={} version={} owner={}",
-                s.dpns_contract_id, s.dpns_contract_version, s.dpns_contract_owner
-            );
-            println!("protocol_version {}", s.protocol_version);
-        }),
+        Command::PlatformStatus => platform_status(&engine, &session),
         Command::Sync {
             timeout_secs,
             min_height,
