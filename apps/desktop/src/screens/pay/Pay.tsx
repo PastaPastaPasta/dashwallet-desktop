@@ -30,7 +30,7 @@ import { FoundUser } from "./FoundUser";
 import { MoreRecipient, type MoreRow } from "./MoreRecipients";
 import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
-import { HeldPlatformSend, PayFromPlatform } from "./PayFromPlatform";
+import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
@@ -663,7 +663,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
-      <NotKept when={sheets.inFlight || shieldedSending} />
+      <NotKept when={sheets.inFlight || shieldedSending || platformSendMayLand(walletId)} />
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;
@@ -794,7 +794,7 @@ export function Pay({
             {amountUnderFrom && amountFields}
             {platformPay && (
               <section className="pay-section pay-amount-main">
-                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
+                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {routeSource && (

@@ -343,3 +343,28 @@ test("a pending Platform send whose address was entered again keeps Send out unt
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });
+
+test("a pending Platform send whose address was entered again ends the form once it lands while Send shows", async ({ page }) => {
+  await platformSendTo(page, "funded", "pending");
+  await page.getByTestId("platform-send-done").click();
+  await page.getByTestId("pay-address").fill("");
+  await page.getByTestId("pay-address").fill(PLATFORM_TO);
+  await page.getByTestId("platform-send-intro").waitFor();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await settlePlatformSends(page);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("Send left mid-edit while a Platform send may land starts over", async ({ page }) => {
+  await platformSendTo(page, "funded", "pending");
+  await page.getByTestId("platform-send-done").click();
+  await page.getByTestId("pay-address").fill(PLATFORM_TO.slice(0, 20));
+  await expect(page.getByTestId("platform-send-intro")).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+});
