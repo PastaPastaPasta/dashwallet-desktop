@@ -16,6 +16,7 @@ export function SelectMenu<T extends string | number>({
   options,
   onChange,
   testId,
+  id,
   label,
   labelledBy,
   disabled = false,
@@ -29,6 +30,8 @@ export function SelectMenu<T extends string | number>({
   onChange: (value: T) => void;
   /** On the trigger; each value is `${testId}-${value}` unless it names its own. */
   testId: string;
+  /** The trigger's id, for a `<label htmlFor>` beside it. */
+  id?: string;
   /** The list's accessible name. */
   label: string;
   /** The visible label's id: the trigger is named by it and the chosen value. */
@@ -55,6 +58,7 @@ export function SelectMenu<T extends string | number>({
       align={align}
       triggerProps={{
         className: "select-trigger",
+        id,
         "data-testid": testId,
         "data-value": String(value),
         disabled,

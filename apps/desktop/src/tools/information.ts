@@ -19,6 +19,8 @@ export interface InfoRow {
   path?: true;
   /** Nothing to show here, only why (a full node's figure, no local address): a phone leaves it out. */
   missing?: true;
+  /** A computer's detail a phone leaves out (the build's network user agent). */
+  computerOnly?: true;
   /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test"). */
   phoneValue?: string;
 }
@@ -91,7 +93,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       rows: [
         { ...row(t("tools.information.rows.clientVersion"), launch.buildVersion), ltr: true },
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
-        { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true },
+        { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true, computerOnly: true },
         { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
         row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)),
       ],

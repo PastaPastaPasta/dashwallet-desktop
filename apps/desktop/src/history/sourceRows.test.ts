@@ -84,6 +84,14 @@ describe("pending transfer labels", () => {
     expect(row.status.kind).toBe("notAccepted");
   });
 
+  it("tags a Shielded or Platform row with its pool only when its title doesn't already name it", () => {
+    const none = new Map();
+    expect(decorateActivityRow(shieldedRow(shield("r")), none)).toMatchObject({ title: "Received in Shielded" });
+    expect(decorateActivityRow(shieldedRow(shield("r")), none)).not.toHaveProperty("tag");
+    expect(decorateActivityRow(platformRow(act("i")), none)).not.toHaveProperty("tag");
+    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Moved to Dash wallet", tag: "Platform" });
+  });
+
   it("decorates Core assetLock rows from pendingShields and ignores stale locks when the status read erred", () => {
     const lockTxid = "ab".repeat(32);
     const queuedTxid = "cd".repeat(32);

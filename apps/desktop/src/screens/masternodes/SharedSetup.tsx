@@ -8,6 +8,7 @@ import type { NetworkInfo, OperatorChoice, RewardChoice, SharedOutcome, StartSha
 import { useBackend, useBalance } from "../../api/queries";
 import { saveText } from "../../app/files";
 import { DashButton } from "../../components/basics";
+import { SelectMenu } from "../../components/SelectMenu";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { walletDisplayName } from "../../format/walletName";
@@ -162,7 +163,9 @@ export function SharedSetup({
 
   const field = (key: string, label: string, input: ReactNode, help?: string) => (
     <div className="mg-field" key={key}>
-      <label htmlFor={`${id}-${key}`}>{label}</label>
+      <label id={`${id}-${key}-label`} htmlFor={`${id}-${key}`}>
+        {label}
+      </label>
       {input}
       {help && <span className="mg-field-help">{help}</span>}
     </div>
@@ -266,13 +269,15 @@ export function SharedSetup({
         {field(
           "period",
           t(`${P}.period`),
-          <select id={`${id}-period`} data-testid="sh-setup-period" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
-            {PERIOD_PRESETS.map((p) => (
-              <option key={p.blocks} value={p.blocks}>
-                {t(`${P}.periods.${p.key}`)}
-              </option>
-            ))}
-          </select>,
+          <SelectMenu
+            id={`${id}-period`}
+            testId="sh-setup-period"
+            label={t(`${P}.period`)}
+            labelledBy={`${id}-period-label`}
+            value={period}
+            options={PERIOD_PRESETS.map((p) => ({ value: p.blocks, label: t(`${P}.periods.${p.key}`) }))}
+            onChange={setPeriod}
+          />,
           t(`${P}.periodHelp`),
         )}
         {field(

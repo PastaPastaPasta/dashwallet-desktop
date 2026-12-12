@@ -59,7 +59,8 @@ async function toCreate(page: Page) {
 
 async function toReview(page: Page) {
   await toCreate(page);
-  await page.getByTestId("create-count").selectOption("3");
+  await page.getByTestId("create-count").click();
+  await page.getByTestId("create-count-3").click();
   await page.getByTestId("create-amount").fill("12.5");
   await page.getByTestId("create-continue").click();
   await expect(page.getByTestId("create-review")).toBeVisible();
@@ -138,7 +139,8 @@ export const STATES: Record<string, State> = {
     roots: CREATE,
     go: async (p) => {
       await toCreate(p);
-      await p.getByTestId("create-count").selectOption("3");
+      await p.getByTestId("create-count").click();
+      await p.getByTestId("create-count-3").click();
       await p.getByTestId("create-amount").fill("12.5");
       await expect(p.getByTestId("create-total")).toContainText("37");
     },

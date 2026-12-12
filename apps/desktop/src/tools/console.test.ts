@@ -56,7 +56,7 @@ describe("Console (QT-145)", () => {
   it("QT145_welcomeHasTheAntiScamWarningAndClearKeepsIt", async () => {
     const { model } = setup();
     expect(model.entries.map((e) => e.kind)).toEqual(["welcome", "warning"]);
-    expect(model.entries[1].text).toMatch(/^WARNING: Scammers have been active/);
+    expect(model.entries[1].text).toMatch(/^Never type a command someone else gave you/);
     expect(model.entries[0].text).toContain("Ctrl+L to clear screen");
     await model.run("getblockcount");
     model.clear();

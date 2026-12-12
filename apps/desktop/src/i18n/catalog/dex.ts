@@ -112,7 +112,6 @@ export const dex = {
     copyUri: "Copy payment URI",
     copyAddress: "Copy address",
     copyMemo: "Copy memo",
-    copied: "Copied",
     memoWarning: "Include this memo with your deposit, or the swap can't complete.",
     expiresIn: "Expires in {time}",
     expired: "This deposit address expired. Don't send to it. If you already sent, refresh the status. Otherwise start a new order.",
