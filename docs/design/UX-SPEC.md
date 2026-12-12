@@ -607,7 +607,7 @@ TopIntro  Send  /  "Send Dash to a Dash address" (new)
                Network fee  0.00000374 Ð
                Size         0.374 kB · 0.00001000 Ð/kB
                Total        0.25000374 Ð   (= 250.00374 mDASH …)
-  [ Cancel ] tintedGray L (default, Return)      [ Send (3) ] filledBlue L (enabled after 3 s)
+  [ Cancel ] tintedGray L (default, Return)      [ Send ] filledBlue L (takes no press for 0.6 s; no countdown)
   ```
   PSBT variant adds [Create Unsigned] tintedBlue L. Amounts at full precision (iOS uses 8 digits here for
   the same reason: a confirm that names a rounded fee is wrong).

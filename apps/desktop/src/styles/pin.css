@@ -75,8 +75,8 @@
   text-align: center;
 }
 
-/* The keys read as the money keypad's (compact-money.css `.amount-keypad`), the phone's own: iOS
-   borderless digits with a soft disc while pressed; Android Material tonal pill keys. */
+/* The keys read as the money keypad's (compact-money.css `.amount-keypad`): flat digits, a tint while
+   pressed, per OS from app.css's `--keypad-key-*`. */
 .pin-keys {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -99,11 +99,11 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--dw-radius-standard);
+  border-radius: var(--keypad-key-radius);
   color: var(--dw-role-text-primary);
   background: transparent;
   font: inherit;
-  font-size: 28px;
+  font-size: var(--keypad-key-size);
   font-weight: var(--dw-type-body-weight);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -112,7 +112,7 @@
 }
 
 .pin-key:active:not(:disabled) {
-  background: var(--dw-role-neutral-tint);
+  background: var(--keypad-key-pressed);
   transition: none;
 }
 
@@ -139,20 +139,6 @@
   gap: var(--dw-space-s);
 }
 
-.pin-keys[data-os="android"] .pin-key:not(.pin-key-icon) {
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-neutral-tint);
-  font-size: var(--dw-type-title2-size);
-}
-
-.pin-keys[data-os="android"] .pin-key:not(.pin-key-icon):active:not(:disabled) {
-  background: var(--dw-role-accent-tint-strong);
-}
-
-.pin-keys[data-os="android"] .pin-key-icon[data-testid$="-delete"] {
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-accent-tint);
-}
 
 /* A short phone (an SE, 360 × 640): the keys step down as the money keypad's do. */
 @media (max-height: 700px) {

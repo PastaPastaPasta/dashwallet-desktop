@@ -402,11 +402,12 @@
   opacity: 1;
 }
 
-[data-layout="compact"] .amount-unit .glyph {
+[data-layout="compact"] .amount-display .amount-unit .glyph {
   margin: 0;
 }
 
-[data-layout="compact"] .amount-unit {
+/* The display's unit only: AmountText's own "tDASH" (.amount > .amount-unit) keeps its space and size. */
+[data-layout="compact"] .amount-display .amount-unit {
   display: inline-flex;
   align-items: center;
   font-size: 0.58em;
@@ -655,9 +656,9 @@
 
 /* ------------------------------------------------------------------ the amount keypad (AmountInput) */
 
-/* The keypad reads as the phone's own. iOS: borderless digits on a raised panel with rounded top
-   corners, a soft disc while pressed. Android: Material tonal keys, a pill each. Delete repeats when
-   held; every press ticks (AmountInput). */
+/* The keypad reads as the phone's own: flat digits on a raised panel with rounded top corners, a
+   tint while pressed (the keys' look per OS is app.css's `--keypad-key-*`, shared with the PIN pad).
+   Delete repeats when held; every press ticks (AmountInput). */
 [data-layout="compact"] .amount-keypad {
   position: fixed;
   /* Over a sheet it types into: on the overlay level, and later in the document than the sheets. */
@@ -682,11 +683,11 @@
   place-items: center;
   height: 52px;
   border: 0;
-  border-radius: var(--dw-radius-standard);
+  border-radius: var(--keypad-key-radius);
   background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
-  font-size: 28px;
+  font-size: var(--keypad-key-size);
   font-weight: var(--dw-type-body-weight);
   font-variant-numeric: tabular-nums;
   box-shadow: none;
@@ -694,7 +695,7 @@
 }
 
 [data-layout="compact"] .amount-key:active {
-  background: var(--dw-role-neutral-tint);
+  background: var(--keypad-key-pressed);
   transition: none;
 }
 
@@ -704,28 +705,7 @@
 }
 
 [data-layout="compact"] .amount-key.is-delete:active {
-  background: var(--dw-role-neutral-tint);
-}
-
-[data-layout="compact"][data-os="android"] .amount-keypad {
-  gap: var(--dw-space-s);
-  border-radius: 0;
-  background: var(--dw-role-canvas);
-  box-shadow: none;
-}
-
-[data-layout="compact"][data-os="android"] .amount-key {
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-neutral-tint);
-  font-size: var(--dw-type-title2-size);
-}
-
-[data-layout="compact"][data-os="android"] .amount-key:active {
-  background: var(--dw-role-accent-tint-strong);
-}
-
-[data-layout="compact"][data-os="android"] .amount-key.is-delete {
-  background: var(--dw-role-accent-tint);
+  background: var(--keypad-key-pressed);
 }
 
 /* A short screen (an SE, 360 × 640) keeps Review above the keypad with no scrolling, and as much of
@@ -908,9 +888,7 @@
   align-items: center;
   gap: var(--dw-space-xs);
   max-width: 300px;
-  padding: var(--dw-space-l);
-  border-radius: var(--dw-radius-card);
-  background: color-mix(in srgb, var(--dw-c-black) 72%, transparent);
+  padding: 0;
   text-align: center;
 }
 
@@ -1615,6 +1593,11 @@
   display: none;
 }
 
+/* With nothing else to say (no label, message or username), no empty card either. */
+[data-layout="compact"] [data-testid="request-facts"]:not(:has(> :not([data-testid="request-uri"], [data-testid="request-amount-value"], [data-testid="request-address"]))) {
+  display: none;
+}
+
 /* The requests: one inset list, a row each that opens the request (its code, Share, Remove). */
 [data-layout="compact"] .requests > .history-title {
   margin: 0 0 var(--dw-space-s);
@@ -1937,36 +1920,17 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-/* Tax category reads as the rows around it: the choice at the end in the value colour, a small
-   chevron after it, no field box (WebKit draws a menu button unless its appearance is cleared). */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field {
-  position: relative;
-}
-
-[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field .tx-tax-select {
-  -webkit-appearance: none;
-  appearance: none;
-  padding-inline-end: calc(var(--dw-space-l) + var(--dw-space-xxs));
-  box-shadow: none;
+/* Tax category reads as the rows around it: the choice at the end in the value colour and the
+   dropdown's mark after it, no field box; its list opens over the sheet (SelectMenu). */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-menu > .select-trigger {
+  width: auto;
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-s) 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-body-size);
-}
-
-[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: 0;
-  top: 50%;
-  margin-top: -7px;
-  width: 14px;
-  height: 14px;
-  background: var(--dw-role-text-tertiary);
-  -webkit-mask: var(--receive-glyph-chevron) center / contain no-repeat;
-  mask: var(--receive-glyph-chevron) center / contain no-repeat;
-  pointer-events: none;
-}
-
-[data-layout="compact"] [data-testid="tx-detail"] {
-  --receive-glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+  line-height: var(--dw-type-body-line);
 }
 
 /* The hero says the direction with confidence: money in is drawn in the success colour, as its disc. */
@@ -2010,9 +1974,6 @@
   display: flex;
   justify-content: center;
   min-width: 0;
-  max-width: 100%;
-  /* A whole number of characters wide (and a hair, for rounding), so the ellipsis ends flush against the tail. */
-  max-width: calc(round(down, 100%, 1ch) + 0.5px);
   font-family: var(--dw-font-mono);
   font-size: clamp(0.8125rem, calc(100cqi / (var(--address-chars) * 0.64)), var(--dw-type-callout-size));
   line-height: var(--dw-type-body-line);
@@ -2103,4 +2064,88 @@
 /* Scan: with the camera off, the way back to it is the one line; the crossed-out camera says the rest. */
 [data-layout="compact"] .scan-middle [data-testid$="-denied"] .camera-scan-message-title {
   display: none;
+}
+
+/* ------------------------------------------------------------------ Send ▸ Options ▸ Advanced */
+
+/* Advanced is three rows (Send with, Fee, Change address), each opening its own sheet; the coin list
+   is a full-height sheet with its own Done. */
+[data-layout="compact"] .coin-control-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .coin-control-rows > .choice-row + .choice-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .coin-control-rows > .choice-row {
+  flex-wrap: nowrap;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-title {
+  flex: none;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-value {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  max-width: none;
+}
+
+[data-layout="compact"] .coin-control-rows .choice-row-value > .address-line {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--dw-type-callout-size);
+}
+
+[data-layout="compact"] .sheet[data-testid="coins-sheet"] {
+  height: 100%;
+}
+
+[data-layout="compact"] :is([data-testid="fee-sheet"], [data-testid="change-sheet"]) .inline-field,
+[data-layout="compact"] :is([data-testid="fee-sheet"], [data-testid="change-sheet"]) .inline-field-column {
+  max-width: none;
+}
+
+[data-layout="compact"] [data-testid="fee-sheet"] .fee-fields > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A saved address among Send's suggestions: under its name, at the start, one line. */
+[data-layout="compact"] .pay-saved-text > .address-line {
+  justify-content: flex-start;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* Without the OS share sheet the address's copy icon is the action: no button stands in. */
+[data-layout="compact"] .receive-primary:empty {
+  display: none;
+}
+
+/* Why the currency switch is off ("Prices unavailable…"): the switch says it by being off; the
+   sentence stays its description for a screen reader. */
+[data-layout="compact"] [data-testid$="-amount-other-why"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The chosen coins' summary on a phone: two columns, so an exact amount has room. */
+[data-layout="compact"] [data-testid="coins-sheet"] .coin-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }

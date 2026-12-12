@@ -446,7 +446,7 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
     after: shown ? (
       <>
         <p className="withdraw-to" data-testid="shielded-receive-address">
-          <CopyValue value={address.data.address} action={tr("transfer.shielded.receive.copyAddress")} mono />
+          <CopyValue value={address.data.address} action={tr("transfer.shielded.receive.copyAddress")} mono line />
         </p>
         {scanning && (
           <div className="shielded-receive-scan" data-testid="shielded-receive-scan">
