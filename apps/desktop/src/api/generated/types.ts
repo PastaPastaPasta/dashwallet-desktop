@@ -2163,6 +2163,34 @@ coreCompat: boolean,
 lookahead: number | null, };
 
 /**
+ * Money on its way from one of the wallet's balances to another: out of
+ * `from` as the engine reports it, not yet in `to`. Home adds `duffs` to
+ * its total; an entry leaves once `to` holds it, or once it can never land
+ * (the money then shows where it is).
+ */
+export type IncomingTransfer = {
+/**
+ * The source record's own row id: a move's or an unshield's
+ * `PlatformActivity.id` (`from: platform`, or `from: shielded, to:
+ * platform`), a withdrawal's `ShieldedActivity.id` (`from: shielded,
+ * to: core`).
+ */
+id: string, from: Pool, to: Pool,
+/**
+ * What `to` is expected to gain (an asset unlock may pay up to its
+ * Core fee less).
+ */
+credits: string,
+/**
+ * `credits` in whole duffs, rounded down.
+ */
+duffs: number,
+/**
+ * Unix seconds the engine recorded the transfer.
+ */
+since: number, };
+
+/**
  * The profile entered at the draft. `avatarCandidate` names a candidate
  * whose URL is set.
  */
@@ -3592,6 +3620,11 @@ debitCredits: string,
  * The addresses taken from with their claims; the first pays the fee.
  */
 inputs: Array<PlatformAddressRow>, grant: GrantRequest, };
+
+/**
+ * One of the wallet's balances.
+ */
+export type Pool = "core" | "shielded" | "platform";
 
 export type PreparedInput = { outpoint: OutPoint, address: string | null, amount: number, };
 
@@ -5556,9 +5589,10 @@ export type TxOutput = { vout: number, address: string | null, amount: number, i
 dataHex: string | null, };
 
 /**
- * What a Dash Platform funding transaction paid for.
+ * What a Dash Platform funding (asset lock) or payout (asset unlock) of
+ * the wallet's was for.
  */
-export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" };
+export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" } | { "kind": "platformTopUp" } | { "kind": "identityRegistration" } | { "kind": "identityTopUp", identityIndex: number | null, } | { "kind": "invitation" } | { "kind": "fromPlatform" } | { "kind": "fromShielded" };
 
 /**
  * One dash-qt history record.
@@ -5587,10 +5621,21 @@ counterparty?: TxCounterparty,
  */
 fiatThen?: TxFiat,
 /**
- * What an asset lock was for, when the wallet's registration records
- * say; absent for every other transaction.
+ * What an own asset lock (`assetLock`) or asset unlock
+ * (`platformTransfer`) was for: the same before and after a restart.
+ * A lock's is read from the funding account its credit output pays,
+ * so it survives a rescan and a restore from the recovery phrase; a
+ * payout's from this install's own records, so after a restore it is
+ * absent. Absent for every other transaction.
  */
-purpose?: TxPurpose, };
+purpose?: TxPurpose,
+/**
+ * With a `purpose`: whether the money stayed the wallet's own (between
+ * its balances, or into its own identity's credits), a transfer that
+ * is neither income nor spending (`true`), or went to someone else (an
+ * invitation, `false`). Absent with no purpose.
+ */
+ownMove?: boolean, };
 
 export type TxStatusInfo = { kind: TxStatusKindName, confirmations: number, instantLocked: boolean, chainLocked: boolean, maturesIn: number | null,
 /**

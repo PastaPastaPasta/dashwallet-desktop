@@ -1452,7 +1452,7 @@ impl MoveRecord {
     }
 
     /// What its inputs give: a send's amount (for Max, before the fee).
-    fn given(&self) -> u64 {
+    pub(crate) fn given(&self) -> u64 {
         self.inputs.iter().map(|i| i.credits).sum()
     }
 
@@ -1554,7 +1554,7 @@ impl MoveRecord {
 
     /// Its inputs at their signed nonces: two moves with one key cannot
     /// both execute.
-    fn key(&self) -> Vec<(String, u32)> {
+    pub(crate) fn key(&self) -> Vec<(String, u32)> {
         let mut key: Vec<_> = (self.inputs.iter())
             .map(|i| (i.address.clone(), i.nonce))
             .collect();
@@ -4287,6 +4287,26 @@ pub(crate) async fn contact_quote(
     let planned = target.plan(&proved_balances(&pool, &seen, network), amount, &limits)?;
     let duffs = withdrawal::expected_duffs(planned.credits(), version)?;
     Ok((planned, duffs))
+}
+
+/// What [`super::incoming`] reads, as stored: the move records, the
+/// `FromShielded` records and the baseline's balances.
+pub(crate) async fn incoming_records(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+) -> Result<(Vec<MoveRecord>, Vec<FromShieldedRecord>, Option<Snapshot>), PlatformError> {
+    let store = Store::of(session, wallet_id)?;
+    let moves = store.moves().await?;
+    let shielded = store.shielded_records().await?;
+    let baseline = store.baseline().await?.map(|b| b.balances);
+    Ok((moves, shielded, baseline))
+}
+
+/// The cached balances [`balance`] reads, by bech32m.
+pub(crate) async fn cached_balances(wallet: &PlatformWallet, network: Network) -> Snapshot {
+    (cached(wallet).await.into_iter())
+        .map(|(a, c)| (bech32m(&a, network), c))
+        .collect()
 }
 
 /// The wallet's move records as stored.

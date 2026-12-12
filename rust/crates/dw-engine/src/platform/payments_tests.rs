@@ -160,6 +160,7 @@ impl Pure {
     fn view(&self) -> ChainView<'_> {
         ChainView {
             owned: &self.owned,
+            funding: &crate::history::NO_FUNDING,
             history: &self.history,
             tip: 1_000,
             chainlock_height: None,
