@@ -421,9 +421,16 @@ pub enum TxPurpose {
 impl TxPurpose {
     /// The money stayed the wallet's own, between its balances or into its
     /// own identity's credits: a transfer, neither income nor spending. An
-    /// invitation funds someone else.
+    /// invitation funds someone else, and a top-up not bound to one of the
+    /// wallet's identities may.
     pub fn own_move(&self) -> bool {
-        !matches!(self, TxPurpose::Invitation)
+        !matches!(
+            self,
+            TxPurpose::Invitation
+                | TxPurpose::IdentityTopUp {
+                    identity_index: None
+                }
+        )
     }
 }
 
@@ -5197,7 +5204,8 @@ mod tests {
                 assert_eq!(records.len(), 1, "{family:?}");
                 assert_eq!(records[0].tx_type, TxType::AssetLock);
                 assert_eq!(records[0].purpose.as_ref(), Some(&want), "{family:?}");
-                assert_eq!(want.own_move(), family != LockFamily::Invitation);
+                let own = !matches!(family, LockFamily::Invitation | LockFamily::TopUp(None));
+                assert_eq!(want.own_move(), own);
             }
             // A lock whose credit output pays no funding account: no name.
             let (records, ..) =

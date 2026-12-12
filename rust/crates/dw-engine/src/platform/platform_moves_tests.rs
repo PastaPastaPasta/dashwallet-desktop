@@ -5307,12 +5307,13 @@ fn a_done_move_to_core_is_incoming_across_a_restart() {
 }
 
 /// Part 1 (incoming): a move whose process stopped after signing is
-/// pending: listed while the cache shows its inputs empty (overlap rather
-/// than a gap); once a higher proof shows its nonces unused it is `failed`
-/// by height, still in the Platform balance, and leaves the list; its
-/// retry that executes is listed in its place.
+/// pending, and once a higher proof shows its nonces unused `failed` by
+/// height; it may still execute, so while the library's cache (empty in
+/// this harness) shows its inputs empty it stays listed. Its retry at the
+/// same inputs and nonces is the one listed once it executes: one entry,
+/// never both.
 #[test]
-fn a_move_proved_unexecuted_leaves_the_incoming_list() {
+fn a_moves_retry_is_listed_in_its_place() {
     let one = WithdrawAmount::Credits { credits: DASH };
     let mut w = World::new();
     let (a, b) = (w.address(0), w.address(1));
@@ -5327,9 +5328,29 @@ fn a_move_proved_unexecuted_leaves_the_incoming_list() {
     w.net.fund(b, 9 * DASH);
     w.activity();
     assert_eq!(w.moves()[0].state, PlatformActivityState::Failed);
-    assert!(w.incoming().is_empty());
+    let held: Vec<String> = w.incoming().into_iter().map(|t| t.0).collect();
+    assert_eq!(held, vec![w.moves()[0].id.clone()]);
     let retry = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
     assert_eq!(retry.state, PlatformActivityState::Done);
     let ids: Vec<String> = w.incoming().into_iter().map(|t| t.0).collect();
     assert_eq!(ids, vec![retry.id]);
+}
+
+/// Part 1 (incoming): a landed mark is durable: a restart reads it back,
+/// so a record a read saw land is not listed again.
+#[test]
+fn incoming_landed_marks_survive_a_restart() {
+    let mut w = World::new();
+    let marks = |w: &World| {
+        w.call(|_, s, _, id| async move { Ok(super::super::incoming::landed_marks(&s, id).await?) })
+            .unwrap()
+    };
+    assert!(marks(&w).is_empty());
+    w.call(|_, s, _, id| async move {
+        super::super::incoming::mark_landed(&s, id, vec!["from-shielded-ab".into()]).await;
+        Ok(())
+    })
+    .unwrap();
+    w.reopen();
+    assert_eq!(marks(&w), HashSet::from(["from-shielded-ab".to_string()]));
 }

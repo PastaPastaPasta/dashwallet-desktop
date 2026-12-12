@@ -1554,7 +1554,7 @@ impl MoveRecord {
 
     /// Its inputs at their signed nonces: two moves with one key cannot
     /// both execute.
-    fn key(&self) -> Vec<(String, u32)> {
+    pub(crate) fn key(&self) -> Vec<(String, u32)> {
         let mut key: Vec<_> = (self.inputs.iter())
             .map(|i| (i.address.clone(), i.nonce))
             .collect();

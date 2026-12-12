@@ -122,6 +122,8 @@ struct Wallet {
     cache: Snapshot,
     baseline: Option<Snapshot>,
     arrived: bool,
+    /// The records a read marked landed.
+    marked: HashSet<String>,
     /// Core's balance, duffs.
     core: u64,
     /// The shielded balance, credits.
@@ -138,12 +140,13 @@ impl Wallet {
             cache: Snapshot::new(),
             baseline: None,
             arrived: false,
+            marked: HashSet::new(),
             core: 0,
             shielded: 0,
         }
     }
 
-    fn incoming(&self) -> Vec<IncomingTransfer> {
+    fn reading(&self) -> Reading {
         let records = Records {
             moves: &self.moves,
             from_shielded: &self.from_shielded,
@@ -152,7 +155,18 @@ impl Wallet {
             cache: &self.cache,
             baseline: self.baseline.as_ref(),
         };
-        incoming(records, |_| self.arrived)
+        incoming(records, &self.marked, |_| self.arrived)
+    }
+
+    fn incoming(&self) -> Vec<IncomingTransfer> {
+        self.reading().list
+    }
+
+    /// The app's read: what it saw land is marked, as `read` marks it.
+    fn read(&mut self) -> Vec<IncomingTransfer> {
+        let reading = self.reading();
+        self.marked.extend(reading.landed);
+        reading.list
     }
 
     fn ids(&self) -> Vec<String> {
@@ -212,21 +226,26 @@ fn a_done_move_is_listed_before_the_cache_drops() {
     assert_eq!(w.ids(), ["move-1"]);
 }
 
-/// A move that can never land, or that a proof shows unexecuted, is not
-/// listed: the money is still in the Platform balance.
+/// A move that can never land, or one a proof shows unexecuted whose
+/// inputs the cache still holds, is not listed: the money is still in the
+/// Platform balance. One that can never land is not listed whatever the
+/// cache shows.
 #[test]
 fn a_failed_or_replaced_move_is_not_incoming() {
     let before = 5 * C * 1_000_000;
-    for (state, can_land) in [
-        (State::Failed, false),
-        (State::Failed, true),
-        (State::Replaced, false),
+    for (state, can_land, cache) in [
+        (State::Failed, false, before),
+        (State::Failed, false, 0),
+        (State::Failed, true, before),
+        (State::Replaced, false, before),
+        (State::Replaced, false, 0),
     ] {
         let mut w = Wallet::new();
         let mut m = mv(MoveKind::ToCore, "move-1", &[("a0", before - FEE, before)]);
         (m.state, m.can_land) = (state, can_land);
         w.moves.push(m);
-        assert!(w.ids().is_empty(), "{state:?} {can_land}");
+        w.cache = snap(&[("a0", cache)]);
+        assert!(w.ids().is_empty(), "{state:?} {can_land} {cache}");
     }
 }
 
@@ -275,6 +294,7 @@ fn each_payout_lands_one_move() {
     for (n, id) in ["move-1", "move-2"].into_iter().enumerate() {
         let mut m = mv(MoveKind::ToCore, id, &[("a0", before - FEE, before)]);
         (m.state, m.at) = (State::Done, AT + n as u64);
+        m.inputs[0].nonce = 1 + n as u32;
         w.moves.push(m);
     }
     let duffs = (before - FEE) / C - CORE_FEE;
@@ -341,23 +361,22 @@ fn an_unshield_to_platform_is_incoming_until_the_cache_holds_it() {
     assert!(w.ids().is_empty(), "unarmed: nothing sent");
     w.from_shielded[0].armed = true;
     let id = w.from_shielded[0].id();
-    assert_eq!(w.ids(), [id.clone()]);
+    assert_eq!(w.ids(), std::slice::from_ref(&id));
     assert_eq!(w.incoming()[0].to, Pool::Platform);
     // Executed: the artifact says so, before a read saw the rise.
     w.from_shielded[0].state = State::Done;
     w.from_shielded[0].unseen = credits;
-    assert_eq!(w.ids(), [id.clone()]);
+    assert_eq!(w.ids(), std::slice::from_ref(&id));
     // A proved read saw it; the library's cache has not yet.
     w.from_shielded[0].unseen = 0;
     w.baseline = Some(snap(&[("p1", credits)]));
-    assert_eq!(w.ids(), [id.clone()]);
+    assert_eq!(w.ids(), std::slice::from_ref(&id));
     w.cache = snap(&[("p1", credits)]);
-    assert!(w.ids().is_empty());
-    // Moved on since: the cache below an older baseline lists it again
-    // only until the next read stores the new balance.
+    assert!(w.read().is_empty());
+    assert!(w.marked.contains(&id));
+    // Moved on since: a move from the address leaves its baseline as it
+    // was while the move is pending; marked landed, it is not listed again.
     w.cache = snap(&[]);
-    assert_eq!(w.ids(), [id]);
-    w.baseline = Some(snap(&[]));
     assert!(w.ids().is_empty());
     let mut failed = unshield(5, "p2", credits);
     failed.state = State::Failed;
@@ -425,11 +444,21 @@ fn only_a_done_shield_is_asked_whether_it_arrived() {
         cache: &w.cache,
         baseline: None,
     };
-    incoming(records, |m| {
+    let marked = HashSet::from(["marked".to_string()]);
+    let mut marked_done = mv(MoveKind::ToShielded, "marked", &[("a3", C, 2 * C)]);
+    marked_done.state = State::Done;
+    let mut moves = w.moves.clone();
+    moves.push(marked_done);
+    let records = Records {
+        moves: &moves,
+        ..records
+    };
+    let reading = incoming(records, &marked, |m| {
         asked.push(m.id.clone());
         false
     });
-    assert_eq!(asked, ["done"]);
+    assert_eq!(asked, ["done"], "a marked shield is not asked again");
+    assert!(reading.list.iter().all(|t| t.id != "marked"));
 }
 
 /// A move read done with a pass running waits for a pass that begins
@@ -671,6 +700,7 @@ fn balances_plus_incoming_never_dip_across_a_transfer() {
             let mut w = start.clone();
             for &i in &order {
                 (route.racing[i])(&mut w);
+                w.read();
                 assert!(
                     w.total() >= held - route.fees,
                     "{}: {order:?} dips to {} below {}",
@@ -681,8 +711,122 @@ fn balances_plus_incoming_never_dip_across_a_transfer() {
                 assert!(w.total() <= held + 2 * held, "{}: {order:?}", route.name);
             }
             (route.last)(&mut w);
+            w.read();
             assert_eq!(w.total(), held - route.fees, "{}: {order:?}", route.name);
             assert!(w.incoming().is_empty(), "{}: {order:?}", route.name);
         }
+    }
+}
+
+/// Review finding 1: an unshield that landed long ago is not listed again
+/// when a later move leaves its address (the baseline of a pending move's
+/// inputs stays as it was, the cache falls): once a read saw it land, it is
+/// marked, and only the move is on its way.
+#[test]
+fn a_landed_unshield_is_not_listed_again_when_its_address_is_spent() {
+    let mut w = Wallet::new();
+    let landed = 5 * C * 1_000_000;
+    let mut r = unshield(1, "x", landed);
+    (r.state, r.unseen) = (State::Done, 0);
+    w.from_shielded.push(r);
+    w.baseline = Some(snap(&[("x", landed)]));
+    w.cache = snap(&[("x", landed)]);
+    assert!(w.read().is_empty());
+    let moved = 2 * C * 1_000_000;
+    w.moves
+        .push(mv(MoveKind::ToCore, "move-1", &[("x", moved, landed)]));
+    w.cache = snap(&[("x", landed - moved - FEE)]);
+    assert_eq!(w.ids(), ["move-1"]);
+    // A restart: the mark is durable.
+    let restarted = w.clone();
+    assert_eq!(restarted.ids(), ["move-1"]);
+}
+
+/// A held shield failed by height and its exit to Core sign the same
+/// inputs at the same nonces: at most one executes, so one is listed, the
+/// newest while neither is done, then the one settled done.
+#[test]
+fn an_exit_beside_a_held_shield_is_listed_once() {
+    let mut w = Wallet::new();
+    let before = 4 * C * 1_000_000;
+    let mut held = mv(
+        MoveKind::ToShielded,
+        "shield",
+        &[("a0", before - FEE, before)],
+    );
+    (held.state, held.can_land) = (State::Failed, true);
+    let mut exit = mv(MoveKind::ToCore, "exit", &[("a0", before - FEE, before)]);
+    exit.at = AT + 60;
+    w.moves = vec![held, exit];
+    w.cache = snap(&[]);
+    let listed = w.incoming();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].id.as_str(), listed[0].to), ("exit", Pool::Core));
+    // The shield executed: evidence settles it done and the exit failed.
+    w.moves[0].state = State::Done;
+    (w.moves[1].state, w.moves[1].can_land) = (State::Failed, false);
+    let listed = w.incoming();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].id.as_str(), listed[0].to),
+        ("shield", Pool::Shielded)
+    );
+}
+
+/// Review finding 3: a move failed by height may still execute; once the
+/// cache shows its inputs fallen it is listed, before a proof settles it.
+#[test]
+fn a_move_failed_by_height_is_listed_once_the_cache_shows_it_gone() {
+    let mut w = Wallet::new();
+    let before = 4 * C * 1_000_000;
+    let mut m = mv(MoveKind::ToCore, "move-1", &[("a0", before - FEE, before)]);
+    (m.state, m.can_land) = (State::Failed, true);
+    w.moves.push(m);
+    w.cache = snap(&[("a0", before)]);
+    assert!(w.ids().is_empty(), "the cache still holds it");
+    w.cache = snap(&[]);
+    assert_eq!(w.ids(), ["move-1"]);
+}
+
+/// Review finding 2: an own withdrawal row may still pay only while its
+/// spend's artifact stands: a spend refused before its artifact was
+/// written, or released unsent, has none, and its notes are back.
+#[test]
+fn a_withdrawal_with_no_artifact_never_pays() {
+    use dw_appdb::dispatch::{ArtifactOrigin, ArtifactStatus, ShieldedArtifact};
+    let id = [3; 32];
+    let artifact = |status| ShieldedArtifact {
+        activity: id,
+        origin: ArtifactOrigin::Dispatched,
+        st_hash: None,
+        kind: None,
+        anchor: None,
+        identity_id: None,
+        status,
+        disposition: None,
+        acked: false,
+        at: 0,
+        selected: Vec::new(),
+        published: Vec::new(),
+    };
+    let may = |confirmed, artifacts: Option<&[ShieldedArtifact]>| {
+        shielded_kept::may_still_pay(confirmed, &id, artifacts)
+    };
+    assert!(may(true, Some(&[])), "confirmed");
+    assert!(may(false, None), "no journal read: it may");
+    assert!(!may(false, Some(&[])), "no artifact: refused or released");
+    let other = ShieldedArtifact {
+        activity: [4; 32],
+        ..artifact(ArtifactStatus::Registered)
+    };
+    assert!(!may(false, Some(&[other])));
+    for (status, pays) in [
+        (ArtifactStatus::Registered, true),
+        (ArtifactStatus::Unresolved { unrecorded: false }, true),
+        (ArtifactStatus::Executed, true),
+        (ArtifactStatus::NotExecuted, false),
+        (ArtifactStatus::Archived, false),
+    ] {
+        assert_eq!(may(false, Some(&[artifact(status)])), pays, "{status:?}");
     }
 }

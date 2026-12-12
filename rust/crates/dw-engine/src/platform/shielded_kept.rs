@@ -720,9 +720,29 @@ pub(crate) struct OwnWithdrawal {
     pub at: u64,
 }
 
-/// `wallet`'s kept withdrawal rows that may still pay, as [`sort_kept`]
-/// counts the wallet's own: not failed, and not settled unexecuted by the
-/// journal while unconfirmed (with no outcome read, one may still pay).
+/// Whether an own kept withdrawal row, not failed, may still pay: a
+/// confirmed one; else one whose spend's dispatch artifact exists and is
+/// not settled unexecuted (a spend refused before its artifact was written,
+/// or released unsent, has none: its notes are the pool's again). With no
+/// artifacts read (`None`) it may.
+pub(crate) fn may_still_pay(
+    confirmed: bool,
+    id: &[u8; 32],
+    artifacts: Option<&[ShieldedArtifact]>,
+) -> bool {
+    confirmed
+        || artifacts.is_none_or(|a| {
+            (a.iter()).any(|a| {
+                a.activity == *id
+                    && !matches!(
+                        a.status,
+                        ArtifactStatus::NotExecuted | ArtifactStatus::Archived
+                    )
+            })
+        })
+}
+
+/// `wallet`'s kept withdrawal rows that may still pay ([`may_still_pay`]).
 pub(crate) async fn own_withdrawals(
     session: &NetworkSession,
     wallet: WalletId,
@@ -730,19 +750,12 @@ pub(crate) async fn own_withdrawals(
     let this = wallet.to_string();
     let rows = session.appdb_op(kept_withdrawal_rows).await?;
     let rows: Vec<KeptRow> = rows.into_iter().filter(|r| r.owner == this).collect();
-    let outcomes = match rows.iter().any(|r| !r.confirmed) {
-        true => artifacts(session, &this)
-            .await
-            .map(|a| Outcomes::of(&a, &HashSet::new())),
+    let artifacts = match rows.iter().any(|r| !r.confirmed) {
+        true => artifacts(session, &this).await,
         false => None,
     };
     Ok((rows.into_iter())
-        .filter(|r| {
-            r.confirmed
-                || outcomes
-                    .as_ref()
-                    .is_none_or(|o| !o.not_executed.contains(&r.id))
-        })
+        .filter(|r| may_still_pay(r.confirmed, &r.id, artifacts.as_deref()))
         .map(|r| OwnWithdrawal {
             id: r.id,
             script: r.script,

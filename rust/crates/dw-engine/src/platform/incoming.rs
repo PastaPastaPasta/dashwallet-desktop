@@ -24,13 +24,15 @@
 //! listed by `ShieldedStatus.pendingShields`, `pending_platform_funds` and
 //! the unfinished transfers, which the screens already add.
 //!
-//! **When an entry appears.** Never later than the source the engine
-//! reports drops:
-//! - from the Platform addresses: once the move is `done`, or while it is
-//!   `pending` once the cached balances `platform_addresses` reads show
-//!   every input fallen by what the move takes from it ([`debited`]); a
-//!   move `failed` by height (a proof shows its nonces unused) still sits
-//!   in those balances and is not listed;
+//! **When an entry appears.** As soon as the source the engine reports
+//! may have dropped:
+//! - from the Platform addresses: once the move is `done`, or while it may
+//!   still execute (`pending`, or `failed` by height) once the cached
+//!   balances `platform_addresses` reads show every input fallen by what the
+//!   move takes from it ([`debited`]). Of the records signed at one set of
+//!   inputs and nonces (a held record and its exit or retry) at most one
+//!   executes, so one is listed: the `done` one, else the newest
+//!   ([`one_per_key`]);
 //! - from the shielded notes: from the record the spend writes before its
 //!   first send (the library holds the notes out of `balance` from then).
 //!
@@ -44,19 +46,40 @@
 //!   baseline that read stored, so the cache has caught up with it;
 //! - Shielded: the move is `done`, and a shielded pass that began after
 //!   the engine first read it done has completed (only a pass finds the
-//!   note), remembered durably per move ([`LANDED_PREFIX`]).
+//!   note).
+//!
+//! The last two are then marked durably ([`LANDED_PREFIX`]): what a later
+//! move does to that balance, or a restart, never lists them again.
 //!
 //! A record that can never land leaves at once and the money shows where it
 //! is: a move `failed` without `may_land` or `replaced`, an unshield
-//! `failed` (its artifact read not executed), a withdrawal row `failed` or
-//! settled not executed. Where the engine cannot tell whether the source
-//! still counts it, or whether the destination does yet, it lists it: a
-//! brief overlap, never a gap. Nothing ages out by time: each entry is
-//! bounded by its record's outcome (the payout on Core, the proved rise,
-//! the shielded pass), and a record that can never land is dropped.
+//! `failed` (its artifact read not executed), a withdrawal row `failed`,
+//! settled not executed, or with no dispatch artifact (refused before one
+//! was written, or released unsent). Nothing ages out by time: each entry
+//! is bounded by its record's outcome (the payout on Core, the proved rise,
+//! the shielded pass).
 //!
-//! **Not listed.** A move settled in a group whose proof does not say which
-//! member executed (`group`, `unattributed`): what landed where is unknown.
+//! **Overlaps and gaps.** Where the engine cannot tell whether the source
+//! still counts it, or whether the destination does yet, it lists it, so
+//! most windows are overlaps (counted twice): a move proved `done` before
+//! the library's cache shows its inputs fallen; an unshield or shield
+//! executed before its record or pass says so; a payout on Core before
+//! the move reads `done`. Each ends with the next read of that balance.
+//! The gaps it cannot close without a proof it does not have:
+//! - a deposit to an input of a move still able to execute hides the
+//!   drop from [`debited`] until a proved read settles the move `done`; so
+//!   does a record from before `before` was kept (`before` 0);
+//! - between the library holding an unshield's notes and the hook arming
+//!   its record (the hook's own write), and between a Shielded
+//!   withdrawal's spend and its dispatch artifact;
+//! - a shield marked landed by a pass that read from a node behind the
+//!   one that proved it, until the next pass;
+//! - a move of a group whose proof does not say which member executed
+//!   (`group`, `unattributed`) is not listed: what landed where is unknown.
+//!
+//! The screens read four calls, not one snapshot: a balance read before a
+//! transfer leaves it and this list read after can still count it twice,
+//! or the reverse can miss it, for the time between the two reads.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -78,9 +101,11 @@ use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
 
-/// A durable mark, per move to Shielded, that a shielded pass found its
-/// note: display only, so a restart does not list it again.
-const LANDED_PREFIX: &str = "incoming.shielded_landed.";
+/// A durable mark, per record, that the destination the engine reports
+/// holds it: a shielded pass found a move's note, the cache caught up with
+/// an unshield's rise. Display only: once landed it is never listed again,
+/// whatever later moves do to that balance or a restart forgets.
+const LANDED_PREFIX: &str = "incoming.landed.";
 
 /// One of the wallet's balances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -205,14 +230,41 @@ fn debited(m: &MoveRecord, cache: &Snapshot) -> bool {
         })
 }
 
-/// It has left the Platform balance the engine reports, or may have.
+/// It may still execute or has: `done`, `pending`, or `failed` by height.
+fn may_execute(m: &MoveRecord) -> bool {
+    match m.state {
+        State::Done | State::Pending => true,
+        State::Failed => m.can_land,
+        State::Replaced => false,
+    }
+}
+
+/// It has left the Platform balance the engine reports, or may have: done,
+/// or still able to execute with the cached balances showing its inputs
+/// fallen.
 fn left_platform(m: &MoveRecord, cache: &Snapshot) -> bool {
-    attributed(m)
-        && match m.state {
-            State::Done => true,
-            State::Pending => debited(m, cache),
-            State::Failed | State::Replaced => false,
-        }
+    attributed(m) && (m.state == State::Done || (may_execute(m) && debited(m, cache)))
+}
+
+/// Of the records signed at one set of inputs and nonces (a held record,
+/// its exit, its retry), at most one executes: the one settled `done`, else
+/// the newest, which is what each of them may become.
+fn one_per_key(moves: &[MoveRecord]) -> Vec<&MoveRecord> {
+    let mut by_key: HashMap<Vec<(String, u32)>, &MoveRecord> = HashMap::new();
+    for m in moves.iter().filter(|m| may_execute(m)) {
+        let rank = |m: &MoveRecord| (m.state == State::Done, m.at, m.id.clone());
+        by_key
+            .entry(m.key())
+            .and_modify(|kept| {
+                if rank(m) > rank(kept) {
+                    *kept = m;
+                }
+            })
+            .or_insert(m);
+    }
+    let mut kept: Vec<&MoveRecord> = by_key.into_values().collect();
+    kept.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
+    kept
 }
 
 /// What the shield's note holds: what its inputs give (the fee is kept on
@@ -235,19 +287,29 @@ fn cache_caught_up(to: &str, cache: &Snapshot, baseline: Option<&Snapshot>) -> b
     cache.get(to).copied().unwrap_or(0) >= read
 }
 
+/// [`incoming`]'s answer: the list, and the records seen landing in this
+/// read, to mark ([`LANDED_PREFIX`]) so a later read does not ask again.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reading {
+    pub(crate) list: Vec<IncomingTransfer>,
+    pub(crate) landed: Vec<String>,
+}
+
 /// What is on its way between the wallet's balances (module doc), the
-/// oldest first. `arrived` says whether a move to Shielded, read `done`,
-/// has reached the shielded balance; it is asked of no other.
+/// oldest first. `marked`: the records a read already saw land. `arrived`
+/// says whether a move to Shielded, read `done` and not marked, has reached
+/// the shielded balance; it is asked of no other.
 pub(crate) fn incoming(
     r: Records<'_>,
+    marked: &HashSet<String>,
     mut arrived: impl FnMut(&MoveRecord) -> bool,
-) -> Vec<IncomingTransfer> {
-    let awaiting =
-        |m: &&MoveRecord| attributed(m) && matches!(m.state, State::Pending | State::Done);
-    let to_core: Vec<(&MoveRecord, ScriptBuf)> = (r.moves.iter())
+) -> Reading {
+    let moves: Vec<&MoveRecord> = (one_per_key(r.moves).into_iter())
+        .filter(|m| attributed(m))
+        .collect();
+    let to_core: Vec<(&MoveRecord, ScriptBuf)> = (moves.iter())
         .filter(|m| m.kind == MoveKind::ToCore)
-        .filter(awaiting)
-        .filter_map(|m| Some((m, core_script(&m.to)?)))
+        .filter_map(|m| Some((*m, core_script(&m.to)?)))
         .collect();
     let mut awaited: Vec<Awaited> = (to_core.iter())
         .map(|(m, script)| Awaited {
@@ -266,47 +328,57 @@ pub(crate) fn incoming(
     let paid = shielded_kept::paid(&awaited, r.unlocks);
     let (moves_paid, withdrawals_paid) = paid.split_at(to_core.len());
 
-    let mut out = Vec::new();
+    let mut out = Reading::default();
     for ((m, _), paid) in to_core.iter().zip(moves_paid) {
         if !paid && left_platform(m, r.cache) {
             let credits = m.expected_duffs.saturating_mul(CREDITS_PER_DUFF);
             let route = (Pool::Platform, Pool::Core);
-            out.push(IncomingTransfer::new(m.id.clone(), route, credits, m.at));
+            out.list
+                .push(IncomingTransfer::new(m.id.clone(), route, credits, m.at));
         }
     }
     for (w, paid) in r.withdrawals.iter().zip(withdrawals_paid) {
         if !paid {
             let route = (Pool::Shielded, Pool::Core);
-            out.push(IncomingTransfer::new(
-                hex::encode(w.id),
-                route,
-                w.credits,
-                w.at,
-            ));
+            let id = hex::encode(w.id);
+            out.list
+                .push(IncomingTransfer::new(id, route, w.credits, w.at));
         }
     }
-    for m in (r.moves.iter()).filter(|m| m.kind == MoveKind::ToShielded) {
-        if left_platform(m, r.cache) && !(m.state == State::Done && arrived(m)) {
-            let route = (Pool::Platform, Pool::Shielded);
-            out.push(IncomingTransfer::new(
-                m.id.clone(),
-                route,
-                note_value(m),
-                m.at,
-            ));
+    for m in moves.iter().filter(|m| m.kind == MoveKind::ToShielded) {
+        if !left_platform(m, r.cache) || marked.contains(&m.id) {
+            continue;
         }
+        if m.state == State::Done && arrived(m) {
+            out.landed.push(m.id.clone());
+            continue;
+        }
+        let route = (Pool::Platform, Pool::Shielded);
+        out.list.push(IncomingTransfer::new(
+            m.id.clone(),
+            route,
+            note_value(m),
+            m.at,
+        ));
     }
     for f in (r.from_shielded.iter())
         .filter(|f| f.armed && matches!(f.source, FromShieldedSource::Unshield))
+        .filter(|f| matches!(f.state, State::Pending | State::Done))
     {
-        let landed =
-            f.state == State::Done && f.unseen == 0 && cache_caught_up(&f.to, r.cache, r.baseline);
-        if matches!(f.state, State::Pending | State::Done) && !landed {
-            let route = (Pool::Shielded, Pool::Platform);
-            out.push(IncomingTransfer::new(f.id(), route, f.credits, f.at));
+        let id = f.id();
+        if marked.contains(&id) {
+            continue;
         }
+        if f.state == State::Done && f.unseen == 0 && cache_caught_up(&f.to, r.cache, r.baseline) {
+            out.landed.push(id);
+            continue;
+        }
+        let route = (Pool::Shielded, Pool::Platform);
+        out.list
+            .push(IncomingTransfer::new(id, route, f.credits, f.at));
     }
-    out.sort_by(|a, b| (a.since, &a.id).cmp(&(b.since, &b.id)));
+    out.list
+        .sort_by(|a, b| (a.since, &a.id).cmp(&(b.since, &b.id)));
     out
 }
 
@@ -366,8 +438,7 @@ pub(crate) async fn read(
     };
     let now = unix_now();
     let handovers = &session.platform.incoming;
-    let mut landed = Vec::new();
-    let list = incoming(
+    let reading = incoming(
         Records {
             moves: &moves,
             from_shielded: &from_shielded,
@@ -376,28 +447,20 @@ pub(crate) async fn read(
             cache: &cache,
             baseline: baseline.as_ref(),
         },
-        |m| {
-            if marked.contains(&m.id) {
-                return true;
-            }
-            let passed = handovers.passed(wallet_id, &m.id, pass, now);
-            if passed {
-                landed.push(m.id.clone());
-            }
-            passed
-        },
+        &marked,
+        |m| handovers.passed(wallet_id, &m.id, pass, now),
     );
     let watched: HashSet<&str> = (done_shields.iter())
         .filter(|id| !marked.contains(*id))
         .map(String::as_str)
         .collect();
     handovers.keep(wallet_id, &watched);
-    mark_landed(session, wallet_id, landed).await;
-    Ok(list)
+    mark_landed(session, wallet_id, reading.landed).await;
+    Ok(reading.list)
 }
 
-/// The moves to Shielded marked landed.
-async fn landed_marks(
+/// The records marked landed.
+pub(super) async fn landed_marks(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<HashSet<String>, PlatformError> {
@@ -410,9 +473,9 @@ async fn landed_marks(
         .collect())
 }
 
-/// Marks `ids` landed; a mark that is not written is only a watch again
-/// after a restart (a brief overlap).
-async fn mark_landed(session: &NetworkSession, wallet: WalletId, ids: Vec<String>) {
+/// Marks `ids` landed; one not written is decided again by the next read
+/// (a move to Shielded: after a restart, by a pass again, a brief overlap).
+pub(super) async fn mark_landed(session: &NetworkSession, wallet: WalletId, ids: Vec<String>) {
     if ids.is_empty() {
         return;
     }
@@ -429,7 +492,7 @@ async fn mark_landed(session: &NetworkSession, wallet: WalletId, ids: Vec<String
         })
         .await;
     if let Err(e) = written {
-        tracing::warn!(wallet_id = %wallet, error = %e, "a move to Shielded's landed mark was not kept");
+        tracing::warn!(wallet_id = %wallet, error = %e, "an incoming transfer's landed mark was not kept");
     }
 }
 
