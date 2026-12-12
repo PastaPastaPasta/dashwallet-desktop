@@ -276,7 +276,7 @@ Step 'create-wallet' {
     $words = @(TextsMatching '^[a-z]{3,8}$')
     foreach ($w in $words) { $script:secrets.Add($w) }
     if ($words.Count -ne 12) { throw "read $($words.Count) phrase words, not 12" }
-    Press '^I have written down my recovery phrase$' 30
+    Press '^I have saved my recovery phrase somewhere safe$' 30
     Press '^Continue$' 30 'ControlType.Button'
     [void](WaitFor '^Verify your recovery phrase$' 60)
     Start-Sleep -Seconds 1
