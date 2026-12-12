@@ -53,6 +53,16 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // A screen this activity opens for a result (the share chooser, the web view's file and photo
+  // picker, the camera) is the app's own: the stop that follows is not leaving (Auto-Lock).
+  @Deprecated("Activity Result API callers end here too")
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    // startActivity comes here too, with no request code: another app (Settings, maps) is leaving.
+    if (requestCode >= 0) org.dash.wallet.device.Presence.openingOwnScreen()
+    @Suppress("DEPRECATION")
+    super.startActivityForResult(intent, requestCode, options)
+  }
+
   override fun onResume() {
     super.onResume()
     watchResume()

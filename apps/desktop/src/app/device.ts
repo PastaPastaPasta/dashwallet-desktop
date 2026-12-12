@@ -49,6 +49,12 @@ export interface DeviceCapabilities {
   notifications: boolean;
   /** `openMaps` opens the OS maps app. */
   maps: boolean;
+  /** The shell sets full brightness and keeps the screen on (`screenBright`). */
+  screenBright?: boolean;
+  /** The shell asks the OS where the device is (`locate`). */
+  locate?: boolean;
+  /** The shell opens the app's page in the system settings. */
+  appSettings?: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -194,6 +200,8 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     notifications: (ask) => cmd.deviceNotifications(ask),
     notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
     setShellTexts: (texts) => cmd.deviceSetTexts(texts).then(() => undefined),
+    ...(info.capabilities.screenBright ? { screenBright: (on: boolean) => cmd.deviceSetScreenBright(on).then(() => undefined) } : {}),
+    ...(info.capabilities.locate ? { locate: () => cmd.deviceLocate() } : {}),
   };
 }
 

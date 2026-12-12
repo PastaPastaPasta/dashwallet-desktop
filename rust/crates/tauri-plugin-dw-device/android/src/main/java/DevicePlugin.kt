@@ -1,8 +1,10 @@
 package org.dash.wallet.device
 
+import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,15 +13,26 @@ import android.app.UiModeManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
+import android.os.CancellationSignal
 import android.os.Looper
+import android.provider.Settings
 import android.os.Vibrator
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.browser.customtabs.CustomTabsCallback
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsServiceConnection
+import androidx.browser.customtabs.CustomTabsSession
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -30,7 +43,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.PermissionState
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -72,6 +88,16 @@ class SecureArgs {
 }
 
 @InvokeArg
+class BrightArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
+class InAppArgs {
+  lateinit var url: String
+}
+
+@InvokeArg
 class ShareArgs {
   var title: String? = null
   var text: String? = null
@@ -85,7 +111,9 @@ class ShareArgs {
 private const val NOTIFICATION_ID = "NotificationId"
 
 /** DashPay's Android shims (src/lib.rs). ios/Sources/DevicePlugin.swift has the same methods. */
-@TauriPlugin
+@TauriPlugin(
+  permissions = [Permission(strings = [Manifest.permission.ACCESS_COARSE_LOCATION], alias = "location")],
+)
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private var webView: WebView? = null
   /** The system bars' and the cutout's insets, in CSS pixels: top, right, bottom, left. */
@@ -120,6 +148,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       all
     }
     ViewCompat.requestApplyInsets(content)
+    Presence(activity) { trigger("presence", JSObject().put("state", it)) }.start()
   }
 
   /** A new page (a reload) starts without the variables: send them again. */
@@ -277,6 +306,161 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The app's page in the system settings (a permission the user refused). */
+  @Command
+  fun openAppSettings(invoke: Invoke) {
+    activity.runOnUiThread {
+      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
+      val opened = runCatching { activity.startActivity(intent) }.isSuccess
+      invoke.resolve(JSObject().put("opened", opened))
+    }
+  }
+
+  /**
+   * Full brightness and the screen kept on while `on` (a gift card's code at a till). The window's
+   * override applies only while the window shows: the user's brightness is back whenever the app
+   * leaves, and full again on return while the view is still open.
+   */
+  @Command
+  fun setScreenBright(invoke: Invoke) {
+    val args = invoke.parseArgs(BrightArgs::class.java)
+    activity.runOnUiThread {
+      val window = activity.window
+      val attributes = window.attributes
+      attributes.screenBrightness = if (args.on) {
+        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+      } else {
+        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+      }
+      window.attributes = attributes
+      if (args.on) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      } else {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+      invoke.resolve()
+    }
+  }
+
+  /** One location fix behind the approximate-location permission (asked the first time). */
+  @Command
+  fun locate(invoke: Invoke) {
+    if (getPermissionState("location") == PermissionState.GRANTED) {
+      fix(invoke)
+    } else {
+      requestPermissionForAlias("location", invoke, "locationPermission")
+    }
+  }
+
+  @PermissionCallback
+  private fun locationPermission(invoke: Invoke) {
+    if (getPermissionState("location") == PermissionState.GRANTED) {
+      fix(invoke)
+    } else {
+      invoke.resolve(JSObject().put("kind", "denied"))
+    }
+  }
+
+  private fun fix(invoke: Invoke) {
+    val manager = ContextCompat.getSystemService(activity, LocationManager::class.java)
+    val provider = when {
+      manager == null || !manager.isLocationEnabled -> null
+      Build.VERSION.SDK_INT >= 31 && manager.hasProvider(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+      manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+      else -> null
+    }
+    if (manager == null || provider == null) {
+      invoke.resolve(JSObject().put("kind", "unavailable"))
+      return
+    }
+    var answered = false
+    val main = Handler(Looper.getMainLooper())
+    val cancel = CancellationSignal()
+    val answer = { at: Location? ->
+      if (!answered) {
+        answered = true
+        cancel.cancel()
+        if (at == null) {
+          invoke.resolve(JSObject().put("kind", "unavailable"))
+        } else {
+          invoke.resolve(JSObject().put("kind", "found").put("lat", at.latitude).put("lon", at.longitude))
+        }
+      }
+    }
+    main.post {
+      try {
+        if (Build.VERSION.SDK_INT >= 30) {
+          manager.getCurrentLocation(provider, cancel, activity.mainExecutor) { answer(it) }
+        } else {
+          @Suppress("DEPRECATION")
+          manager.requestSingleUpdate(provider, { answer(it) }, Looper.getMainLooper())
+        }
+      } catch (e: SecurityException) {
+        answer(null)
+      }
+      main.postDelayed({
+        val last = runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+        answer(last)
+      }, LOCATE_TIMEOUT_MS)
+    }
+  }
+
+  private var tabConnection: CustomTabsServiceConnection? = null
+
+  /**
+   * An https page dw-app built (a Buy Dash provider) in a Custom Tab over the app: the user stays
+   * in the app and comes back with back or the tab's close button. The tab's session reports when
+   * it shows and hides, so a purchase that takes minutes is time in the app (Presence).
+   */
+  @Command
+  fun openInApp(invoke: Invoke) {
+    val args = invoke.parseArgs(InAppArgs::class.java)
+    val url = Uri.parse(args.url)
+    if (url.scheme != "https") {
+      invoke.reject("only https pages open in the app")
+      return
+    }
+    activity.runOnUiThread {
+      val launch = { session: CustomTabsSession? ->
+        val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
+        // With a session the tab says when it shows and hides; without one it is a bounded cover.
+        if (session != null) Presence.openingBrowser() else Presence.openingOwnScreen()
+        runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
+          .onSuccess { invoke.resolve() }
+          .onFailure { invoke.reject(it.message ?: "no browser") }
+      }
+      tabConnection?.let { runCatching { activity.unbindService(it) } }
+      tabConnection = null
+      val provider = CustomTabsClient.getPackageName(activity, null)
+      val connection = object : CustomTabsServiceConnection() {
+        private var launched = false
+
+        override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+          // The browser reconnects the service when its process restarts: the tab is already open.
+          if (launched) return
+          launched = true
+          val session = client.newSession(object : CustomTabsCallback() {
+            override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
+              Log.d(TAG, "in-app browser event $navigationEvent")
+              when (navigationEvent) {
+                TAB_SHOWN -> Presence.browserShown()
+                TAB_HIDDEN -> Presence.browserHidden()
+              }
+            }
+          })
+          if (session == null) Log.w(TAG, "in-app browser: no session; Auto-Lock counts it as covered")
+          activity.runOnUiThread { launch(session) }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {}
+      }
+      val bound = provider != null && runCatching {
+        CustomTabsClient.bindCustomTabsService(activity, provider, connection)
+      }.getOrDefault(false)
+      if (bound) tabConnection = connection else launch(null)
+    }
+  }
+
   /** The share sheet; answers "shared" when the user picked a target, "cancelled" otherwise. */
   @Command
   fun share(invoke: Invoke) {
@@ -312,6 +496,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       activity, 0, Intent(action).setPackage(activity.packageName), flags,
     )
     val chooser = Intent.createChooser(send, args.title, callback.intentSender)
+    Presence.openingOwnScreen()
     startActivityForResult(invoke, chooser, "shareClosed")
   }
 
@@ -336,5 +521,14 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   override fun onDestroy() {
     shareChosen = false
     finishShare()
+    tabConnection?.let { runCatching { activity.unbindService(it) } }
+    tabConnection = null
+  }
+
+  private companion object {
+    const val TAG = "dw-device"
+
+    /** Longest wait for a fix before the last known one (or none) answers. */
+    const val LOCATE_TIMEOUT_MS = 10_000L
   }
 }

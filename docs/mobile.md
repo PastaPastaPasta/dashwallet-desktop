@@ -450,8 +450,13 @@ size by itself. It is read at start.
   picker or the camera are the app's own views and send nothing (the page
   gets a `blur` for the photo picker, so `blur` is not leaving). Covered time
   is not away up to 180 s or the Auto-Lock setting if longer; past that the
-  shell locks (Control Center held open). Android uses `Suspended`/`Resumed`
-  until its plugin sends the same events, as does iOS if the listener fails.
+  shell locks (Control Center held open). Android's plugin (`Presence.kt`)
+  sends the same events: `away` at `onStop`, `front` at `onStart` (before
+  the first frame) or when the window has focus again, `covered` when the
+  window loses focus (the fingerprint prompt, a permission dialog, the
+  notification shade) and for a screen the app opened itself in another
+  activity (the share chooser, the photo picker, the camera, a Custom Tab).
+  Either platform falls back to `Suspended`/`Resumed` if the listener fails.
 - On `away`, if Auto-Lock is set (`settings.json` `autoLockSecs`), the shell
   locks the vault itself at the deadline (the web view's timers may be
   paused) and, at the latest, on `front` if the wall clock says it passed
