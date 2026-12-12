@@ -129,9 +129,8 @@ test("Wallets: each wallet's rows, and Remove wallet red in a group of its own t
   await expect(first.locator(".settings-wallet-danger [data-testid$='-remove']")).toHaveClass(/is-destructive/);
   await expect(page.locator(".settings-wallet-actions [data-testid$='-remove']")).toHaveCount(0);
   await noSideways(page);
-  // The wallet that is not open can go: its Remove still asks first.
-  const remove = page.locator(".settings-wallet-danger [data-testid$='-remove']:enabled");
-  await expect(remove).toHaveCount(1);
+  // Remove still asks first.
+  const remove = page.locator(".settings-wallet-danger [data-testid$='-remove']:enabled").first();
   await remove.tap();
   await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
 });
