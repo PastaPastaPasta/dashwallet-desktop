@@ -92,6 +92,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const fromSettings = useRef(false);
   const supported = cameraSupported();
 
   // One code at a time: the camera, Paste and an image can each read one at once.
@@ -134,7 +135,11 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
     void model.start();
     const hidden = () => {
       if (document.visibilityState === "hidden") model.pause();
-      else model.resume();
+      // Back from the OS settings the camera was refused in: it may be allowed now.
+      else if (fromSettings.current && model.state.kind === "denied") {
+        fromSettings.current = false;
+        void model.start();
+      } else model.resume();
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {
@@ -222,7 +227,10 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
         {!live && <CameraMessage state={state} testId={testId} />}
         {/* A refused camera is turned back on in the OS settings: one button there, where the shell can open them. */}
         {state.kind === "denied" && device.info.capabilities.appSettings ? (
-          <button type="button" className="scan-action scan-retry" data-testid={`${testId}-settings`} onClick={() => void device.openAppSettings()}>
+          <button type="button" className="scan-action scan-retry" data-testid={`${testId}-settings`} onClick={() => {
+            fromSettings.current = true;
+            void device.openAppSettings();
+          }}>
             {t("components.camera.openSettings")}
           </button>
         ) : (state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (

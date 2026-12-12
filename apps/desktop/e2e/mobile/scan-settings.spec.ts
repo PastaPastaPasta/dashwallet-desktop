@@ -11,6 +11,11 @@ async function denyCamera(page: Page) {
       value: {
         enumerateDevices: async () => [{ kind: "videoinput", deviceId: "back", label: "Back", groupId: "" }],
         getUserMedia: async () => {
+          if ((window as { __allowCamera?: boolean }).__allowCamera) {
+            const canvas = document.createElement("canvas");
+            canvas.getContext("2d")!.fillRect(0, 0, 4, 4);
+            return canvas.captureStream();
+          }
           throw new DOMException("denied", "NotAllowedError");
         },
       },
@@ -35,4 +40,22 @@ test("where the shell can't open the settings, Try again stays", async ({ page }
   await page.getByTestId("shortcut-scan").tap();
   await expect(page.getByTestId("scan-screen-retry")).toBeVisible();
   await expect(page.getByTestId("scan-screen-settings")).toHaveCount(0);
+});
+
+test("back from the settings with the camera allowed, the scanner starts", async ({ page }) => {
+  await denyCamera(page);
+  await openPhone(page, "funded", "light", "&appSettings=1");
+  await page.getByTestId("shortcut-scan").tap();
+  await page.getByTestId("scan-screen-settings").tap();
+  await page.evaluate(() => {
+    const flip = (state: "hidden" | "visible") => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    flip("hidden");
+    (window as { __allowCamera?: boolean }).__allowCamera = true;
+    flip("visible");
+  });
+  await expect(page.getByTestId("scan-screen-settings")).toHaveCount(0);
+  await expect(page.getByTestId("scan-screen-retry")).toHaveCount(0);
 });
