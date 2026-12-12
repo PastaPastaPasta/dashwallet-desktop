@@ -161,6 +161,10 @@ import type {
   MixedShieldQuote,
   MnRegistrationPreview,
   MnRegistrationRequest,
+  MnWithdrawal,
+  MnWithdrawalMark,
+  MnWithdrawalQuote,
+  MnWithdrawalRequest,
   MnemonicCheck,
   MnemonicLanguageName,
   MoveToCoreOutcome,
@@ -3471,6 +3475,30 @@ export function mnEvonodeCredits(proTxHash: string): Promise<EvonodeCredits> {
   return invoke<EvonodeCredits>("mn_evonode_credits", { proTxHash });
 }
 
+export function mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<MnWithdrawalQuote> {
+  return invoke<MnWithdrawalQuote>("mn_withdrawal_quote", { walletId, proTxHash });
+}
+
+export function mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<GrantPurposeSpec> {
+  return invoke<GrantPurposeSpec>("mn_review_withdrawal", { request });
+}
+
+export function mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_withdraw_credits", { walletId, request, retryId, grant });
+}
+
+export function mnWithdrawals(proTxHash: string): Promise<Array<MnWithdrawal>> {
+  return invoke<Array<MnWithdrawal>>("mn_withdrawals", { proTxHash });
+}
+
+export function mnRecheckWithdrawal(id: string): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_recheck_withdrawal", { id });
+}
+
+export function mnMarkWithdrawal(id: string, mark: MnWithdrawalMark): Promise<MnWithdrawal> {
+  return invoke<MnWithdrawal>("mn_mark_withdrawal", { id, mark });
+}
+
 /**
  * Tracks a masternode of the synced list, for every wallet.
  */
@@ -5054,6 +5082,12 @@ export type CommandArgs = {
   mn_payouts: { walletId: string; proTxHash: string; since: number | null };
   mn_find: { query: string };
   mn_evonode_credits: { proTxHash: string };
+  mn_withdrawal_quote: { walletId: string; proTxHash: string };
+  mn_review_withdrawal: { request: MnWithdrawalRequest };
+  mn_withdraw_credits: { walletId: string; request: MnWithdrawalRequest; retryId: string | null; grant: string };
+  mn_withdrawals: { proTxHash: string };
+  mn_recheck_withdrawal: { id: string };
+  mn_mark_withdrawal: { id: string; mark: MnWithdrawalMark };
   mn_track: { proTxHash: string; label: string | null };
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
@@ -5587,6 +5621,12 @@ export type CommandResults = {
   mn_payouts: Array<MasternodePayout>;
   mn_find: Array<ListedMasternode>;
   mn_evonode_credits: EvonodeCredits;
+  mn_withdrawal_quote: MnWithdrawalQuote;
+  mn_review_withdrawal: GrantPurposeSpec;
+  mn_withdraw_credits: MnWithdrawal;
+  mn_withdrawals: Array<MnWithdrawal>;
+  mn_recheck_withdrawal: MnWithdrawal;
+  mn_mark_withdrawal: MnWithdrawal;
   mn_track: ListedMasternode;
   mn_untrack: UntrackOutcome;
   mn_set_label: null;
@@ -6122,6 +6162,12 @@ export const COMMANDS: Record<CommandName, string> = {
   mn_payouts: "masternodes",
   mn_find: "masternodes",
   mn_evonode_credits: "masternodes",
+  mn_withdrawal_quote: "masternodes",
+  mn_review_withdrawal: "masternodes",
+  mn_withdraw_credits: "masternodes",
+  mn_withdrawals: "masternodes",
+  mn_recheck_withdrawal: "masternodes",
+  mn_mark_withdrawal: "masternodes",
   mn_track: "masternodes",
   mn_untrack: "masternodes",
   mn_set_label: "masternodes",
@@ -6638,6 +6684,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "masternodes.withdrawal_unverified",
   "masternodes.withdrawal_retry_state",
   "masternodes.withdraw_target_mismatch",
+  "masternodes.withdraw_destination_changed",
   "masternodes.withdrawal_mark_state",
   "masternodes.withdrawal_not_found",
   "masternodes.withdrawal_amount_out_of_range",

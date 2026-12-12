@@ -175,7 +175,7 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
 }
 
 /** `onUnlock`: close the sheet and open the app's unlock sheet, which isn't shown over another sheet. */
-export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; onClose: () => void; onUnlock: () => void }) {
+export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: MasternodeRow; onClose: () => void; onUnlock: () => void; onWithdraw?: () => void }) {
   const t = useT();
   const backend = useBackend();
   const refresh = useKeysChanged();
@@ -183,26 +183,36 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
   const lock = useLockStatus();
   // The offer is made once the attached keys are read, then kept: a refusal re-reads them, and its reason
   // must stay on screen rather than the form going away under it.
-  const live = keyRoles(row).at(0);
-  const [offered, setOffered] = useState(live);
+  const availableRoles = () => keyRoles(row).filter((view) => !onWithdraw || view.role !== "voting");
+  const [roles, setRoles] = useState(availableRoles);
+  const [selected, setSelected] = useState(roles.at(0)?.role);
+  const offered = roles.find((view) => view.role === selected);
   useEffect(() => {
-    if (!offered && live) setOffered(live);
-  }, [offered, live]);
+    if (!selected && row.roles.attached !== null) {
+      const available = availableRoles();
+      setRoles(available);
+      setSelected(available.at(0)?.role);
+    }
+  }, [row, selected]);
   const writable = lock.isSuccess && canAttach(lock.data.state);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; unlock: boolean } | null>(null);
-  const [result, setResult] = useState<KeyCheckName | null>(null);
+  const [result, setResult] = useState<{ check: KeyCheckName; role: KeyRoleView["role"] } | null>(null);
+  useEffect(() => {
+    if (!writable || !offered) setKey("");
+  }, [writable, offered]);
   const add = async (view: KeyRoleView) => {
+    if (busy) return;
     if (key.trim() === "") return setError({ text: t("masternodes.myMasternodes.keys.invalid"), unlock: false });
     setBusy(true);
     setError(null);
-    const given = key;
+    const given = key.trim();
     setKey("");
     try {
       const check = await backend.mnAttachKey(row.proTxHash, view.role, given);
       await refresh();
-      setResult(check);
+      setResult({ check, role: view.role });
     } catch (e) {
       setError({ text: keyErrorText(e), unlock: isVaultLocked(e) });
       // A key was added meanwhile (another window): read it, so the pane shows it with its Remove.
@@ -212,16 +222,16 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
     }
   };
   return (
-    <Sheet title={t("masternodes.myMasternodes.keys.title")} width="small" testId="mn-add-key-sheet" onClose={onClose}>
+    <Sheet title={t("masternodes.myMasternodes.keys.title")} width="small" testId="mn-add-key-sheet" onClose={onClose} focusKey={result?.role}>
       {result !== null ? (
         <div className="mg-sheet-body form-stack">
           <p className="mg-notice mg-notice-info" role="status" data-testid="mn-add-key-result">
-            {keyResultText(result)}
+            {keyResultText(result.check, result.role, row.kind)}
           </p>
           <footer className="mg-sheet-footer">
             <span />
-            <DashButton variant="filledBlue" size="medium" data-testid="mn-add-key-done" data-autofocus onClick={onClose}>
-              {t("masternodes.myMasternodes.keys.done")}
+            <DashButton variant="filledBlue" size="medium" data-testid="mn-add-key-done" data-autofocus onClick={onWithdraw ?? onClose}>
+              {onWithdraw ? t("masternodes.withdraw.title") : t("masternodes.myMasternodes.keys.done")}
             </DashButton>
           </footer>
         </div>
@@ -235,7 +245,17 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
         >
           <p className="mg-muted mg-small mg-flush">{rowName(row)}</p>
           <div data-testid="mn-add-key-role">
-            <h3 className="mg-section-title">{offered.title}</h3>
+            <div className="segmented" role="group" aria-label={t("masternodes.myMasternodes.keys.role")}>
+              {roles.map((view) => (
+                <button key={view.role} type="button" className="segment" data-testid={`mn-add-${view.role}`}
+                  disabled={busy} aria-pressed={view.role === offered.role} onClick={() => {
+                    if (view.role === selected) return;
+                    setKey("");
+                    setError(null);
+                    setSelected(view.role);
+                  }}>{view.title}</button>
+              ))}
+            </div>
             <p className="mg-muted mg-small mg-flush">{offered.help}</p>
           </div>
           <label className={`mg-field ${error ? "has-error" : ""}`}>

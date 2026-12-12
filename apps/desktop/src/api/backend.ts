@@ -8,6 +8,7 @@ import type { Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRout
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { TrezorAccount } from "./generated/types";
+import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -678,6 +679,12 @@ export interface Backend {
   /** By ProTx hash or `ip[:port]`; refuses anything else. */
   mnFind(query: string): Promise<ListedMasternode[]>;
   mnEvonodeCredits(proTxHash: string): Promise<EvonodeCredits>;
+  mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<MnWithdrawalQuote>;
+  mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<GrantPurposeSpec>;
+  mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal>;
+  mnWithdrawals(proTxHash: string): Promise<MnWithdrawal[]>;
+  mnRecheckWithdrawal(id: string): Promise<MnWithdrawal>;
+  mnMarkWithdrawal(id: string, mark: MnWithdrawalMark): Promise<MnWithdrawal>;
   mnTrack(proTxHash: string, label: string | null): Promise<ListedMasternode>;
   mnUntrack(proTxHash: string): Promise<UntrackOutcome>;
   mnSetLabel(proTxHash: string, label: string | null): Promise<null>;

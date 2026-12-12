@@ -1006,6 +1006,13 @@ fn withdraw(
         None => None,
     };
     unknown_payout_acknowledged(how.key, quote.owner_payout_unknown, how.payout_not_p2sh)?;
+    let review = quoted
+        .clone()
+        .filter(|_| how.key == WithdrawalKeyChoice::Owner)
+        .map(|address| dw_engine::masternodes::ReviewedPayout {
+            address,
+            confirmed_not_p2sh: how.payout_not_p2sh,
+        });
     let (to, destination) = match how.key {
         WithdrawalKeyChoice::Owner => (None, None),
         WithdrawalKeyChoice::Payout => {
@@ -1037,10 +1044,19 @@ fn withdraw(
         .map_err(MasternodesError::from)?
         .id;
     let record = match retry {
-        None => engine.block_on(mn.withdraw_credits(w, pro_tx_hash, how.key, amount, to, grant)),
-        Some(id) => {
-            engine.block_on(mn.retry_withdrawal(w, pro_tx_hash, id, how.key, amount, to, grant))
+        None => {
+            engine.block_on(mn.withdraw_credits(w, pro_tx_hash, how.key, amount, to, review, grant))
         }
+        Some(id) => engine.block_on(mn.retry_withdrawal(
+            w,
+            pro_tx_hash,
+            id,
+            how.key,
+            amount,
+            to,
+            review,
+            grant,
+        )),
     }?;
     value(json!({ "quote": quote, "withdrawal": record }))
 }

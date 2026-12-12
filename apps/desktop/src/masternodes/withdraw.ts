@@ -2,14 +2,16 @@
 // the withdraw sheet MG-10 S4 builds on `mn_withdrawal_quote`.
 
 import { hasCode } from "../api/backend";
+import type { MnDestination, MnHeldKey, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
+import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 
 /** Why a destination still reads `checking` (MG-13 `WithdrawalCheckingReason`). */
-export type WithdrawCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+export type WithdrawCheckingReason = Extract<MnDestination, { kind: "checking" }>["reason"];
 
 /** Where a withdrawal by one key pays (MG-13 `WithdrawalDestinationCheck`), as the quote's
- * `owner_destination` and `payout_destination` carry it. */
-export type WithdrawDestination = { kind: "fixed"; address: string } | { kind: "checking"; reason: WithdrawCheckingReason };
+ * `ownerDestination` and `payoutDestination` carry it. */
+export type WithdrawDestination = MnDestination;
 
 /** The destination row: the address once fixed, "Checking…" while it is not. */
 export function withdrawDestinationText(d: WithdrawDestination): string {
@@ -30,12 +32,12 @@ export function destinationNote(d: WithdrawDestination | null | undefined): stri
 
 /** The quote's owner-key side (MG-13 `WithdrawalQuote`): its destination, and whether the wallets'
  * history can't confirm the evonode's current payout. */
-export type OwnerWithdrawQuote = { owner_destination?: WithdrawDestination | null; owner_payout_unknown: boolean };
+export type OwnerWithdrawQuote = { ownerDestination?: WithdrawDestination | null; ownerPayoutUnknown: boolean };
 
 /** The note and checkbox under the owner key's fixed destination while the wallet can't see whether
  * the payout is P2SH; `null` once the payout is known, or while the destination still checks. */
 export function ownerPayoutUnknownNote(q: OwnerWithdrawQuote): { note: string; confirm: string } | null {
-  if (!q.owner_payout_unknown || q.owner_destination?.kind !== "fixed") return null;
+  if (!q.ownerPayoutUnknown || q.ownerDestination?.kind !== "fixed") return null;
   return { note: t("masternodes.withdraw.ownerPayoutUnknown"), confirm: t("masternodes.withdraw.ownerPayoutUnknownConfirm") };
 }
 
@@ -43,6 +45,31 @@ export function ownerPayoutUnknownNote(q: OwnerWithdrawQuote): { note: string; c
  * user ticked its checkbox. The destination's own checks still gate the withdrawal. */
 export function ownerPayoutAcknowledged(q: OwnerWithdrawQuote, ticked: boolean): boolean {
   return ownerPayoutUnknownNote(q) === null || ticked;
+}
+
+export function keySource({ source, identityKeyId }: MnHeldKey): string {
+  const label = source.kind === "keychain_owner" ? t("masternodes.withdraw.derived", { index: source.index })
+    : source.kind === "wallet_payout" ? t("masternodes.withdraw.walletKey", { path: source.path })
+    : t(`masternodes.withdraw.${source.kind}`);
+  return t("masternodes.withdraw.keySource", { label, id: identityKeyId });
+}
+
+export function withdrawalRequest(quote: MnWithdrawalQuote, key: MnWithdrawalKey, credits: string, to: string, acknowledged: boolean): MnWithdrawalRequest | null {
+  if (quote.open && quote.open.state !== "refused") return null;
+  if (BigInt(credits) < BigInt(quote.minCredits) || BigInt(credits) > BigInt(quote.claimableCredits)) return null;
+  const amounts = { proTxHash: quote.proTxHash, credits, feeCredits: quote.feeCredits };
+  if (key === "owner") {
+    if (!quote.ownerKey || quote.ownerDestination?.kind !== "fixed" || !ownerPayoutAcknowledged(quote, acknowledged)) return null;
+    return { ...amounts, target: { key, reviewedAddress: quote.ownerDestination.address, confirmedNotP2sh: quote.ownerPayoutUnknown && acknowledged } };
+  }
+  if (!quote.payoutKey || quote.payoutDestination?.kind !== "fixed" || !to.trim()) return null;
+  return { ...amounts, target: { key, destination: to.trim() } };
+}
+
+export function expectedDuffs(quote: MnWithdrawalQuote, credits: string): number | null {
+  if (quote.expectedDuffs === null) return null;
+  const coreFee = creditsToDuffs(quote.claimableCredits) - quote.expectedDuffs;
+  return creditsToDuffs(credits) - coreFee;
 }
 
 /** The refusal of a withdrawal held by an unconfirmed payout change, as its two paragraphs; `null`

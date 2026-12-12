@@ -490,6 +490,12 @@ export class IpcBackend implements Backend {
   mnPayouts = cmd.mnPayouts;
   mnFind = cmd.mnFind;
   mnEvonodeCredits = cmd.mnEvonodeCredits;
+  mnWithdrawalQuote = cmd.mnWithdrawalQuote;
+  mnReviewWithdrawal = cmd.mnReviewWithdrawal;
+  mnWithdrawCredits = cmd.mnWithdrawCredits;
+  mnWithdrawals = cmd.mnWithdrawals;
+  mnRecheckWithdrawal = cmd.mnRecheckWithdrawal;
+  mnMarkWithdrawal = cmd.mnMarkWithdrawal;
   mnTrack = cmd.mnTrack;
   mnUntrack = cmd.mnUntrack;
   mnSetLabel = cmd.mnSetLabel;

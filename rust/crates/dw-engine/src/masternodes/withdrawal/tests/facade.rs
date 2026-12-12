@@ -122,6 +122,7 @@ impl Fa {
             key,
             WithdrawAmount::Credits { credits },
             to.map(address),
+            None,
             grant,
         ))
     }
@@ -442,9 +443,79 @@ fn an_owner_key_withdrawal_is_stored_sent_and_done_on_its_document() {
 }
 
 #[test]
+fn owner_review_is_checked_before_redeeming_the_grant_on_send_and_retry() {
+    for retry in [false, true] {
+        let fa = Fa::new(true);
+        let refused = retry.then(|| {
+            fa.plat.answer(Answer::Refused("refused".into()), false);
+            fa.withdraw(Key::Payout, AMOUNT, None).unwrap().id
+        });
+        let before = fa.records();
+        let count = fa.plat.sent().len();
+        let grant = fa.grant(AMOUNT + fee(), None);
+        let send = |address, confirmed_not_p2sh| {
+            let review = Some(crate::masternodes::ReviewedPayout {
+                address,
+                confirmed_not_p2sh,
+            });
+            let amount = WithdrawAmount::Credits { credits: AMOUNT };
+            match &refused {
+                Some(id) => fa.on(fa.mn.retry_withdrawal(
+                    fa.f.wallet,
+                    display_hex(&PRO_TX),
+                    id.clone(),
+                    Key::Owner,
+                    amount,
+                    None,
+                    review,
+                    grant.clone(),
+                )),
+                None => fa.on(fa.mn.withdraw_credits(
+                    fa.f.wallet,
+                    display_hex(&PRO_TX),
+                    Key::Owner,
+                    amount,
+                    None,
+                    review,
+                    grant.clone(),
+                )),
+            }
+        };
+        assert_eq!(code(send("invalid".into(), true)), "invalid_argument");
+        assert_eq!(
+            code(send(address(&CoreScript::new_p2pkh([42; 20])), true)),
+            "masternodes.withdraw_destination_changed"
+        );
+        assert_eq!(
+            code(send(address(&payout_script()), false)),
+            "masternodes.withdraw_destination_changed"
+        );
+        assert_eq!(fa.records(), before);
+        assert_eq!(fa.plat.sent().len(), count);
+        send(address(&payout_script()), true).unwrap();
+        assert_eq!(fa.plat.sent().len(), count + 1);
+    }
+}
+
+#[test]
 fn a_payout_key_withdrawal_pays_the_destination_its_grant_binds() {
     // By default, the key's own address.
     let fa = Fa::new(true);
+    assert_eq!(
+        code(fa.on(fa.mn.withdraw_credits(
+            fa.f.wallet,
+            display_hex(&PRO_TX),
+            Key::Payout,
+            WithdrawAmount::Credits { credits: AMOUNT },
+            None,
+            Some(crate::masternodes::ReviewedPayout {
+                address: address(&payout_script()),
+                confirmed_not_p2sh: true
+            }),
+            fa.grant(AMOUNT + fee(), Some(&payout_script())),
+        ))),
+        "invalid_argument"
+    );
     let r = fa.withdraw(Key::Payout, AMOUNT, None).unwrap();
     assert_eq!(r.destination, Some(address(&payout_script())));
     assert_eq!(
@@ -493,6 +564,7 @@ fn try_again_supersedes_the_refused_record_with_a_sibling_at_its_nonce() {
             refused.id.clone(),
             Key::Owner,
             WithdrawAmount::Credits { credits: half },
+            None,
             None,
             grant,
         ))
@@ -554,6 +626,7 @@ fn another_masternodes_record_or_grant_is_withdraw_target_mismatch() {
             Key::Owner,
             WithdrawAmount::Credits { credits: AMOUNT },
             None,
+            None,
             grant.to_owned(),
         ))
     };
@@ -581,6 +654,7 @@ fn another_masternodes_record_or_grant_is_withdraw_target_mismatch() {
         Key::Payout,
         WithdrawAmount::Credits { credits: AMOUNT },
         Some("not an address".into()),
+        None,
         a_grant.clone(),
     ));
     assert_eq!(code(to_nowhere), mismatch);
@@ -871,6 +945,7 @@ fn try_again_from_another_state_is_withdrawal_retry_state() {
         Key::Owner,
         WithdrawAmount::Credits { credits: AMOUNT },
         None,
+        None,
         grant,
     ));
     assert_eq!(code(retry), "masternodes.withdrawal_retry_state");
@@ -925,6 +1000,7 @@ fn unknown_records_identities_and_malformed_arguments_are_refused() {
             id,
             Key::Owner,
             WithdrawAmount::All,
+            None,
             None,
             grant.clone(),
         ))

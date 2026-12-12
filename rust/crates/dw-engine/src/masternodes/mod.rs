@@ -58,7 +58,7 @@ pub use shared_records::{
 };
 pub use tracking::MAX_MASTERNODE_LABEL;
 pub use withdrawal_records::{
-    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts,
+    CreditWithdrawal, CreditWithdrawalState, HeldWithdrawalKey, NotExecutedFacts, ReviewedPayout,
     WithdrawalCheckingReason, WithdrawalDestinationCheck, WithdrawalIdentityKey,
     WithdrawalKeyChoice, WithdrawalKeySource, WithdrawalMark, WithdrawalPlatformStatus,
     WithdrawalProofFacts, WithdrawalQuote, WithdrawalRules,
