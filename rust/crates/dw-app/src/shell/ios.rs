@@ -76,6 +76,7 @@ fn log_bytes(line: Vec<u8>) {
 static WEB_VIEW: AtomicPtr<AnyObject> = AtomicPtr::new(ptr::null_mut());
 
 pub fn install(app: &AppHandle<Wry>) {
+    keep_data_out_of_backups(app);
     let Some(window) = app.get_webview_window("main") else {
         eprintln!("dashpay: web view settings: no main window");
         return;
@@ -130,6 +131,58 @@ unsafe fn ns_string(s: &std::ffi::CStr) -> *mut AnyObject {
 #[link(name = "Foundation", kind = "framework")]
 unsafe extern "C" {
     static NSURLIsExcludedFromBackupKey: *mut AnyObject;
+}
+
+/// The data root (every network's vault, databases, Shielded notes and PIN index) stays out of
+/// iCloud and computer backups: a restored or new phone takes the recovery phrase, not a copy of
+/// the wallet (docs/design/MOBILE-UNLOCK.md, backups). The flag is on the directory, so whatever
+/// is written inside it later is excluded with it; it is set again at every start, in case the
+/// directory was made anew.
+fn keep_data_out_of_backups(app: &AppHandle<Wry>) {
+    let Ok(root) = app.path().app_data_dir() else {
+        eprintln!("dashpay: data root unknown; not excluded from backups");
+        return;
+    };
+    match exclude_from_backup(&root).and_then(|()| excluded_from_backup(&root)) {
+        Ok(true) => eprintln!("dashpay: data root excluded from backups"),
+        Ok(false) => eprintln!("dashpay: data root still in backups"),
+        Err(e) => eprintln!("dashpay: data root not excluded from backups: {e}"),
+    }
+}
+
+/// Whether `path` reads back as excluded from backups (`NSURLIsExcludedFromBackupKey`).
+fn excluded_from_backup(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: NSURL class and instance methods with a NUL-terminated path; the autoreleased
+        // objects live until the pool drains; `value` and `error` are out-pointers.
+        unsafe {
+            let path = ns_string(&path);
+            if path.is_null() {
+                return Err(std::io::Error::other("the path is not UTF-8"));
+            }
+            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: path];
+            if url.is_null() {
+                return Err(std::io::Error::other("no file URL"));
+            }
+            let mut value: *mut AnyObject = ptr::null_mut();
+            let mut error: *mut AnyObject = ptr::null_mut();
+            let read: bool = msg_send![
+                url,
+                getResourceValue: &mut value as *mut *mut AnyObject,
+                forKey: NSURLIsExcludedFromBackupKey,
+                error: &mut error as *mut *mut AnyObject
+            ];
+            if !read {
+                return Err(std::io::Error::other("the backup flag could not be read"));
+            }
+            Ok(match value.as_ref() {
+                Some(value) => msg_send![value, boolValue],
+                None => false,
+            })
+        }
+    })
 }
 
 /// Keeps `path` out of iCloud and computer backups

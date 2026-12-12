@@ -12,6 +12,7 @@ import { useScreenScanMode } from "../../contacts/queries";
 import { ConnectEntryModel } from "../../dashpay/connectEntry";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { PasteButton } from "../../components/PasteButton";
 
 const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
 
@@ -43,8 +44,11 @@ export function ConnectAppSheet({
     e.preventDefault();
     void model.submit();
   };
-  const paste = async () => {
-    const ok = await model.pasteClipboard();
+  const paste = async (text: string | null) => {
+    const ok = await model.pasteClipboard(async () => {
+      if (text === null) throw new Error("the clipboard could not be read");
+      return text;
+    });
     if (ok) inputRef.current?.focus();
   };
   const onDrop = (e: DragEvent<HTMLFormElement>) => {
@@ -99,16 +103,9 @@ export function ConnectAppSheet({
                 void model.imageFile(file);
               }}
             />
-            <DashButton
-              variant="tintedBlue"
-              size="small"
-              type="button"
-              data-testid="connect-app-paste"
-              disabled={model.busy}
-              onClick={() => void paste()}
-            >
+            <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="connect-app-paste" disabled={model.busy} onText={(text) => void paste(text)}>
               {t("dashpay.connect.entry.paste")}
-            </DashButton>
+            </PasteButton>
           </div>
         </div>
         {model.problem && (

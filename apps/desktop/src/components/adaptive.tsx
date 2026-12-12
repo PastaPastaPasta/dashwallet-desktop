@@ -116,6 +116,7 @@ export function ChoiceOnPhone<T>({
   disabled = false,
   icon,
   tone,
+  searchable = false,
   children,
 }: {
   title: string;
@@ -130,6 +131,8 @@ export function ChoiceOnPhone<T>({
   /** The row's glyph tile, where its group's rows carry one. */
   icon?: VectorName;
   tone?: RowTone;
+  /** A long list: the sheet takes the whole height, with a search at its top. */
+  searchable?: boolean;
   children: ReactNode;
 }) {
   const compact = useCompact();
@@ -154,7 +157,7 @@ export function ChoiceOnPhone<T>({
         <span className="choice-row-value">{value ?? chosen?.label}</span>
         <Chevron className="choice-row-chevron" />
       </button>
-      {open && <ChoiceSheet title={title} choices={choices} current={current} onPick={onPick} note={note} testId={`${testId}-sheet`} onClose={() => setOpen(false)} />}
+      {open && <ChoiceSheet title={title} choices={choices} current={current} onPick={onPick} note={note} searchable={searchable} testId={`${testId}-sheet`} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -166,6 +169,7 @@ export function ChoiceSheet<T>({
   current,
   onPick,
   note,
+  searchable = false,
   testId,
   onClose,
 }: {
@@ -174,13 +178,27 @@ export function ChoiceSheet<T>({
   current: T;
   onPick: (value: T) => void;
   note?: ReactNode;
+  /** The whole height, with a search at the top: the chosen value first, the rest as they come. */
+  searchable?: boolean;
   testId: string;
   onClose: () => void;
 }) {
+  const t = useT();
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLocaleLowerCase();
+  const chosen = choices.filter((c) => Object.is(c.value, current));
+  const listed = searchable ? [...chosen, ...choices.filter((c) => !Object.is(c.value, current))] : choices;
+  const shown = q ? listed.filter((c) => c.label.toLocaleLowerCase().includes(q) || (typeof c.value === "string" && c.value.toLocaleLowerCase().includes(q))) : listed;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
-      <div className="choice-list" role="radiogroup" aria-label={title}>
-        {choices.map((c) => {
+      {searchable && <SheetSearch value={query} onChange={setQuery} testId={`${testId}-search`} />}
+      {searchable && (
+        <p className="choice-empty" role="status">
+          {shown.length === 0 ? t("components.choices.noMatch") : ""}
+        </p>
+      )}
+      <div className={searchable ? "choice-list sheet-fill" : "choice-list"} role="radiogroup" aria-label={title}>
+        {shown.map((c) => {
           const on = Object.is(c.value, current);
           return (
             <button
@@ -209,6 +227,30 @@ export function ChoiceSheet<T>({
       </div>
       {note && <p className="choice-note">{note}</p>}
     </Sheet>
+  );
+}
+
+/** The search at the top of a full-height sheet of choices: it stays put while the list scrolls. */
+export function SheetSearch({ value, onChange, testId }: { value: string; onChange: (value: string) => void; testId: string }) {
+  const t = useT();
+  return (
+    <div className="sheet-search">
+      <VectorIcon name="search" size={18} className="sheet-search-icon" />
+      <input
+        type="search"
+        className="sheet-search-field"
+        data-testid={testId}
+        placeholder={t("components.choices.search")}
+        aria-label={t("components.choices.search")}
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
   );
 }
 
@@ -276,6 +318,8 @@ export function FoldOnPhone({
   note,
   testId,
   disabled = false,
+  icon,
+  tone,
   children,
 }: {
   title: string;
@@ -285,6 +329,9 @@ export function FoldOnPhone({
   note?: ReactNode;
   testId: string;
   disabled?: boolean;
+  /** The row's glyph tile, where its group's rows carry one. */
+  icon?: VectorName;
+  tone?: RowTone;
   /** Or a function of `close`, for a child that ends the choice. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }) {
@@ -306,6 +353,7 @@ export function FoldOnPhone({
           setOpen(true);
         }}
       >
+        {icon && <RowIcon name={icon} tone={tone} />}
         <span className="fold-row-text">
           <span className="fold-row-title">{title}</span>
           {note && <span className="fold-row-note">{note}</span>}

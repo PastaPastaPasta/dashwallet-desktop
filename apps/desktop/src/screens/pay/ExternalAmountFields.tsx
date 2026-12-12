@@ -5,7 +5,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { DashButton } from "../../components/basics";
 import { ENTRY_TEXT } from "../../fiat/entryText";
 import { useFiat } from "../../fiat/rates";
-import type { Display } from "../../format/display";
+import { fieldAmount, type Display } from "../../format/display";
 import { minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { dashStringToDuffs } from "../../dex/amount";
@@ -219,13 +219,13 @@ export function useExternalPayAmount({
       setUnit("dash");
       if (pinned === null) {
         const preserved = lastValidDuffsRef.current;
-        setText(preserved !== null && preserved > 0 ? shown.full(preserved) : "");
+        setText(preserved !== null && preserved > 0 ? fieldAmount(shown, preserved) : "");
       }
     } else if (unit === "asset" && !catalogPending && !assetReady) {
       setUnit("dash");
       if (pinned === null) {
         const preserved = lastValidDuffsRef.current;
-        setText(preserved !== null && preserved > 0 ? shown.full(preserved) : "");
+        setText(preserved !== null && preserved > 0 ? fieldAmount(shown, preserved) : "");
       }
     } else if (pinned !== null && value === "" && unit !== "dash") {
       setUnit("dash");

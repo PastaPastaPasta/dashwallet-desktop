@@ -10,9 +10,10 @@ import { useId, useState } from "react";
 import type { ChosenNetwork, NetworkChoiceView } from "../api/generated/types";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
-import { NETWORK_CHOICES, NetworkText } from "../network/choice";
+import { NETWORK_CHOICES, networkName, NetworkText } from "../network/choice";
 import { bootAgain, hasPendingLocks, switchOutcome, trackNetworkSwitch } from "../network/switch";
 import { useT } from "../i18n";
+import { ChoiceOnPhone } from "./adaptive";
 import { DashButton } from "./basics";
 import { Sheet } from "./sheet";
 
@@ -101,6 +102,8 @@ export function useNetworkPicker() {
   return {
     /** The network the control shows pressed; `null` while it is read, or when dw-app has no such command. */
     choice: current,
+    /** The network this window runs, regtest and devnet too. */
+    running: view && !firstRun ? view.active.kind : null,
     /** No network is open yet: a wallet waits for the choice. */
     firstRun,
     available: view !== null,
@@ -131,8 +134,8 @@ export function SwitchingCard() {
   if (!switching) return null;
   return (
     <Sheet title={NetworkText.opening(switching)} width="small" testId="network-switching" closable={false} onClose={() => undefined}>
-      <p className="sheet-text" role="status" aria-busy="true">
-        {NetworkText.hint}
+      <p className="sheet-text network-switching" role="status" aria-busy="true" aria-label={NetworkText.opening(switching)}>
+        <span className="spinner" aria-hidden="true" />
       </p>
     </Sheet>
   );
@@ -140,35 +143,55 @@ export function SwitchingCard() {
 
 export type NetworkPickerState = ReturnType<typeof useNetworkPicker>;
 
-/** `assumed`: before a first run's choice, the network a phone's Create or Restore opens, shown
+/** `row`: a phone's settings list shows it as a row that opens the choices in a sheet.
+ * `assumed`: before a first run's choice, the network a phone's Create or Restore opens, shown
  * pressed; tapping it does nothing more than those do. */
-export function NetworkPicker({ state, testId, assumed }: { state: NetworkPickerState; testId: string; assumed?: ChosenNetwork }) {
+export function NetworkPicker({ state, testId, row = false, assumed }: { state: NetworkPickerState; testId: string; row?: boolean; assumed?: ChosenNetwork }) {
   const t = useT();
   const id = useId();
   const { choice, available, loading, switching, confirming } = state;
   const shown = choice ?? (state.firstRun ? (assumed ?? null) : null);
+  const control = (
+    <div className="settings-row">
+      <span className="settings-row-title" id={`${id}-label`}>
+        {NetworkText.title}
+      </span>
+      <div className="segmented" role="group" aria-labelledby={`${id}-label`}>
+        {NETWORK_CHOICES.map((c) => (
+          <button
+            key={c.choice}
+            type="button"
+            className="segment"
+            data-testid={`${testId}-${c.choice}`}
+            aria-pressed={shown === c.choice}
+            disabled={!available || switching !== null}
+            onClick={() => (choice === null && shown === c.choice ? undefined : state.choose(c.choice))}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
   return (
     <div className="network-picker" data-testid={testId}>
-      <div className="settings-row">
-        <span className="settings-row-title" id={`${id}-label`}>
-          {NetworkText.title}
-        </span>
-        <div className="segmented" role="group" aria-labelledby={`${id}-label`}>
-          {NETWORK_CHOICES.map((c) => (
-            <button
-              key={c.choice}
-              type="button"
-              className="segment"
-              data-testid={`${testId}-${c.choice}`}
-              aria-pressed={shown === c.choice}
-              disabled={!available || switching !== null}
-              onClick={() => (choice === null && shown === c.choice ? undefined : state.choose(c.choice))}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      {row ? (
+        <ChoiceOnPhone
+          title={NetworkText.title}
+          choices={NETWORK_CHOICES.map((c) => ({ value: c.choice, label: c.label, testId: `${testId}-${c.choice}` }))}
+          current={choice}
+          onPick={(c) => c && state.choose(c)}
+          value={choice === null ? (state.running ? networkName(state.running) : "") : undefined}
+          disabled={!available || switching !== null}
+          icon="globe"
+          tone="green"
+          testId={`${testId}-row`}
+        >
+          {control}
+        </ChoiceOnPhone>
+      ) : (
+        control
+      )}
       {!loading && !available && (
         <p className="field-hint settings-hint" data-testid={`${testId}-unavailable`}>
           {NetworkText.unavailable}

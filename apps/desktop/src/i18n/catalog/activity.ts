@@ -28,6 +28,14 @@ export const activity = {
     taxCategory: "Tax category",
     allCategories: "All categories",
   },
+  /** A transaction's label (QT-093); a phone calls it its note. */
+  label: {
+    title: "Label",
+    placeholder: "Add a label",
+    save: "Save",
+    note: "Note",
+    notePlaceholder: "Add a note",
+  },
   /** The private note on a transaction, kept in the wallet and its backups. */
   note: {
     title: "Private note",

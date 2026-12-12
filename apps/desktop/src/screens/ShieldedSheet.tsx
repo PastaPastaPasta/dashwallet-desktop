@@ -266,7 +266,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const phone = usePhoneAmount();
   const common = { kind: network.kind, prefix: "shielded", details: progress, fees: line && { line, duffs: fmt.duffs } };
   if (running) {
-    return <TransferOutcome {...common} detailsOpen title={C.running.title}
+    return <TransferOutcome {...common} title={C.running.title}
       currentStep={stage && t(`transfer.shielded.progress.stage.${stage}`)}
       text={flow.kind === "resume" ? C.running.lock : flow.kind === "send" ? C.running.prove : undefined}
       progressTextId={steps.length ? undefined : "shielded-progress"} />;

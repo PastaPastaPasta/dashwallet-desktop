@@ -4,8 +4,13 @@ import Security
 import SwiftRs
 import Tauri
 
-// UNTESTED: written on a Linux box without Xcode. docs/design/MOBILE-UNLOCK.md lists what the iOS
-// lane must verify on a device before shipping.
+// Built with Xcode 27.0 and run on iOS 27.0 Simulators (December 2026): app PIN seal and attempt
+// record items, the device-unlock item and the PIN wallet's biometric item, through create, unlock,
+// change PIN, wrong PINs and waits, reinstall and Face ID / Touch ID match and non-match. A simulator
+// cannot prove the rest; docs/design/MOBILE-UNLOCK.md ("What a simulator cannot prove") lists what a
+// real iPhone must still show: Secure Enclave-backed access control, `.biometryCurrentSet`
+// invalidation on a new enrollment (the simulator kept the item), `ThisDeviceOnly` items in real
+// encrypted backups and restores, and reads while the phone is locked.
 
 // The Rust side of the secret hand-off (src/secure_store.rs `ffi`). Secrets cross as bytes, never
 // as JSON, and each buffer is zeroed here once handed over.
@@ -231,7 +236,10 @@ class SecureStorePlugin: Plugin {
       let policy: LAPolicy =
         biometricOnly ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
       if biometricOnly { context.localizedFallbackTitle = "" }
+      // The prompt is the app's own: no app-switcher cover while it is up (Cover.swift).
+      OwnPrompts.begin()
       context.evaluatePolicy(policy, localizedReason: reason) { ok, error in
+        OwnPrompts.end()
         self.queue.async {
           self.active = nil
           do {

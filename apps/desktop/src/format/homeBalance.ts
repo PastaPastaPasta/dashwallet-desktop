@@ -197,8 +197,9 @@ export function homeBalance(core: Balances, shielded: PoolReading, platform: Poo
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0) + Math.max(0, inFlight), pools };
 }
 
-export function corePending(core: Balances, fmt: (duffs: number) => string): string {
-  const included = pendingCoreDuffs(core);
+/** `arriving`: duffs on their way to the Dash wallet from another balance (`incoming_transfers`). */
+export function corePending(core: Balances, fmt: (duffs: number) => string, arriving = 0): string {
+  const included = pendingCoreDuffs(core) + arriving;
   const excluded = homeCoreExcludedPending(core);
   const parts: string[] = [];
   if (included > 0) parts.push(t("home.core.pending", { amount: fmt(included) }));
@@ -207,8 +208,8 @@ export function corePending(core: Balances, fmt: (duffs: number) => string): str
 }
 
 /** Details for Core's non-spendable buckets. */
-export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fallback: string): string {
-  const parts = [corePending(core, fmt)].filter(Boolean);
+export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fallback: string, arriving = 0): string {
+  const parts = [corePending(core, fmt, arriving)].filter(Boolean);
   if (core.immature > 0) parts.push(t("home.core.immature", { amount: fmt(core.immature) }));
   if (core.locked > 0) parts.push(t("home.core.locked", { amount: fmt(core.locked) }));
   return parts.length > 0 ? parts.join(t("home.core.separator")) : fallback;

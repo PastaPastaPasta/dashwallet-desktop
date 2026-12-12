@@ -602,11 +602,10 @@
   margin: 0;
 }
 
+/* Subtract fee is the first row of the options' group: the group's surface and inset. */
 [data-layout="compact"] .pay-options-subtract {
   min-height: var(--compact-tap);
-  padding: 0 var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-card-raised);
+  padding: 0 var(--dw-space-l);
 }
 
 /* ------------------------------------------------------------------ Send: the footer */
@@ -2204,4 +2203,17 @@
 [data-layout="compact"] .review-fee-sheet-parts .detail-value {
   min-width: 0;
   text-align: end;
+}
+
+/* The request's amount in the other currency: room kept, shown only once there is an amount. */
+[data-layout="compact"] .fold-sheet .request-form .request-amount-other[data-empty] {
+  visibility: hidden;
+}
+
+/* A private note already written, as a phone shows it: read only, under its name. */
+[data-layout="compact"] .tx-note-readonly {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

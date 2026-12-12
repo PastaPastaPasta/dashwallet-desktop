@@ -310,7 +310,7 @@ test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.200002");
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-max").click();
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.20000200");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.200002");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-from-core").getByRole("radio").check();
   await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00000000");

@@ -386,6 +386,24 @@ fn checked_id(id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Whether the device's in-app browser took `url` (a phone keeps the user in
+/// the app). A desktop, a plugin without the method or any failure leaves it
+/// to the system browser.
+fn opened_in_app(device: &dyn crate::shell::device::NativeDevice, url: &str) -> bool {
+    use crate::shell::device::DeviceError;
+    if !url.starts_with("https://") {
+        return false;
+    }
+    match device.open_in_app(url) {
+        Ok(()) => true,
+        Err(DeviceError::Unsupported) => false,
+        Err(DeviceError::Failed(why)) => {
+            eprintln!("dashpay: in-app browser: {why}; the system browser opens it");
+            false
+        }
+    }
+}
+
 fn open_failed(e: impl ToString) -> AppError {
     AppError::app(AppCode::ExplorerOpen, e.to_string())
 }
@@ -523,15 +541,12 @@ commands! {
     fn explore_open_buy(state, provider: BuyProvider) -> () {
         let url = buy_url(provider, &state.window_network())
             .ok_or_else(|| AppError::invalid_argument("The faucet gives test Dash on testnet only."))?;
-        // A phone keeps the user in the app: the OS's in-app browser over it.
-        if url.starts_with("https://") {
-            let device = state.shell.device();
-            match tauri::async_runtime::spawn_blocking(move || device.open_in_app(url)).await {
-                Ok(Ok(())) => return Ok(()),
-                Ok(Err(crate::shell::device::DeviceError::Unsupported)) => {}
-                Ok(Err(e)) => return Err(e.into()),
-                Err(e) => return Err(open_failed(e)),
-            }
+        let device = state.shell.device();
+        if tauri::async_runtime::spawn_blocking(move || opened_in_app(&*device, url))
+            .await
+            .unwrap_or(false)
+        {
+            return Ok(());
         }
         open_url(url.to_owned()).await
     }
@@ -549,6 +564,29 @@ mod tests {
         assert!(website_url("file:///etc/passwd").is_none());
         assert!(website_url("https://user:pw@bean.example").is_none());
         assert!(website_url("localhost").is_none());
+    }
+
+    #[test]
+    fn buy_pages_fall_back_to_the_system_browser() {
+        use crate::shell::device::{DeviceError, DeviceInfo, DeviceResult, NativeDevice};
+        struct Browser(Option<DeviceError>, std::sync::Mutex<Vec<String>>);
+        impl NativeDevice for Browser {
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo::desktop()
+            }
+            fn open_in_app(&self, url: &str) -> DeviceResult<()> {
+                self.1.lock().unwrap().push(url.to_owned());
+                self.0.clone().map_or(Ok(()), Err)
+            }
+        }
+        let works = Browser(None, Default::default());
+        assert!(opened_in_app(&works, "https://uphold.com/"));
+        assert!(!opened_in_app(&works, "http://uphold.com/"));
+        assert_eq!(*works.1.lock().unwrap(), ["https://uphold.com/"]);
+        // A plugin without the method answers with a failure, not "unsupported".
+        let missing = Browser(Some(DeviceError::Failed("no method openInApp".into())), Default::default());
+        assert!(!opened_in_app(&missing, "https://uphold.com/"));
+        assert!(!opened_in_app(&crate::shell::device::Desktop, "https://uphold.com/"));
     }
 
     #[test]

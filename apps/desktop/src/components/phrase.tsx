@@ -14,6 +14,7 @@ import { useCompact } from "../app/layout";
 import { t as tNow, useT } from "../i18n";
 import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
+import { PasteButton } from "./PasteButton";
 
 export const ProtectionText = {
   get preparing() {
@@ -159,10 +160,9 @@ export function PhraseInput({
   const field = useRef<HTMLTextAreaElement>(null);
   // A phrase pasted in leaves the clipboard: writing over it asks for no permission anywhere.
   const clearClipboard = () => void navigator.clipboard?.writeText("").catch(() => undefined);
-  const paste = async () => {
-    const clip = await navigator.clipboard?.readText().catch(() => null);
+  const paste = (clip: string | null) => {
     // A web view that refuses the read: the field takes focus, so the OS's own Paste works.
-    if (clip === null || clip === undefined) return field.current?.focus();
+    if (clip === null) return field.current?.focus();
     const words = clip.trim().split(/\s+/).filter(Boolean);
     setPasteNote(words.length === 0);
     if (words.length === 0) return device.haptic("warning");
@@ -180,9 +180,9 @@ export function PhraseInput({
               {t("components.phrase.count", { count: String(count), total: String(target) })}
             </span>
           )}
-          <button type="button" className="compact-only phrase-paste" data-testid={`${testId}-paste`} onClick={() => void paste()}>
+          <PasteButton className="compact-only phrase-paste" data-testid={`${testId}-paste`} onText={paste}>
             {t("components.phrase.paste")}
-          </button>
+          </PasteButton>
         </span>
         <div className="phrase-field">
         <textarea

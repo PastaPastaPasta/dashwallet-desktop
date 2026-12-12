@@ -71,6 +71,9 @@ export const shell = {
         advancedGroup: "Masternodes, tools and WalletConnect",
         contact: "Send us a report with app details",
         issues: "Public: never share your recovery phrase",
+        /** Words search finds Import keys by. */
+        importKeys: "Private key, extended private key, seed",
+        xpub: "xpub",
       },
     },
   },

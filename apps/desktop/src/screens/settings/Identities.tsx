@@ -7,6 +7,8 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ActionOnPhone } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { DirectorySettingsCard } from "../explore/DirectorySettings";
@@ -70,6 +72,7 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const discreet = useUi((s) => s.discreet);
   const [open, setOpen] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  const compact = useCompact();
   const page = listModel(list);
   const balance = (credits: string | null) =>
     credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => `${shown.compact(duffs)} ${shown.name}`, shown.masked());
@@ -78,18 +81,26 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   return (
     <SettingsCard title={C.title} testId="identities-page">
       <div className="identities-actions">
-        <DashButton variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
+        <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}
-        </DashButton>
-        <DashButton variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
+        </ActionOnPhone>
+        <ActionOnPhone icon="search" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
           {C.findMine}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={finding} onClick={() => setFinding(!finding)}>
+        </ActionOnPhone>
+        <ActionOnPhone icon="person" tone="gray" variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={compact ? undefined : finding} aria-haspopup={compact ? "dialog" : undefined} onClick={() => setFinding(!finding)}>
           {C.lookUp}
-        </DashButton>
+        </ActionOnPhone>
       </div>
       {header && <ResultLine ok={header.ok} text={header.text} testId="identities-result" />}
-      {finding && <FindPanel model={model} balance={balance} />}
+      {/* A phone looks one up in a sheet over the page: nothing under it moves (screen-level phone branch). */}
+      {finding &&
+        (compact ? (
+          <Sheet title={C.lookUp} width="small" testId="identities-look-up-sheet" onClose={() => setFinding(false)}>
+            <FindPanel model={model} balance={balance} />
+          </Sheet>
+        ) : (
+          <FindPanel model={model} balance={balance} />
+        ))}
       {page.kind === "loading" && (
         <p className="placeholder-note" role="status" data-testid="identities-loading">
           {C.loading}
@@ -109,9 +120,9 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
         <div className="identities-empty" data-testid="identities-none">
           <p>{C.none}</p>
           {mainIdentityOf(shell.status) === null && (
-            <DashButton variant="tintedBlue" size="small" data-testid="identities-join" onClick={() => navigate("joinDashPay")}>
+            <ActionOnPhone icon="person" variant="tintedBlue" size="small" data-testid="identities-join" onClick={() => navigate("joinDashPay")}>
               {PROFILE_COPY.settings.join}
-            </DashButton>
+            </ActionOnPhone>
           )}
         </div>
       )}

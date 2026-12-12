@@ -661,8 +661,13 @@ The biometric-unlock items are listed first:
 
 
 `rust/crates/tauri-plugin-dw-device/ios/Sources/SecureStore.swift` is written
-to the same API and the same fail-closed rules. It has not been compiled or
-run: this box has no Xcode. Check:
+to the same API and the same fail-closed rules. Since December 2026 it is built
+with Xcode 27.0 in the Tauri iOS project and run on iOS 27.0 Simulators
+(iPhone 17 Pro and iPhone SE classes, Face ID and Touch ID): the FFI links and
+the plugin registers (1, 2), the Face ID usage string is present (6), and a
+reinstall over old items leaves "no vault" while a new create writes new
+labels (8). The rest needs a real iPhone; see "What a simulator cannot prove"
+below. The original checklist:
 
 1. It compiles in the Tauri iOS project, and the `@_silgen_name` FFI imports
    (`dw_secure_store_take` / `dw_secure_store_deliver`) link against
@@ -691,9 +696,43 @@ run: this box has no Xcode. Check:
 10. The simulator has no Secure Enclave, but the Keychain and `LAContext`
     work there. Run the scenarios on a real device too.
 
+### What a simulator cannot prove
+
+A Simulator app runs as a macOS process on the Mac's kernel, with a Keychain
+in a file and simulated biometry. These still need a real iPhone before a
+release, and the PR that ships them says so:
+
+- **Secure Enclave.** The simulator has none; `kSecAttrAccessControl` items are
+  enforced by the simulated LocalAuthentication only.
+- **A new biometric enrollment invalidating `.biometryCurrentSet` items.** On
+  the simulator, unenroll and enroll left the PIN wallet's biometric item
+  readable (the read did not fail as `keyLost`).
+- **`ThisDeviceOnly` items and real backups.** No encrypted iTunes or iCloud
+  backup and restore runs on a simulator: whether a restore to the same phone
+  brings the items back (7a), and that the data root stays out of backups
+  (`NSURLIsExcludedFromBackupKey` reads back as set on the simulator).
+- **Reads while the phone is locked** (`errSecInteractionNotAllowed`, item 3).
+- **The boot clock.** `kern.bootsessionuuid` reads on the simulator because
+  the process asks the Mac's kernel. Apple removed it from the iOS app sandbox
+  in iOS 18 (Apple DTS on the Developer Forums, thread 774658: it "was never
+  considered API"). The clock no longer reads it ("Attempts" above): waits and
+  Auto-Lock take `CLOCK_MONOTONIC` alone; what a device must still show is that
+  a wait counts across sleep and a reboot never shortens it. `CLOCK_MONOTONIC` counts time asleep on Darwin
+  (`clock_gettime(3)`: it "will continue to increment while the system is
+  asleep"; `CLOCK_UPTIME_RAW`, like `mach_absolute_time`, does not).
+- **Third-party keyboards.** `application(_:shouldAllowExtensionPointIdentifier:)`
+  refuses them app-wide; a simulator has none installed to prove it.
+
 ### App PIN items (iOS)
 
-Written, not compiled or run here. Check:
+Built and run on iOS 27.0 Simulators (December 2026): create with a PIN and
+Face ID or Touch ID, unlock by biometric match and by PIN after a non-match,
+wrong PINs and their waits across a kill and relaunch, Change PIN, PIN to
+passphrase and back, the install mark (7a) and reinstall over old items (9).
+Verdicts: 1, 2, 5, 7, 9 and 10 shown on the simulator; 6 shown for the
+simulator only (its process reads the Mac's kernel; see "What a simulator
+cannot prove"); 7a fixed with the install mark; 8 decided (no Secure Enclave
+wrap); 3 and 4 need a real iPhone. The original checklist:
 
 1. A `dw-pin-` or `dw-pinstate-` put stores a generic password with
    `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no `kSecAttrAccessControl`, not

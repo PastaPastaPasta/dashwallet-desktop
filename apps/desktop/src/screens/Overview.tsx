@@ -15,7 +15,7 @@ import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhra
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
-import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncomingTransfers, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
@@ -217,7 +217,12 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
   const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight, shown.phone);
+  // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
+  // their destination. Home's total keeps them and the destination says pending.
+  const incoming = useIncomingTransfers(walletId).data ?? [];
+  const arriving = { core: 0, shielded: 0, platform: 0 };
+  for (const t of incoming) arriving[t.to] += t.duffs;
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -234,10 +239,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
     if (press.current) clearTimeout(press.current.timer);
   };
   const quiet = useQuietPools(walletId);
-  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
+  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
@@ -300,7 +305,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             let subtitle = "";
             let detail = "";
             if (!discreet && row.pool === "core") {
-              subtitle = corePending(balances, fmt);
+              subtitle = corePending(balances, fmt, arriving.core);
               detail = coreDetails(balances, fmt);
             }
             if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
@@ -310,7 +315,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] + arriving[row.pool] : 0;
             const transferPending = pendingAmount > 0;
             if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
@@ -640,7 +645,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), [pages, shielded.data, shieldedStatus.data]);
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);

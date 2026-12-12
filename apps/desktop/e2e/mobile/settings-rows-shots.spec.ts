@@ -11,7 +11,7 @@ import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 const OUT = process.env.DW_SETTINGS_SHOTS;
 const FILTER = process.env.DW_SETTINGS_FILTER;
 
-type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) => Promise<void>; scroll?: boolean };
+type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) => Promise<void>; scroll?: boolean; fullSizeOnly?: boolean };
 
 const settings = (tab: string) => async (p: Page) => {
   await fromMore(p, `settings-${tab}`);
@@ -52,7 +52,49 @@ const SHOTS: Shot[] = [
   },
   { name: "02-general", scenario: "fiat", go: settings("general") },
   { name: "03-general-language", scenario: "fiat", go: open("general", "settings-language-row", "settings-language-row-sheet") },
+  { name: "03b-general-currency", scenario: "fiat", go: open("general", "settings-currency-fold", "settings-currency-fold-sheet") },
+  {
+    name: "03c-general-currency-search",
+    scenario: "fiat",
+    go: async (p) => {
+      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await p.getByTestId("settings-currency-search").fill("eur");
+    },
+  },
   { name: "04-advanced", scenario: "fiat", go: settings("advanced") },
+  {
+    name: "20-date-days",
+    go: async (p) => {
+      await fromMore(p, "tools-repair");
+      await p.getByTestId("repair-birth-day").scrollIntoViewIfNeeded();
+      await p.getByTestId("repair-birth-day").tap();
+      await p.getByTestId("repair-birth-day-sheet").waitFor();
+    },
+  },
+  {
+    name: "21-date-years",
+    go: async (p) => {
+      await fromMore(p, "tools-repair");
+      await p.getByTestId("repair-birth-day").scrollIntoViewIfNeeded();
+      await p.getByTestId("repair-birth-day").tap();
+      await p.getByTestId("repair-birth-day-title").tap();
+    },
+  },
+  { name: "04b-advanced-network", scenario: "fiat", go: open("advanced", "settings-network-choice-row", "settings-network-choice-row-sheet") },
+  {
+    name: "04d-network-switching",
+    fullSizeOnly: true,
+    go: async (p) => {
+      await settings("advanced")(p);
+      const row = p.getByTestId("settings-network-choice-row");
+      if (await row.isVisible()) await row.tap();
+      await p.getByTestId("settings-network-choice-mainnet").tap();
+      await p.evaluate(() => void window.__dwFixture!.hold("switch_network"));
+      await p.getByTestId("network-switch-confirm").tap();
+      await p.getByTestId("network-switching").waitFor();
+    },
+  },
+  { name: "04c-advanced-look-up", go: open("advanced", "identities-look-up", "identities-look-up-sheet") },
   { name: "05-advanced-scrolled", scenario: "fiat", go: settings("advanced"), scroll: true },
   { name: "06-security", go: settings("security") },
   { name: "06b-security-scrolled", go: settings("security"), scroll: true },
@@ -104,7 +146,7 @@ const VARIANTS = [
 for (const shot of SHOTS.filter((s) => !FILTER || s.name.includes(FILTER)))
   for (const theme of ["light", "dark"] as const)
     test(`settings ${shot.name} (${theme})`, async ({ page }, info) => {
-      const variants = VARIANTS.filter((v) => v.project === info.project.name && (theme === "light" || v.size === null));
+      const variants = VARIANTS.filter((v) => v.project === info.project.name && (v.size === null || (theme === "light" && !shot.fullSizeOnly)));
       test.skip(variants.length === 0, "shot from iphone-chromium and android-chromium");
       for (const v of variants) {
         if (v.size) await page.setViewportSize(v.size);

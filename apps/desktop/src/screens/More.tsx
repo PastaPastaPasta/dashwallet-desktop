@@ -10,6 +10,7 @@ import { useDeferredValue, useEffect, useState } from "react";
 import { setOpenSection, useOpenSection, type Section } from "./moreSection";
 import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
+import { useRestoredGate } from "../api/restoreGate";
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { useSubPage } from "../app/navigation";
@@ -208,6 +209,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : t("shell.mobile.more.help");
   useSubPage(level !== null, levelTitle, () => setOpenSection(null));
   useSubPage(section === "tools", t("routes.tools"), () => setOpenSection("advanced"));
+  const restoreOnly = useRestoredGate() === true;
+  const masternodesOff = useUi((s) => s.prefs.masternodesItem === "off");
   // A link that failed to open is about the list it was tapped in.
   useEffect(() => opener.clear(), [opener, section]);
   // A list's pages come back to the list: a page opened from it leaves it open under the page.
@@ -303,6 +306,15 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
             ] satisfies Row[])
           : []),
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
+        // What lives inside a page, found by its own name (the panels looked for these by name).
+        { id: "find-xpub", title: t("settings.wallets.xpub"), about: t("shell.mobile.more.hints.xpub"), icon: "code", tone: "gray", run: () => navigate("settings", { settingsTab: "wallets" }) },
+        // The wallet's masternode keys are findable unless Show Masternodes is Off (Auto may find no masternode yet).
+        ...(masternodesOff
+          ? []
+          : [{ id: "find-mn-keys", title: t("masternodes.keys.open"), icon: "key" as const, tone: "gray" as const, kind: "action" as const, run: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) }]),
+        ...(restoreOnly
+          ? []
+          : [{ id: "find-import-keys", title: t("settings.backups.importKeys"), about: t("shell.mobile.more.hints.importKeys"), icon: "fileIn" as const, tone: "gray" as const, run: () => navigate("settings", { settingsTab: "backups" }) }]),
         { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", kind: "action", run: () => ui.set({ discreet: !discreet }) },
       ],
     },

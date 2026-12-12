@@ -3,8 +3,8 @@
 
 import { mark } from "../app/startup";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
+import { hashKey, queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { IncomingTransfer, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
 import type { Backend } from "./backend";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
@@ -268,6 +268,35 @@ export function usePlatformAddresses(walletId: string) {
 }
 
 export const PENDING_MOVE_REFETCH_MS = 30_000;
+
+/** One entry per source record: the engine may list a record twice while its reads overlap. */
+export function uniqueIncoming(list: IncomingTransfer[]): IncomingTransfer[] {
+  const seen = new Set<string>();
+  return list.filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
+}
+
+/** Money on its way between the wallet's own balances (`incoming_transfers`), one entry per source record id.
+ * Under the balance's key: whatever refreshes the Dash balance refreshes it, a new Shielded or Platform reading
+ * reads it again, and it is read again while any is on its way. */
+export function useIncomingTransfers(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  // The engine's four routes are read apart from the balances: a new reading of any balance reads them again.
+  useEffect(() => {
+    // The Dash balance's own key family already covers it.
+    const balances = [keys.shieldedStatus(walletId), keys.platformAddresses(walletId)].map((k) => hashKey(k));
+    return client.getQueryCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "success" && balances.includes(e.query.queryHash))
+        void client.invalidateQueries({ queryKey: [...keys.balance(walletId), "incoming"], exact: true });
+    });
+  }, [client, walletId]);
+  return useQuery({
+    queryKey: [...keys.balance(walletId), "incoming"] as const,
+    queryFn: async () => uniqueIncoming(await b.incomingTransfers(walletId)),
+    refetchInterval: (q) => ((q.state.data?.length ?? 0) > 0 ? PENDING_MOVE_REFETCH_MS : false),
+    retry: false,
+  });
+}
 
 /** How soon Platform activity is read again: while a move or send is pending or may still land (it settles in the engine within minutes). */
 // Refresh while an outgoing operation can still execute or an incoming credit is awaiting proof.
