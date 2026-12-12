@@ -10,7 +10,7 @@ test("Settings: the price lookups' privacy is one tap away, and the switch keeps
   const card = page.getByTestId("settings-currency");
   await expect(card).not.toContainText("rates.ctx.com");
   const on = page.getByTestId("settings-currency-on");
-  await expect(on).toHaveAccessibleName("Show values in local currency");
+  await expect(on).toHaveAccessibleName("Show values");
   const before = await on.isChecked();
   await page.getByTestId("settings-currency-privacy").tap();
   await expect(page.getByTestId("settings-currency-privacy-sheet")).toContainText("rates.ctx.com");

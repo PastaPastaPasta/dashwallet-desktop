@@ -80,7 +80,6 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
     <div className="tool-stack" data-testid="tools-repair">
       <Outcome ok={outcome?.ok ?? true} text={outcome?.text ?? null} testId="repair-outcome" polite reserved />
       <ToolCard title={t("tools.repair.rescanTitle")} testId="repair-rescan">
-        <p className="placeholder-note">{t("tools.repair.rescanHint")}</p>
         {model.rescanning ? (
           <div className="tool-progress" data-testid="repair-progress">
             <progress max={1} value={fraction ?? undefined} aria-label={t("tools.repair.rescanProgress")} />

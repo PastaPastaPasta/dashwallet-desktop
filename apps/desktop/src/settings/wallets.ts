@@ -23,7 +23,6 @@ export const WalletsText = withTable(
     "noLoadStates",
     "nameRule",
     "nameCharacters",
-    "watchOnlyHint",
     "xpubTitle",
     "xpubHint",
     "watchOnlyEmpty",

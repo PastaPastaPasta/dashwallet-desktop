@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
-const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" });
-const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
-const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental Bitrefill gift cards" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards (experimental)" });
+const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX (experimental)" });
+const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Bitrefill (experimental)" });
 
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));

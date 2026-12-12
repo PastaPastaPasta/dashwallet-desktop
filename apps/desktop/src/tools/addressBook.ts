@@ -9,12 +9,6 @@ import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 
 export const AddressBookText = {
-  get sendingHeader() {
-    return t("tools.addressBook.sendingHeader");
-  },
-  get receivingHeader() {
-    return t("tools.addressBook.receivingHeader");
-  },
   get searchPlaceholder() {
     return t("tools.addressBook.searchPlaceholder");
   },
@@ -119,10 +113,6 @@ export class AddressBookModel extends Model {
   ) {
     super();
     this.purpose = purpose;
-  }
-
-  get header(): string {
-    return this.purpose === "send" ? AddressBookText.sendingHeader : AddressBookText.receivingHeader;
   }
 
   /** Export's suggested file name: only the stem is translated, without the bidi controls a

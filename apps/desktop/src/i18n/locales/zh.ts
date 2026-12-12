@@ -3,7 +3,7 @@ import type { Message } from "../core";
 export const zh: Record<string, Message> = {
   "common.cancel": "取消", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "主页", "routes.pay": "发送", "routes.receive": "接收", "routes.contacts": "联系人", "routes.activity": "活动", "routes.settings": "设置", "routes.tools": "工具",
-  "settings.tabs.general": "常规", "settings.tabs.security": "安全", "settings.tabs.wallets": "钱包", "settings.general.display": "显示", "settings.general.appearance": "外观", "settings.general.language": "语言", "settings.general.languageSystem": "系统默认（{language}）", "settings.general.languageHint": "DashPay Desktop 自有界面的语言。",
+  "settings.tabs.general": "常规", "settings.tabs.security": "安全", "settings.tabs.wallets": "钱包", "settings.general.display": "显示", "settings.general.appearance": "外观", "settings.general.language": "语言", "settings.general.languageSystem": "系统默认（{language}）",
   "shell.status.connecting": "正在连接…", "shell.status.upToDate": "已是最新", "shell.status.offline": "离线", "shell.status.synced": "已同步", "shell.toolbar.wallet": "钱包", "shell.toolbar.lockWallet": "锁定钱包",
   "app.file.dialog": "无法显示文件对话框。", "app.file.read": "无法读取文件。", "app.file.write": "无法保存文件。",
   "app.errorBoundary.checkActivity": "查看活动", "app.errorBoundary.transferMessage": "显示此转账时出现问题。请前往“活动”查看是否已发送。", "app.errorBoundary.lockFailed": "无法锁定钱包。继续前请重试锁定。",

@@ -327,7 +327,6 @@ export function CreateProposalSheet({
         <label className={`mg-field mg-span ${errors.url ? "has-error" : ""}`}>
           {t("masternodes.governance.createSheet.link")}
           <input data-testid="create-url" value={url} placeholder="https://" onChange={(e) => setUrl(e.target.value)} {...fieldProps("url")} />
-          <span className="mg-field-help">{GovText.linkHelp}</span>
           {fieldError("url")}
           {fieldError("payload")}
         </label>

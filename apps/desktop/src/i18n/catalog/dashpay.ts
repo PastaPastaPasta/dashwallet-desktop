@@ -153,12 +153,12 @@ export const dashpay = {
     headline: "Pay friends by name",
     /** A phone's tab already titles the page "Join DashPay" and its pinned button says "Create username". */
     features: {
-      usernames: { title: "Pay to usernames", text: "No more alphanumeric addresses" },
-      friends: { title: "Add your friends & family", text: "Find friends by their username" },
-      profile: { title: "Personalize profile", text: "Add a picture and a name" },
+      usernames: { title: "Pay to usernames", },
+      friends: { title: "Add your friends & family", },
+      profile: { title: "Personalize profile", },
     },
-    cost: "A username costs about {amount}; names the network votes on cost more.",
-    costUnknown: "Usernames the network votes on cost more than others. The exact cost is shown before you pay.",
+    cost: "From about {amount}.",
+    costUnknown: "The cost is shown before you pay.",
     shortfall: "You need at least {amount} to create a username.",
     /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
      * with its unit. */
@@ -168,7 +168,7 @@ export const dashpay = {
     create: "Create username",
     mixFirst: {
       title: "Mix Dash First",
-      message: "Mixing first makes your username harder to link to your past payments. You can start mixing now and come back later.",
+      message: "Mixing first makes your username harder to link to your past payments.",
       continue: "Continue without mixing",
       start: "Start mixing",
     },
@@ -261,22 +261,20 @@ export const dashpay = {
   },
   /** The registration wizard. `username` is "@" and the name. */
   registration: {
-    header: "Step {n} of 2 · {title}",
+    header: "Step {n} of 2",
     /** What a screen reader hears when the screen changes: its title, then its lines. */
     announced: "{title}. {lines}",
     name: {
-      step: "Choose a username",
-      addStep: "Add a username",
       title: "Choose your Dash username",
       addTitle: "Add a Dash username",
       field: "Username",
       contested:
-        "The network votes on this username first. Names with a number 2–9, or 20 or more characters, are approved at once.",
+        "The network votes on this username first.",
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
       instantOnly: "An instant username needs a number 2–9 or 20 characters or more.",
       /** Shown while the wallet is still syncing: availability checks run, registration waits. */
-      syncWait: "You can check names now. You can create one once the wallet has synced.",
+      syncWait: "You can create a username once the wallet has synced.",
       next: "Continue",
       cancel: "Cancel",
     },
@@ -306,7 +304,6 @@ export const dashpay = {
     privacy: {
       title: "Make your username private",
       titleNoShielded: "Pay for your username",
-      body: "Paying from your Shielded balance keeps your payment activity private.",
       shieldedNote: "Helps hide the link between your funds and your username",
       coreNote: "Funds will be traceable to your username",
       advanced: "Advanced",
@@ -341,7 +338,7 @@ export const dashpay = {
     availability: {
       checking: "Checking…",
       available: "Username available",
-      contestOpen: "Someone already asked for this username. You can ask too, and the network votes.",
+      contestOpen: "Someone already asked for this username. The network votes.",
       taken: "Username taken",
       alreadyOwned: "You already own this username",
       locked: "This username is blocked",
@@ -349,22 +346,17 @@ export const dashpay = {
       unknown: "Could not check availability. You can still continue.",
     },
     confirm: {
-      step: "Confirm",
       title: "Confirm your username",
       addTitle: "Confirm your new username",
       message: "{username} can't be changed once it's registered.",
       /** The phone's cost card (Dash wallet quotes): what the user gets, then what it costs. */
       offer: {
-        gets: "Friends find you and pay you by this name.",
-        /** `count` contact requests the new DashPay balance pays for. */
-        includes: { one: "What's left becomes your DashPay balance: about {count} contact request.", other: "What's left becomes your DashPay balance: about {count} contact requests." },
         networkFee: "Network fee",
         total: "Total",
         /** `duration` as in `contested`; shown only for a contested name. */
         contested: "The network votes on this name for {duration}. If someone else gets it, the voting fee isn't returned.",
       },
       fee: "Upgrade fee",
-      credits: "Part of it becomes a DashPay balance that pays for contacts and profile changes.",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
       contested:
         "The network votes on this username for {duration}. If it isn't approved, the payment isn't returned and you can choose another username.",
@@ -398,8 +390,7 @@ export const dashpay = {
     },
     progress: {
       title: "Creating your username",
-      message: "Creating {username} on the Dash network.",
-      close: "You can leave this screen; the registration goes on and Home shows it.",
+      close: "You can leave this screen.",
       home: "Let me know when it's done",
       /** The same button on a phone that shows no notifications: Home shows the progress. */
       ok: "OK",
@@ -409,12 +400,11 @@ export const dashpay = {
       finish: "Finish transfers",
     },
     recovery:
-      "Your funds are safe. DashPay Desktop finishes the registration once the network confirms the payment. If it doesn't, Tools ▸ Repair can finish it.",
+      "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the cost" },
     stopped: { title: "Registration stopped" },
     done: {
       title: "Welcome to DashPay, {username}",
-      message: "Your username is ready. Friends can now find you and pay you by name.",
       next: "What's next",
       action: "Go to wallet",
       requestSent: "A contact request was sent to your inviter.",
@@ -429,9 +419,9 @@ export const dashpay = {
     },
     /** The welcome's next steps. */
     welcome: {
-      editProfile: { title: "Add a photo and name", text: "So friends know it's you." },
-      findFriends: { title: "Find friends", text: "Search for people you know by username." },
-      share: { title: "Share my username", text: "Show my QR code or copy my link." },
+      editProfile: { title: "Add a photo and name", },
+      findFriends: { title: "Find friends", },
+      share: { title: "Share my username", },
     },
     nameFailed: {
       title: "Your account is ready",
@@ -684,7 +674,6 @@ export const dashpay = {
       finish: "Finish top-up",
     },
     amount: {
-      intro: "Pays for contact requests and profile changes.",
       custom: "Other amount",
       field: "Amount",
       /** `unit` is the unit's name ("tDASH"). */
@@ -810,14 +799,12 @@ export const dashpay = {
     title: "Withdraw from DashPay balance",
     action: "Withdraw",
     form: {
-      intro: "Turn your DashPay balance back into Dash.",
       amount: "Amount",
       /** `unit` is the unit's name ("tDASH"). */
       amountUnit: "Amount ({unit})",
       max: "Max",
-      maxLine: "Everything but the network's fee.",
       to: "To",
-      toHint: "Your own address. You can paste another Dash address.",
+      toHint: "Your own address.",
       invalidAmount: "Enter an amount.",
       first: "Enter an amount first.",
       noCosts: "Waiting for the network's prices. Try Max, or wait a moment.",
@@ -1062,13 +1049,12 @@ export const dashpay = {
     /** Settings ▸ Advanced ▸ Connected apps and the Disconnect confirmation sheet. */
     connected: {
       title: "Connected apps",
-      intro: "Apps you signed in to with {who}. Disconnecting stops an app signing for you.",
-      introSelf: "Apps you signed in to from this wallet. Disconnecting stops an app signing for you.",
+      intro: "Signed in with {who}.",
+      introSelf: "Signed in from this wallet.",
       refresh: "Refresh",
       checking: "Checking…",
       loading: "Checking connected apps on Dash Platform…",
       empty: "No connected apps.",
-      emptySub: "Apps you sign in to with DashPay Connect show here.",
       loadError: "DashPay Desktop couldn't load connected apps from Dash Platform.",
       tryAgain: "Try again",
       returnsTo: "Returns to",

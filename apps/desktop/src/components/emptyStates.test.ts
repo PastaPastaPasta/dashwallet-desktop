@@ -215,7 +215,6 @@ describe("coins empty", () => {
     expect(new Set(waiting.map((arrival) => coinsEmptyCopy(arrival).title)).size).toBe(waiting.length);
     expect(coinsEmptyCopy("syncing")).toMatchObject({
       title: "Coins are still syncing",
-      message: "Coins you already have show up here as the wallet catches up.",
       action: null,
     });
     expect(coinsEmptyCopy("starting").title).toBe("The wallet is still starting");
@@ -281,15 +280,14 @@ describe("empty copy", () => {
   it("names the inbox, the coin list and the mixed-coin list, and leaves peers and the no-wallet page without a button", () => {
     expect(EMPTY.notifications).toMatchObject({
       title: "No notifications yet",
-      message: "Contact requests and payments from your contacts show up here.",
       action: { label: "Add contact" },
     });
+    expect(EMPTY.notifications.message).toBeUndefined();
     expect(EMPTY.notificationsNoIdentity.action?.label).toBe("Join DashPay");
     expect(EMPTY.coins.title).toBe("No coins yet");
-    expect(EMPTY.coins.message.endsWith("show up here.")).toBe(true);
+    expect(EMPTY.coins.message).toBeUndefined();
     expect(EMPTY.coinsHidden).toMatchObject({
       title: "Every coin here is a CoinJoin coin",
-      message: "CoinJoin coins are hidden from this list.",
       action: { label: "Show all coins" },
     });
     expect(EMPTY.peers).toMatchObject({

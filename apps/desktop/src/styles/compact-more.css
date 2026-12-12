@@ -69,13 +69,13 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .settings-not-yet, .card-actions, .dash-button, .form-field) {
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) {
   max-width: none;
   min-height: 48px;
   padding-block: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .settings-not-yet, .card-actions, .dash-button, .form-field) ~ :is(.settings-row, .checkbox-row, .settings-not-yet, .card-actions, .dash-button, .form-field) {
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) ~ :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -336,10 +336,6 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .page-coinJoin .coinjoin-subtitle {
-  margin-bottom: var(--dw-space-xxs);
-}
-
 [data-layout="compact"] .page-coinJoin .coinjoin-explainer-link {
   margin-bottom: var(--dw-space-m);
   padding-inline: 0;
@@ -454,10 +450,6 @@
 }
 
 /* ------------------------------------------------------------------ WalletConnect */
-
-[data-layout="compact"] .page-walletConnect .wc-or-paste {
-  margin: var(--dw-space-xs) 0 0;
-}
 
 [data-layout="compact"] .page-walletConnect .wc-pair-row {
   display: flex;

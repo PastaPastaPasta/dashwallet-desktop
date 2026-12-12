@@ -51,7 +51,7 @@ test("tokens: a token Platform has no record of stays removable, a failed read o
   await expect(row(page, TOKEN.gone)).toContainText("Unknown token");
   await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Can't read");
   await row(page, TOKEN.gone).click();
-  await expect(page.getByTestId("token-unreadable")).toContainText("no token with this ID");
+  await expect(page.getByTestId("token-unreadable")).toContainText("couldn't be read");
   await expect(page.getByTestId("token-history")).toHaveCount(0);
   await page.getByTestId("token-remove").click();
   await expect(row(page, TOKEN.gone)).toHaveCount(0);
@@ -72,7 +72,7 @@ test("tokens: a token Platform has no record of stays removable, a failed read o
 
 test("tokens: add a token by its ID with the refusals in plain words, then remove it", async ({ page }) => {
   const errors = await openProfile(page, "dashpay-registered");
-  await expect(page.getByTestId("tokens-empty")).toContainText("No tokens on the list yet");
+  await expect(page.getByTestId("tokens-empty")).toContainText("No tokens");
 
   await page.getByTestId("tokens-add").click();
   const input = page.getByTestId("token-add-input");

@@ -163,16 +163,6 @@
   text-overflow: ellipsis;
 }
 
-[data-layout="compact"] .contacts-own-sub > bdi + .contacts-own-view::before {
-  content: "·";
-  margin-inline-end: var(--dw-space-xs);
-}
-
-[data-layout="compact"] .contacts-own-view {
-  flex: none;
-  color: var(--dw-role-text-link);
-}
-
 /* Others on DashPay is as tall as what it holds: its empty line does not reach the tab bar. */
 [data-layout="compact"] .page-contacts .contacts-list > .contacts-network {
   flex: 0 0 auto;
@@ -646,9 +636,7 @@
 [data-layout="compact"] .join-feature {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
-  grid-template-rows: auto auto;
   column-gap: var(--dw-space-m);
-  row-gap: var(--dw-space-xxxs);
   align-items: center;
   padding-block: var(--dw-space-s);
 }
@@ -660,7 +648,7 @@
 [data-layout="compact"] .join-feature::before,
 [data-layout="compact"] .join-feature::after {
   content: "";
-  grid-area: 1 / 1 / 3 / 2;
+  grid-area: 1 / 1;
   place-self: center;
 }
 
@@ -694,10 +682,6 @@
 [data-layout="compact"] .join-feature-title {
   grid-column: 2;
   font-size: var(--dw-type-callout-medium-size);
-}
-
-[data-layout="compact"] .join-feature-text {
-  grid-column: 2;
 }
 
 /* Shielded funds that are ready are good news the privacy step already gives: a phone's pitch keeps
@@ -955,12 +939,9 @@
   pointer-events: none;
 }
 
-/* The rules: a tick or a cross in a dot as each is met or missed. */
+/* The first rule a typed name breaks, a cross in a red dot, on a line kept while empty. */
 [data-layout="compact"] .registration-rules {
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-card);
-  background: var(--dw-role-card);
+  min-block-size: max(20px, var(--dw-type-subhead-line));
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
@@ -983,10 +964,6 @@
 [data-layout="compact"] .registration-rules li[data-passed]::before {
   -webkit-mask: var(--rc-glyph-check) center / 14px no-repeat;
   mask: var(--rc-glyph-check) center / 14px no-repeat;
-}
-
-[data-layout="compact"] .registration-rules li[data-passed="true"]::before {
-  background: var(--dw-role-success);
 }
 
 [data-layout="compact"] .registration-rules li[data-passed="false"]::before {
@@ -1052,7 +1029,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The phone's cost card: what the name gets, the price with its value, the fee rows. */
+/* The phone's cost card: the price with its value, the fee rows. */
 [data-layout="compact"] .registration-offer {
   display: flex;
   flex-direction: column;
@@ -1060,32 +1037,17 @@
   text-align: center;
 }
 
-[data-layout="compact"] .registration-offer-gets {
-  margin: 0;
-  color: var(--dw-role-text-primary);
-  font-size: var(--dw-type-callout-size);
-  font-weight: var(--dw-type-callout-medium-weight);
-}
-
 [data-layout="compact"] .registration-offer-price {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--dw-space-xxxs);
-  margin: var(--dw-space-l) 0 0;
-  padding-top: var(--dw-space-l);
-  border-top: 1px solid var(--dw-role-separator);
+  margin: 0;
 }
 
 [data-layout="compact"] .registration-offer-price .registration-offer-fiat {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-headline-size);
-}
-
-[data-layout="compact"] .registration-offer-includes {
-  margin: var(--dw-space-s) 0 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
 }
 
 [data-layout="compact"] .registration-offer-rows {
@@ -1483,13 +1445,7 @@
   font-size: var(--dw-type-headline-size);
 }
 
-/* Tokens: no paragraph about what Platform cannot list. An empty list is one row: the title and
- * "No tokens on the list yet" beside Add token. */
-[data-layout="compact"] .profile-tokens [data-testid="tokens-why"],
-[data-layout="compact"] .profile-tokens[data-state="empty"] .tokens-empty > .profile-credits-line {
-  display: none;
-}
-
+/* Tokens: an empty list is one row, the title and "No tokens" beside Add token. */
 [data-layout="compact"] .profile-tokens[data-state="empty"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1688,4 +1644,41 @@
 [data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file"],
 [data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file-hint"] {
   display: none;
+}
+
+/* An identity id, token id or key beside its copy icon (CopyValue `line`): one line that takes the
+   room the icon leaves, whole when it fits, its middle elided when not. */
+[data-layout="compact"] .copy-value-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-layout="compact"] .copy-value-line > .address-line {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  font-size: inherit;
+}
+
+/* My QR's link: one line under the code, beside its copy icon, never wider than the pane. */
+[data-layout="compact"] .add-contact-my-qr:has(.address-line),
+[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+[data-layout="compact"] .add-contact-qr-footer .add-contact-link-text:has(> .address-line) {
+  display: block;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
 }

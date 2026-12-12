@@ -147,7 +147,6 @@ export const tools = {
       trustedOnly: "Trusted service only (developer setting)",
       trustedOnlyNote: "Own checks are off: contact payments rely on the Platform service's data.",
       trustedDegraded: "Trusted service (degraded mode)",
-      trustedDegradedNote: "Checked against SPV's quorum keys where SPV holds them.",
     },
     pass: {
       noPassYet: "No pass has reported yet.",
@@ -211,7 +210,6 @@ export const tools = {
   },
   repair: {
     rescanTitle: "Rescan",
-    rescanHint: "Use this when a payment is missing.",
     rescanProgress: "Rescan progress",
     rescanning: "Rescanning…",
     fromBirth: "From the wallet's birth",
@@ -257,7 +255,7 @@ export const tools = {
       block: "block {height}",
       /** `date` is a short month and year. */
       blockAround: "block {height}, around {date}",
-      birthNow: "The wallet looks for payments from {block}. Pick an earlier day if older payments are missing.",
+      birthNow: "Looks for payments from block {block}. Pick an earlier day if older payments are missing.",
       birthUnknown: "The wallet looks for payments from the first block.",
       madeOn: "Wallet made on",
       byHeight: "Use a block height instead",
@@ -338,7 +336,7 @@ export const tools = {
       otherReason: "The payment back could not be prepared.",
     },
     finishTitle: "Finish transfers",
-    finishHint: "Finishes registrations, top-ups and moves whose payment was sent but never completed. Nothing more is paid.",
+    finishHint: "Nothing more is paid.",
     finishButton: "Finish transfers",
     errors: {
       spvRunning: "Stop syncing first.",
@@ -404,8 +402,6 @@ export const tools = {
     chooseEntry: "Choose {label}",
     chooseSend: "Choose the address to send coins to",
     chooseSign: "Choose the address to sign with",
-    sendingHeader: "Addresses you send to. Check the address and amount before sending.",
-    receivingHeader: "Your receiving addresses. Create new ones in Receive.",
     noLabel: "(no label)",
     newSending: "New sending address",
     editSending: "Edit sending address",
@@ -422,7 +418,7 @@ export const tools = {
   signVerify: {
     signTitle: "Sign Message",
     signIntro:
-      "Sign a message to prove an address is yours. Only sign a full statement you agree with: scammers ask for vague ones.",
+      "Only sign a full statement you agree with: scammers ask for vague ones.",
     address: "Address",
     signAddressPlaceholder: "Dash address",
     choose: "Choose",
@@ -435,7 +431,7 @@ export const tools = {
     clearAll: "Clear All",
     verifyTitle: "Verify Message",
     verifyIntro:
-      "Paste the address, the exact message and its signature. A valid signature proves only that the signer holds the address, not that they sent any payment.",
+      "A valid signature proves only that the signer holds the address, not that they sent any payment.",
     verifyAddressPlaceholder: "Dash address",
     verifyButton: "Verify Message",
     invalidAddress: "The entered address is invalid. Please check the address and try again.",

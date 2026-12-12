@@ -40,7 +40,6 @@ function useKeptSheet<M>(sheet: NonNullable<BackupsSheet>, make: () => M, holds:
 const KEEP_CHOICES = Array.from({ length: 11 }, (_, i) => i);
 
 export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
-  const t = useT();
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
   const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
@@ -90,7 +89,6 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
-          <Hint>{t("settings.backups.importHint")}</Hint>
           <div className="card-actions">
             <DashButton variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
               Import a wallet file…
@@ -370,7 +368,6 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
               </DashButton>
             </span>
           </div>
-          <Hint>{t("settings.backups.pathHint")}</Hint>
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
           <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
             Continue

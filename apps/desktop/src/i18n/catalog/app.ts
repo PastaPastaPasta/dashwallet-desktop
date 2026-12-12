@@ -61,7 +61,6 @@ export const app = {
   /** The links a window kept for later ("Links you opened"). */
   savedLinks: {
     title: "Links you opened",
-    intro: "You opened these links before your wallet was ready. Open one now, or remove it.",
     open: "Open",
     remove: "Remove",
     later: "Later",

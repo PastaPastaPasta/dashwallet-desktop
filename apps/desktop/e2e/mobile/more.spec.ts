@@ -57,7 +57,10 @@ test("Address Book rows open their actions in a sheet", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-addressBook");
   const row = page.getByTestId("address-book-table").locator("li").first();
-  await expect(row).toContainText("…");
+  // The address is one line, its middle elided when it doesn't fit.
+  const address = row.locator(".address-line");
+  await expect(address).toHaveCount(1);
+  expect((await address.boundingBox())!.height).toBeLessThan(32);
   await noSideways(page);
   await row.locator("button").tap();
   const sheet = page.getByTestId("address-book-table-detail");
@@ -104,7 +107,7 @@ test("Security turns Face ID unlock off, and on again once the passphrase is che
   await fromMore(page, "settings-security");
   const toggle = page.getByTestId("settings-biometric-unlock");
   await expect(page.getByTestId("settings-biometric-row")).toContainText("Unlock with Face ID");
-  await expect(page.getByTestId("page-settings")).toContainText("Unlock without typing your passphrase.");
+  await expect(page.getByTestId("page-settings")).not.toContainText("Unlock without typing your passphrase.");
   await expect(toggle).toBeEnabled();
   await expect(toggle).toBeChecked();
   await toggle.click();
@@ -141,12 +144,23 @@ test("Backups shows no folder or path on a phone", async ({ page }) => {
 });
 
 test("CoinJoin leads with its status and pins Start above the tab bar", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&coinjoin=on");
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toBeVisible();
   const start = page.getByTestId("coinjoin-action");
   await expect(start).toBeVisible();
   await expect(page.locator(".action-bar").filter({ has: start })).toHaveCSS("position", "fixed");
+  await noSideways(page);
+});
+
+test("CoinJoin off is its title and one action, Open Settings", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "coinJoin");
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Open Settings");
+  await expect(page.getByTestId("coinjoin-mix-amount")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-more")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-explainer-open")).toHaveCount(0);
   await noSideways(page);
 });
 
@@ -262,9 +276,9 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
   await expect(page.getByTestId("tools-information")).toHaveCount(0);
 });
 
-test("Backups' import card names the phone app DashPay", async ({ page }) => {
+test("Backups' import card is its two actions, and never names the desktop app", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-backups");
-  await expect(page.getByTestId("settings-import-card")).toContainText("A DashPay backup");
+  await expect(page.getByTestId("settings-import-card")).toContainText("Import a wallet file…");
   await expect(page.getByTestId("settings-import-card")).not.toContainText("Desktop");
 });

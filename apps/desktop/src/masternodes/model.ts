@@ -21,7 +21,6 @@ export const MnText = withTable(
     "payoutsFailed",
     "tryAgain",
     "emptyTitle",
-    "emptyText",
     "watchOnly",
     "watchOnlyText",
     "unmatched",
@@ -50,7 +49,8 @@ export const MnText = withTable(
       return t(`${P}.emptyCoin`, { amount: 1000 });
     },
     get emptyPoints() {
-      return (["own", "runs", "earn"] as const).map((k) => [t(`${P}.emptyPoints.${k}.title`), t(`${P}.emptyPoints.${k}.text`, { amount: 1000, evonode: 4000 })] as const);
+      // Only the collateral point keeps a line: it says where the money goes.
+      return (["own", "runs", "earn"] as const).map((k) => [t(`${P}.emptyPoints.${k}.title`), k === "own" ? t(`${P}.emptyPoints.own.text`, { amount: 1000, evonode: 4000 }) : null] as const);
     },
 
     bannedText: (seen: string | null) => (seen ? t(`${P}.bannedTextSeen`, { date: seen }) : t(`${P}.bannedText`)),
