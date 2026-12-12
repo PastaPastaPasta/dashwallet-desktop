@@ -1208,6 +1208,10 @@ export function dashpaySyncSoon(): Promise<null> {
   return invoke<null>("dashpay_sync_soon");
 }
 
+export function shieldedReceiveCheck(): Promise<null> {
+  return invoke<null>("shielded_receive_check");
+}
+
 /**
  * The Platform sync loops this session runs.
  */
@@ -4771,6 +4775,7 @@ export type CommandArgs = {
   spv_state: {  };
   dashpay_startup: { walletId: string };
   dashpay_sync_soon: {  };
+  shielded_receive_check: {  };
   platform_loops: {  };
   set_platform_cadence: { cadence: PlatformPacing };
   platform_status: {  };
@@ -5301,6 +5306,7 @@ export type CommandResults = {
   spv_state: SpvStateName;
   dashpay_startup: DashPayStartupInfo;
   dashpay_sync_soon: null;
+  shielded_receive_check: null;
   platform_loops: Array<SyncLoopStatus>;
   set_platform_cadence: null;
   platform_status: PlatformReachability;
@@ -5833,6 +5839,7 @@ export const COMMANDS: Record<CommandName, string> = {
   spv_state: "chain",
   dashpay_startup: "chain",
   dashpay_sync_soon: "chain",
+  shielded_receive_check: "chain",
   platform_loops: "chain",
   set_platform_cadence: "chain",
   platform_status: "chain",

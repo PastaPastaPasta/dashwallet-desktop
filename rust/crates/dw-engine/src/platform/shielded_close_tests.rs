@@ -2425,6 +2425,92 @@ mod idle_tests {
         epoch
     }
 
+    fn wait_for_receive_check(session: &NetworkSession) {
+        let check = &session.platform.shielded_receive_check;
+        assert!(eventually(60, || check.try_lock().is_ok()));
+    }
+
+    fn receive_scans(session: &Arc<NetworkSession>, count: Option<u64>) -> bool {
+        *session.platform.notes_count.lock().unwrap() = Some(count);
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        session.shielded_receive_check().unwrap();
+        wait_for_receive_check(session);
+        session.platform.passes_run.load(Ordering::SeqCst) > before
+    }
+
+    #[test]
+    fn receive_scans_only_for_growth_and_never_redrives_another_wallet() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        assert!(!receive_scans(&session, Some(4)), "loops stopped");
+        loops_started(&session);
+        assert!(!receive_scans(&session, None));
+        assert!(!receive_scans(&session, Some(3)));
+        assert!(receive_scans(&session, Some(4)));
+        session.hub.forget_shielded_failures();
+        cancelled_wallet(&engine, &session);
+        assert!(
+            !receive_scans(&session, Some(5)),
+            "another wallet has a pending spend"
+        );
+        assert!(
+            periodic(&engine, &session, Some(5)),
+            "scheduled retry still runs"
+        );
+    }
+
+    #[test]
+    fn a_failed_receive_scan_leaves_retries_to_the_periodic_pass() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        loops_started(&session);
+        assert!(receive_scans(&session, Some(4)));
+        assert!(session.hub.shielded_pass_failed(wallet));
+        assert!(
+            !receive_scans(&session, Some(4)),
+            "same growth after failure"
+        );
+        assert!(
+            !receive_scans(&session, Some(5)),
+            "further growth after failure"
+        );
+        assert!(periodic(&engine, &session, Some(5)), "scheduled retry");
+        assert!(receive_scans(&session, Some(6)), "poll after recovery");
+    }
+
+    #[test]
+    fn receive_checks_coalesce_and_do_not_hold_session_admission() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, _) = first_launch(&engine);
+        loops_started(&session);
+        *session.platform.notes_count.lock().unwrap() = Some(Some(1));
+        let (reached_tx, reached) = tokio::sync::oneshot::channel();
+        let (resume, resume_rx) = tokio::sync::oneshot::channel();
+        *session.platform.pass_pause.lock().unwrap() = Some(pool::PassPause {
+            reached: reached_tx,
+            resume: resume_rx,
+        });
+        session.shielded_receive_check().unwrap();
+        engine.block_on(async {
+            tokio::time::timeout(Duration::from_secs(60), reached)
+                .await
+                .unwrap()
+                .unwrap()
+        });
+        assert_eq!(session.gate.admitted(), 0);
+        session.shielded_receive_check().unwrap();
+        engine.block_on(session.platform.deactivate(false));
+        loops_started(&session);
+        resume.send(()).unwrap();
+        wait_for_receive_check(&session);
+        assert_eq!(session.platform.passes_run.load(Ordering::SeqCst), 0);
+    }
+
     /// A count read stalled past the close, its task blocked with the SDK,
     /// holds nothing of the session: the network reopens at once, and the
     /// pass, released, starts nothing.
