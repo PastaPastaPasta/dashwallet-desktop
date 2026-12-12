@@ -39,7 +39,7 @@ import {
 } from "../recovery/model";
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
-import { LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
+import { inFlightDuffs, LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -112,8 +112,11 @@ function usePending(walletId: string) {
 
 /** What is on its way to each balance, in duffs, for its row's caption: what goes on by itself or waits
  * for the user's Finish. What failed, may already have landed, or is late says so on Home instead.
- * `present`: any transfer to that balance at all, so a quiet row shows for as long as one is listed. */
-export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean> } {
+ * `present`: any transfer to that balance at all, so a quiet row shows for as long as one is listed.
+ * `inFlight`: what Home's total keeps, out of the Dash wallet and in no balance yet: this device's locks
+ * proved on the chain, and a restore's the chain shows ready or confirming; never one still being
+ * checked, which a balance may already hold. */
+export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean>; inFlight: number } {
   const { transfers, restored } = usePending(walletId);
   const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
   const present: Record<Pool, boolean> = { shielded: false, platform: false };
@@ -121,11 +124,12 @@ export function usePendingAmounts(walletId: string): { amounts: Record<Pool, num
     present[p.kind] = true;
     if (p.state === "pending" || p.state === "needsUser") amounts[p.kind] += p.duffs;
   }
-  for (const l of restoredPending(restored)) {
+  const locks = restoredPending(restored);
+  for (const l of locks) {
     present[lockPool(l.kind)] = true;
     amounts[lockPool(l.kind)] += l.duffs;
   }
-  return { amounts, present };
+  return { amounts, present, inFlight: inFlightDuffs(transfers, locks) };
 }
 
 /** Why a Finish the user taps can't run now: the flow runs another call, holds a result not seen yet

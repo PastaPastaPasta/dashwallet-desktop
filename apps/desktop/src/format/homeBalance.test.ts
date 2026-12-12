@@ -61,6 +61,13 @@ describe("Home's balance", () => {
     expect(b.pools).toEqual({ core: 2 * COIN, mixing: 2 * COIN, mixed: "absent", shielded: 5 * COIN, platform: COIN / 2 });
   });
 
+  it("keeps money on its way between balances in the total, and in no balance row", () => {
+    const b = homeBalance(core, 5 * COIN, COIN / 2, undefined, COIN / 5);
+    expect(b.total).toBe(970_000_000);
+    expect(b.pools).toEqual(homeBalance(core, 5 * COIN, COIN / 2).pools);
+    expect(homeBalance(core, 5 * COIN, COIN / 2, undefined, -COIN).total).toBe(9.5 * COIN);
+  });
+
   it("shows a partially mixed amount as Mixing, never as Core or Mixed, and all Mixed once fully mixed", () => {
     const status = (mixedBalance: number, mixingBalance: number, state: string) =>
       ({ state, balances: { mixedBalance, mixingBalance, poolBalance: mixedBalance + mixingBalance, used: true } }) as never;

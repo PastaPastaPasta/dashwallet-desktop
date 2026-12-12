@@ -162,10 +162,12 @@ export function homeCoreExcludedPending(core: Balances): number {
   return Math.max(0, core.withheld) + restoreHeld;
 }
 
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
+/** Home's balances and their total. `inFlight`: duffs on their way from one balance to another that neither
+ * holds now (its source dropped, its destination shows it as pending), so the total keeps them. */
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, inFlight = 0): HomeBalance {
   const split = corePools(core, status);
   const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
-  return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
+  return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0) + Math.max(0, inFlight), pools };
 }
 
 export function corePending(core: Balances, fmt: (duffs: number) => string): string {

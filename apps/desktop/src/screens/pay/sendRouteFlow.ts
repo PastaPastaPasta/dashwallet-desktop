@@ -3,7 +3,7 @@
 // from there as an ordinary Dash payment. The engine keeps the route's record (dw-engine
 // `send::route`): it outlives the app, pays the recipient at most once, and never before step 1's
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
-// and what Pay and Home say of a route in each state.
+// and what a payment's sheet says of it in each state.
 
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
@@ -62,7 +62,7 @@ export interface RouteErrorFormat {
  * arrived short, and nothing else covers the payment. */
 const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_balance", "send.insufficient_mixed_funds"];
 
-/** A refusal of a route call, as the route card says it. `call`: the call refused. Step 1's are the
+/** A refusal of a route call, as the payment's sheet says it. `call`: the call refused. Step 1's are the
  * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
 export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): string {
   if (isAppError(e) && e.code === "send.route_refused") {
@@ -93,29 +93,28 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
   return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
 
-/** What a route's card says: its title line and its state's text, claiming of step 1 and of the
- * funds only what the engine saw (`step1Known`, `arrivedDuffs`). An armed ready route waits for the
- * next unlock on an `encrypted` wallet (a fresh signing window), for the network otherwise. */
-export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true): { title: string; text: string } {
+/** What a route's sheet says of its state, claiming of step 1 and of the funds only what the engine
+ * saw (`step1Known`, `arrivedDuffs`). An armed ready route waits for the next unlock on an `encrypted`
+ * wallet (a fresh signing window), for the network otherwise. */
+export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true): string {
   const source = sourceName(v.source);
-  const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source });
   switch (v.state.kind) {
     case "moving":
-      return { title, text: v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving") };
+      return v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving");
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
       // Below the amount itself, step 2 needs other coins for more than its fee.
-      if (v.arrivedDuffs < v.amountDuffs) return { title, text: t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
-      if (v.auto.kind !== "armed") return { title, text: t("pay.route.card.ready") };
-      return { title, text: encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen") };
+      if (v.arrivedDuffs < v.amountDuffs) return t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) });
+      if (v.auto.kind !== "armed") return t("pay.route.card.ready");
+      return encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen");
     case "sent":
-      return { title, text: t("pay.route.card.sent") };
+      return t("pay.route.card.sent");
     case "notMoved":
-      if (v.arrivedDuffs > 0) return { title, text: t("pay.route.card.notMovedArrived") };
-      return { title, text: v.step1Known ? t("pay.route.card.notMoved") : t("pay.route.card.notMovedUnknown", { source }) };
+      if (v.arrivedDuffs > 0) return t("pay.route.card.notMovedArrived");
+      return v.step1Known ? t("pay.route.card.notMoved") : t("pay.route.card.notMovedUnknown", { source });
     case "cancelled":
-      if (!v.step1Known) return { title, text: v.state.moved ? t("pay.route.card.cancelledUnknown") : t("pay.route.card.cancelledNoRecord", { source }) };
-      return { title, text: v.state.moved ? t("pay.route.card.cancelledMoved") : t("pay.route.card.cancelledNotMoved") };
+      if (!v.step1Known) return v.state.moved ? t("pay.route.card.cancelledUnknown") : t("pay.route.card.cancelledNoRecord", { source });
+      return v.state.moved ? t("pay.route.card.cancelledMoved") : t("pay.route.card.cancelledNotMoved");
   }
 }
 
@@ -187,7 +186,7 @@ export class SendRouteFlow extends Model {
     return this.run("dismiss", v.id, () => this.api.sendRouteDismiss(this.walletId, v.id));
   }
 
-  /** The route whose sheet is open (Home, Activity), `null` for none. */
+  /** The route whose sheet is open (Home, Activity, Pay), `null` for none. */
   shown: string | null = null;
 
   show(id: string | null) {

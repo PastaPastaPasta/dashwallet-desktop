@@ -71,8 +71,9 @@ export function useRouteHistory(walletId: string) {
   };
 }
 
-/** Home's lines for payments in trouble: what happened, and Details (the payment's sheet). */
-export function useRouteAttention(walletId: string, network: NetworkInfo) {
+/** Home's lines for payments in trouble: what happened, and Details (the payment's sheet).
+ * `waitingNow`: a payment only the user's Finish sends asks as soon as it is ready (Pay). */
+export function useRouteAttention(walletId: string, network: NetworkInfo, waitingNow = false) {
   const { flow, routes, now, refused } = useRoutes(walletId);
   const fmt = useFormats(network, "compact");
   // Draws again when the next payment turns late: nothing else may redraw Home then.
@@ -84,7 +85,7 @@ export function useRouteAttention(walletId: string, network: NetworkInfo) {
     return () => clearTimeout(id);
   }, [next, now]);
   return (routes ?? []).flatMap((v) => {
-    const kind = routeAttention(v, now, refused(v));
+    const kind = routeAttention(v, now, refused(v)) ?? (waitingNow && routeNeedsUser(v, now, refused(v)) ? "waiting" : null);
     if (!kind) return [];
     return [{ key: `route:${v.id}`, id: `route-${kind}`, text: ATTENTION_TEXT[kind](fmt.duffs(v.amountDuffs)), action: t("activity.invalidSource.details"), run: () => flow.show(v.id) }];
   });
@@ -129,7 +130,25 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   );
 }
 
-/** The open payment's sheet, and the route flow's grant prompt: mounted on Home and Activity. */
+/** Pay's one line per payment that needs the user: Home's lines, and one waiting on Finish at once. */
+export function RouteLines({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const lines = useRouteAttention(walletId, network, true);
+  if (lines.length === 0) return null;
+  return (
+    <section className="platform-card card-l1 transfer-attention pay-route-lines" data-testid="pay-route-lines">
+      {lines.map((l) => (
+        <p key={l.key} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
+          <span className="transfer-attention-text">{l.text}</span>
+          <DashButton variant="tintedBlue" size="small" data-testid={`${l.id}-action`} onClick={l.run}>
+            {l.action}
+          </DashButton>
+        </p>
+      ))}
+    </section>
+  );
+}
+
+/** The open payment's sheet, and the route flow's grant prompt: mounted on Home, Activity and Pay. */
 export function RouteSheet({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const { flow, routes } = useRoutes(walletId);
   const v = flow.shown === null ? null : (routes?.find((r) => r.id === flow.shown) ?? null);
@@ -156,7 +175,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   // On its way: no words but Pending. Otherwise what is known of the money.
   const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs);
   // A refusal after step 2's send was bound says what is known itself: never "Sent" beside it.
-  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted).text;
+  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted);
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
   // A refusal stays (Home's line keeps saying it) until the next call on the payment.
   const close = () => {
@@ -166,7 +185,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   };
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" onClose={close}>
-      <dl className="detail-list" data-testid="route-sheet-facts">
+      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className="detail-value" data-testid="route-sheet-to">

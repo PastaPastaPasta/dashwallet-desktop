@@ -2149,3 +2149,52 @@
 [data-layout="compact"] [data-testid="coins-sheet"] .coin-summary {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* A phone's fees line (ReviewSummary.tsx): the total short with a chevron, and the whole row opens the fees
+   in their own sheet. */
+[data-layout="compact"] .review-summary-fees[data-phone] {
+  position: relative;
+}
+
+[data-layout="compact"] .review-fee-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+}
+
+[data-layout="compact"] .review-fee-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* Every fee and their total, in the Fees sheet and a result's Details: label and figure on one row, as the
+   review's. */
+[data-layout="compact"] .review-fee-sheet-parts {
+  margin: 0;
+  padding: 0 var(--dw-space-m);
+}
+
+[data-layout="compact"] .review-fee-sheet-parts > .detail-row {
+  grid-template-columns: fit-content(55%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--dw-space-m);
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"] .review-fee-sheet-parts :is(.detail-label, .detail-value) {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .review-fee-sheet-parts .detail-value {
+  min-width: 0;
+  text-align: end;
+}

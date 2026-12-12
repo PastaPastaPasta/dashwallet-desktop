@@ -1,8 +1,9 @@
 import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
+import type { TxRow, WalletSummary } from "../api/generated/types";
+import { useLaunch } from "./launch";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
@@ -90,8 +91,7 @@ const closeConnect = () => {
   ui.set({ appConnect: next, appConnectQueue: rest });
 };
 
-export const LaunchContext = createContext<LaunchInfo | null>(null);
-export const useLaunch = () => useContext(LaunchContext)!;
+export { LaunchContext, useLaunch } from "./launch";
 
 /** Splash (UX-SPEC §4.2) while the engine opens the network, or its error, with a retry unless the file is from a newer
  * build (DP3-04b D35). A refused store, a restore that stopped the open, an upgrade that stopped on the machine, a

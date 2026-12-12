@@ -70,11 +70,15 @@ export const transfer = {
     rows: {
       from: "From",
       to: "To",
+      /** A phone's line for one fee. */
+      fee: "Fee",
       fees: { exact: "Fees", about: "Fees, about", atMost: "Fees, up to" },
       total: "Total",
       totalAbout: "Total, about",
       totalAtMost: "Total, up to",
     },
+    /** A phone's short figure for an estimate, or one that drops digits: the exact one is a tap away. */
+    approx: "≈ {amount}",
     /** The fees line's name for a screen reader: its label, then the fees. */
     feesLine: "{label}: {amount}",
     /** From, for the ends that are not one of `pools`. */

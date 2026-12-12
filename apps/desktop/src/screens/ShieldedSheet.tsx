@@ -11,6 +11,7 @@ import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
 import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { usePhoneAmount } from "../components/phoneAmount";
 import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -261,6 +262,8 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const stage = steps.find((item) => item.state === "current")?.stage;
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
   const line = confirmedFees(flow, flow.request);
+  // "About" a figure: a phone's short one (`usePhoneAmount`), not eight decimals.
+  const phone = usePhoneAmount();
   const common = { kind: network.kind, prefix: "shielded", details: progress, fees: line && { line, duffs: fmt.duffs } };
   if (running) {
     return <TransferOutcome {...common} detailsOpen title={C.running.title}
@@ -270,7 +273,8 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   }
 
   const actions = { onDone: () => flow.close() };
-  const amount = flow.quotedAmountCredits === null ? null : fmt.credits(flow.quotedAmountCredits);
+  const about = (credits: string) => (phone ? phone(creditsToDuffs(credits)).text : fmt.credits(credits));
+  const amount = flow.quotedAmountCredits === null ? null : about(flow.quotedAmountCredits);
   const refreshLine = refreshing && t("transfer.shielded.done.backgroundRefresh");
   if (result?.kind === "shield" && result.outcome.state.kind === "applied") {
     return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
@@ -291,7 +295,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     }
     return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
       title={C.done.out.title}
-      text={t.rich(flow.kind === "send" ? "transfer.outcome.arrivesForRecipient" : "transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{amount ?? fmt.credits(outcome.credits)}</bdi> })}
+      text={t.rich(flow.kind === "send" ? "transfer.outcome.arrivesForRecipient" : "transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{amount ?? about(outcome.credits)}</bdi> })}
       details={<><p>{t("transfer.outcome.withdrawalMined")}</p>{progress}</>} />;
   }
   if (result?.kind === "spend" && result.outcome.state === "pending") return <Outcome flow={flow} fmt={fmt} steps={flow.moveSteps} />;

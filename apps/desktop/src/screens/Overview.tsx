@@ -195,7 +195,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin);
+  // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
+  // keeps it while it has left the Dash wallet and not reached its balance.
+  const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -207,8 +210,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
     if (press.current) clearTimeout(press.current.timer);
   };
   const quiet = useQuietPools(walletId);
-  // What is on its way to Shielded or Platform: its row's caption, and a quiet row shows for it.
-  const { amounts: pendingTo, present: transferTo } = usePendingAmounts(walletId);
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";

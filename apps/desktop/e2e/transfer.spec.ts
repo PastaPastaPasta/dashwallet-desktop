@@ -873,20 +873,23 @@ for (const [route, quote, go, prefix, done] of [
   ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "platform-fund", "platform-fund-done"],
   ["platformToShielded", "platform-shield-quote", "platform-shield-go", "platform-shield", "platform-shield-done"],
 ] as const) {
-  test(`${route} done: one headline, the fees line the confirm showed, and Done alone`, async ({ page }) => {
+  test(`${route} done: one headline, the fees the confirm showed under Details, and Done alone`, async ({ page }) => {
     await open(page, "funded");
     await openTransfer(page, route);
     await page.getByTestId("transfer-amount").fill(route === "platformToShielded" ? "0.1" : "0.5");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId(go)).toBeEnabled();
-    const confirmed = await page.getByTestId(quote).locator(".review-summary-fees").innerText();
+    const confirmed = await page.getByTestId(quote).locator(".review-summary-fees dd bdi").first().textContent();
     await page.getByTestId(go).click();
     await authorize(page);
     await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
     await expect(page.locator(".transfer-outcome-title")).toHaveCount(1);
+    // The result is its mark, its words and Done: the fees are under Details, as the confirm showed them.
     const line = page.getByTestId(`${prefix}-outcome-fee-line`);
+    await expect(line).toBeHidden();
+    await page.getByTestId(`${prefix}-details-toggle`).click();
     await expect(line).toBeVisible();
-    expect(await line.locator(".review-summary-fees").innerText()).toBe(confirmed);
+    expect(await line.locator("dd").last().textContent()).toBe(confirmed);
     const actions = page.locator(".transfer-outcome-actions button");
     await expect(actions).toHaveCount(1);
     await expect(actions).toHaveText("Done");
@@ -899,7 +902,7 @@ for (const [route, quote, go, prefix, done] of [
   ["coreToShielded", "shielded-quote", "shielded-go", "shielded", "shielded-done"],
   ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "platform-fund", "platform-fund-done"],
 ] as const) {
-  test(`${route}: the fee breakdown opens over the rows, and the confirm and done dialogs keep still`, async ({ page }) => {
+  test(`${route}: the fee breakdown and the done Details open over the rows, and the dialogs keep still`, async ({ page }) => {
     await open(page, "funded");
     await openTransfer(page, route);
     await page.getByTestId("transfer-amount").fill("0.5");
@@ -912,7 +915,13 @@ for (const [route, quote, go, prefix, done] of [
     await authorize(page);
     await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
     await expect(page.getByTestId(done)).toBeVisible();
-    await breakdownInPlace(page, `${prefix}-outcome`, page.getByTestId(done));
+    // The done dialog's fees are under Details, which opens over the rows above it.
+    const toggle = page.getByTestId(`${prefix}-details-toggle`);
+    const boxes = async () => [await toggle.boundingBox(), await page.getByTestId(done).boundingBox()];
+    const before = await boxes();
+    await toggle.click();
+    await expect(page.getByTestId(`${prefix}-outcome-fee-line`)).toBeVisible();
+    expect(await boxes()).toEqual(before);
     await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
   });
 }

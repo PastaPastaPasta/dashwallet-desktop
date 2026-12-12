@@ -21,8 +21,21 @@ export interface PendingTransfer {
   txid: string;
   duffs: number;
   state: PendingState;
+  /** The lock is proved on the chain: the Dash wallet has given its coins up. */
+  proved: boolean;
   /** A `failed` transfer's refusal: an app error, or the engine's code of a `notApplied`. */
   error: unknown;
+}
+
+/** What Home's total keeps of the transfers to Shielded and Platform: out of the Dash wallet and in no
+ * balance yet. This device's locks once proved on the chain (before that the Dash wallet still holds their
+ * coins), in any state but `checking` (a balance may hold them already); a restore's locks the chain shows
+ * `ready` or `confirming`. */
+export function inFlightDuffs(transfers: readonly Pick<PendingTransfer, "duffs" | "proved" | "state">[], restored: readonly { duffs: number; state: string }[]): number {
+  let sum = 0;
+  for (const p of transfers) if (p.proved && p.state !== "checking") sum += p.duffs;
+  for (const l of restored) if (l.state === "ready" || l.state === "confirming") sum += l.duffs;
+  return sum;
 }
 
 /** The two flows' quiet finish, as the finisher calls it. */
@@ -124,8 +137,8 @@ export class PendingFinisher extends Model {
   get transfers(): PendingTransfer[] {
     const now = this.now();
     const out: PendingTransfer[] = [];
-    for (const s of this.#inputs.shields ?? []) out.push(this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, now));
-    for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, now));
+    for (const s of this.#inputs.shields ?? []) out.push(this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now));
+    for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, f.proved, now));
     return out;
   }
 
@@ -237,9 +250,9 @@ export class PendingFinisher extends Model {
     }, at - now);
   }
 
-  #view(kind: PendingKind, txid: string, duffs: number, consumptionUnknown: boolean, now: number): PendingTransfer {
+  #view(kind: PendingKind, txid: string, duffs: number, consumptionUnknown: boolean, proved: boolean, now: number): PendingTransfer {
     const e = this.#entries.get(key(kind, txid));
-    const base = { kind, txid, duffs, error: null };
+    const base = { kind, txid, duffs, proved, error: null };
     if (consumptionUnknown) return { ...base, state: "checking" };
     if (e?.stop?.kind === "failed") return { ...base, state: "failed", error: e.stop.error };
     if (now - this.seenAt(key(kind, txid)) >= LATE_MS) return { ...base, state: "late" };

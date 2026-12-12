@@ -642,31 +642,13 @@ export const pay = {
     /** The route pays one recipient; the form holds more. */
     oneRecipient: "Two-step sends go to one recipient. Remove the others to send from your {source}.",
     confirm: {
-      title: "Send in two steps",
       to: "To",
       amount: "Amount",
       from: "From",
-      step1Title: "1. Move to your Dash wallet",
-      step1Text: "{total} leaves your {source}, including a fee of about {fee}. About {arrives} arrives at a new address in your Dash wallet.",
-      step2Title: "2. Send from your Dash wallet",
-      step2Text: "Then the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
-      leftOver: "About {amount} left over stays in your Dash wallet.",
-      finishNote: "When the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
-      /** Step 2 runs on its own (an encrypted wallet that doesn't ask for the passphrase for every payment, and whose spending limit covers step 2). */
-      finishNoteAuto: "When the funds arrive, they're sent automatically (or when you next unlock). You can cancel before then and keep the funds in your Dash wallet.",
-      /** Step 2 runs on its own (an unencrypted wallet: nothing to unlock; after a restart Finish sends it). */
-      finishNoteAutoOpen: "When the funds arrive, they're sent automatically. You can cancel before then and keep the funds in your Dash wallet.",
-      /** While the reads the note rests on load: Start waits. */
-      finishNoteChecking: "Checking whether step 2 can run on its own…",
-      /** A read the note rests on failed: step 2 waits for Finish. */
-      finishNoteUnknown: "When the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
-      go: "Start step 1",
-      starting: "Moving…",
     },
+    /** What a payment's sheet says of its state. */
     card: {
-      title: "Two-step payments",
-      to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
       /** Moving, step 2 armed to run on its own. */
       movingAuto: "Moving the funds to your Dash wallet. They're sent when they arrive.",
@@ -717,6 +699,8 @@ export const pay = {
     },
     refused: {
       open: "Another two-step payment is still open. Finish or cancel it first.",
+      /** Opens that other payment's sheet. */
+      show: "View payment",
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
       retry: "This step can't run now. Try again in a moment.",

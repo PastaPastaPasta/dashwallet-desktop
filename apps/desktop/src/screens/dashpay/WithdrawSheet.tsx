@@ -13,6 +13,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
+import { usePhoneAmount } from "../../components/phoneAmount";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { creditBalance } from "../../dashpay/profile";
@@ -202,6 +203,8 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
   useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
+  // "About" a figure: a phone's short one, not seven decimals.
+  const phone = usePhoneAmount();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.compact(duffs)} ${shown.name}`);
   // A credit figure as Dash at the table's rate, else in credits (as the credits block).
@@ -231,7 +234,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
               success
               title={C.done.title}
               text={t.rich("dashpay.withdraw.done.text", {
-                amount: <bdi dir="ltr">{outcome.expectedDuffs === null ? credits(outcome.credits) : amount(outcome.expectedDuffs)}</bdi>,
+                amount: <bdi dir="ltr">{outcome.expectedDuffs === null ? credits(outcome.credits) : phone ? phone(outcome.expectedDuffs).text : amount(outcome.expectedDuffs)}</bdi>,
                 to: <bdi dir="ltr">{flow.destination ?? ""}</bdi>,
               })}
               fees={confirmedLine && { line: confirmedLine, duffs: amount }}
