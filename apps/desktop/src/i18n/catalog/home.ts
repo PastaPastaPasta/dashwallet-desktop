@@ -32,25 +32,13 @@ export const home = {
   },
   mixed: { mixing: "Mixing" },
   poolInfo: {
-    /** A phone shows balances shortened (W4); a pool's sheet gives the whole amount. */
+    /** A pool's sheet gives the whole amount (a phone shows balances shortened, W4). */
     exact: "Exact balance: {amount}",
-    mixing: {
-      title: "Mixing balance",
-      text: "Dash that CoinJoin is still mixing. It shows as Mixed once it's done.",
-    },
-    mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Send to spend them." },
-    core: {
-      title: "Dash",
-      text: "Your everyday Dash. Send it to any Dash address, or move it into Shielded or Platform.",
-    },
-    shielded: {
-      title: "Shielded balance",
-      text: "Private Dash. Payments from it hide the amount and who sent it.",
-    },
-    platform: {
-      title: "Platform addresses",
-      text: "Dash on Platform. Use it to top up your DashPay username, or move it back to your wallet.",
-    },
+    mixing: { title: "Mixing balance" },
+    mixed: { title: "Mixed balance" },
+    core: { title: "Dash" },
+    shielded: { title: "Shielded balance" },
+    platform: { title: "Platform addresses" },
   },
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */
   core: {
@@ -162,7 +150,6 @@ export const home = {
     },
     editor: {
       title: "Edit shortcuts",
-      intro: "Choose the four actions at the top of Home. Pick a shortcut, then what goes in it.",
       /** The bar's slots, as buttons; {position} counts from 1, {name} is what is in it. */
       slot: "Shortcut {position}: {name}",
       slots: "Shortcuts on Home",

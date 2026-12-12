@@ -169,6 +169,9 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
     );
   };
   return (
+    <>
+    {/* iOS: the page fades and blurs under and round the floating capsule (compact-design.css). */}
+    <div className="tab-bar-scrim" aria-hidden="true" />
     <nav className="tab-bar" aria-label={t("shell.mobile.tabs.label")} data-testid="tab-bar">
       {tab("home", "home", t("routes.home"))}
       {tab("activity", "activity", t("routes.activity"))}
@@ -190,6 +193,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
       {tab(contacts, "contacts", joined ? t("routes.contacts") : t("shell.mobile.tabs.dashpay"), requests)}
       {tab("more", "more", t("shell.mobile.tabs.more"), moreBadge)}
     </nav>
+    </>
   );
 }
 

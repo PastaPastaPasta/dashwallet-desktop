@@ -312,7 +312,6 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
   });
   return (
     <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
-      <p className="sheet-text">{t("home.shortcuts.editor.intro")}</p>
       <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from}>
         {bar.map((id, i) => (
           <button

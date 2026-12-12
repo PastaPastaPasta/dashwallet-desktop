@@ -23,6 +23,15 @@ import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { sheetOpened } from "./sheetOrder";
 
+// What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
+// goes inert first, and the browser moves focus to the body).
+let lastBlurred: HTMLElement | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("focusout", (e) => {
+    if (e.target instanceof HTMLElement) lastBlurred = e.target;
+  }, true);
+}
+
 /** App's layer for sheets opened inside the shell; `null` renders a sheet in place. */
 export const SheetLayer = createContext<HTMLElement | null>(null);
 /** The enclosing sheet's close: a step inside that hands over to another sheet closes this one first. */
@@ -183,8 +192,10 @@ export function Sheet({
   }, [layer]);
   useEffect(sheetOpened, []);
   useEffect(() => {
-    // The opener first: the effect below moves focus away from it.
-    const opener = document.activeElement as HTMLElement | null;
+    // The opener first: the effect below moves focus away from it. A sheet whose code arrived late
+    // finds the page already inert and focus on the body: its opener is what lost focus to that.
+    const active = document.activeElement as HTMLElement | null;
+    const opener = active && active !== document.body ? active : lastBlurred;
     return () => {
       const back = () => {
         const to = returnFocus?.() ?? opener;
