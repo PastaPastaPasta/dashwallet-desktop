@@ -341,8 +341,8 @@ commands! {
     // Marketplace (browse).
 
     #[facade("DashPay::refresh_usernames")]
-    fn refresh_usernames(state, wallet_id: String) -> () {
-        Ok(state.dashpay(&wallet_id).await?.refresh_usernames().await?)
+    fn refresh_usernames(state, wallet_id: String, identity: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.refresh_usernames(identity).await?)
     }
 
     /// DPNS names with their sale state, ordered by normalized label.

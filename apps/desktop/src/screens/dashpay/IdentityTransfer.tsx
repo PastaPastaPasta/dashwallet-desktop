@@ -6,12 +6,14 @@ import { QrCode } from "../../components/qr";
 import { PROFILE_COPY } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 
-export function CheckTransfers({ walletId }: { walletId: string }) {
+type TransferProps = { walletId: string; identity: string };
+
+export function CheckTransfers({ walletId, identity }: TransferProps) {
   const tr = useT();
   const backend = useBackend();
   const queries = useQueryClient();
   const check = useMutation({
-    mutationFn: () => backend.refreshUsernames(walletId),
+    mutationFn: () => backend.refreshUsernames(walletId, identity),
     onSuccess: () => queries.invalidateQueries({ queryKey: keys.identities(walletId) }, { throwOnError: true }),
   });
   return (
@@ -26,14 +28,14 @@ export function CheckTransfers({ walletId }: { walletId: string }) {
   );
 }
 
-export function IdentityTransfer({ walletId, identity }: { walletId: string; identity: string }) {
+export function IdentityTransfer({ walletId, identity }: TransferProps) {
   const qr = useQrMatrix(identity);
   return (
     <div className="identity-transfer" data-testid="identity-transfer">
       {qr.data && <QrCode matrix={qr.data} size={144} label={PROFILE_COPY.identity} testId="identity-qr" />}
       <strong>{PROFILE_COPY.identity}</strong>
       <CopyValue value={identity} action={PROFILE_COPY.copyIdentityId} mono ltr />
-      <CheckTransfers walletId={walletId} />
+      <CheckTransfers walletId={walletId} identity={identity} />
     </div>
   );
 }

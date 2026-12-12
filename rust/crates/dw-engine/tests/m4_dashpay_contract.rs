@@ -1615,7 +1615,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
 
         // #1386 marketplace browse: an unknown wallet is refused.
         for refused in [
-            dp.refresh_usernames().await,
+            dp.refresh_usernames(id58()).await,
             dp.search_marketplace_names(s(), 10, None).await.map(drop),
             dp.marketplace_name_state(s()).await.map(drop),
             dp.marketplace_name_history(s()).await.map(drop),

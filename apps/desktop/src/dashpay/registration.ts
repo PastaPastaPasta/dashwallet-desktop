@@ -334,6 +334,9 @@ export function nameFailureText(code: string): string {
   }
 }
 
+export const onlyLocalCompletionRemains = (row: RegistrationStatus): boolean =>
+  row.identityOnly === true && row.phase === "identityRegistered" && row.identity !== null;
+
 export const isExistingNamePair = (row: RegistrationStatus): boolean =>
   row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
 

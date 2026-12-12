@@ -1137,7 +1137,7 @@ every network: mainnet, testnet, devnet and regtest.
 
 | Call | Kind | Description | Errors |
 |---|---|---|---|
-| `refresh_usernames()` | async | Run the wallet's DPNS marketplace sync now, with a 30-second timeout. Read `identities()` for the resulting owned names and local primary. A completed sync does not prove a transfer is absent. | `NameError` |
+| `refresh_usernames(identity)` | async | Run the wallet's DPNS marketplace sync. If this wallet identity still has no main name, verify absence with a separate Platform query: a skipped page, failed query or owned name not yet loaded cannot establish absence. The whole check has a 30-second timeout. Read `identities()` for owned names and the local primary. | `NameError` |
 | `search_marketplace_names(prefix, limit, start_after)` | async | Browse DPNS names with their sale state, ordered by normalized label. An empty prefix browses alphabetically. `start_after` is the last returned document id for cursor pagination. The limit is capped to 100. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_state(name)` | async | The marketplace state of a single DPNS name: its document id, label, owner, sale price (if listed) and timestamps. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_history(name)` | async | The trade history of a DPNS name: registrations, price changes, purchases and transfers, ordered by block time. **Implemented (#1386).** | `NameError` |
@@ -2221,7 +2221,7 @@ pub enum MarketplaceHistoryKind {
 }
 impl From<DpnsNameHistoryEvent> for MarketplaceHistoryEvent;
 impl DashPay {
-    pub async fn refresh_usernames(&self) -> Result<(), NameError>;
+    pub async fn refresh_usernames(&self, identity: String) -> Result<(), NameError>;
     pub async fn search_marketplace_names(&self, prefix: String, limit: u32, start_after: Option<String>) -> Result<Vec<MarketplaceName>, NameError>;
     pub async fn marketplace_name_state(&self, name: String) -> Result<Option<MarketplaceName>, NameError>;
     pub async fn marketplace_name_history(&self, name: String) -> Result<Vec<MarketplaceHistoryEvent>, NameError>;

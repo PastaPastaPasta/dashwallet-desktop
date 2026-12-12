@@ -36,6 +36,7 @@ describe("Share username on My Profile (PRODUCT #12)", () => {
     const html = header(identity({ names: ["alice"], mainName: "alice" }));
     expect(html).toMatch(/data-testid="profile-share"[^>]*>Share Username</);
     expect(html).toContain('data-testid="profile-edit"');
+    expect(html).not.toContain("identity-check-transfers");
     // The sheet waits for the button.
     expect(html).not.toContain("profile-share-sheet");
   });
@@ -44,10 +45,11 @@ describe("Share username on My Profile (PRODUCT #12)", () => {
     expect(header(identity({}))).not.toContain("profile-share");
     expect(header(identity({}))).toContain('data-testid="profile-choose-name"');
     expect(header(identity({}))).toContain('data-testid="identity-check-transfers"');
-    expect(header(identity({}), "alice")).not.toContain("identity-check-transfers");
-    expect(header(identity({ namesUpdating: true }))).not.toContain("profile-share");
-    expect(header(identity({ namesCheck: "failed" }))).not.toContain("profile-share");
-    expect(header(identity({}), "alice")).not.toContain("profile-share");
+    for (const html of [header(identity({}), "alice"), header(identity({ namesUpdating: true })), header(identity({ namesCheck: "failed" }))]) {
+      expect(html).toContain("identity-check-transfers");
+      expect(html).not.toContain("profile-choose-name");
+      expect(html).not.toContain("profile-share");
+    }
   });
 
   it("hides the button while a held username updates or is rechecked: the engine gives no link then", () => {

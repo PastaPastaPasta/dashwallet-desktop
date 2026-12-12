@@ -126,6 +126,28 @@ test("Advanced: an identity without a username resumes once and receives its fir
   expect(errors).toEqual([]);
 });
 
+test("Advanced: Continue finishes a recorded Shielded identity without another grant or debit", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  const draft = await identityOnly(page, "shielded");
+  await advance(page, draft);
+  await advance(page, draft);
+  const recorded = await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.at(-1)!);
+  expect(recorded.phase).toBe("identityRegistered");
+  expect(recorded.identity).not.toBeNull();
+  const balance = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance);
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await card(page).getByTestId("dashpay-card-action").click();
+  await page.getByTestId("registration-continue").click();
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+  await complete(page, draft);
+  await expect(page.getByTestId("identity-transfer")).toContainText(recorded.identity!);
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe(balance);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("registration_resume_grant");
+  expect(errors).toEqual([]);
+});
+
 for (const source of ["shielded", "platform"] as const) {
   test(`Advanced: ${source} creates just the identity and a later username uses its credits`, async ({ page }) => {
     const errors = await open(page, "dashpay-no-identity");

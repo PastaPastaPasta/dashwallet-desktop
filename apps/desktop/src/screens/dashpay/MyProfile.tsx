@@ -122,12 +122,14 @@ export function ProfileHeader({
           {h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : h.username}
         </p>
         {h.message && <p className="profile-message">{h.message}</p>}
-        {h.names === "none" && contest === null && (
+        {h.names !== "named" && (
           <div className="profile-username-actions">
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
-              {PROFILE_COPY.chooseName}
-            </DashButton>
-            <CheckTransfers key={main.identity} walletId={walletId} />
+            {h.names === "none" && contest === null && (
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
+                {PROFILE_COPY.chooseName}
+              </DashButton>
+            )}
+            <CheckTransfers key={main.identity} walletId={walletId} identity={main.identity} />
           </div>
         )}
       </div>

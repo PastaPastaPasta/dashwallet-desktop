@@ -2116,8 +2116,8 @@ export function resolveUser(walletId: string, username: string): Promise<UserHit
   return invoke<UserHit | null>("resolve_user", { walletId, username });
 }
 
-export function refreshUsernames(walletId: string): Promise<null> {
-  return invoke<null>("refresh_usernames", { walletId });
+export function refreshUsernames(walletId: string, identity: string): Promise<null> {
+  return invoke<null>("refresh_usernames", { walletId, identity });
 }
 
 /**
@@ -4939,7 +4939,7 @@ export type CommandArgs = {
   contest_status: { walletId: string; identity: string; label: string };
   search_users: { walletId: string; prefix: string; limit: number };
   resolve_user: { walletId: string; username: string };
-  refresh_usernames: { walletId: string };
+  refresh_usernames: { walletId: string; identity: string };
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };

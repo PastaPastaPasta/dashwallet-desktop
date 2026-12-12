@@ -21,7 +21,7 @@
 
 import type { AppError, AppEvent } from "../api/generated/commands";
 import type { FlowKindName, IdentitySummary, InvitationInviter, InvitationStatus, Lease, NameAvailability, NetworkKind, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationQuote, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, UsernameCheck } from "../api/generated/types";
-import { isExistingNamePair } from "../dashpay/registration";
+import { isExistingNamePair, onlyLocalCompletionRemains } from "../dashpay/registration";
 import type { UsernameRuleName } from "../api/generated/types";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
@@ -197,7 +197,7 @@ function runLease(world: World, walletId: string): Lease | undefined {
 function active(world: World, walletId: string, dp: DashPayWorld, draft: string): boolean {
   if (!dp.runs.includes(draft)) return false;
   // F12: a named Shielded payment's check runs on its evidence alone, with no lease.
-  if (dp.registrations.some((r) => r.draft === draft && r.fromShielded && r.waiting === "paymentUnknown")) return true;
+  if (dp.registrations.some((row) => row.draft === draft && (onlyLocalCompletionRemains(row) || (row.fromShielded && row.waiting === "paymentUnknown")))) return true;
   return runLease(world, walletId) !== undefined || !world.leases.some((l) => l.walletId === walletId && l.flow === "registration");
 }
 
@@ -816,7 +816,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (row.phase === "failed" && !row.failure?.retryable) throw invalid(`registration ${draft} failed for good (${row.failure?.code})`);
       if (row.phase === "done" || active(world, walletId, dp, draft)) return null;
       // F12: a named Shielded payment's check runs again from its evidence alone, with no grant.
-      if (grant === null && row.fromShielded && row.waiting === "paymentUnknown" && !row.failure) {
+      if (grant === null && (onlyLocalCompletionRemains(row) || (row.fromShielded && row.waiting === "paymentUnknown" && !row.failure))) {
         Object.assign(row, { running: true, updatedAt: secs(FIXTURE_NOW) });
         dp.runs = [...dp.runs.filter((x) => x !== draft), draft];
         settleStatus(dp);

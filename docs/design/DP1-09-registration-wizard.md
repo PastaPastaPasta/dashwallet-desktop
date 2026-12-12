@@ -30,11 +30,14 @@ Create username stays the default. On Join, **Advanced → Create an identity wi
 opens the normal funding and approval steps for a first, seed-derived identity. An explicit
 `identityOnly` request requires an empty label, no temporary name or profile, and wallet funding.
 It omits the name budget and all DPNS writes. The persisted empty label takes the existing
-identity-only completion path on resume, including after an interrupted payment.
+identity-only completion path on resume, including after an interrupted payment. Once the
+identity is recorded, Continue only finishes the local row and needs no spending grant.
 
 After confirmation, show the raw identity ID and QR, not a payment address or a username link.
 The old wallet transfers the name on the same network; no keys, profile, contacts or funds move.
-Check for transferred usernames here or in My Profile. The normal owned-name selection picks
+Check for transferred usernames here or in My Profile, even while ownership is unresolved.
+Only confirmed absence enables choosing a username. A failed ownership lookup asks the user
+to retry rather than reporting an empty result. The normal owned-name selection picks
 the first name when there is no preferred name. Choosing a new username later uses the same identity.
 
 ## The engine's states (inventory)

@@ -637,6 +637,18 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     expect(api.resumeRegistration.mock.calls[0][2]).toBeNull();
   });
 
+  it("finishes a recorded Shielded identity after restart without a spending grant", async () => {
+    const { wiz, api, vault } = setup();
+    await wiz.resume(row({
+      phase: "identityRegistered", identityOnly: true, identity: "ID", label: "",
+      waiting: "authorize", running: false, fundsCommitted: true, fromShielded: true,
+    }));
+    expect(api.registrationResumeGrant).not.toHaveBeenCalled();
+    expect(api.registrationQuote).not.toHaveBeenCalled();
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.resumeRegistration).toHaveBeenCalledWith(WALLET_A, "reg-1", null);
+  });
+
   it("a Shielded row resumes under its own grant and reconfirms on Shielded", async () => {
     const { wiz, api } = setup();
     await wiz.resume(row({ waiting: "authorize", running: false, fundsCommitted: false, fromShielded: true }));

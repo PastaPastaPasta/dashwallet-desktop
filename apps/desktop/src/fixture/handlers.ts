@@ -826,7 +826,6 @@ export const HANDLERS: Handlers = {
   ...marketplaceHandlers({
     fail,
     wallet,
-    dashpay,
     identityOf: (w, walletId, identity) => {
       const me = dashpay(w, walletId, identity).identities.find((i) => i.identity === identity);
       if (!me) throw fail("identity.not_found", "not one of this wallet's identities");
