@@ -382,6 +382,11 @@ pub fn rejoin_split_args(args: Vec<String>) -> Vec<String> {
     };
     while i < args.len() {
         let arg = &args[i];
+        if arg == "--" {
+            out.push(arg.clone());
+            i += 1;
+            continue;
+        }
         if super::links::link_scheme(arg).is_some() {
             out.push(args[i..].join("|"));
             break;
@@ -554,6 +559,8 @@ mod tests {
         // No link: nothing changes.
         let flags = vec![exe.clone(), "--datadir".into(), "C:\\w".into()];
         assert_eq!(rejoin_split_args(flags.clone()), flags);
+        let separated = vec![exe.clone(), "--".into(), "dashwallet://scanqr".into()];
+        assert_eq!(rejoin_split_args(separated.clone()), separated);
     }
 
     #[test]

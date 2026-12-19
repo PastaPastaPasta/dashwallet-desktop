@@ -267,7 +267,23 @@ const FLAGS: &[&str] = &[
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<ParseOutcome, String> {
     let mut opts = LaunchOptions::default();
     let mut it = args.into_iter();
+    let mut parse_options = true;
     while let Some(arg) = it.next() {
+        if parse_options && arg == "--" {
+            parse_options = false;
+            continue;
+        }
+        if !parse_options {
+            if crate::shell::links::link_scheme(&arg).is_some() {
+                opts.links.push(arg);
+            }
+            continue;
+        }
+        if crate::shell::links::link_scheme(&arg).is_some() {
+            opts.links.push(arg);
+            parse_options = false;
+            continue;
+        }
         let (arg, mut inline) = match arg.split_once('=') {
             Some((name, value)) if arg.starts_with("--") => {
                 (name.to_owned(), Some(value.to_owned()))
@@ -344,9 +360,6 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<ParseOutcome, St
             }
             other if other.starts_with("--") => {
                 return Err(format!("unknown option {}", option_name(other)));
-            }
-            link if crate::shell::links::link_scheme(link).is_some() => {
-                opts.links.push(link.to_owned())
             }
             _ => {}
         }
@@ -670,6 +683,51 @@ mod tests {
         assert_eq!(o.links, vec![link.to_owned()]);
         assert_eq!(o.data_dir, None);
         assert!(!o.network_given);
+    }
+
+    #[test]
+    fn a_link_cannot_enable_options_with_or_without_separator() {
+        let link = r#"dash:yPlanted?label=\" --datadir \\\\host\share --dapi https://x"#;
+        for args in [
+            vec![
+                "--",
+                link,
+                "--datadir",
+                r"\host\share",
+                "--dapi",
+                "https://x",
+            ],
+            vec![link, "--datadir", r"\host\share", "--dapi", "https://x"],
+        ] {
+            let o = run(&args);
+            assert_eq!(o.links, [link]);
+            assert_eq!(o.data_dir, None);
+            assert!(o.dapi_addresses.is_empty());
+        }
+    }
+
+    #[test]
+    fn options_before_a_link_still_work() {
+        let link = "DASH:yPlanted?label=--datadir";
+        let o = run(&[
+            "--network",
+            "testnet",
+            "--datadir",
+            "/tmp/dw",
+            link,
+            "--sync",
+        ]);
+        assert_eq!(o.network, DashNetwork::Testnet);
+        assert_eq!(o.data_dir, Some(PathBuf::from("/tmp/dw")));
+        assert_eq!(o.links, [link]);
+        assert_eq!(o.sync, None);
+    }
+
+    #[test]
+    fn double_dash_ends_option_parsing() {
+        let o = run(&["--", "--network", "testnet", "file.txt"]);
+        assert_eq!(o.network, DashNetwork::Mainnet);
+        assert_eq!(o.links, Vec::<String>::new());
     }
 
     #[test]

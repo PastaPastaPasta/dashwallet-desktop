@@ -159,7 +159,7 @@ case "$os" in
     for scheme in dash pay dashwallet dashpay dash-key; do
       grep -qE "^MimeType=(.*;)?x-scheme-handler/$scheme(;|$)" "$desktop" || fail "$desktop does not claim x-scheme-handler/$scheme"
     done
-    grep -q '^Exec=.* %u$' "$desktop" || fail "$desktop does not pass the link (%u): $(grep '^Exec=' "$desktop")"
+    grep -q '^Exec=.* -- %u$' "$desktop" || fail "$desktop does not end options before the link (%u): $(grep '^Exec=' "$desktop")"
     # Software centres show the AppStream metainfo's name, developer, license and icon (launchable).
     metainfo="$root/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml"
     [[ -f $metainfo ]] || fail "no AppStream metainfo in $bundle"
@@ -339,7 +339,7 @@ if [[ "$os" == linux ]]; then
   done
   entry="$XDG_DATA_HOME/applications/dashpay-desktop-appimage.desktop"
   cp "$entry" "$out/"
-  grep -qxF "Exec=$XDG_DATA_HOME/applications/.dashpay-desktop.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
+  grep -qxF "Exec=$XDG_DATA_HOME/applications/.dashpay-desktop.AppImage -- %u" "$entry" || fail "the entry does not end options before the AppImage's link: $(grep '^Exec=' "$entry")"
   grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;x-scheme-handler/dash-key;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
   icon="$XDG_DATA_HOME/icons/hicolor/256x256/apps/dashpay-desktop-appimage.png"
   grep -qxF "Icon=$icon" "$entry" || fail "the entry shows $(grep '^Icon=' "$entry")"

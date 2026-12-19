@@ -77,7 +77,7 @@ pub fn entry(program: &Path, icon: Option<&Path>, schemes: &[&str]) -> Option<St
         .map(|p| format!("Icon={}\n", p.replace('\\', "\\\\")))
         .unwrap_or_default();
     Some(format!(
-        "[Desktop Entry]\nType=Application\nName=DashPay Desktop\nExec={exec} %u\n\
+        "[Desktop Entry]\nType=Application\nName=DashPay Desktop\nExec={exec} -- %u\n\
          {icon}StartupWMClass={WM_CLASS}\nTerminal=false\nNoDisplay=true\nMimeType={mime}\n"
     ))
 }
@@ -452,7 +452,7 @@ mod tests {
             &["dash", "dashpay"],
         )
         .unwrap();
-        assert!(e.contains("\nExec=/home/a/Apps/dash-wallet_1.0.AppImage %u\n"));
+        assert!(e.contains("\nExec=/home/a/Apps/dash-wallet_1.0.AppImage -- %u\n"));
         assert!(e.contains("\nNoDisplay=true\n"));
         assert!(e.contains("\nName=DashPay Desktop\n"));
         assert!(e.contains("\nMimeType=x-scheme-handler/dash;x-scheme-handler/dashpay;\n"));
@@ -475,7 +475,7 @@ mod tests {
             "\nIcon=/home/a/.local/share/icons/hicolor/256x256/apps/dashpay-desktop-appimage.png\n"
         ));
         let deb = include_str!("../../linux/dashpay-desktop.desktop");
-        assert!(deb.contains("\nExec={{exec}} %u\nStartupWMClass={{exec}}\n"));
+        assert!(deb.contains("\nExec={{exec}} -- %u\nStartupWMClass={{exec}}\n"));
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         assert_eq!(conf["mainBinaryName"], WM_CLASS);
@@ -525,7 +525,7 @@ mod tests {
         let exec = e.lines().find(|l| l.starts_with("Exec=")).unwrap();
         assert_eq!(
             exec,
-            r#"Exec="/h/my \\"\\$x\\" \\`y\\` \\\\z 100%%.AppImage" %u"#
+            r#"Exec="/h/my \\"\\$x\\" \\`y\\` \\\\z 100%%.AppImage" -- %u"#
         );
     }
 

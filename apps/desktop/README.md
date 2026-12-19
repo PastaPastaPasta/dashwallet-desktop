@@ -87,7 +87,8 @@ the toolbar (identity chip, bell, wallet picker, discreet, lock), native menus w
 instance per data root and the saved window geometry (not with `--window-size` or `--selftest`). A
 `dash:`, `pay:`, `dashwallet:` or `dashpay:` argument is a link: dw-app queues it, routes it for the
 window's network and the window opens its page. A second launch hands its links to the running app and
-exits. The packages register the four schemes (`tauri.conf.json`); nothing is registered at run time.
+exits. The package registers the five schemes (`tauri.conf.json`); an AppImage claims unhandled
+schemes for its profile.
 `--selftest-link-trace FILE` (the `selftest` feature) appends `received <source> <scheme>` for each link
 and `routed <route>` for each route the renderer opens, never the link itself; `ci/github/deep-links.sh`
 reads it.

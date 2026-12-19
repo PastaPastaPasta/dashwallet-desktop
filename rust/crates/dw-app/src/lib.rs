@@ -1079,7 +1079,7 @@ mod tests {
         let desktop = include_str!("../linux/dashpay-desktop.desktop");
         assert!(desktop.lines().any(|line| line == "Name=DashPay Desktop"));
         assert!(!desktop.contains("Name={{name}}"));
-        assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
+        assert!(desktop.lines().any(|line| line == "Exec={{exec}} -- %u"));
         assert!(desktop.lines().any(|line| line == "Icon={{icon}}"));
         let schemes: Vec<&str> = conf["plugins"]["deep-link"]["desktop"]["schemes"]
             .as_array()
