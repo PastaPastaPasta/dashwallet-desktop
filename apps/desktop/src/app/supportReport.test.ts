@@ -62,7 +62,7 @@ describe("the support report", () => {
         "Language: en",
         "Node user agent: /dash-spv:0.40.0/",
         "Sync: syncing (headers 50%), 8 peers, tip 1000, no progress for 90 s",
-        "Logs: this version keeps no log files.",
+        "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
       ].join("\n"),
     );
   });
@@ -71,6 +71,13 @@ describe("the support report", () => {
     const leaky: SupportFacts = { ...facts, userAgent: `/x:${SECRETS.home}/ ${SECRETS.coreAddress}`, network: SECRETS.txid, os: `${SECRETS.username} ${SECRETS.email}` };
     const report = supportReport(leaky);
     for (const value of [SECRETS.home, SECRETS.coreAddress, SECRETS.txid, SECRETS.username, SECRETS.email]) expect(report).not.toContain(value);
+  });
+
+  it("says where the logs are, and that a phone keeps none", () => {
+    expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
+    const phone = supportReport({ ...facts, mobile: true, layout: "compact" });
+    expect(phone).toContain("Logs: a phone or tablet keeps no log files.");
+    expect(phone).not.toContain("dashpay.log");
   });
 
   it("says when sync is not known", () => {

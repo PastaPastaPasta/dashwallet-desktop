@@ -4522,3 +4522,55 @@ fn choose_file_path_passes_open_dialog_hint_and_accepts_trailing_space_name() {
         );
     }
 }
+
+/// A command the renderer polls while it fails is logged once, again when
+/// its code changes, and again after the interval.
+#[test]
+fn a_repeated_command_failure_is_logged_once_per_interval() {
+    use crate::ipc::{FAILURE_LOG_EVERY, failure_is_news};
+    let mut last = std::collections::HashMap::new();
+    let t0 = Instant::now();
+    let secs = std::time::Duration::from_secs;
+    assert!(failure_is_news(
+        &mut last,
+        "sync_status",
+        "spv_not_running",
+        t0
+    ));
+    assert!(!failure_is_news(
+        &mut last,
+        "sync_status",
+        "spv_not_running",
+        t0 + secs(5)
+    ));
+    assert!(failure_is_news(
+        &mut last,
+        "node_info",
+        "spv_not_running",
+        t0 + secs(5)
+    ));
+    assert!(failure_is_news(
+        &mut last,
+        "sync_status",
+        "io",
+        t0 + secs(10)
+    ));
+    assert!(failure_is_news(
+        &mut last,
+        "sync_status",
+        "spv_not_running",
+        t0 + secs(15)
+    ));
+    assert!(!failure_is_news(
+        &mut last,
+        "sync_status",
+        "spv_not_running",
+        t0 + secs(20)
+    ));
+    assert!(failure_is_news(
+        &mut last,
+        "sync_status",
+        "spv_not_running",
+        t0 + secs(15) + FAILURE_LOG_EVERY
+    ));
+}

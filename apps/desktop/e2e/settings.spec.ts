@@ -678,6 +678,30 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-show-folder-error")).toHaveCount(0);
   });
 
+  test("Open logs folder shows the log files' folder, from About and from Report a problem, and gives its path when it can't", async ({ page }) => {
+    await settings(page, "about");
+    await expect(page.getByTestId("settings-about-more").getByTestId("logs-folder-hint")).toContainText("never your recovery phrase or keys");
+    await page.getByTestId("settings-open-logs").click();
+    await expect.poll(() => world(page, (w) => w.logsOpened ?? 0)).toBe(1);
+    await expect(page.getByTestId("logs-folder-failed")).toHaveCount(0);
+    await page.evaluate(() => (window.__dwFixture!.world.logsFolderFails = "noFileManager"));
+    await page.getByTestId("settings-open-logs").click();
+    const failed = page.getByTestId("settings-about-more").getByTestId("logs-folder-failed");
+    await expect(failed).toContainText("The logs folder couldn't be opened. Open it in your file manager: /home/user/.local/share/dashwallet/logs");
+    // Once it opens again, the message goes.
+    await page.evaluate(() => (window.__dwFixture!.world.logsFolderFails = undefined));
+    await page.getByTestId("settings-open-logs").click();
+    await expect.poll(() => world(page, (w) => w.logsOpened ?? 0)).toBe(3);
+    await expect(page.getByTestId("logs-folder-failed")).toHaveCount(0);
+    // The report says where the logs are, and its sheet opens the same folder.
+    await page.getByTestId("settings-contact-support").click();
+    const sheet = page.getByTestId("contact-support");
+    await expect(sheet.getByTestId("contact-support-diagnostics")).toContainText("Logs: dashpay.log in the logs folder");
+    await sheet.getByTestId("contact-support-logs").click();
+    await expect.poll(() => world(page, (w) => w.logsOpened ?? 0)).toBe(4);
+    await expect(sheet.getByTestId("logs-folder-failed")).toHaveCount(0);
+  });
+
   test("Choose File… fills the import path from the system's open dialog; a cancel keeps it", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-file").click();

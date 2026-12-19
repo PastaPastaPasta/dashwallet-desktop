@@ -25,6 +25,7 @@ mod ipc;
 #[cfg(test)]
 mod ipc_tests;
 pub mod launch;
+pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
 pub mod phrase_backup;
@@ -243,23 +244,76 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
     Some(now.checked_sub(start)? * 10)
 }
 
-/// Installs the process's logger: `filter` (EnvFilter syntax) to stderr,
-/// every line through [`dw_uri::redact::RedactingWriter`], so no link or
-/// part of one reaches a log (DASHPAY §3.8, DP5-01 D14).
-pub fn install_logging(filter: &str) -> Result<(), String> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
-        // No colour: the redaction reads escape sequences as delimiters,
-        // and plain text leaves it nothing to get wrong (review r1 #1).
-        .with_ansi(false)
-        .with_writer(|| dw_uri::redact::RedactingWriter::new(std::io::stderr()))
+/// What the log file keeps; `DW_LOG`'s filter is added to it. dash-spv's
+/// InstantSend lines are left out: it logs every lock on the network, a
+/// few megabytes a day of other people's transactions, which would push
+/// the days a report needs out of the files kept.
+pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn";
+
+/// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
+/// which win where both name a target.
+pub fn file_log_filter(dw_log: Option<&str>) -> String {
+    match dw_log {
+        Some(more) => format!("{FILE_LOG_FILTER},{more}"),
+        None => FILE_LOG_FILTER.to_owned(),
+    }
+}
+
+/// Whether [`install_logging`] gave the logger a file sink.
+static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Installs the process's logger. Each sink takes its own filter (EnvFilter
+/// syntax): `stderr`, and `file` for the log file, which keeps the events
+/// until [`open_log_file`] names it. Every line goes through
+/// [`dw_uri::redact::RedactingWriter`], so no link or part of one reaches
+/// a log (DASHPAY §3.8, DP5-01 D14).
+pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), String> {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    use tracing_subscriber::{EnvFilter, Layer as _};
+    // No colour: the redaction reads escape sequences as delimiters,
+    // and plain text leaves it nothing to get wrong (review r1 #1).
+    let stderr = stderr.map(|filter| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(|| dw_uri::redact::RedactingWriter::new(std::io::stderr()))
+            .with_filter(EnvFilter::new(filter))
+    });
+    let to_file = file.map(|filter| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(|| dw_uri::redact::RedactingWriter::new(logfile::LogFile))
+            .with_filter(EnvFilter::new(filter))
+    });
+    tracing_subscriber::registry()
+        .with(stderr)
+        .with(to_file)
         .try_init()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    LOGS_TO_FILE.store(file.is_some(), std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// Names the log file of the data root `root`, when the logger has a file
+/// sink, and says which build this launch is. A file that cannot be opened
+/// is reported and the app runs on without it.
+pub fn open_log_file(root: &Path) {
+    if !LOGS_TO_FILE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    match logfile::open(root) {
+        Ok(()) => tracing::info!(
+            version = dw_engine::BUILD_VERSION,
+            os = std::env::consts::OS,
+            arch = std::env::consts::ARCH,
+            "DashPay started"
+        ),
+        Err(e) => eprintln!("dashpay-desktop: no log file: {e}"),
+    }
 }
 
 /// One startup phase, milliseconds from `run`. The same line the cold-start
-/// harness reads (`dw-app: startup <phase> <ms>`), and an info log when
-/// `DW_LOG` is set.
+/// harness reads (`dw-app: startup <phase> <ms>`), and an info log.
 pub(crate) fn startup_phase(started: Instant, phase: &str) {
     let ms = started.elapsed().as_millis();
     tracing::info!(phase, elapsed_ms = ms as u64, "startup");
@@ -339,12 +393,12 @@ fn run_desktop() {
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
     // `DW_LOG=info,dw_engine=debug` (EnvFilter syntax) logs to stderr, as
-    // dwcli's `DWCLI_LOG` does (BL-162). Off by default, without colour,
-    // and a logger already set is reported, not a panic.
-    if let Ok(filter) = std::env::var("DW_LOG")
-        && let Err(e) = install_logging(&filter)
-    {
-        eprintln!("DW_LOG ignored: {e}");
+    // dwcli's `DWCLI_LOG` does (BL-162), without colour; a logger already
+    // set is reported, not a panic. The log file is kept with or without
+    // it; `DW_LOG` adds to what the file keeps.
+    let filter = std::env::var("DW_LOG").ok();
+    if let Err(e) = install_logging(filter.as_deref(), Some(&file_log_filter(filter.as_deref()))) {
+        eprintln!("logging is off: {e}");
     }
     // U5 measures cold start from spawn: harnesses add this to the marks.
     #[cfg(target_os = "linux")]
@@ -612,6 +666,8 @@ pub(crate) fn app_builder<R: Runtime>(
                     )
                 })
             })?;
+            // The data root is this launch's alone now (the instance lock).
+            open_log_file(&state.data_root);
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
             #[cfg(all(target_os = "linux", not(test)))]
@@ -664,6 +720,27 @@ pub(crate) fn app_builder<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The log file keeps info without dash-spv's line per InstantSend
+    /// lock, and `DW_LOG` adds to that rather than replacing it.
+    #[test]
+    fn the_log_file_filter_adds_dw_log_to_its_own() {
+        use tracing_subscriber::EnvFilter;
+        assert_eq!(file_log_filter(None), FILE_LOG_FILTER);
+        let filter = |dw_log| {
+            file_log_filter(dw_log)
+                .parse::<EnvFilter>()
+                .unwrap()
+                .to_string()
+        };
+        let own = filter(None);
+        assert!(own.contains("dash_spv::sync::instantsend=warn"), "{own}");
+        assert!(own.contains("info"), "{own}");
+        let more = filter(Some("dw_engine=debug"));
+        assert!(more.contains("dw_engine=debug"), "{more}");
+        assert!(more.contains("dash_spv::sync::instantsend=warn"), "{more}");
+        assert!(more.contains("info"), "{more}");
+    }
 
     #[test]
     fn time_since_process_start_reads_the_kernel_clocks() {

@@ -47,6 +47,16 @@ impl ProjectLinkName {
     }
 }
 
+/// The folder of the app's log files and whether the file manager took it
+/// (`open_logs_directory`). A failed open still names the folder, so the
+/// renderer can show its path to copy.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LogsFolder {
+    pub path: String,
+    pub opened: bool,
+}
+
 /// Opens `url`, a page under [`RELEASES_URL`], in the system browser.
 pub(crate) async fn open_official(url: String) -> Result<(), AppError> {
     if url != RELEASES_URL && !url.starts_with(&format!("{RELEASES_URL}/")) {
@@ -192,6 +202,29 @@ commands! {
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(e.to_string()))
+    }
+
+    /// Shows the folder of the app's log files in the system file manager
+    /// (Settings ▸ About ▸ Open logs folder), for a person to attach them
+    /// to a report. The folder is the data root's own, never an argument;
+    /// it is made when missing. A phone has no file manager and keeps no
+    /// log file: `app.folder_open`.
+    #[facade()]
+    fn open_logs_directory(state) -> LogsFolder {
+        if cfg!(mobile) {
+            return Err(AppError::app(AppCode::FolderOpen, "no file manager".to_string()));
+        }
+        let root = state.data_root.clone();
+        let failed = |e: String| AppError::app(AppCode::FolderOpen, e);
+        // The folder and the opener both touch the disk: off the async runtime.
+        tauri::async_runtime::spawn_blocking(move || {
+            let dir = crate::logfile::ensure(&root).map_err(|e| failed(e.to_string()))?;
+            // Detached: the file manager can outlive this command.
+            let opened = crate::shell::open_detached(&dir).is_ok();
+            Ok(LogsFolder { path: dir.to_string_lossy().into_owned(), opened })
+        })
+        .await
+        .map_err(|e| failed(e.to_string()))?
     }
 
     /// Quits the app through its normal exit path: the engine flushes and

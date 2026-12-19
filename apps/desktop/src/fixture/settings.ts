@@ -84,6 +84,8 @@ const MAX_DUST = 1_000_000;
 /** The fixture's data root and the network's backup directory in it. */
 export const FIXTURE_DATA_DIR = "/home/user/.local/share/dashwallet";
 export const FIXTURE_BACKUP_DIR = `${FIXTURE_DATA_DIR}/testnet/backups`;
+/** The folder `open_logs_directory` names. */
+export const FIXTURE_LOGS_DIR = `${FIXTURE_DATA_DIR}/logs`;
 /** Files the Wallets tab's imports can name (D19: a typed path). */
 export const FIXTURE_FILES = {
   dumpwallet: "/home/user/Documents/dash-core-dumpwallet.txt",

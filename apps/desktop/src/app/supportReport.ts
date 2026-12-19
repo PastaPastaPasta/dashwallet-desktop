@@ -1,8 +1,9 @@
 // Settings ▸ About ▸ Report a problem: the diagnostics a support request starts with. Only facts
 // about the app and the network are listed (versions, platform, language, network, sync), never
 // anything of a wallet: no addresses, transaction ids, names, usernames, keys, phrases or balances,
-// and no paths (a data directory names the user). The app keeps no log files yet (dw-desktop
-// `logs.rs`: the engine does not write any), so the report says so rather than attaching any.
+// and no paths (a data directory names the user). A computer keeps log files (dw-app `logfile.rs`),
+// which name addresses and transactions: the report says where they are and never quotes them. A
+// phone keeps none.
 //
 // Every value still passes `redact` before it is shown or shared, so text a field may carry from
 // elsewhere (a peer's user agent, an engine message) cannot leak one of those either.
@@ -75,7 +76,7 @@ export function supportReport(f: SupportFacts): string {
     `Language: ${f.language}`,
     `Node user agent: ${f.userAgent ?? "unavailable"}`,
     `Sync: ${f.sync ? syncLine(f.sync) : "unavailable"}`,
-    "Logs: this version keeps no log files.",
+    f.mobile ? "Logs: a phone or tablet keeps no log files." : "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
   ];
   return lines.map(redact).join("\n");
 }

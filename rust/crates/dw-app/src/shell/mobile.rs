@@ -46,8 +46,9 @@ pub fn run() {
     let filter = std::env::var("DW_LOG")
         .ok()
         .or_else(|| cfg!(debug_assertions).then(|| "info".to_owned()));
+    // A phone has no folder to show: no log file is kept there.
     if let Some(filter) = filter
-        && let Err(e) = crate::install_logging(&filter)
+        && let Err(e) = crate::install_logging(Some(&filter), None)
     {
         eprintln!("DW_LOG ignored: {e}");
     }

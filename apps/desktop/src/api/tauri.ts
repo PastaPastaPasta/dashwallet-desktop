@@ -268,6 +268,7 @@ export class IpcBackend implements Backend {
   openTxInExplorer = cmd.openTxInExplorer;
   openReleasesPage = () => cmd.openReleasesPage();
   openProjectLink = cmd.openProjectLink;
+  openLogsDirectory = () => cmd.openLogsDirectory();
   protocolCompatibility = () => cmd.protocolCompatibility();
   currentReceiveAddress = cmd.currentReceiveAddress;
   nextReceiveAddress = cmd.nextReceiveAddress;

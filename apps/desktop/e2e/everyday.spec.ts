@@ -197,7 +197,7 @@ test.describe("Report a problem", () => {
     await expect(sheet).toContainText("Report a problem");
     const report = (await page.getByTestId("contact-support-diagnostics").textContent()) ?? "";
     expect(report).toContain("Network: ");
-    expect(report).toContain("Logs: this version keeps no log files.");
+    expect(report).toContain("Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).");
     const words = await world(page, (w) => [w.wallets[0].summary.name, ...w.wallets[0].rows.flatMap((r) => [r.txid, r.address ?? ""])].filter((s) => s.length >= 4));
     for (const word of words) expect(report).not.toContain(word);
     await page.getByTestId("contact-support-copy").click();

@@ -159,6 +159,46 @@ pub(crate) fn output_size<A, R>(_: impl FnOnce(A) -> R) -> usize {
 }
 
 /// See the module documentation.
+/// How long a command's same refusal goes unlogged again: the renderer
+/// polls some reads every few seconds while they fail.
+pub(crate) const FAILURE_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether a failure of `command` with `code` at `now` is logged: the first,
+/// one with another code, or one [`FAILURE_LOG_EVERY`] after the last logged.
+pub(crate) fn failure_is_news(
+    last: &mut std::collections::HashMap<&'static str, (&'static str, std::time::Instant)>,
+    command: &'static str,
+    code: &'static str,
+    now: std::time::Instant,
+) -> bool {
+    let news = last
+        .get(command)
+        .is_none_or(|(logged, at)| *logged != code || now.duration_since(*at) >= FAILURE_LOG_EVERY);
+    if news {
+        last.insert(command, (code, now));
+    }
+    news
+}
+
+/// Logs that `command` was refused with `code`, for the log file: never
+/// the message, which may quote what the user typed.
+pub(crate) fn log_failure(command: &'static str, code: &'static str) {
+    static LAST: std::sync::Mutex<
+        Option<std::collections::HashMap<&'static str, (&'static str, std::time::Instant)>>,
+    > = std::sync::Mutex::new(None);
+    let news = failure_is_news(
+        LAST.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_default(),
+        command,
+        code,
+        std::time::Instant::now(),
+    );
+    if news {
+        tracing::info!(command, code, "command failed");
+    }
+}
+
 macro_rules! commands {
     // `#![cfg(..)]` first in the block compiles the functions and registers
     // them only under that condition (the self-test's, E0-13 D17). The specs
@@ -192,7 +232,13 @@ macro_rules! commands {
                 // On the heap: Tauri's handler builds this future and moves
                 // it into the async runtime on the thread that received the
                 // request, Windows' 1 MiB main thread (#2094).
-                ::std::boxed::Box::pin(command_body($state, $($arg),*)).await
+                let result = ::std::boxed::Box::pin(command_body($state, $($arg),*)).await;
+                // For the log file: which command was refused and its code.
+                // Never the message, which may quote what the user typed.
+                if let Err(e) = &result {
+                    $crate::ipc::log_failure(stringify!($name), e.code.as_str());
+                }
+                result
             }
         )*
 

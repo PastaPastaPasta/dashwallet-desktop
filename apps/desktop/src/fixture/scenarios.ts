@@ -194,6 +194,10 @@ export interface World {
   linksOpened?: string[];
   /** `open_project_link` fails as when no browser opens. */
   linkOpenFails?: boolean;
+  /** `open_logs_directory` calls the fixture took (it opens nothing). */
+  logsOpened?: number;
+  /** `open_logs_directory` finds no file manager, or cannot make the folder at all. */
+  logsFolderFails?: "noFileManager" | "noFolder";
   /** `protocol_compatibility`'s answer; absent: equal (`15` / `15`). */
   protocolCompatibility?: ProtocolCompatibility;
   /** "Ask for my passphrase for every payment". The funded scenario leaves it on, so the

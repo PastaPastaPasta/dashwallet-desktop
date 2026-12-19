@@ -53,7 +53,7 @@ import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./top
 import { ratesHandlers } from "./rates";
 import { updatesHandlers } from "./updates";
 import { identitiesHandlers } from "./identities";
-import { FIXTURE_DATA_DIR, isClosed, restoreOnly, settingsHandlers } from "./settings";
+import { FIXTURE_DATA_DIR, FIXTURE_LOGS_DIR, isClosed, restoreOnly, settingsHandlers } from "./settings";
 import { offersEarlierRestore, storageInUseError, storeNotPrivateError, storeRefusedError, storeRestoreError, storeRetryError } from "./errors";
 import type { RestoredNetworkInfo } from "../api/storeOpen";
 import { AVATAR_PNG, emptyWallet, MAX_REPORT_WALLETS, type FixtureGrant, type World } from "./scenarios";
@@ -960,6 +960,11 @@ export const HANDLERS: Handlers = {
     world.linksOpened = [...(world.linksOpened ?? []), link];
     if (world.linkOpenFails) throw fail("app.browser_open", "no browser", { kind: "link", url: PROJECT_LINKS[link] });
     return null;
+  },
+  open_logs_directory: (_, { world }) => {
+    if (world.logsFolderFails === "noFolder") throw fail("app.folder_open", "fixture: the logs folder could not be made");
+    world.logsOpened = (world.logsOpened ?? 0) + 1;
+    return { path: FIXTURE_LOGS_DIR, opened: world.logsFolderFails !== "noFileManager" };
   },
   protocol_compatibility: (_, { world }) => world.protocolCompatibility ?? { networkVersion: 15, supportedVersion: 15 },
   open_network: (_, { world }) => {

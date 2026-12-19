@@ -432,5 +432,5 @@ Calls that no longer return `NotImplemented`, with the decisions the open points
     schemes, a toast through PowerShell (clicks not reported) and `WDA_EXCLUDEFROMCAPTURE`.
   - `decode_qr_codes`: `rqrr` over PNG/JPEG/BMP, at most 32 MiB and 40 MP. Works on every OS.
   - `Engine.export_logs`: zips `logs/*` and `<network>/logs/*` of the data root, the host's files under `app/`,
-    and a `manifest.txt` (included and skipped files). It never replaces a file. The engine writes no log files
-    yet, so today the zip holds the host's files and the manifest.
+    and a `manifest.txt` (included and skipped files). It never replaces a file. The engine writes no log files;
+    the desktop app (dw-app `logfile.rs`) keeps `logs/dashpay.log` and up to three older files there.

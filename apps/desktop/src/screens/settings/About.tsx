@@ -109,6 +109,57 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
+/** Shows the logs folder. A failed open leaves the folder's path to copy; `path` is null when the
+ * folder could not be made either. Only the latest click's failure shows, as `LinkOpener`'s. */
+export class LogsFolderOpener extends Model {
+  failed: { path: string | null } | null = null;
+  #latest = 0;
+
+  constructor(private readonly api: Pick<Backend, "openLogsDirectory">) {
+    super();
+  }
+
+  async open() {
+    const request = ++this.#latest;
+    this.failed = null;
+    this.changed();
+    let failed: { path: string | null } | null;
+    try {
+      const folder = await this.api.openLogsDirectory();
+      failed = folder.opened ? null : { path: folder.path };
+    } catch {
+      failed = { path: null };
+    }
+    if (request !== this.#latest || failed === null) return;
+    this.failed = failed;
+    this.changed();
+  }
+}
+
+/** What the logs hold and whom to give them to, and a failed open's folder to copy. */
+export function LogsFolderNote({ failed }: { failed: { path: string | null } | null }) {
+  const t = useT();
+  return (
+    <>
+      <p className="field-hint settings-hint" data-testid="logs-folder-hint">
+        {t("settings.about.logs.hint")}
+      </p>
+      {failed && (
+        <p className="form-problem" role="alert" data-testid="logs-folder-failed">
+          {failed.path === null ? t("settings.about.logs.failed") : t.rich("settings.about.logs.failedPath", { path: <CopyValue value={failed.path} action={t("settings.about.logs.copyPath")} mono ltr /> })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function useLogsFolder() {
+  const backend = useBackend();
+  const [opener] = useState(() => new LogsFolderOpener(backend));
+  useModel(opener);
+  return opener;
+}
+
 export function SupportSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
@@ -116,6 +167,7 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   const node = useNodeInfo();
   const sync = useSyncStatus().raw;
   const compact = useCompact();
+  const logs = useLogsFolder();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
   const kindId = useId();
   const kindMenu = (
@@ -171,6 +223,12 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
       )}
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
+        {/* A computer keeps log files; the report says where, and this opens the folder. */}
+        {device.info.capabilities.fileManager && (
+          <DashButton variant="tintedBlue" onClick={() => void logs.open()} data-testid="contact-support-logs">
+            {t("settings.about.logs.open")}
+          </DashButton>
+        )}
         {device.info.capabilities.share ? (
           <DashButton variant="filledBlue" onClick={() => void send()} data-testid="contact-support-share">
             {t("settings.about.support.share")}
@@ -181,6 +239,7 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
           </DashButton>
         )}
       </div>
+      {device.info.capabilities.fileManager && <LogsFolderNote failed={logs.failed} />}
       <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
         {t("settings.about.support.issues")}
       </DashButton>
@@ -270,6 +329,7 @@ export function AboutTab() {
     ui.set({ focusUpdates: false });
   }, [focusUpdates]);
   const [licenses, setLicenses] = useState(false);
+  const logs = useLogsFolder();
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
@@ -324,12 +384,18 @@ export function AboutTab() {
           <ActionOnPhone icon="chat" variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
           </ActionOnPhone>
+          {device.info.capabilities.fileManager && (
+            <ActionOnPhone icon="external" tone="gray" variant="tintedBlue" data-testid="settings-open-logs" onClick={() => void logs.open()}>
+              {t("settings.about.logs.open")}
+            </ActionOnPhone>
+          )}
           <CompactOnly>
             <ActionOnPhone icon="document" tone="gray" variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
               {t("settings.about.license.open")}
             </ActionOnPhone>
           </CompactOnly>
         </div>
+        {device.info.capabilities.fileManager && <LogsFolderNote failed={logs.failed} />}
       </SettingsCard>
       <CompactOnly>
         <Licenses open={licenses} onBack={() => setLicenses(false)} />

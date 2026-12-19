@@ -16,6 +16,7 @@
     "allow-set-ui-settings",
     "allow-open-releases-page",
     "allow-open-project-link",
+    "allow-open-logs-directory",
     "allow-quit-app",
     "allow-restart-app"
   ]

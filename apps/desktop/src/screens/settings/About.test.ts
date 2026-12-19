@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { CopyValue } from "../../components/detail";
 import { HANDLERS } from "../../fixture/handlers";
+import { FIXTURE_LOGS_DIR } from "../../fixture/settings";
 import { t } from "../../i18n";
-import { failedLinkUrl, fullBuild, LinkOpener, ProjectLinksView, releaseVersion, versionWithCommit } from "./About";
+import { failedLinkUrl, fullBuild, LinkOpener, LogsFolderNote, LogsFolderOpener, ProjectLinksView, releaseVersion, versionWithCommit } from "./About";
 
 const render = (failed: { url: string | null } | null) => renderToStaticMarkup(createElement(ProjectLinksView, { failed, onOpen: () => {} }));
 
@@ -85,6 +86,65 @@ describe("About's links", () => {
     expect(aboutSrc).toMatch(/settings-about-backups[\s\S]*?<CopyValue[^>]*\bltr\b/);
     const generalSrc = readFileSync(new URL("./General.tsx", import.meta.url), "utf8");
     expect(generalSrc).toMatch(/settings-data-dir[\s\S]*?<CopyValue[^>]*\bltr\b/);
+  });
+});
+
+describe("About's logs folder", () => {
+  type LogsWorld = { logsOpened?: number; logsFolderFails?: "noFileManager" | "noFolder" };
+  const opener = (world: LogsWorld) =>
+    new LogsFolderOpener({
+      openLogsDirectory: async () => (HANDLERS.open_logs_directory as (args: object, ctx: { world: LogsWorld }) => { path: string; opened: boolean })({}, { world }),
+    });
+  const note = (failed: { path: string | null } | null) => renderToStaticMarkup(createElement(LogsFolderNote, { failed }));
+
+  it("opens the folder and shows no failure", async () => {
+    const world: LogsWorld = {};
+    const logs = opener(world);
+    await logs.open();
+    expect(world.logsOpened).toBe(1);
+    expect(logs.failed).toBeNull();
+    expect(note(logs.failed)).not.toContain('data-testid="logs-folder-failed"');
+  });
+
+  it("gives the folder's path to copy when no file manager opens it, until a later open works", async () => {
+    const world: LogsWorld = { logsFolderFails: "noFileManager" };
+    const logs = opener(world);
+    await logs.open();
+    expect(logs.failed).toEqual({ path: FIXTURE_LOGS_DIR });
+    const html = note(logs.failed);
+    expect(html).toContain("The logs folder couldn&#x27;t be opened. Open it in your file manager: ");
+    expect(html).toContain(`<bdi dir="ltr">${FIXTURE_LOGS_DIR}</bdi>`);
+    expect(html).toContain(`aria-label="${t("settings.about.logs.copyPath")}"`);
+    world.logsFolderFails = undefined;
+    await logs.open();
+    expect(logs.failed).toBeNull();
+  });
+
+  it("says so without a path when the folder could not be made", async () => {
+    const logs = opener({ logsFolderFails: "noFolder" });
+    await logs.open();
+    expect(logs.failed).toEqual({ path: null });
+    const html = note(logs.failed);
+    expect(html).toContain("The logs folder couldn&#x27;t be opened.");
+    expect(html).not.toContain("file manager");
+  });
+
+  it("shows only the latest click's failure", async () => {
+    const answers: ((opened: boolean) => void)[] = [];
+    const logs = new LogsFolderOpener({ openLogsDirectory: () => new Promise((resolve) => answers.push((opened) => resolve({ path: FIXTURE_LOGS_DIR, opened }))) });
+    const first = logs.open();
+    const second = logs.open();
+    answers[1](true);
+    await second;
+    answers[0](false);
+    await first;
+    expect(logs.failed).toBeNull();
+  });
+
+  it("says what the logs can hold, and never a phrase or key", () => {
+    const hint = t("settings.about.logs.hint");
+    expect(note(null)).toContain('data-testid="logs-folder-hint"');
+    for (const word of ["addresses", "transaction IDs", "usernames", "folder names", "never your recovery phrase or keys", "people you trust"]) expect(hint).toContain(word);
   });
 });
 

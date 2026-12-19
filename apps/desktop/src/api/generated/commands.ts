@@ -159,6 +159,7 @@ import type {
   LockOutcome,
   LockResolutionName,
   LockStatus,
+  LogsFolder,
   MaintenanceSent,
   MarketplaceHistoryEvent,
   MarketplaceName,
@@ -443,6 +444,17 @@ export function openReleasesPage(): Promise<null> {
  */
 export function openProjectLink(link: ProjectLinkName): Promise<null> {
   return invoke<null>("open_project_link", { link });
+}
+
+/**
+ * Shows the folder of the app's log files in the system file manager
+ * (Settings ▸ About ▸ Open logs folder), for a person to attach them
+ * to a report. The folder is the data root's own, never an argument;
+ * it is made when missing. A phone has no file manager and keeps no
+ * log file: `app.folder_open`.
+ */
+export function openLogsDirectory(): Promise<LogsFolder> {
+  return invoke<LogsFolder>("open_logs_directory");
 }
 
 /**
@@ -5572,6 +5584,7 @@ export type CommandArgs = {
   set_ui_settings: { settings: UiSettings };
   open_releases_page: {  };
   open_project_link: { link: ProjectLinkName };
+  open_logs_directory: {  };
   quit_app: {  };
   restart_app: {  };
   probe_unlisted: {  };
@@ -6204,6 +6217,7 @@ export type CommandResults = {
   set_ui_settings: UiSettings;
   open_releases_page: null;
   open_project_link: null;
+  open_logs_directory: LogsFolder;
   quit_app: null;
   restart_app: null;
   probe_unlisted: string;
@@ -6838,6 +6852,7 @@ export const COMMANDS: Record<CommandName, string> = {
   set_ui_settings: "app",
   open_releases_page: "app",
   open_project_link: "app",
+  open_logs_directory: "app",
   quit_app: "app",
   restart_app: "app",
   probe_unlisted: "app",
