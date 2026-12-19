@@ -11614,6 +11614,31 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
 }
 
+/* A voting row with a service (an IPv6 address and port), marked so by its pane (`voterRowClass`): its name wraps
+ * anywhere, its service stays whole, so the name's side is never narrower than the service; when that and the vote's
+ * status don't fit side by side, the status takes a line of its own, at the end. A row without a service has none of
+ * these rules and lays out as before. */
+.mg-voter-row-service .mg-voter-name {
+  overflow-wrap: anywhere;
+}
+
+.mg-voter-service {
+  overflow-wrap: break-word;
+}
+
+.mg-roles-votes .mg-roles-pair.mg-voter-row-service {
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-xxxs);
+}
+
+.mg-roles-votes .mg-roles-pair.mg-voter-row-service > span:first-child {
+  min-width: min-content;
+}
+
+.mg-roles-votes .mg-roles-pair.mg-voter-row-service > span:last-child {
+  margin-inline-start: auto;
+}
+
 /* Username voting (MG-11): the tally rows, the choice list of the vote sheet. */
 .mg-name-lead-row {
   align-items: baseline;
@@ -11639,6 +11664,10 @@ details[open]:not(.row-menu) > summary::before,
   max-width: 50%;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair.mg-voter-row-service > span:first-child {
+  min-width: min-content;
 }
 
 [data-testid="name-pane-masternodes"] .mg-roles-pair > span:last-child {

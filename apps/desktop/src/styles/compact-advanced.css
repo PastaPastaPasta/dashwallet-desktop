@@ -176,6 +176,16 @@
   gap: var(--dw-space-xxxs);
 }
 
+/* A row of its own on a phone: a service wider than the row (text at its largest) breaks rather than run past it,
+ * and the status stays under the name, at the start. */
+[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair.mg-voter-row-service > span:first-child {
+  min-width: 0;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-roles-votes > .mg-roles-pair.mg-voter-row-service > span:last-child {
+  margin-inline-start: 0;
+}
+
 [data-layout="compact"] .detail-pane-sheet [data-testid="name-pane-masternodes"] .mg-roles-pair {
   align-items: stretch;
 }

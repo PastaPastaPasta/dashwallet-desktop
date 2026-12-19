@@ -40,3 +40,12 @@ for (const [line, [html, whole, ellipsis]] of Object.entries(LINES))
     expect(await verdict(() => lineFits(page, line, "#t", LONG_NAME)), "lineFits").toBe(whole);
     expect(await verdict(() => ellipsisFits(page, line, "#t")), "ellipsisFits").toBe(ellipsis);
   });
+
+// A box that hides a line from above or below is named by both spans: where the text runs and what of it shows, across
+// and down.
+test("a name hidden below a box that clips: the message gives the hidden text's span across and down", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.setContent(`<body style="margin:20px;font:16px sans-serif"><div style="height:60px;overflow:hidden"><div style="height:200px;overflow-y:auto"><div style="height:100px"></div><span id="t">${LONG_NAME}</span></div></div></body>`);
+  const message = await lineFits(page, "below a box", "#t", LONG_NAME).then(() => "", (e: Error) => e.message);
+  expect(message).toMatch(/text hidden by a box that clips \(\d+\.\.\d+ × \d+\.\.\d+ shows \d+\.\.\d+ × -?\d+\.\.-?\d+\)/);
+});

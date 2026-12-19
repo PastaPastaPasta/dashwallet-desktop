@@ -201,6 +201,39 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
   }
 }
 
+/** A phone's page slides in from its side, a sheet up from the foot: read them once they have come to rest, their
+ * animations done, no transform left on them, and their boxes still for two frames (60 frames at most). Under load
+ * WebKit can report a slide finished while the page or sheet still stands where its last frame put it, for 100 ms or
+ * more. */
+export async function settled(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+  await page.evaluate(() => new Promise<void>((done) => {
+    const moving = () => [document.querySelector("main.page") ?? document.body, ...document.querySelectorAll(".sheet-scrim > .sheet")];
+    const at = () =>
+      moving()
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return `${r.left} ${r.top} ${r.width} ${r.height}`;
+        })
+        .join("|");
+    const placed = () => moving().every((el) => {
+      const t = getComputedStyle(el).transform;
+      return t === "none" || new DOMMatrix(t).isIdentity;
+    });
+    let last = at();
+    let still = 0;
+    let frames = 0;
+    const tick = () => {
+      const now = at();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if ((still >= 2 && placed()) || ++frames > 60) done();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
+}
+
 /** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
  * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
  * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
@@ -210,8 +243,7 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
  * sideways (but the rows that do so by design), nor the page. */
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
-  // A phone's page slides in from its side: read it once it has come to rest.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+  await settled(page);
   return page.evaluate(([selector, mode, value, scrollers]) => {
     const out: string[] = [];
     const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);
@@ -262,7 +294,7 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
           if (q.width <= 0.5) continue;
           const [l, r2, tp, bt] = mode === "whole" ? [q.left, q.right, q.top, q.bottom] : [Math.max(q.left, own.l), Math.min(q.right, own.r), Math.max(q.top, own.t), Math.min(q.bottom, own.b)];
           const slack = Math.max(0, (q.height - (Number.isNaN(lh) ? q.height : lh)) / 2) + 1;
-          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
+          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} × ${tp.toFixed(0)}..${bt.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)} × ${Math.max(tp, cut.t).toFixed(0)}..${Math.min(bt, cut.b).toFixed(0)})`);
           const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
           if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
           if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);

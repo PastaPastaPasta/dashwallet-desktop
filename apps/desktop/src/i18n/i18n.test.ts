@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { build, fill, flatten, pluralForm, pseudoCatalog, renderTag, tokenize, type Catalog, type Params } from "./core";
 import { en } from "./en";
@@ -327,6 +328,14 @@ describe("bidi isolation", () => {
       // The left-to-right isolate cannot span a paragraph separator either, so it ends and starts again at one.
       expect(t("network.confirmTitle", { network: "x\u2029y" })).toBe("\u2066Switch to \u2068x\u2069\u2069\u2029\u2066\u2068y\u2069?\u2069");
       expect(text(t.rich("network.confirmTitle", { network: "x\u2029y" }))).toBe("\u2066[bdi:Switch to \u2068x\u2069\u2069\u2029\u2066\u2068y\u2069?]\u2069");
+      // Each part of the fallback is keyed: elements among its parts raise no React warning.
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        renderToStaticMarkup(createElement("p", null, t.rich("masternodes.governance.withService", { name: createElement("span", null, "n"), service: createElement("span", null, "s") })));
+        expect(errors.mock.calls.flat().join(" ")).not.toMatch(/key/);
+      } finally {
+        errors.mockRestore();
+      }
     } finally {
       LANGUAGES.pop();
     }

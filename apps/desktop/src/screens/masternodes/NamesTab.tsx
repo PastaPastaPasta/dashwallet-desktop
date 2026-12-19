@@ -11,7 +11,7 @@ import { EmptyState, LoadingState } from "../../components/history";
 import { SelectMenu } from "../../components/SelectMenu";
 import { CopyIconButton } from "../../components/copy";
 import { DetailPane } from "../../components/DetailPane";
-import { nodeName, type NodeNames } from "../../governance/model";
+import { type NodeNames } from "../../governance/model";
 import {
   contestChip,
   contestRow,
@@ -34,7 +34,7 @@ import { useContestedNames } from "../../governance/queries";
 import { useNodeNames } from "../../masternodes/queries";
 import { formatLocale, useT } from "../../i18n";
 import { numberFormat } from "../../i18n/core";
-import { Notice, StatusChip, useNowSecs } from "./common";
+import { NodeName, Notice, StatusChip, useNowSecs, voterRowClass } from "./common";
 import { NameVoteSheet } from "./NameVoteSheet";
 
 /** The tally bar's class for the rows that aren't contenders. */
@@ -327,9 +327,9 @@ export function NamePane({
             <h3 className="mg-section-title">{t("masternodes.names.pane.yourMasternodes")}</h3>
             <ul className="mg-roles mg-roles-votes" data-testid="name-pane-masternodes">
               {names.voters.map((v) => (
-                <li key={v.proTxHash} className="mg-roles-pair">
+                <li key={v.proTxHash} className={voterRowClass(v, nodeNames)}>
                   <span>
-                    {nodeName(v, nodeNames)}
+                    <NodeName node={v} names={nodeNames} />
                     {v.weight > 1 && <span className="mg-muted"> {t("masternodes.names.pane.weight", { weight: v.weight })}</span>}
                   </span>
                   <span className="mg-muted">{voterLine(v, contest, names.votesAllowed)}</span>

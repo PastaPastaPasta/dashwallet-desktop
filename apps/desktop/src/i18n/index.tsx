@@ -188,7 +188,7 @@ function translateRich(language: Language, locale: string | undefined, key: stri
   const { text, fallback } = lookup(language, key, values);
   const built = build<ReactNode>(text, values, { locale, isolate: language.dir === "rtl" }, (tag, children) => renderTag<ReactNode>(values, tag, children) as ReactNode, (node) => <bdi>{node}</bdi>);
   const parts = fallback
-    ? [LRI, <bdi dir="ltr" key="fallback">{built.map((p) => (typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p))}</bdi>, PDI]
+    ? [LRI, <bdi dir="ltr" key="fallback">{built.map((p, i) => <Fragment key={i}>{typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p}</Fragment>)}</bdi>, PDI]
     : built;
   return parts.map((p, i) => <Fragment key={i}>{p}</Fragment>);
 }

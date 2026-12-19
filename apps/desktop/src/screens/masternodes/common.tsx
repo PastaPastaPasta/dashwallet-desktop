@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { VoteTally } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { Dropdown } from "../../components/Dropdown";
-import { GovText, voteBar, type ChipView } from "../../governance/model";
+import { GovText, voteBar, type ChipView, type NodeNames } from "../../governance/model";
+import { nodeNameParts } from "../../governance/nodeName";
 import { useT } from "../../i18n";
 
 const TICK_MS = 30_000;
@@ -104,4 +105,17 @@ export function Notice({ tone, testId, children, action, id }: { tone: "info" | 
       {action}
     </div>
   );
+}
+
+/** A voting row's class: a row whose masternode has a service is marked, so its name may wrap and its service stays
+ * whole (app.css); a row without one is left as it was. */
+export const voterRowClass = (node: Parameters<typeof nodeNameParts>[0], names?: NodeNames) =>
+  nodeNameParts(node, names).service ? "mg-roles-pair mg-voter-row-service" : "mg-roles-pair";
+
+/** A voting row's masternode: its name wraps where it must, its service (an IPv6 address and port, say) stays whole. */
+export function NodeName({ node, names }: { node: Parameters<typeof nodeNameParts>[0]; names?: NodeNames }) {
+  const t = useT();
+  const { name, service } = nodeNameParts(node, names);
+  if (!service) return <span className="mg-voter-name">{name}</span>;
+  return <>{t.rich("masternodes.governance.withService", { name: <span className="mg-voter-name">{name}</span>, service: <span className="mg-voter-service">{service}</span> })}</>;
 }
